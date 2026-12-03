@@ -125,7 +125,7 @@ def main(argv=None) -> int:
   OpenAPI   {url}/openapi.json   docs {url}/docs
   MCP       claude mcp add minipeek -- minipeek --home {store.root} mcp
 """, flush=True)
-        uvicorn.run(create_app(store), host=a.host, port=a.port, log_level="warning")
+        uvicorn.run(create_app(store), host=a.host, port=a.port, log_level="warning", timeout_graceful_shutdown=3)
         return 0
 
     if a.cmd == "serve":
@@ -133,7 +133,7 @@ def main(argv=None) -> int:
 
         from .server import create_app
 
-        uvicorn.run(create_app(Store(a.home)), host=a.host, port=a.port, log_level="warning")
+        uvicorn.run(create_app(Store(a.home)), host=a.host, port=a.port, log_level="warning", timeout_graceful_shutdown=3)
         return 0
     if a.cmd == "mcp":
         from .mcp import serve
