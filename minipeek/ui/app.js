@@ -275,9 +275,10 @@ function onEvent(e) {
   if (!$('#live').checked) return;
   clearTimeout(REFRESH);
   REFRESH = setTimeout(async () => {
+    if (!NS && e.namespace) await loadNamespaces(e.namespace);
     if (['resource', 'apply', 'batch', 'decision'].includes(e.kind) && NS) {
       try { const m = await api('GET', '/v1/manifest/export?seed=false'); if (m !== yaml.value) { yaml.value = m; gutter(); } } catch {}
-      if (e.kind === 'resource' && e.type === 'namespace') await loadNamespaces(NS);
+      if (e.kind === 'resource' && e.type === 'namespace') { await loadNamespaces(NS || e.name); }
     }
     drawGraph(true);
   }, 250);
@@ -312,6 +313,7 @@ window.addEventListener('resize', () => { clearTimeout(window._rz); window._rz =
 (async () => {
   await loadNamespaces();
   if (NS && $('#live').checked) { try { yaml.value = await api('GET', '/v1/manifest/export?seed=false'); } catch {} }
+  if (!yaml.value && !NS && $('#live').checked) yaml.value = '# Live: waiting for a namespace.\n# Apply a manifest here, or let an agent build one over MCP, and it appears as it is made.\n';
   if (!yaml.value) yaml.value = localStorage.getItem('minipeek.yaml') || (await api('GET', '/ui/example'));
   gutter(); drawGraph(); follow(); route();
 })();

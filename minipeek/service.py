@@ -270,7 +270,10 @@ class Service:
     # ---- retrievers ------------------------------------------------------------------------------------------
     def create_retriever(self, ns: Namespace, body: dict) -> dict:
         cols = [self._get(ns, "collections", c)["collection_id"] for c in body.get("collection_identifiers") or body.get("collections") or []]
-        for s in body.get("stages") or []:
+        for i, s in enumerate(body.get("stages") or []):
+            if not s.get("stage_id"):
+                raise ApiError(422, f"stage {i} ({s.get('stage_name') or 'unnamed'}) has no stage_id; each stage needs stage_id "
+                                    "(e.g. feature_search), stage_name and parameters")
             if s.get("stage_id") not in STAGES:
                 raise ApiError(422, f"stage '{s.get('stage_id')}' ({s.get('stage_name')}) is not available here; "
                                     f"stages: {', '.join(sorted(STAGES))}")

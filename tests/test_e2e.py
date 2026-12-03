@@ -257,3 +257,22 @@ def test_eval_and_tune_find_a_better_retriever(home, videos):
     svc.create_retriever(ns, {**r["body"], "retriever_name": "titles_tuned"})
     exported = yaml.safe_load(svc.export_manifest(ns))
     assert "titles_tuned" in {x["name"] for x in exported["retrievers"]}
+
+
+def test_a_misspelled_section_and_a_missing_stage_id_are_refused(home, videos):
+    import pytest
+
+    from minipeek.service import ApiError
+
+    svc = minipeek.local()
+    m = yaml.safe_load(seeded(videos))
+    m["seeds"] = m.pop("seed")
+    with pytest.raises(ApiError, match="seeds"):
+        svc.apply_manifest(yaml.safe_dump(m))
+    m["seed"] = m.pop("seeds")
+    r = svc.apply_manifest(yaml.safe_dump(m), dry_run=True)
+    assert any(x["resource_type"] == "seed" and x["status"] == "would_create" for x in r["resources"])
+    svc.apply_manifest(yaml.safe_dump(m))
+    with pytest.raises(ApiError, match="no stage_id"):
+        svc.create_retriever(svc.ns("ads-demo"), {"retriever_name": "x", "collection_identifiers": ["ad_titles"],
+                                                  "stages": [{"stage_name": "find", "parameters": {}}]})

@@ -20,7 +20,23 @@ pip install "minipeek[server] @ git+https://github.com/mixpeek/minipeek"
 minipeek --example          # API, UI and MCP on http://127.0.0.1:8088, with a small example namespace
 ```
 
-<p align="center"><img src="docs/designer-dark.png" alt="The designer: the manifest on the left, the namespace drawn on the right, a tuning run's candidates in purple" width="49%"> <img src="docs/run-light.png" alt="The run page: a retriever's stages with counts and timings, and its results" width="49%"></p>
+### Watch an agent build one
+
+A Claude agent, given 12 notes and 14 labelled questions and minipeek's MCP tools, builds a namespace step by step:
+a bucket, an e5 collection with the notes seeded, a retriever, an evaluation, a second model's collection to compare,
+a topic filter, then a tuning run. The designer follows it live. Each resource appears as it is made, and each
+candidate the tuner scores shows in purple with its F2. The run took 3 minutes and plays here at 6× speed
+([MP4](docs/agent-flow.mp4)). It ran with the hash embedder, so the agent rightly reported that its two models tied.
+
+<p align="center"><img src="docs/agent-flow.gif" alt="An agent builds and tunes a namespace over MCP while the minipeek designer follows it live, at 6x speed" width="100%"></p>
+
+### The flow editor
+
+<p align="center"><img src="docs/designer-dark.png" alt="The designer: the manifest on the left, the namespace drawn on the right, a tuning run's candidates in purple, and the activity feed" width="100%"></p>
+
+### The run page
+
+<p align="center"><img src="docs/run-light.png" alt="The run page: a retriever's stages with counts and timings, and its results as cards" width="100%"></p>
 
 ## Why
 

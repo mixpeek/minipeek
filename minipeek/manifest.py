@@ -70,6 +70,11 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         results.append({"resource_type": kind, "name": name, "namespace": ns, "resource_id": rid, "status": status,
                         "error": error})
 
+    known = {"version", "metadata", "parameters", "namespaces", "buckets", "collections", "retrievers", "taxonomies",
+             "clusters", "seed", "edges", "acceptance", *SKIPPED_SECTIONS}
+    unknown = sorted(set(m) - known)
+    if unknown:  # a misspelled section ("seeds") would otherwise do nothing, silently
+        raise ApiError(422, f"unknown manifest section(s) {', '.join(unknown)}; the sections are {', '.join(sorted(known))}")
     for sec in SKIPPED_SECTIONS:
         for item in m.get(sec) or []:
             res(sec.rstrip("s"), item.get("name") or item.get("bucket") or "?", item.get("namespace"), "skipped",
@@ -81,6 +86,9 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                 exists = ns is not None and (kind == "namespaces" or ns.find(kind, item["name"]) is not None)
                 res(kind[:-1] if kind != "taxonomies" else "taxonomy", item["name"], item.get("namespace"),
                     "exists" if exists else "would_create")
+        for s in m.get("seed") or []:
+            res("seed", s.get("bucket"), s.get("namespace"), "would_create",
+                error=f"{len(s.get('objects') or [])} objects, extracted into every collection whose source is {s.get('bucket')}")
         return _summary(results, warnings, dry_run=True, seed_batches=[])
 
     default_ns = (m.get("namespaces") or [{}])[0].get("name")
