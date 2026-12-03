@@ -1,0 +1,233 @@
+<p align="center"><img src="docs/header.svg" alt="minipeek: Mixpeek on your laptop" width="100%"></p>
+
+<p align="center">
+  <a href="https://github.com/mixpeek/minipeek/actions/workflows/test.yml"><img src="https://github.com/mixpeek/minipeek/actions/workflows/test.yml/badge.svg" alt="tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/stages-38%2F38-22c55e" alt="38 of 38 Mixpeek retriever stages">
+</p>
+
+**minipeek** is a single-process [Mixpeek](https://mixpeek.com) for your laptop. Break video, images and text into
+layers, search across them with multi-stage retrievers, cluster and classify, then measure and tune it all against
+your own labels. When it works, take the same manifest to Mixpeek and it builds the same thing.
+
+It speaks Mixpeek's API, reads and writes Mixpeek's namespace manifests, runs every one of Mixpeek's 38 retriever
+stages, and keeps your data in Parquet files you can open with DuckDB or pandas. There is no Ray, no database and no
+queue: one Python process, and ffmpeg for video.
+
+```bash
+pip install "minipeek[server] @ git+https://github.com/mixpeek/minipeek"
+minipeek --example          # API, UI and MCP on http://127.0.0.1:8088, with a small example namespace
+```
+
+<p align="center"><img src="docs/designer-dark.png" alt="The designer: the manifest on the left, the namespace drawn on the right, a tuning run's candidates in purple" width="49%"> <img src="docs/run-light.png" alt="The run page: a retriever's stages with counts and timings, and its results" width="49%"></p>
+
+## Why
+
+Deciding how to decompose your data is an experiment. Do you search whole videos, 3-second segments, scenes, or
+windows inside scenes? Which embedding? Does a filter on a field help, or a hop from the segment to its parent?
+Answering means trying many variants and scoring each one, which is slow and costly when every variant is a
+platform build.
+
+minipeek runs that loop on your machine in seconds. When the winner is clear, export it as a namespace manifest and
+apply it to Mixpeek, or push the documents you already built.
+
+## The loop
+
+```bash
+minipeek apply examples/notes.manifest.yaml                           # buckets, collections, retrievers, seed, extraction
+minipeek search notes-demo search "a sleepy dog"                      # run a retriever
+minipeek eval notes-demo search examples/notes.labels.json            # precision, recall, F1, F2, NDCG@10, per family
+minipeek tune notes-demo search examples/notes.labels.json --save-as search_tuned
+minipeek export notes-demo -o tuned.manifest.yaml                     # a manifest Mixpeek applies unchanged
+minipeek push notes-demo --api https://api.mixpeek.com                # apply it to Mixpeek (MIXPEEK_API_KEY)
+minipeek push notes-demo --api https://api.mixpeek.com --documents    # or ship the documents, vectors included
+```
+
+`tune` searches variants of a retriever built from what the namespace has: each layer's vectors alone, every layer
+fused, k and score cutoffs, one result per source object, and a hop to a parent layer. It ranks them by F2 minus half
+its standard error on two thirds of your queries, then confirms the winner on the held-out third. The winner is saved
+only if it beats the baseline on held-out queries and no family of queries gets worse.
+
+Labels are a Mixpeek evaluation dataset, so the same file posts to `POST /v1/retrievers/evaluations/datasets`:
+
+```json
+{"dataset_name": "notes-v1", "relevance_field": "note_id",
+ "queries": [{"query_id": "q01", "query_input": {"query": "a lazy dog"}, "relevant_documents": ["n01"], "family": "pets"}]}
+```
+
+## Decompose in layers
+
+A collection's source is a bucket or another collection, so layers chain. This one cuts each ad at its scene
+changes, then cuts every scene into 1-second windows that keep the ad's clock and their lineage to it:
+
+```yaml
+collections:
+  - name: ad_scenes
+    source: {type: bucket, bucket: ads}
+    feature_extractor:
+      feature_extractor_name: multimodal_extractor
+      version: v1
+      input_mappings: {video: video}
+      parameters: {split_method: scene, scene_detection_threshold: 0.3, run_multimodal_embedding: true}
+  - name: scene_windows
+    source: {type: collection, collection: ad_scenes}
+    feature_extractor:
+      feature_extractor_name: multimodal_extractor
+      version: v1
+      parameters: {split_method: time, time_split_interval: 1, run_multimodal_embedding: true}
+retrievers:
+  - name: windows_to_ads
+    collections: [scene_windows]
+    stages:
+      - {stage_name: find, stage_id: feature_search, parameters: {searches: [{feature_uri: "mixpeek://multimodal_extractor@v1/vertex_multimodal_embedding", query: {input_mode: text, value: "{{INPUT.query}}"}, top_k: 50}]}}
+      - {stage_name: late_only, stage_id: attribute_filter, parameters: {field: start_time, operator: gte, value: 3}}
+      - {stage_name: one_per_ad, stage_id: group_by, parameters: {group_by_field: root_object_id, max_per_group: 1}}
+      - {stage_name: to_ad, stage_id: traverse_edge, parameters: {follow: lineage, target_collection_id: ad_whole, include_evidence: true}}
+```
+
+Split methods are `time`, `scene`, `whole` and `windows`, as in Mixpeek. Descriptions and structured fields
+(`description_prompt`, `response_shape`) go to your own model provider.
+
+## Parity with Mixpeek, measured
+
+`scripts/parity.py` applies one manifest to minipeek and to a Mixpeek API, runs the same queries on both, and
+compares the rankings. On Mixpeek's standalone image, with the e5 model both sides run:
+
+| leg | what moves | queries with the same top 5, in order | largest score difference |
+|---|---|---|---|
+| manifest | minipeek's exported manifest, applied to Mixpeek, which extracts the seed itself | 8 of 8 | 1.8e-7 |
+| documents | minipeek's documents, vectors and lineage, written with Mixpeek's BYO upsert | 8 of 8 | 1.8e-7 |
+
+The score differences are float32 rounding. Mixpeek's CI also checks minipeek's routes against its OpenAPI spec, its
+example manifests against its manifest model, and its stage catalog against the stage registry
+([`minipeek/contract/`](minipeek/contract)).
+
+## Fast and small
+
+`scripts/profile_lifecycle.py` times one pass of the loop: 4 generated videos decomposed into 5 layers (76
+documents, one layer cut from another), then 120 queries, an eval, a tune, an export and a re-apply. On a laptop,
+with the hash embedder:
+
+| phase | wall | processes started |
+|---|---|---|
+| decompose, 5 layers | 2.5 s | 28 ffmpeg |
+| query | 0.7 ms each | 0 |
+| eval | 5 ms | 0 |
+| tune (two rounds of variants) | 0.12 s | 0 |
+| export | 9 ms | 0 |
+| re-apply into a new namespace | 1.8 s | 20 ffmpeg |
+
+Peak memory was 73 MB. Each video's frames are read in one ffmpeg pass for every segment of every layer, a child
+layer reads its parent's span from the source video with nothing re-encoded, and a clip is cut only when a model
+needs to watch it. A collection of 50,000 documents with 256-dimension vectors loads in 0.85 s and answers a search
+in about 20 ms.
+
+## Every Mixpeek stage
+
+All 38 stages run by their Mixpeek `stage_id` and parameter names:
+
+| kind | stages | runs |
+|---|---|---|
+| filter | `feature_search` (rrf, dbsf, weighted, max fusion), `attribute_filter` (with `natural_language`), `llm_filter`, `query_expand`, `agent_search` | in process; model calls go to your provider |
+| sort | `sort_attribute` (with `score_boosts`), `sort_relevance`, `score_normalize`, `mmr`, `rerank`, `maxsim_rerank` | in process; `rerank` uses a local cross-encoder when installed |
+| reduce | `limit`, `score_threshold`, `group_by`, `deduplicate`, `sample`, `aggregate`, `temporal`, `moment_group`, `cluster`, `summarize` | in process (`cluster` beyond kmeans needs scikit-learn) |
+| apply | `traverse_edge` (edges, lineage, time overlap), `unwind`, `json_transform`, `rag_prepare`, `cross_compare`, `document_enrich`, `llm_enrich`, `agentic_enrich`, `classify`, `taxonomy_enrich`, `code_execution` | in process; `code_execution` runs your code in a local subprocess with a timeout and memory limit |
+| outside services | `api_call`, `web_scrape`, `external_web_search` (Exa), `external_reverse_image` (SerpAPI), `sql_lookup` (a local DuckDB or SQLite file) | call the service they name, with your key |
+| marketplace | `subscribed_listing` | refused with a reason: a listing runs on Mixpeek |
+
+A stage that can't run says why. It never answers with a quietly empty list.
+
+## Any model, workflow or code as an extractor
+
+Drop a file in `~/.minipeek/plugins` (or `MINIPEEK_PLUGINS`). A Mixpeek declarative plugin works unchanged:
+
+```yaml
+name: product_copy_embedder
+version: v1
+extends: text_extractor/v1
+input: {field: content}
+output: {vector_index: {model: all_minilm_l6_v2_v1}}
+```
+
+Or register any Python function:
+
+```python
+from minipeek import extractor
+
+@extractor("caption_stats", "v1", vectors={"len_vec": 2})
+def run(row, params, ctx):
+    text = row.get("caption") or ""
+    return [{"words": len(text.split()), "_vectors": {"len_vec": [len(text), len(text.split())]}}]
+```
+
+Its vectors are searchable as `mixpeek://caption_stats@v1/len_vec`, and a manifest names it like any extractor.
+
+## Models
+
+| feature URI output | local model |
+|---|---|
+| `multilingual_e5_large_instruct_v1` | `intfloat/multilingual-e5-large-instruct`, with Mixpeek's `query:` and `passage:` prefixes |
+| `all_minilm_l6_v2_v1` | `sentence-transformers/all-MiniLM-L6-v2` |
+| `google_siglip_base_v1` | `google/siglip-base-patch16-224` |
+| `vertex_multimodal_embedding` | a stand-in: SigLIP base (Vertex is hosted, so its scores differ) |
+
+Install them with the `models` extra (`pip install "minipeek[models] @ git+https://github.com/mixpeek/minipeek"`). With `MINIPEEK_EMBEDDINGS=hash`, or without the model
+libraries, minipeek uses a deterministic hashing embedder: fast and dependency free, good for wiring and tests, and
+no guide to quality. Every document records which embedder made its vectors.
+
+Descriptions, `llm_enrich` and the other model stages call your own provider: set `GEMINI_API_KEY`,
+`OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, or pass a stage's own `provider` and `api_key`.
+
+## The files
+
+```
+~/.minipeek/<namespace>/
+  namespace.json, resources.json      the namespace and its buckets, collections, retrievers, taxonomies, clusters
+  buckets/<bucket>.parquet            one row per object
+  collections/<collection>.parquet    one row per document
+```
+
+A collection file follows the row contract MVS uses to expose collections as SQL tables: `document_id`,
+`collection_id`, one column per field, `metadata`, `_internal` (lineage), `_vectors` (one float32 list per vector
+index) and `_extra`. So it reads anywhere:
+
+```bash
+minipeek sql notes-demo "select topic, count(*) from notes_e5 group by 1"
+duckdb -c "select note_id, _internal.lineage.root_object_id from '$HOME/.minipeek/notes-demo/collections/notes_e5.parquet'"
+```
+
+## The UI, the API, MCP
+
+- **UI** at `/`. The designer draws the namespace from its manifest as you type. With Live on, it follows the
+  namespace while anything changes it: an agent over MCP, the CLI or a tuning run. Each candidate a tuner scores
+  appears beside the retrievers with its F2, and the activity feed lists every decision. The run page executes a
+  retriever with a form built from its input schema, and shows each stage's counts and timing, the results with video
+  clips at their time range, scores and evidence. Light and dark.
+- **API** under `/v1`, on Mixpeek's paths and bodies with the `X-Namespace` header. Point a Mixpeek client at
+  `http://127.0.0.1:8088`. The OpenAPI spec is at `/openapi.json`.
+- **MCP**: `claude mcp add minipeek -- minipeek mcp`. Tools: `apply_manifest`, `describe_namespace`,
+  `execute_retriever`, `evaluate_retriever`, `tune_retriever`, `export_manifest`, `list_documents`, `run_cluster`,
+  `sql`. Give an agent your data and your questions, and watch it iterate in the designer.
+
+```python
+import minipeek
+
+svc = minipeek.local()                                  # the same service, in process
+svc.apply_manifest(open("examples/notes.manifest.yaml").read())
+ns = svc.ns("notes-demo")
+print(svc.execute(ns, "search", {"inputs": {"query": "baking bread"}})["documents"][0]["note_id"])
+```
+
+## Limits
+
+- minipeek runs on one machine. It isn't a server for production traffic, and it has no auth: it binds to
+  127.0.0.1.
+- Search is exact (a matrix product), which is right up to a few hundred thousand vectors per collection.
+- Transcription isn't run locally yet; a collection that asks for it records a warning on each document.
+- A retriever's `planner` and the alert, trigger and webhook sections of a manifest are kept for Mixpeek and not run
+  here; apply reports them as skipped.
+
+## License
+
+Apache-2.0. Made by [Mixpeek](https://mixpeek.com).

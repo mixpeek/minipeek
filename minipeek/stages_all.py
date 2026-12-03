@@ -1,0 +1,1427 @@
+"""Every Mixpeek retriever stage, by its registered stage_id and parameter names, run in this process.
+
+stages.py holds the core ones (feature_search, attribute_filter, traverse_edge, document_enrich, ...). This module
+holds the rest and upgrades the core ones to their full parameters. Model calls go to your own provider (llm.py);
+rerank and classify use local models when installed; code_execution runs in a local subprocess. The few stages whose
+whole job is an outside service (api_call, web_scrape, external_web_search, external_reverse_image, sql_lookup) call
+that service directly from here. subscribed_listing runs a Mixpeek marketplace listing and is refused locally.
+
+The catalog this follows is generated from Mixpeek's stage registry (scripts/stage_catalog.json); Mixpeek's CI
+checks that every stage id and parameter name there is still in its registry.
+"""
+
+from __future__ import annotations
+
+import copy
+import difflib
+import hashlib
+import json
+import math
+import os
+import random
+import re
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from typing import Any
+
+import numpy as np
+
+from . import embed, llm
+from .filters import FilterError, get, matches, values_at
+from .stages import STAGES, StageError, render
+
+# ---- helpers ---------------------------------------------------------------------------------------------------
+
+
+def put(d: dict, path: str, value: Any) -> None:
+    cur = d
+    parts = path.split(".")
+    for p in parts[:-1]:
+        cur = cur.setdefault(p, {}) if isinstance(cur.get(p), dict) or p not in cur else cur[p]
+    cur[parts[-1]] = value
+
+
+def text_of(d: dict, field: str | None) -> str:
+    v = get(d, field) if field else None
+    if v is None:
+        for f in ("content", "text", "description", "transcription", "title", "body"):
+            if isinstance(d.get(f), str):
+                return d[f]
+        return ""
+    return v if isinstance(v, str) else json.dumps(v, default=str)
+
+
+def when_ok(d: dict, when: Any) -> bool:
+    if not when:
+        return True
+    try:
+        return matches(d, when)
+    except FilterError as e:
+        raise StageError(f"when: {e}") from None
+
+
+def vec_of(d: dict, uri: str | None) -> np.ndarray | None:
+    vs = d.get("_vectors") or {}
+    if uri:
+        v = vs.get(embed.parse_uri(uri)[2] if uri.startswith("mixpeek://") else uri)
+    else:
+        v = next(iter(vs.values()), None)
+    return None if v is None else np.asarray(v, dtype=np.float32)
+
+
+def tokens(s: str) -> int:
+    try:
+        import tiktoken
+
+        return len(tiktoken.get_encoding("cl100k_base").encode(s))
+    except Exception:
+        return max(1, int(len(s.split()) * 1.3))
+
+
+def model_call(prompt: str, p: dict, schema: dict | None = None, text: str | None = None, video=None, images=None):
+    try:
+        return llm.generate(prompt, text=text, video=video, images=images, schema=schema,
+                            model=p.get("model_name") or p.get("expansion_model") or p.get("model"),
+                            temperature=float(p.get("temperature") or 0.0), provider_name=p.get("provider"),
+                            api_key=p.get("api_key"), max_tokens=p.get("max_tokens") or p.get("max_output_tokens"))
+    except llm.LLMUnavailable as e:
+        raise StageError(str(e)) from None
+
+
+def doc_json(d: dict, limit: int = 4000) -> str:
+    return json.dumps({k: v for k, v in d.items() if not k.startswith("_")}, default=str)[:limit]
+
+
+# ---- filter ----------------------------------------------------------------------------------------------------
+
+
+def attribute_filter(docs, p, ctx):
+    pool = ctx.pool() if ctx.first else docs
+    cond = p.get("conditions")
+    if p.get("natural_language"):
+        hints = p.get("field_hints") or {}
+        raw, parsed = model_call(
+            "Turn this request into a filter over documents. Answer JSON {\"conditions\": {\"AND\": [{\"field\", \"operator\", "
+            "\"value\"}]}} using only these fields" + (f" ({json.dumps(hints)})" if hints else "") + ". If it names no "
+            "condition, answer {\"conditions\": {}}.\n\nRequest: " + str(p["natural_language"]), p,
+            schema={"type": "object", "properties": {"conditions": {"type": "object"}}})
+        cond = (parsed or {}).get("conditions") or None
+        ctx.meta["natural_language_resolved"] = cond
+        if not cond and not ctx.first:
+            return docs
+    if cond is None and p.get("field"):
+        cond = {"field": p["field"], "operator": p.get("operator", "eq"), "value": p.get("value")}
+    if p.get("case_insensitive") and cond:
+        cond = _lower(cond)
+        pool = [(_lower_doc(d), d) for d in pool]
+        out = [orig for low, orig in pool if matches(low, cond)]
+    else:
+        out = [d for d in pool if matches(d, cond)]
+    if p.get("max_scan_documents"):
+        out = out[: int(p["max_scan_documents"])]
+    if p.get("projection_fields"):
+        keep = set(p["projection_fields"]) | {"document_id", "collection_id", "score", "root_object_id", "_vectors", "_internal"}
+        out = [{k: v for k, v in d.items() if k in keep} for d in out]
+    return out
+
+
+def _lower(x):
+    if isinstance(x, str):
+        return x.lower()
+    if isinstance(x, list):
+        return [_lower(v) for v in x]
+    if isinstance(x, dict):
+        return {k: (_lower(v) if k in ("value", "AND", "OR", "NOT") or isinstance(v, (dict, list)) else v) for k, v in x.items()}
+    return x
+
+
+def _lower_doc(d):
+    return {k: (v.lower() if isinstance(v, str) else _lower(v) if isinstance(v, (list, dict)) else v) for k, v in d.items()}
+
+
+def feature_search(docs, p, ctx):
+    """Several searches fused by rrf, dbsf, weighted or max, on documents or source objects."""
+    pool_all = ctx.pool() if ctx.first else docs
+    if p.get("collection_identifiers") and ctx.first:
+        ids = {ctx.collection_id(c) for c in p["collection_identifiers"]}
+        pool_all = [d for d in pool_all if d.get("collection_id") in ids]
+    lists, weights = [], []
+    by_id = {d["document_id"]: d for d in pool_all}
+    for s in p.get("searches") or []:
+        out = embed.parse_uri(s["feature_uri"])[2]
+        q = s.get("query") or {}
+        from .stages import _query_vec
+
+        qv = _query_vec(q, out, ctx)
+        if qv is None:
+            continue
+        pool = pool_all
+        if s.get("collection_identifiers"):
+            ids = {ctx.collection_id(c) for c in s["collection_identifiers"]}
+            pool = [d for d in pool if d.get("collection_id") in ids]
+        if s.get("filters"):
+            pool = [d for d in pool if matches(d, s["filters"])]
+        cached = _matrix(ctx, out) if (ctx.first and pool is pool_all and not p.get("collection_identifiers")) else None
+        if cached is not None:
+            cand, m = cached
+        else:
+            cand = [d for d in pool if (d.get("_vectors") or {}).get(out) is not None]
+            m = np.asarray([d["_vectors"][out] for d in cand], dtype=np.float32) if cand else None
+        if not cand:
+            lists.append([])
+            weights.append(float(s.get("weight") or 1.0))
+            continue
+        if m.shape[1] != qv.shape[0]:
+            raise StageError(f"{s['feature_uri']}: query has {qv.shape[0]} dimensions, documents {m.shape[1]}")
+        sc = m @ qv
+        order = np.argsort(-sc)[: int(s.get("top_k") or 100)]
+        hits = [(cand[i]["document_id"], float(sc[i])) for i in order if s.get("min_score") is None or sc[i] >= float(s["min_score"])]
+        lists.append(hits)
+        weights.append(float(s.get("weight") or 1.0))
+    if not lists:
+        return []
+    fusion = p.get("fusion") or "rrf"
+    agg: dict[str, float] = {}
+    attribution: dict[str, dict] = {}
+    if len(lists) == 1:
+        agg = dict(lists[0])
+    else:
+        for li, (lst, w) in enumerate(zip(lists, weights)):
+            vals = [s for _, s in lst]
+            mu, sd = (statistics.fmean(vals), statistics.pstdev(vals) or 1.0) if vals else (0.0, 1.0)
+            for r, (did, s) in enumerate(lst):
+                if fusion == "rrf":
+                    c = w / (60 + r + 1)
+                elif fusion == "dbsf":
+                    c = w * (s - (mu - 3 * sd)) / (6 * sd)
+                elif fusion == "weighted":
+                    c = w * s
+                elif fusion == "max":
+                    agg[did] = max(agg.get(did, -1e9), s)
+                    continue
+                else:
+                    raise StageError(f"fusion {fusion!r} is not available locally (rrf, dbsf, weighted, max)")
+                agg[did] = agg.get(did, 0.0) + c
+                attribution.setdefault(did, {})[f"search_{li}"] = round(c, 6)
+    if (p.get("fuse_on") or "document") == "source_object":
+        best: dict[str, tuple[str, float]] = {}
+        for did, s in agg.items():
+            k = by_id[did].get("source_object_id") or did
+            if k not in best or s > best[k][1]:
+                best[k] = (did, s)
+        agg = dict(best.values())
+    ranked = sorted(agg.items(), key=lambda x: -x[1])[: int(p.get("final_top_k") or 25)]
+    out = []
+    for did, s in ranked:
+        d = dict(by_id[did])
+        d["score"] = s
+        if p.get("include_attribution") and did in attribution:
+            d["_internal"] = {**(d.get("_internal") or {}), "retrieval": {"attribution": attribution[did]}}
+        if p.get("select_fields"):
+            keep = set(p["select_fields"]) | {"document_id", "collection_id", "score", "root_object_id", "_vectors", "_internal"}
+            d = {k: v for k, v in d.items() if k in keep}
+        out.append(d)
+    if p.get("group_by"):
+        g = p["group_by"] if isinstance(p["group_by"], dict) else {"field": p["group_by"]}
+        out = group_by(out, {"group_by_field": g.get("field"), "max_per_group": g.get("limit") or g.get("max_per_group") or 1,
+                             "output_mode": "flatten"}, ctx)
+    if p.get("facets"):
+        ctx.meta["facets"] = {f if isinstance(f, str) else f.get("field"): _facet(out, f if isinstance(f, str) else f.get("field")) for f in p["facets"]}
+    return out
+
+
+_MATS: dict[tuple, tuple[list, np.ndarray]] = {}
+
+
+def _matrix(ctx, out: str):
+    """The (documents, vectors) of the retriever's collections for one vector name, kept until a collection's rows
+    change: a search is then one matrix product, with nothing rebuilt per query."""
+    parts = []
+    for cid in ctx.collection_ids:
+        rows = ctx.ns.rows("collections", cid)
+        key = (str(ctx.ns.dir), cid, out, id(rows), len(rows))
+        if key not in _MATS:
+            for k in [k for k in _MATS if k[:3] == key[:3]]:
+                del _MATS[k]
+            cand = [d for d in rows if (d.get("_vectors") or {}).get(out) is not None]
+            _MATS[key] = (cand, np.asarray([d["_vectors"][out] for d in cand], dtype=np.float32) if cand else np.zeros((0, 1), np.float32))
+        parts.append(_MATS[key])
+    cand = [d for c, _ in parts for d in c]
+    mats = [m for c, m in parts if len(c)]
+    return (cand, np.vstack(mats) if mats else None) if cand else ([], None)
+
+
+def _facet(docs, field):
+    counts: dict[str, int] = {}
+    for d in docs:
+        for v in values_at(d, field):
+            counts[str(v)] = counts.get(str(v), 0) + 1
+    return [{"value": k, "count": n} for k, n in sorted(counts.items(), key=lambda x: -x[1])]
+
+
+def llm_filter(docs, p, ctx):
+    cap = int(p.get("max_candidates") or 10)
+    if len(docs) > cap:
+        raise StageError(f"llm_filter got {len(docs)} candidates, over max_candidates {cap}; cut the list first")
+    out, reasons = [], []
+    for d in docs:
+        video = None
+        if p.get("include_media"):
+            from . import media
+
+            ref = d.get("video_segment_url") or d.get("source_video_url")
+            video = media.local_path(ref) if ref else None
+        raw, parsed = model_call(f"{render(p.get('criteria', ''), ctx.inputs)}\n\nDoes this document meet the criteria? "
+                                 "Answer JSON {\"keep\": bool, \"reason\": str, \"probability\": number}.", p,
+                                 schema={"type": "object", "properties": {"keep": {"type": "boolean"}, "reason": {"type": "string"},
+                                                                          "probability": {"type": "number"}}, "required": ["keep"]},
+                                 text=doc_json(d), video=video)
+        keep = bool((parsed or {}).get("keep"))
+        reasons.append({"document_id": d["document_id"], "keep": keep, "reason": (parsed or {}).get("reason")})
+        if keep:
+            r = dict(d)
+            if (parsed or {}).get("probability") is not None:
+                put(r, "scores.llm_filter", parsed["probability"])
+            out.append(r)
+    if p.get("include_reasoning"):
+        ctx.meta["reasoning"] = reasons
+    return out
+
+
+def query_expand(docs, p, ctx):
+    if "parameters" in p and isinstance(p["parameters"], dict):  # the published wrapper form: {stage_id, parameters}
+        p = {**p["parameters"]}
+    fs = copy.deepcopy(p.get("feature_search_config") or {})
+    fs = fs.get("parameters", fs)
+    q0 = render((fs.get("searches") or [{}])[0].get("query", {}).get("value"), ctx.inputs)
+    n = int(p.get("num_expansions") or 3)
+    queries = [q0] if p.get("include_original", True) else []
+    try:
+        raw, parsed = model_call((p.get("expansion_prompt") or "Write {n} alternative search queries for: {query}").replace("{n}", str(n)).replace("{query}", str(q0))
+                                 + "\nAnswer JSON {\"queries\": [string]}.", p, schema={"type": "object", "properties": {"queries": {"type": "array", "items": {"type": "string"}}}})
+        queries += [q for q in (parsed or {}).get("queries", [])[:n] if q]
+    except StageError as e:
+        ctx.warnings.append(f"query_expand: ran the original query only ({e})")
+    lists = []
+    for q in queries:
+        sub = copy.deepcopy(fs)
+        for s in sub.get("searches") or []:
+            s["query"] = {**(s.get("query") or {}), "value": q}
+        first = ctx.first
+        lists.append(feature_search(docs, sub, ctx))
+        ctx.first = first
+    agg, by = {}, {}
+    k = int(p.get("rrf_k") or 60)
+    for lst in lists:
+        for r, d in enumerate(lst):
+            by.setdefault(d["document_id"], d)
+            agg[d["document_id"]] = agg.get(d["document_id"], 0.0) + (1.0 / (k + r + 1) if (p.get("fusion_strategy") or "rrf") == "rrf" else d.get("score") or 0.0)
+    ctx.meta["expanded_queries"] = queries
+    return [{**by[i], "score": s} for i, s in sorted(agg.items(), key=lambda x: -x[1])]
+
+
+def agent_search(docs, p, ctx):
+    """iterative_refinement: the model proposes queries, each runs the configured sub-stages, results are fused;
+    the model sees what came back and stops or refines, up to max_iterations."""
+    subs = p.get("stages") or [{"stage_id": "feature_search", "parameters": {}}]
+    query = ctx.inputs.get("query")
+    seen: dict[str, dict] = {}
+    history = []
+    for it in range(int(p.get("max_iterations") or 5)):
+        raw, parsed = model_call((p.get("system_prompt") or "You search a document collection.") +
+                                 f"\nUser request: {query}\nSearches so far and their top results: {json.dumps(history)[:6000]}\n"
+                                 "Answer JSON {\"queries\": [string], \"finish\": bool}.", p,
+                                 schema={"type": "object", "properties": {"queries": {"type": "array", "items": {"type": "string"}}, "finish": {"type": "boolean"}}})
+        qs = (parsed or {}).get("queries") or ([query] if it == 0 else [])
+        for q in qs:
+            cur, first = [], ctx.first
+            ctx.first = True
+            for s in subs:
+                params = render(copy.deepcopy(s.get("parameters") or {}), {**ctx.inputs, "query": q})
+                cur = ALL[s["stage_id"]](cur, params, ctx)
+                ctx.first = False
+            ctx.first = first
+            history.append({"query": q, "top": [doc_json(d, 300) for d in cur[:3]]})
+            for d in cur:
+                if d["document_id"] not in seen or (d.get("score") or 0) > (seen[d["document_id"]].get("score") or 0):
+                    seen[d["document_id"]] = d
+        if (parsed or {}).get("finish"):
+            break
+    out = sorted(seen.values(), key=lambda d: -(d.get("score") or 0))
+    return [d for d in out if (d.get("score") or 0) >= float(p.get("min_confidence") or 0.0)]
+
+
+# ---- sort ------------------------------------------------------------------------------------------------------
+
+
+def sort_attribute(docs, p, ctx):
+    if p.get("score_boosts"):
+        out = []
+        for i, d in enumerate(docs):
+            s = float(d.get("score") or 0.0)
+            for b in p["score_boosts"]:
+                v = get(d, b.get("field")) if b.get("field") else None
+                w = float(b.get("weight", 1.0))
+                fn = b.get("function", "linear")
+                if fn == "match":
+                    s += w if b.get("condition") and matches(d, b["condition"]) else 0.0
+                elif fn == "linear" and isinstance(v, (int, float)):
+                    s += w * v
+                elif fn == "log1p" and isinstance(v, (int, float)):
+                    s += w * math.log1p(max(v, 0))
+                elif fn == "recency" and v is not None:
+                    age = (time.time() - _ts(v)) / 86400
+                    s += w * 0.5 ** (age / float(b.get("half_life_days") or 30))
+            out.append((s, i, {**d, "score": s}))
+        return [d for _, _, d in sorted(out, key=lambda x: (-x[0], x[1]))]
+    f = p.get("field") or p.get("sort_field") or "metadata.created_at"
+    rev = str(p.get("direction") or p.get("sort_direction") or "desc").startswith("desc")
+    ci = p.get("case_insensitive")
+    key = lambda d: (get(d, f).lower() if ci and isinstance(get(d, f), str) else get(d, f))  # noqa: E731
+    have = [d for d in docs if get(d, f) is not None]
+    miss = [d for d in docs if get(d, f) is None]
+    have = sorted(have, key=key, reverse=rev)
+    return have + miss if p.get("nulls_last", True) else miss + have
+
+
+def _ts(v) -> float:
+    if isinstance(v, (int, float)):
+        return float(v)
+    try:
+        return datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return time.time()
+
+
+def sort_relevance(docs, p, ctx):
+    f = render(p.get("score_field") or "score", ctx.inputs)
+    rev = (p.get("direction") or "desc") == "desc"
+    have = [d for d in docs if get(d, f) is not None]
+    miss = [d for d in docs if get(d, f) is None]
+    if (p.get("missing_score") or "bottom") == "preserve":
+        order = sorted(have, key=lambda d: get(d, f), reverse=rev)
+        it = iter(order)
+        return [next(it) if get(d, f) is not None else d for d in docs]
+    have = sorted(have, key=lambda d: get(d, f), reverse=rev)
+    return miss + have if p.get("missing_score") == "top" else have + miss
+
+
+def score_normalize(docs, p, ctx):
+    f = p.get("score_field") or "score"
+    vals = [float(get(d, f) or 0.0) for d in docs]
+    if not vals:
+        return docs
+    m = p.get("method") or "min_max"
+    if m == "min_max":
+        lo, hi = min(vals), max(vals)
+        a, b = float(p.get("min_value") if p.get("min_value") is not None else 0.0), float(p.get("max_value") if p.get("max_value") is not None else 1.0)
+        new = [a + (b - a) * ((v - lo) / (hi - lo) if hi > lo else 1.0) for v in vals]
+    elif m == "z_score":
+        mu, sd = statistics.fmean(vals), statistics.pstdev(vals)
+        new = [(v - mu) / sd if sd else 0.0 for v in vals]
+    elif m == "softmax":
+        mx = max(vals)
+        e = [math.exp(v - mx) for v in vals]
+        new = [x / sum(e) for x in e]
+    elif m == "l2":
+        n = math.sqrt(sum(v * v for v in vals)) or 1.0
+        new = [v / n for v in vals]
+    else:
+        raise StageError(f"method {m!r}: use min_max, z_score, softmax or l2")
+    out = []
+    for d, v in zip(docs, new):
+        r = copy.deepcopy(d)
+        put(r, p.get("output_field") or f, v)
+        out.append(r)
+    return out
+
+
+def mmr(docs, p, ctx):
+    lam, k = float(p.get("lambda_", 0.7)), int(p.get("top_k") or 25)
+    rel = [float(get(d, p.get("score_field") or "score") or 0.0) for d in docs]
+    if p.get("diversity_fields"):
+        w = p.get("diversity_field_weights") or {}
+
+        def sim(a, b):
+            fs = p["diversity_fields"]
+            tot = sum(float(w.get(f, 1.0)) for f in fs) or 1.0
+            return sum(float(w.get(f, 1.0)) for f in fs if get(a, f) == get(b, f)) / tot
+    else:
+        uri = p.get("diversity_feature_uri")
+        V = [vec_of(d, uri) for d in docs]
+        if any(v is None for v in V):
+            raise StageError("mmr: no vectors on the documents for diversity (set diversity_feature_uri or diversity_fields)")
+        metric = p.get("similarity_metric") or "cosine"
+
+        def sim(a, b):
+            va, vb = V[docs.index(a)], V[docs.index(b)]
+            if metric == "euclidean":
+                return -float(np.linalg.norm(va - vb))
+            if metric == "dot":
+                return float(va @ vb)
+            return float(va @ vb / ((np.linalg.norm(va) * np.linalg.norm(vb)) or 1.0))
+    picked, left = [], list(range(len(docs)))
+    while left and len(picked) < k:
+        best = max(left, key=lambda i: lam * rel[i] - (1 - lam) * max((sim(docs[i], docs[j]) for j in picked), default=0.0))
+        picked.append(best)
+        left.remove(best)
+    out = []
+    for rank, i in enumerate(picked):
+        r = copy.deepcopy(docs[i])
+        put(r, p.get("mmr_score_field") or "scores.mmr", lam * rel[i])
+        r["mmr_rank"] = rank
+        out.append(r)
+    return out
+
+
+_CE: dict[str, Any] = {}
+
+
+def rerank(docs, p, ctx):
+    q = render(p.get("query") or "{{INPUT.query}}", ctx.inputs)
+    cap = int(p.get("max_candidates") or 10)
+    head, tail = docs[:cap], docs[cap:]
+    texts = [text_of(d, p.get("document_field") or "content")[: int(p.get("max_document_chars") or 2000)] for d in head]
+    name = (p.get("inference_name") or "BAAI__bge_reranker_v2_m3").replace("__", "/").replace("_v2_m3", "-v2-m3")
+    scores = None
+    if p.get("decision_model") or p.get("relevance_criteria"):
+        scores = []
+        for t in texts:
+            _, parsed = model_call(f"Rate 0 to 1 how well this answers: {q}. {p.get('relevance_criteria') or ''} Answer JSON {{\"score\": number}}.",
+                                   {**p, "model_name": p.get("decision_model")}, schema={"type": "object", "properties": {"score": {"type": "number"}}}, text=t)
+            scores.append(float((parsed or {}).get("score") or 0.0))
+    else:
+        try:
+            if embed.mode() == "hash":  # the dependency-free mode never downloads a model
+                raise ImportError("hash mode")
+            from sentence_transformers import CrossEncoder
+
+            if name not in _CE:
+                _CE[name] = CrossEncoder(name if "/" in name else "BAAI/bge-reranker-v2-m3")
+            scores = [float(x) for x in _CE[name].predict([(q, t) for t in texts], batch_size=int(p.get("batch_size") or 32))]
+        except Exception:  # no cross-encoder, or one that won't load: say so and rank by word overlap
+            qt = set(re.findall(r"\w+", q.lower()))
+            scores = [len(qt & set(re.findall(r"\w+", t.lower()))) / (len(qt) or 1) for t in texts]
+            ctx.warnings.append("rerank: no cross-encoder installed (pip install minipeek[models]); used word overlap")
+    sf = p.get("score_field") or "scores.rerank"
+    scored = []
+    for d, s in zip(head, scores):
+        r = copy.deepcopy(d)
+        put(r, sf, s)
+        scored.append(r)
+    scored.sort(key=lambda d: -get(d, sf))
+    if p.get("top_k"):
+        scored = scored[: int(p["top_k"])]
+    return scored + tail
+
+
+def maxsim_rerank(docs, p, ctx):
+    """Late interaction: each candidate's token vectors (a list of float lists under the feature) against the
+    query's; a candidate with one vector is scored by that one."""
+    out_name = embed.parse_uri(p["feature_uri"])[2]
+    if p.get("query_vectors"):
+        Q = np.asarray(p["query_vectors"], dtype=np.float32)
+    else:
+        q = render(p.get("query") or "{{INPUT.query}}", ctx.inputs)
+        Q = np.asarray([embed.embedder(out_name).text([w], role="query")[0] for w in str(q).split()] or
+                       [embed.embedder(out_name).text([str(q)], role="query")[0]], dtype=np.float32)
+    n = int(p.get("top_n") or len(docs))
+    head, tail, scored, missing = docs[:n], docs[n:], [], []
+    for d in head:
+        v = (d.get("_vectors") or {}).get(out_name)
+        if v is None and (p.get("match_on") or "document_id") == "root_object_id":
+            root = next((x for x in ctx.ns.all_documents() if x.get("root_object_id") == d.get("root_object_id") and (x.get("_vectors") or {}).get(out_name)), None)
+            v = (root or {}).get("_vectors", {}).get(out_name)
+        if v is None:
+            missing.append(d)
+            continue
+        D = np.asarray(v if isinstance(v[0], list) else [v], dtype=np.float32)
+        if D.shape[1] != Q.shape[1]:
+            missing.append(d)
+            continue
+        scored.append({**d, "score": float((Q @ D.T).max(axis=1).sum())})
+    scored.sort(key=lambda d: -d["score"])
+    return scored + ([] if p.get("missing") == "drop" else missing) + tail
+
+
+# ---- reduce ----------------------------------------------------------------------------------------------------
+
+
+def group_by(docs, p, ctx):
+    f = p.get("group_by_field") or p.get("field") or "source_object_id"
+    k = int(p.get("max_per_group") or 10)
+    ung = set(map(str, p.get("ungrouped_values") or []))
+    groups: dict[str, list] = {}
+    order = []
+    for i, d in enumerate(docs):
+        v = get(d, f)
+        key = f"__single_{i}" if v is None or str(v) in ung else json.dumps(v, default=str)
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(d)
+    if p.get("group_order"):
+        go = p["group_order"] if isinstance(p["group_order"], dict) else {"by": p["group_order"]}
+        by, rev = go.get("by") or go.get("field") or "score", (go.get("direction") or "desc") == "desc"
+        order.sort(key=lambda g: max((get(x, by) or 0) for x in groups[g]) if by == "score" else (get(groups[g][0], by) or 0), reverse=rev)
+    caps = p.get("position_caps") or {}
+    mode = p.get("output_mode") or "all"
+    if mode == "first":
+        return [groups[g][0] for g in order]
+    out = []
+    for g in order:
+        out.extend(groups[g][: int(caps.get(str(len(out)), k)) if isinstance(caps, dict) else k])
+    return out
+
+
+def limit(docs, p, ctx):
+    off = int(p.get("offset") or 0)
+    return docs[off: off + int(p.get("limit") if p.get("limit") is not None else 10)]
+
+
+def score_threshold(docs, p, ctx):
+    f, m, cmp = p.get("score_field") or "score", float(p["min_score"]), p.get("comparison") or "gte"
+    out = []
+    for d in docs:
+        v = get(d, f)
+        if v is None:
+            if (p.get("missing_score") or "drop") == "keep":
+                out.append(d)
+            continue
+        if (v >= m) if cmp == "gte" else (v > m):
+            out.append(d)
+    return out
+
+
+def deduplicate(docs, p, ctx):
+    seq = docs if (p.get("keep") or "first") == "first" else list(reversed(docs))
+    out, seen = [], set()
+    if (p.get("strategy") or "field") == "field":
+        fs = p.get("fields") or ["document_id"]
+        for d in seq:
+            if any(get(d, f) is None for f in fs):
+                out.append(d)
+                continue
+            key = tuple(json.dumps(get(d, f) if p.get("case_sensitive", True) or not isinstance(get(d, f), str) else get(d, f).lower(), default=str) for f in fs)
+            if key not in seen:
+                seen.add(key)
+                out.append(d)
+    else:
+        th = float(p.get("similarity_threshold") or 0.95)
+        kept_texts: list[str] = []
+        for d in seq:
+            t = text_of(d, p.get("content_field") or "content")
+            if not any(difflib.SequenceMatcher(None, t, k2).ratio() >= th for k2 in kept_texts):
+                kept_texts.append(t)
+                out.append(d)
+    ctx.meta["removed"] = len(docs) - len(out)
+    return out if (p.get("keep") or "first") == "first" else list(reversed(out))
+
+
+def sample(docs, p, ctx):
+    n = int(p.get("count") or 10)
+    if len(docs) <= n:
+        return [{**d, "_sample_index": i, "_sampled": True} for i, d in enumerate(docs)]
+    rng = random.Random(p.get("seed"))
+    top = int(p.get("preserve_top_k") or 0)
+    keep, rest = docs[:top], docs[top:]
+    need = n - len(keep)
+    strat = p.get("strategy") or "random"
+    if strat == "stratified" and p.get("stratify_by"):
+        groups: dict[str, list] = {}
+        for d in rest:
+            groups.setdefault(json.dumps(get(d, p["stratify_by"]), default=str), []).append(d)
+        mins = int(p.get("min_per_stratum") or 1)
+        picked = []
+        for g in groups.values():
+            share = max(mins, round(need * len(g) / len(rest)))
+            picked += rng.sample(g, min(share, len(g)))
+        picked = picked[:need]
+    else:
+        picked = rng.sample(rest, need)
+    return [{**d, "_sample_index": i, "_sampled": True} for i, d in enumerate(keep + picked)]
+
+
+AGG_FUNCS = ("count", "count_distinct", "sum", "avg", "min", "max", "first", "last", "collect", "collect_distinct",
+             "percentile", "stddev", "variance", "frequency")
+
+
+def _aggs(rows: list[dict], specs: list[dict]) -> dict:
+    out = {}
+    for a in specs or [{"function": "count"}]:
+        fn, f = a.get("function", "count"), a.get("field")
+        name = a.get("alias") or a.get("output_field") or (fn if not f else f"{fn}_{f.replace('.', '_')}")
+        vals = [v for d in rows for v in (values_at(d, f) if f else [1]) if v is not None]
+        nums = [float(v) for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        if fn == "count":
+            out[name] = len(rows) if not f else len(vals)
+        elif fn == "count_distinct":
+            out[name] = len({json.dumps(v, default=str) for v in vals})
+        elif fn == "sum":
+            out[name] = sum(nums)
+        elif fn == "avg":
+            out[name] = statistics.fmean(nums) if nums else None
+        elif fn == "min":
+            out[name] = min(vals) if vals else None
+        elif fn == "max":
+            out[name] = max(vals) if vals else None
+        elif fn == "first":
+            out[name] = vals[0] if vals else None
+        elif fn == "last":
+            out[name] = vals[-1] if vals else None
+        elif fn == "collect":
+            out[name] = vals
+        elif fn == "collect_distinct":
+            out[name] = list(dict.fromkeys(json.dumps(v, default=str) for v in vals))
+        elif fn == "percentile":
+            q = float(a.get("percentile") or a.get("p") or 50)
+            out[name] = float(np.percentile(nums, q)) if nums else None
+        elif fn in ("stddev", "variance"):
+            out[name] = (statistics.pstdev(nums) if fn == "stddev" else statistics.pvariance(nums)) if len(nums) > 1 else 0.0
+        elif fn == "frequency":
+            c: dict[str, int] = {}
+            for v in vals:
+                c[str(v)] = c.get(str(v), 0) + 1
+            out[name] = dict(sorted(c.items(), key=lambda x: -x[1]))
+        else:
+            raise StageError(f"aggregation {fn!r} is not available locally ({', '.join(AGG_FUNCS)})")
+    return out
+
+
+def aggregate(docs, p, ctx):
+    gb = p.get("group_by") or []
+    gb = [gb] if isinstance(gb, str) else gb
+    groups: dict[str, list] = {}
+    for d in docs:
+        groups.setdefault(json.dumps([get(d, f) for f in gb], default=str), []).append(d)
+    rows = []
+    for k, g in groups.items():
+        vals = json.loads(k)
+        rows.append({**{f: v for f, v in zip(gb, vals)}, **_aggs(g, p.get("aggregations"))})
+    if p.get("sort_by"):
+        rows.sort(key=lambda r: (r.get(p["sort_by"]) is None, r.get(p["sort_by"])), reverse=(p.get("sort_order") or "desc") == "desc")
+    if p.get("limit"):
+        rows = rows[: int(p["limit"])]
+    ctx.meta["aggregations"] = rows
+    if p.get("emit_groups"):
+        return [{"document_id": "grp_" + (hashlib.sha1(json.dumps({f: r.get(f) for f in gb}, default=str).encode()).hexdigest()[:10] if gb else "all"), **r} for r in rows]
+    return docs if p.get("include_documents") else []
+
+
+def temporal(docs, p, ctx):
+    win = p.get("window") or "day"
+    buckets: dict[str, list] = {}
+    for d in docs:
+        v = get(d, p["time_field"])
+        if v is None:
+            continue
+        t = datetime.fromtimestamp(_ts(v), tz=timezone.utc)
+        key = {"hour": t.strftime("%Y-%m-%dT%H:00"), "day": t.strftime("%Y-%m-%d"), "week": t.strftime("%G-W%V"),
+               "month": t.strftime("%Y-%m"), "quarter": f"{t.year}-Q{(t.month - 1) // 3 + 1}", "year": str(t.year)}[win]
+        buckets.setdefault(key, []).append(d)
+    rows = [{"window": k, **_aggs(v, p.get("aggregations"))} for k, v in sorted(buckets.items(), reverse=(p.get("sort_order") == "desc"))]
+    if p.get("drift"):
+        dr = p["drift"]
+        m = dr.get("metric") or next((k for k in (rows[0] if rows else {}) if k != "window"), "count")
+        for a, b in zip(rows, rows[1:]):
+            ch = (b.get(m) or 0) - (a.get(m) or 0)
+            pct = ch / a[m] * 100 if a.get(m) else None
+            b["drift"] = {"absolute_change": ch, "percent_change": pct,
+                          "flagged": pct is not None and abs(pct) >= float(dr.get("threshold") or dr.get("threshold_percent") or 50)}
+    if p.get("limit"):
+        rows = rows[: int(p["limit"])]
+    ctx.meta["windows"] = rows
+    return docs if p.get("include_documents") else []
+
+
+def moment_group(docs, p, ctx):
+    pf, tf, tol = p.get("parent_field") or "source_object_id", p.get("time_field") or "query_chunks", float(p.get("merge_tolerance_ms") or 2000)
+    by: dict[str, list] = {}
+    for d in docs:
+        by.setdefault(str(get(d, pf)), []).append(d)
+    out = []
+    for parent, ds in by.items():
+        spans = []
+        for d in ds:
+            ch = get(d, tf)
+            if isinstance(ch, list) and ch:
+                for c in ch:
+                    spans.append((float(c.get("start_ms", c.get("start", 0) * 1000)), float(c.get("end_ms", c.get("end", 0) * 1000)), float(c.get("score", d.get("score") or 0))))
+            elif d.get("start_time") is not None:
+                spans.append((float(d["start_time"]) * 1000, float(d["end_time"]) * 1000, float(d.get("score") or 0)))
+        spans.sort()
+        moments: list[list] = []
+        for s, e, sc in spans:
+            if moments and s - moments[-1][1] <= tol:
+                moments[-1][1] = max(moments[-1][1], e)
+                moments[-1][2].append(sc)
+            else:
+                moments.append([s, e, [sc]])
+        strat = p.get("score_strategy") or "max"
+        ms = [{"start_ms": s, "end_ms": e, "duration_ms": e - s, "score": max(x) if strat == "max" else (statistics.fmean(x) if strat == "avg" else sum(x))} for s, e, x in moments]
+        if p.get("min_score") is not None:
+            ms = [m for m in ms if m["score"] >= float(p["min_score"])]
+        ms = sorted(ms, key=lambda m: -m["score"])[: int(p.get("max_moments_per_parent") or 10)]
+        if not ms:
+            continue
+        if (p.get("output_mode") or "annotated") == "moments_only":
+            out += [{"document_id": f"moment_{parent}_{int(m['start_ms'])}", "parent_id": parent, **m} for m in ms]
+        else:
+            best = max(ds, key=lambda d: d.get("score") or 0)
+            out.append({**best, "moments": ms, "score": ms[0]["score"]})
+    return sorted(out, key=lambda d: -(d.get("score") or 0))
+
+
+def summarize(docs, p, ctx):
+    gb = p.get("group_by")
+    groups: dict[str, list] = {}
+    for d in docs:
+        groups.setdefault(json.dumps(get(d, gb), default=str) if gb else "_", []).append(d)
+    out = []
+    for gk, ds in groups.items():
+        parts, used = [], 0
+        for i, d in enumerate(ds):
+            line = (p.get("document_template") or "[{{INDEX}}] {{DOC.content}}").replace("{{INDEX}}", str(i + 1)).replace("{{DOC.content}}", text_of(d, p.get("content_field") or "content"))
+            line = re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), line)
+            t = tokens(line)
+            if used + t > int(p.get("max_input_tokens") or 8000):
+                if (p.get("truncation_strategy") or "drop_last") == "drop_last":
+                    break
+            parts.append(line)
+            used += t
+        raw, parsed = model_call(render(p.get("prompt") or "Summarize the following documents.", ctx.inputs), {**p, "temperature": p.get("temperature", 0.3)},
+                                 schema=p.get("output_schema"), text="\n".join(parts))
+        r = {"document_id": "summary_" + hashlib.sha1(gk.encode()).hexdigest()[:10], (p.get("output_field") or "summary"): parsed if parsed is not None else raw}
+        if p.get("include_sources", True):
+            r["source_document_ids"] = [d["document_id"] for d in ds]
+        if p.get("include_metadata", True):
+            r["summarization_metadata"] = {"document_count": len(ds), "tokens_used": used}
+        if gb:
+            r.update({"group_value": json.loads(gk), "group_field": gb})
+        out.append(r)
+    return out
+
+
+def cluster(docs, p, ctx):
+    from .service import kmeans
+
+    V = [vec_of(d, p.get("feature_uri")) for d in docs]
+    idx = [i for i, v in enumerate(V) if v is not None]
+    if not idx:
+        raise StageError("cluster: no document has a vector for feature_uri")
+    X = np.asarray([V[i] for i in idx], dtype=np.float32)
+    alg = p.get("algorithm") or "hdbscan"
+    if alg == "kmeans":
+        labels, centers = kmeans(X, min(int(p.get("n_clusters") or 8), len(X)))
+    else:
+        try:
+            from sklearn import cluster as skc, mixture
+        except ImportError:
+            raise StageError(f"cluster algorithm {alg!r} needs scikit-learn (pip install scikit-learn); kmeans runs without it") from None
+        if alg == "hdbscan":
+            labels = skc.HDBSCAN(min_cluster_size=int(p.get("min_cluster_size") or 5)).fit_predict(X)
+        elif alg == "dbscan":
+            labels = skc.DBSCAN(min_samples=int(p.get("min_cluster_size") or 5)).fit_predict(X)
+        elif alg == "agglomerative":
+            labels = skc.AgglomerativeClustering(n_clusters=int(p.get("n_clusters") or 8)).fit_predict(X)
+        elif alg == "spectral":
+            labels = skc.SpectralClustering(n_clusters=int(p.get("n_clusters") or 8)).fit_predict(X)
+        else:
+            labels = mixture.GaussianMixture(n_components=int(p.get("n_clusters") or 8)).fit_predict(X)
+        centers = np.asarray([X[labels == g].mean(0) for g in sorted(set(labels))])
+    labels = np.asarray(labels)
+    ids = sorted(set(int(x) for x in labels))
+    cent = {g: X[labels == g].mean(0) for g in ids}
+    mode = p.get("output_mode") or "clusters"
+    if mode == "labeled":
+        out = [dict(d) for d in docs]
+        for j, i in enumerate(idx):
+            out[i]["cluster_id"] = int(labels[j])
+            out[i]["cluster_distance"] = float(np.linalg.norm(X[j] - cent[int(labels[j])]))
+        return out
+    res = []
+    for g in ids:
+        mem = [idx[j] for j in range(len(idx)) if labels[j] == g]
+        rep = min(mem, key=lambda i: float(np.linalg.norm(V[i] - cent[g])))
+        if mode == "representatives":
+            res.append({**docs[rep], "cluster_id": g, "is_representative": True})
+        else:
+            payload = {"members": [docs[i]["document_id"] for i in mem][: int(p.get("max_members_per_cluster") or 50)]}
+            if p.get("include_centroids", True):
+                payload["centroid"] = cent[g].tolist()
+            res.append({"document_id": f"cluster_{g}", "cluster_id": g, "member_count": len(mem), "score": float(len(mem)),
+                        "representative_id": docs[rep]["document_id"], "_is_cluster_output": True, "payload": payload})
+    return sorted(res, key=lambda d: -(d.get("score") or 0)) if mode == "clusters" else res
+
+
+# ---- apply -----------------------------------------------------------------------------------------------------
+
+
+def unwind(docs, p, ctx):
+    out = []
+    for d in docs:
+        items = get(d, p["field"])
+        if not items:
+            if p.get("preserve_null_and_empty"):
+                r = copy.deepcopy(d)
+                put(r, p.get("output_field") or p["field"], None)
+                out.append(r)
+            continue
+        for i, it in enumerate(items if isinstance(items, list) else [items]):
+            r = copy.deepcopy(d)
+            put(r, p.get("output_field") or p["field"], it)
+            if p.get("include_array_index"):
+                r[p["include_array_index"]] = i
+            out.append(r)
+    return out
+
+
+def json_transform(docs, p, ctx):
+    try:
+        import jinja2
+    except ImportError:
+        raise StageError("json_transform needs jinja2 (pip install minipeek[templates])") from None
+    env = jinja2.Environment()
+    env.filters.setdefault("tojson", lambda v: json.dumps(v, default=str))
+    t = env.from_string(p["template"])
+    out = []
+    for d in docs:
+        try:
+            out.append(json.loads(t.render(DOC=d, INPUT=ctx.inputs)))
+        except Exception as e:
+            if p.get("fail_on_error"):
+                raise StageError(f"json_transform on {d.get('document_id')}: {e}") from None
+            out.append(d)
+    return out
+
+
+def rag_prepare(docs, p, ctx):
+    tmpl = p.get("document_template") or "[{{CONTEXT.INDEX}}] {{DOC.content}}"
+    budget = int(p.get("max_tokens") or 8000)
+    parts, cites, used = [], [], 0
+    for i, d in enumerate(docs):
+        body = text_of(d, p.get("content_field") or "content")
+        line = tmpl.replace("{{CONTEXT.INDEX}}", str(i + 1)).replace("{{DOC.content}}", body)
+        line = re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), line)
+        t = tokens(line)
+        if used + t > budget:
+            if (p.get("truncation_strategy") or "priority_truncate") == "drop_last":
+                break
+            keep_words = max(0, int((budget - used) / 1.3))
+            line = " ".join(line.split()[:keep_words])
+            t = tokens(line) if line else 0
+            if not line:
+                break
+        parts.append(line)
+        used += t
+        cites.append({"index": i + 1, "document_id": d.get("document_id"), "score": d.get("score")})
+    if not any(text_of(d, p.get("content_field") or "content") for d in docs):
+        ctx.warnings.append(f"rag_prepare: no document has text under {p.get('content_field') or 'content'}")
+    if (p.get("output_mode") or "single_context") == "formatted_list":
+        return [{**d, (p.get("formatted_content_field") or "formatted_content"): parts[i]} for i, d in enumerate(docs[: len(parts)])]
+    return [{"document_id": "rag_context", (p.get("context_field") or "rag_context"): (p.get("separator") or "\n").join(parts),
+             (p.get("citations_field") or "citations"): cites, "preparation_metadata": {"documents": len(parts), "tokens": used, "max_tokens": budget}}]
+
+
+def document_enrich(docs, p, ctx):
+    from .stages import document_enrich as core
+
+    if p.get("retriever_id") or p.get("retriever_config"):
+        out = []
+        for d in docs:
+            if not when_ok(d, p.get("when")):
+                out.append(d)
+                continue
+            inputs = render(p.get("retriever_inputs") or {}, ctx.inputs)
+            inputs = json.loads(re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), json.dumps(inputs)))
+            if p.get("retriever_id"):
+                res = ctx.svc.execute(ctx.ns, p["retriever_id"], {"inputs": inputs})["documents"]
+            else:
+                from .evaluate import _run
+
+                res = _run(ctx.svc, ctx.ns, p["retriever_config"], inputs)["documents"]
+            out.append(_merge(d, res, p))
+        return out
+    p = {**p, "target_collection_id": p.get("target_collection_id") if "{{" not in str(p.get("target_collection_id")) else ctx.collection_ids[0]}
+    return core([d for d in docs], p, ctx) if (p.get("strategy") or "enrich") == "enrich" else _join_strategy(docs, p, ctx)
+
+
+def _merge(d, res, p):
+    fields = p.get("fields_to_merge")
+    pick = lambda t: {k: t.get(k) for k in fields} if fields else {k: v for k, v in t.items() if not k.startswith("_")}  # noqa: E731
+    r = dict(d)
+    strat = p.get("strategy") or "enrich"
+    if not res:
+        return r
+    if strat == "append":
+        r.setdefault(p.get("output_field") or "enrichments", []).extend(pick(t) for t in res)
+    elif strat == "replace":
+        r.update(pick(res[0]))
+    elif p.get("output_field"):
+        r[p["output_field"]] = pick(res[0])
+    else:
+        for k, v in pick(res[0]).items():
+            if k not in ("document_id", "collection_id", "score"):
+                r[k] = v
+    return r
+
+
+def _join_strategy(docs, p, ctx):
+    target = ctx.ns.rows("collections", ctx.collection_id(p["target_collection_id"]))
+    sf, tf = p.get("source_field") or "source_object_id", p.get("target_field") or "document_id"
+    idx: dict[str, list] = {}
+    for t in target:
+        idx.setdefault(json.dumps(get(t, tf), default=str), []).append(t)
+    out = []
+    for d in docs:
+        res = idx.get(json.dumps(get(d, sf), default=str), [])
+        if not res and not p.get("allow_missing", True):
+            continue
+        out.append(_merge(d, res, p) if when_ok(d, p.get("when")) else d)
+    return out
+
+
+def traverse_edge(docs, p, ctx):
+    from .stages import traverse_edge as core
+
+    if (p.get("follow") or "edges") != "edges":
+        out = core(docs, p, ctx)
+        return out[: int(p.get("max_targets") or 5000)]
+    types = p.get("edge_type")
+    types = [types] if isinstance(types, str) else types
+    direction = p.get("direction") or "any"
+    objects = {}
+    for b in ctx.ns.list("buckets"):
+        for o in ctx.ns.rows("buckets", b["bucket_id"]):
+            objects[o["object_id"]] = o
+    tdocs = ctx.ns.all_documents() if not p.get("target_collection_id") else ctx.ns.rows("collections", ctx.collection_id(p["target_collection_id"]))
+    if p.get("target_filters"):
+        tdocs = [t for t in tdocs if matches(t, p["target_filters"])]
+    by_root: dict[str, list] = {}
+    for t in tdocs:
+        by_root.setdefault(t.get("root_object_id"), []).append(t)
+    out = list(docs) if p.get("include_source") else []
+    for d in docs:
+        root = objects.get(d.get("root_object_id")) or {}
+        links = []
+        for e in root.get("edges") or []:
+            if types and e.get("type") not in types:
+                continue
+            links.append(("out", e.get("target_object_id"), e))
+        if direction in ("in", "any"):
+            for o in objects.values():
+                for e in o.get("edges") or []:
+                    if e.get("target_object_id") == d.get("root_object_id") and (not types or e.get("type") in types):
+                        links.append(("in", o["object_id"], e))
+        if direction == "out":
+            links = [x for x in links if x[0] == "out"]
+        for dirn, oid, e in links[: int(p.get("max_per_source") or 50)]:
+            for t in by_root.get(oid, []):
+                r = dict(t)
+                r["traversed_via"] = [{"edge_type": e.get("type"), "direction": dirn, "attributes": e.get("attributes") or {},
+                                       "source_document_id": d["document_id"]}]
+                if p.get("include_evidence"):
+                    r["_evidence"] = [{"relation": "edge", "document_id": d["document_id"], "collection_id": d.get("collection_id"), "score": d.get("score")}]
+                out.append(r)
+    return out[: int(p.get("limit") or 200)]
+
+
+def code_execution(docs, p, ctx):
+    """The code runs once over all documents, in a separate local process with no network-facing setup, a temporary
+    working directory, a timeout and (on POSIX) memory and CPU limits. It must set result_variable to a list, one
+    entry per document."""
+    lang = p.get("language") or "python"
+    payload = json.dumps([{k: v for k, v in d.items() if k != "_vectors"} for d in docs], default=str)
+    rv = p.get("result_variable") or "result"
+    tmo = int(p.get("timeout_ms") or 5000) / 1000
+    with tempfile.TemporaryDirectory(prefix="minipeek-code-") as wd:
+        if lang == "python":
+            prog = ("import json,sys\ndocuments=json.load(open('in.json'))\n" + p["code"] +
+                    f"\njson.dump({rv},open('out.json','w'),default=str)\n")
+            cmd = [sys.executable, "-I", "prog.py"]
+            fname = "prog.py"
+        elif lang in ("javascript", "typescript"):
+            runner = "deno" if lang == "typescript" else "node"
+            prog = ("const fs=require('fs');const documents=JSON.parse(fs.readFileSync('in.json'));\n" + p["code"] +
+                    f"\nfs.writeFileSync('out.json',JSON.stringify({rv}));\n") if runner == "node" else (
+                "const documents=JSON.parse(Deno.readTextFileSync('in.json'));\n" + p["code"] + f"\nDeno.writeTextFileSync('out.json',JSON.stringify({rv}));\n")
+            fname = "prog.js" if runner == "node" else "prog.ts"
+            cmd = [runner, fname] if runner == "node" else ["deno", "run", "--allow-read=.", "--allow-write=.", fname]
+        else:
+            raise StageError(f"language {lang!r}: python, javascript or typescript")
+        open(os.path.join(wd, fname), "w").write(prog)
+        open(os.path.join(wd, "in.json"), "w").write(payload)
+
+        def limits():
+            try:
+                import resource
+
+                resource.setrlimit(resource.RLIMIT_CPU, (int(tmo) + 1, int(tmo) + 1))
+                resource.setrlimit(resource.RLIMIT_AS, (2 << 30, 2 << 30))
+            except (ImportError, ValueError, OSError):
+                pass
+
+        env = {"PATH": os.environ.get("PATH", ""), **{k: str(v) for k, v in (p.get("env") or {}).items()}}
+        try:
+            r = subprocess.run(cmd, cwd=wd, env=env, capture_output=True, text=True, timeout=tmo,
+                               preexec_fn=limits if os.name == "posix" else None)
+            if r.returncode != 0:
+                raise RuntimeError(r.stderr.strip()[-800:])
+            out = open(os.path.join(wd, "out.json")).read()
+            if len(out) > int(p.get("max_output_size") or 100000):
+                raise RuntimeError(f"output is {len(out)} bytes, over max_output_size")
+            res = json.loads(out)
+            if not isinstance(res, list) or len(res) != len(docs):
+                raise RuntimeError(f"{rv} must be a list with one entry per document ({len(docs)}); got {type(res).__name__}"
+                                   + (f" of {len(res)}" if isinstance(res, list) else ""))
+        except (subprocess.TimeoutExpired, RuntimeError, OSError, json.JSONDecodeError) as e:
+            if (p.get("on_error") or "skip") == "raise":
+                raise StageError(f"code_execution: {e}") from None
+            ctx.warnings.append(f"code_execution: {e}")
+            return docs
+    out_docs = []
+    for d, v in zip(docs, res):
+        r = copy.deepcopy(d)
+        put(r, "payload." + (p.get("output_field") or "computed"), v)
+        out_docs.append(r)
+    return out_docs
+
+
+def llm_enrich(docs, p, ctx):
+    cap = int(p.get("max_candidates") or 10)
+    out = []
+    for i, d in enumerate(docs):
+        r = dict(d)
+        if i < cap and when_ok(d, p.get("when")):
+            video = None
+            if p.get("include_media"):
+                from . import media
+
+                ref = get(d, p.get("video_field") or "video_segment_url")
+                video = media.local_path(ref) if ref else None
+            images = None
+            if p.get("include_media") and p.get("image_field") and get(d, p["image_field"]):
+                from . import media
+
+                images = [media.read_bytes(get(d, p["image_field"]))]
+            prompt = render(p.get("prompt", ""), ctx.inputs)
+            if not p.get("prompt_as_written"):
+                prompt = re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), prompt)
+            raw, parsed = model_call(prompt, {**p, "temperature": p.get("temperature", 0.2)}, schema=p.get("output_schema"),
+                                     text=doc_json(d) if p.get("include_document_text", True) and not video else None, video=video,
+                                     images=images)
+            put(r, p.get("output_field") or "summary", parsed if parsed is not None else raw)
+        out.append(r)
+    return out
+
+
+def agentic_enrich(docs, p, ctx):
+    """One agent turn per document with its tools' data put in front of it: the taxonomy's labels and the closest
+    examples from example_collection_ids, searched locally."""
+    extra = {}
+    if p.get("taxonomy_id"):
+        t = ctx.ns.find("taxonomies", p["taxonomy_id"])
+        extra["taxonomy_categories"] = [l["label"] for l in (t or {}).get("labels") or []]
+    out = []
+    for d in docs:
+        if not when_ok(d, p.get("when")) or (p.get("score_threshold") is not None and (d.get("score") or 0) < float(p["score_threshold"])):
+            out.append(d)
+            continue
+        ex = []
+        for cid in p.get("example_collection_ids") or []:
+            rows = ctx.ns.rows("collections", ctx.collection_id(cid))
+            v = vec_of(d, None)
+            if v is not None:
+                scored = sorted(((float(np.asarray(next(iter((x.get("_vectors") or {}).values()), v)) @ v), x) for x in rows if x.get("_vectors")), key=lambda z: -z[0])[:3]
+                ex += [doc_json(x, 500) for _, x in scored]
+        raw, parsed = model_call(p["system_prompt"] + (f"\nTools' results: {json.dumps({**extra, 'examples': ex})[:6000]}" if extra or ex else ""),
+                                 p, schema=p.get("output_schema"), text=doc_json(d))
+        r = dict(d)
+        put(r, p.get("output_field") or "classification", parsed if parsed is not None else raw)
+        out.append(r)
+    return out
+
+
+def classify(docs, p, ctx):
+    labels = p.get("labels")
+    if p.get("task") == "nsfw":
+        raise StageError("classify task nsfw needs Mixpeek's content-safety model; locally, register a classifier "
+                         "plugin and name it in inference_name, or use labels with a feature_uri")
+    out = []
+    if labels and p.get("feature_uri") and not p.get("decision_model"):
+        uri = embed.parse_uri(p["feature_uri"])[2]
+        L = embed.embedder(uri).text([str(x if isinstance(x, str) else x.get("label")) for x in labels], role="document")
+        for d in docs:
+            v = vec_of(d, p["feature_uri"])
+            if v is None:
+                v = embed.embedder(uri).text([text_of(d, p.get("document_field"))[: int(p.get("max_document_chars") or 5000)]])[0]
+            sc = L @ v
+            order = np.argsort(-sc)[: int(p.get("top_k_labels") or len(labels))]
+            res = [{"label": labels[i] if isinstance(labels[i], str) else labels[i].get("label"), "confidence": float(sc[i])} for i in order
+                   if p.get("min_confidence") is None or sc[i] >= float(p["min_confidence"])]
+            r = dict(d)
+            put(r, p.get("output_field") or "classification", res)
+            out.append(r)
+        return out
+    from . import plugins
+
+    plug = plugins.resolve(p.get("inference_name") or "", "v1") if p.get("inference_name") else None
+    for d in docs:
+        if plug and plug["kind"] == "python":
+            res = plug["fn"](d, p, None)
+        else:
+            _, parsed = model_call(f"{p.get('instruction') or 'Classify this document.'} Labels: {json.dumps(labels)}. Answer JSON "
+                                   "{\"labels\": [{\"label\": str, \"confidence\": number}]}.", {**p, "model_name": p.get("decision_model")},
+                                   schema={"type": "object", "properties": {"labels": {"type": "array", "items": {"type": "object"}}}},
+                                   text=text_of(d, p.get("document_field"))[: int(p.get("max_document_chars") or 5000)])
+            res = (parsed or {}).get("labels") or []
+        if p.get("min_confidence") is not None:
+            res = [x for x in res if float(x.get("confidence") or 0) >= float(p["min_confidence"])]
+        if p.get("top_k_labels"):
+            res = res[: int(p["top_k_labels"])]
+        r = dict(d)
+        put(r, p.get("output_field") or "classification", res)
+        out.append(r)
+    return out
+
+
+def taxonomy_enrich(docs, p, ctx):
+    t = ctx.ns.find("taxonomies", p.get("taxonomy_id"))
+    if t is None:
+        ctx.warnings.append(f"taxonomy_enrich: taxonomy {p.get('taxonomy_id')} not found")
+        return docs
+    out = []
+    if t.get("labels"):
+        uri = embed.parse_uri(t["match_on"])[2]
+        L = np.asarray(t["label_vectors"], dtype=np.float32)
+        for d in docs:
+            r = copy.deepcopy(d)
+            v = (d.get("_vectors") or {}).get(uri)
+            if v is not None and when_ok(d, p.get("when")):
+                sc = L @ np.asarray(v, dtype=np.float32)
+                order = [i for i in np.argsort(-sc)[: int(p.get("top_k") or 3)] if sc[i] >= float(p.get("min_score") or 0.0)]
+                r.setdefault("enrichments", {}).setdefault("taxonomies", []).extend(
+                    {"taxonomy_id": t["taxonomy_id"], "label": t["labels"][i]["label"], "score": float(sc[i])} for i in order)
+                if order:
+                    top = t["labels"][order[0]]
+                    r[t.get("target_field") or "taxonomy"] = {"label": top["label"], "score": float(sc[order[0]])}
+                    for f in p.get("fields") or []:
+                        name = f if isinstance(f, str) else f.get("field_path") or f.get("name")
+                        if name in top:
+                            r[name] = top[name]
+            out.append(r)
+        return out
+    return [dict(d) for d in docs]
+
+
+def cross_compare(docs, p, ctx):
+    refs: list[dict] = []
+    if p.get("reference_texts"):
+        refs = [{"content": x} for x in p["reference_texts"]]
+    else:
+        rows = ctx.ns.rows("collections", ctx.collection_id(p["reference_collection_id"]))
+        if p.get("reference_filters"):
+            rows = [x for x in rows if matches(x, p["reference_filters"])]
+        refs = rows[: int(p.get("reference_limit") or 200)]
+    rf, sf = p.get("reference_field") or "content", p.get("source_field") or "content"
+    ref_texts = [text_of(r, rf) for r in refs]
+    tiers = p.get("match_tiers") or [{"type": "exact"}, {"type": "fuzzy", "threshold": 0.85}]
+    classes = sorted(p.get("classifications") or [{"min_score": 0.9, "label": "match"}], key=lambda c: -float(c.get("min_score", 0)))
+    out_docs, findings_docs = [], []
+    for d in docs:
+        src = text_of(d, sf)
+        mode = p.get("extraction_mode") or "raw"
+        elements = [src] if mode == "raw" else [x.strip() for x in (re.split(r"(?<=[.!?])\s+", src) if mode == "sentences" else src.splitlines()) if x.strip()]
+        findings = []
+        for el in elements:
+            best = None
+            for tier in tiers:
+                ty = tier.get("type")
+                if ty == "exact":
+                    hit = next((i for i, rt in enumerate(ref_texts) if rt.strip().lower() == el.strip().lower()), None)
+                    if hit is not None:
+                        best = (1.0, hit, "exact")
+                elif ty == "fuzzy":
+                    sc = [(difflib.SequenceMatcher(None, el.lower(), rt.lower()).ratio(), i) for i, rt in enumerate(ref_texts)]
+                    s, i = max(sc, default=(0.0, None))
+                    if i is not None and s >= float(tier.get("threshold") or 0.85):
+                        best = (s, i, "fuzzy")
+                elif ty == "vector":
+                    uri = embed.parse_uri(tier.get("feature_uri") or "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1")[2]
+                    e = embed.embedder(uri)
+                    R = e.text(ref_texts, role="document") if ref_texts else np.zeros((0, 1))
+                    if len(R):
+                        sc = R @ e.text([el], role="query")[0]
+                        i = int(np.argmax(sc))
+                        if sc[i] >= float(tier.get("threshold") or 0.8):
+                            best = (float(sc[i]), i, "vector")
+                else:
+                    raise StageError(f"match tier {ty!r}: exact, fuzzy or vector")
+                if best:
+                    break
+            conf, ri, tier_name = best if best else (0.0, None, None)
+            label = next((c["label"] for c in classes if conf >= float(c.get("min_score", 0))), p.get("no_match_label") or "no_match") if best else (p.get("no_match_label") or "no_match")
+            findings.append({"element": el, "match_tier": tier_name, "confidence": conf, "label": label,
+                             "reference": ref_texts[ri] if ri is not None else None,
+                             "source_location": get(d, p.get("source_location_field") or "start_time")})
+        if (p.get("output_mode") or "findings") == "findings":
+            for i, f in enumerate(findings):
+                findings_docs.append({"document_id": f"{d['document_id']}_finding_{i}", "source_document_id": d["document_id"], "score": f["confidence"], "payload": f})
+        else:
+            out_docs.append({**d, (p.get("output_field") or "comparison_results"): findings})
+    return findings_docs if (p.get("output_mode") or "findings") == "findings" else out_docs
+
+
+def _http(url: str, method: str = "GET", headers: dict | None = None, body: Any = None, timeout: float = 10) -> tuple[int, bytes]:
+    data = json.dumps(body).encode() if isinstance(body, (dict, list)) else (body.encode() if isinstance(body, str) else None)
+    req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": "minipeek", **(headers or {}),
+                                                                       **({"Content-Type": "application/json"} if isinstance(body, (dict, list)) else {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status, r.read()
+
+
+def api_call(docs, p, ctx):
+    out = []
+    allowed = set(p.get("allowed_domains") or [])
+    for d in docs:
+        r = dict(d)
+        if not when_ok(d, p.get("when")):
+            out.append(r)
+            continue
+        sub = lambda s: re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: urllib.parse.quote(str(get(d, m.group(1), "")), safe=""), render(s, ctx.inputs)) if isinstance(s, str) else s  # noqa: E731
+        url = sub(p["url"])
+        host = urllib.parse.urlparse(url).hostname or ""
+        if allowed and not any(host == a or host.endswith("." + a) for a in allowed):
+            raise StageError(f"api_call: {host} is not in allowed_domains")
+        try:
+            auth = p.get("auth") or {}
+            hdr = {k: sub(v) for k, v in (p.get("headers") or {}).items()}
+            if auth.get("type") == "bearer" and auth.get("secret_ref"):
+                hdr["Authorization"] = "Bearer " + os.environ.get(auth["secret_ref"], "")
+            _, raw = _http(url, p.get("method") or "GET", hdr, p.get("body"), float(p.get("timeout") or 10))
+            if len(raw) > int(p.get("max_response_size") or 10485760):
+                raise RuntimeError("response over max_response_size")
+            try:
+                val: Any = json.loads(raw)
+            except json.JSONDecodeError:
+                val = raw.decode(errors="replace")
+            if p.get("response_path") and isinstance(val, dict):
+                val = get(val, p["response_path"])
+            put(r, p.get("output_field") or "api_response", val)
+        except Exception as e:
+            if (p.get("on_error") or "skip") == "raise":
+                raise StageError(f"api_call: {e}") from None
+            r.setdefault("_internal", {}).setdefault("warnings", []).append(f"api_call: {e}")
+        out.append(r)
+    return out
+
+
+def web_scrape(docs, p, ctx):
+    out = []
+    for d in docs:
+        r = dict(d)
+        url = p.get("url") or get(d, p.get("url_field") or "metadata.url")
+        if not url or not when_ok(d, p.get("when")):
+            out.append(r)
+            continue
+        try:
+            _, raw = _http(render(url, ctx.inputs), timeout=float(p.get("timeout") or 10))
+            html = raw.decode(errors="replace")
+            text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style).*?</\1>", " ", html))).strip()
+            if len(text) < int(p.get("min_content_length") or 0):
+                r.setdefault("_internal", {}).setdefault("warnings", []).append(f"web_scrape: {len(text)} characters, under min_content_length")
+            put(r, p.get("output_field") or "web_content", {"url": url, "text": text, **({"html": html} if p.get("include_html") else {})})
+        except Exception as e:
+            if (p.get("on_error") or "skip") != "skip":
+                raise StageError(f"web_scrape: {e}") from None
+            r.setdefault("_internal", {}).setdefault("warnings", []).append(f"web_scrape: {e}")
+        out.append(r)
+        time.sleep(float(p.get("delay_between_requests") or 0))
+    return out
+
+
+def external_web_search(docs, p, ctx):
+    key = os.environ.get("EXA_API_KEY")
+    if not key:
+        raise StageError("external_web_search needs a search provider key: set EXA_API_KEY")
+    body = {"query": render(p.get("query") or "{{INPUT.query}}", ctx.inputs), "numResults": int(p.get("num_results") or 10),
+            "useAutoprompt": bool(p.get("use_autoprompt", True)), **({"category": p["category"]} if p.get("category") else {}),
+            **({"startPublishedDate": p["start_published_date"]} if p.get("start_published_date") else {}),
+            **({"contents": {"text": True}} if p.get("include_text", True) else {})}
+    _, raw = _http("https://api.exa.ai/search", "POST", {"x-api-key": key}, body, 30)
+    res = json.loads(raw).get("results") or []
+    return [{"document_id": "web_" + hashlib.sha1(x.get("url", "").encode()).hexdigest()[:12], "url": x.get("url"), "title": x.get("title"),
+             "content": x.get("text"), "published_date": x.get("publishedDate"), "score": x.get("score")} for x in res]
+
+
+def external_reverse_image(docs, p, ctx):
+    key = os.environ.get("SERPAPI_API_KEY") or os.environ.get("SERPAPI_KEY")
+    if not key:
+        raise StageError("external_reverse_image needs SERPAPI_API_KEY")
+    url = render(p.get("image_url") or "{{INPUT.image_url}}", ctx.inputs)
+    q = urllib.parse.urlencode({"engine": p.get("engine") or "google_lens", "url": url, "api_key": key})
+    _, raw = _http("https://serpapi.com/search.json?" + q, timeout=30)
+    res = json.loads(raw).get("visual_matches") or []
+    return [{"document_id": "img_" + hashlib.sha1(x.get("link", "").encode()).hexdigest()[:12], "title": x.get("title"), "url": x.get("link"),
+             "thumbnail": x.get("thumbnail"), "source": x.get("source"), "score": 1.0 / (i + 1)} for i, x in enumerate(res[: int(p.get("top_k") or 20)])]
+
+
+def sql_lookup(docs, p, ctx):
+    """connection_id names a local database: MINIPEEK_SQL_<CONNECTION_ID> is a DuckDB or SQLite file path (or a DuckDB
+    connection string). The query takes $name parameters from `parameters`, rendered per document."""
+    path = os.environ.get("MINIPEEK_SQL_" + re.sub(r"\W", "_", p["connection_id"]).upper())
+    if not path:
+        raise StageError(f"sql_lookup: set MINIPEEK_SQL_{re.sub(chr(92) + 'W', '_', p['connection_id']).upper()} to a DuckDB or SQLite file")
+    import sqlite3
+
+    try:
+        import duckdb
+
+        con = duckdb.connect(path, read_only=True) if not path.endswith((".sqlite", ".db3", ".sqlite3")) else sqlite3.connect(path)
+    except ImportError:
+        con = sqlite3.connect(path)
+    out = []
+    for d in docs:
+        r = dict(d)
+        if not when_ok(d, p.get("when")):
+            out.append(r)
+            continue
+        params = {k: (get(d, v[6:].strip("{} ")) if isinstance(v, str) and v.strip("{} ").startswith("DOC.") else render(v, ctx.inputs))
+                  for k, v in (p.get("parameters") or {}).items()}
+        q = re.sub(r"\$(\w+)", lambda m: "?" if m.group(1) in params else m.group(0), p["query"])
+        args = [params[m] for m in re.findall(r"\$(\w+)", p["query"]) if m in params]
+        try:
+            cur = con.execute(q, args)
+            cols = [c[0] for c in cur.description]
+            rows = [dict(zip(cols, x)) for x in cur.fetchall()]
+            if not rows:
+                val = None if (p.get("on_no_results") or "null") == "null" else []
+            else:
+                val = rows[0] if (p.get("result_handling") or "first") == "first" else rows
+            put(r, p.get("output_field") or "sql_result", val)
+        except Exception as e:
+            if (p.get("on_error") or "skip") == "raise":
+                raise StageError(f"sql_lookup: {e}") from None
+            r.setdefault("_internal", {}).setdefault("warnings", []).append(f"sql_lookup: {e}")
+        out.append(r)
+    return out
+
+
+def subscribed_listing(docs, p, ctx):
+    raise StageError("subscribed_listing runs a Mixpeek marketplace listing and has no local form; run the listing's "
+                     "retriever on Mixpeek, or copy its stages into a local retriever")
+
+
+ALL = {f.__name__: f for f in (attribute_filter, feature_search, llm_filter, query_expand, agent_search, sort_attribute,
+                               sort_relevance, score_normalize, mmr, rerank, maxsim_rerank, group_by, limit, score_threshold,
+                               deduplicate, sample, aggregate, temporal, moment_group, summarize, cluster, unwind,
+                               json_transform, rag_prepare, document_enrich, traverse_edge, code_execution, llm_enrich,
+                               agentic_enrich, classify, taxonomy_enrich, cross_compare, api_call, web_scrape,
+                               external_web_search, external_reverse_image, sql_lookup, subscribed_listing)}
+STAGES.update(ALL)

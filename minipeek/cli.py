@@ -1,0 +1,224 @@
+"""minipeek's command line.
+
+    minipeek                            # API + UI on http://127.0.0.1:8088, and the MCP command to add
+    minipeek eval NS RETRIEVER labels.json        # F1, F2, NDCG@10, per family
+    minipeek tune NS RETRIEVER labels.json --save-as better   # search variants, confirm on held-out
+    minipeek serve [--host 127.0.0.1] [--port 8088]
+    minipeek apply manifest.yaml [--param namespace=my-ns] [--mode upsert|create_missing|create] [--dry-run]
+    minipeek search NAMESPACE RETRIEVER "a query" [--input key=value ...] [--limit 10]
+    minipeek ls [NAMESPACE]
+    minipeek export NAMESPACE [-o manifest.yaml] [--no-seed]
+    minipeek push NAMESPACE --api https://api.mixpeek.com [--target NAME] [--documents] [--dry-run]
+    minipeek sql NAMESPACE "select ..."           # needs duckdb
+    minipeek mcp                                 # MCP server over stdio
+
+The store lives in MINIPEEK_HOME (default ~/.minipeek).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from . import __version__, plugins
+from .service import ApiError, Service
+from .store import Store
+
+
+def _kv(items):
+    out = {}
+    for x in items or []:
+        k, _, v = x.partition("=")
+        try:
+            out[k] = json.loads(v)
+        except json.JSONDecodeError:
+            out[k] = v
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="minipeek", description="A local, single-process Mixpeek.")
+    ap.add_argument("--home", help="store directory (MINIPEEK_HOME, default ~/.minipeek)")
+    ap.add_argument("--version", action="version", version=__version__)
+    sub = ap.add_subparsers(dest="cmd")
+    s = sub.add_parser("up", help="start the API, the UI and print the MCP command (the default)")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8088)
+    s.add_argument("--example", action="store_true", help="apply the notes example first (12 notes, a search, a labelled set to tune against)")
+    s = sub.add_parser("eval", help="score a retriever against labels (F1, F2, NDCG@10)")
+    s.add_argument("namespace")
+    s.add_argument("retriever")
+    s.add_argument("dataset", help="a Mixpeek evaluation dataset JSON file")
+    s.add_argument("-k", type=int, default=10)
+    s.add_argument("--split", default="all", choices=["all", "tuning", "heldout"])
+    s = sub.add_parser("tune", help="search variants of a retriever, confirm on held-out, keep the winner")
+    s.add_argument("namespace")
+    s.add_argument("retriever")
+    s.add_argument("dataset")
+    s.add_argument("-k", type=int, default=10)
+    s.add_argument("--rounds", type=int, default=2)
+    s.add_argument("--save-as", help="save the accepted winner as a new retriever with this name")
+    s.add_argument("--out", help="write the full search record (every candidate's scores) as JSON")
+    s = sub.add_parser("serve")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8088)
+    s = sub.add_parser("apply")
+    s.add_argument("manifest")
+    s.add_argument("--param", action="append")
+    s.add_argument("--mode", default="upsert", choices=["upsert", "create_missing", "create"])
+    s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("search")
+    s.add_argument("namespace")
+    s.add_argument("retriever")
+    s.add_argument("query", nargs="?")
+    s.add_argument("--input", action="append")
+    s.add_argument("--limit", type=int, default=10)
+    s = sub.add_parser("ls")
+    s.add_argument("namespace", nargs="?")
+    s = sub.add_parser("export")
+    s.add_argument("namespace")
+    s.add_argument("-o", "--out")
+    s.add_argument("--no-seed", action="store_true")
+    s = sub.add_parser("push")
+    s.add_argument("namespace")
+    s.add_argument("--api", default="https://api.mixpeek.com")
+    s.add_argument("--target")
+    s.add_argument("--documents", action="store_true", help="also upsert the documents with their vectors")
+    s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--mode", default="create_missing")
+    sub.add_parser("mcp", help="a local MCP server over stdio")
+    s = sub.add_parser("sql")
+    s.add_argument("namespace")
+    s.add_argument("query")
+    a = ap.parse_args(argv)
+    if a.cmd is None:
+        a = ap.parse_args(["up"] + (argv or sys.argv[1:]))
+
+    if a.cmd == "up":
+        import uvicorn
+
+        from .server import create_app
+
+        store = Store(a.home)
+        if a.example:
+            from pathlib import Path
+
+            plugins.load()
+            Service(store).apply_manifest((Path(__file__).parent / "examples" / "notes.manifest.yaml").read_text())
+        url = f"http://{a.host}:{a.port}"
+        if a.host not in ("127.0.0.1", "localhost", "::1"):
+            print(f"  warning: {a.host} is reachable from other machines, and minipeek has no auth: anyone who can reach "
+                  "it can read and change your namespaces and run code_execution stages", file=sys.stderr)
+        print(f"""
+  minipeek {__version__}   store {store.root}
+
+  UI        {url}/
+  API       {url}/v1   (point a Mixpeek client here: base_url="{url}")
+  OpenAPI   {url}/openapi.json   docs {url}/docs
+  MCP       claude mcp add minipeek -- minipeek --home {store.root} mcp
+""", flush=True)
+        uvicorn.run(create_app(store), host=a.host, port=a.port, log_level="warning")
+        return 0
+
+    if a.cmd == "serve":
+        import uvicorn
+
+        from .server import create_app
+
+        uvicorn.run(create_app(Store(a.home)), host=a.host, port=a.port, log_level="warning")
+        return 0
+    if a.cmd == "mcp":
+        from .mcp import serve
+
+        serve(Store(a.home))
+        return 0
+    plugins.load()
+    svc = Service(Store(a.home))
+    try:
+        if a.cmd == "apply":
+            r = svc.apply_manifest(open(a.manifest).read(), mode=a.mode, dry_run=a.dry_run, params=_kv(a.param))
+            for x in r["resources"]:
+                print(f"{x['status']:>12}  {x['resource_type']:<11} {x['name']}" + (f"  ({x['error']})" if x.get("error") else ""))
+            for b in r["seed_batches"]:
+                print(f"{'seeded':>12}  {b['bucket']}: {b['status']} {json.dumps(b['documents_written'])}"
+                      + (f" errors: {json.dumps(b['errors'])}" if b.get("errors") else ""))
+            for w in r["warnings"]:
+                print("     warning ", w)
+            return 0 if r["success"] else 1
+        if a.cmd == "search":
+            inputs = {"query": a.query} if a.query is not None else {}
+            inputs.update(_kv(a.input))
+            r = svc.execute(svc.ns(a.namespace), a.retriever, {"inputs": inputs, "limit": a.limit})
+            for d in r["documents"]:
+                keep = {k: v for k, v in d.items() if k not in ("_internal", "_evidence") and not isinstance(v, (list, dict))}
+                print(json.dumps(keep, default=str)[:300])
+            st = r["stage_statistics"]
+            print(f"-- {len(r['documents'])} results in {st['total_duration_ms']} ms: " +
+                  ", ".join(f"{k} {v['input_count']}->{v['output_count']}" for k, v in st["stages"].items()), file=sys.stderr)
+            return 0
+        if a.cmd == "ls":
+            for ns in svc.store.namespaces():
+                if a.namespace and a.namespace not in (ns.name, ns.id):
+                    continue
+                print(f"{ns.name} ({ns.id})")
+                for b in ns.list("buckets"):
+                    print(f"  bucket     {b['bucket_name']}: {len(ns.rows('buckets', b['bucket_id']))} objects")
+                for c in ns.list("collections"):
+                    fe = c.get("feature_extractor") or {}
+                    print(f"  collection {c['collection_name']}: {len(ns.rows('collections', c['collection_id']))} documents "
+                          f"({fe.get('feature_extractor_name')}@{fe.get('version', 'v1')})")
+                for r in ns.list("retrievers"):
+                    print(f"  retriever  {r['retriever_name']}: " + " -> ".join(s['stage_id'] for s in r['stages']))
+                for t in ns.list("taxonomies"):
+                    print(f"  taxonomy   {t['taxonomy_name']}")
+                for cl in ns.list("clusters"):
+                    print(f"  cluster    {cl['cluster_name']}")
+            return 0
+        if a.cmd == "export":
+            text = svc.export_manifest(svc.ns(a.namespace), seed=not a.no_seed)
+            if a.out:
+                open(a.out, "w").write(text)
+            else:
+                sys.stdout.write(text)
+            return 0
+        if a.cmd == "push":
+            from .push import push_documents, push_manifest
+
+            r = push_manifest(svc, a.namespace, a.api, target=a.target, dry_run=a.dry_run, mode=a.mode,
+                              seed=not a.documents)
+            print(json.dumps({k: r.get(k) for k in ("success", "created_count", "failed_count", "errors", "warnings")}, indent=1))
+            if a.documents and not a.dry_run:
+                print(json.dumps(push_documents(svc, a.namespace, a.api, target=a.target), indent=1))
+            return 0
+        if a.cmd in ("eval", "tune"):
+            from .evaluate import evaluate, tune
+
+            ds = json.load(open(a.dataset))
+            ns = svc.ns(a.namespace)
+            if a.cmd == "eval":
+                r = evaluate(svc, ns, a.retriever, ds, a.k, a.split)
+                print(json.dumps({"overall": r["overall"], "families": r["families"]}, indent=1))
+                return 0
+            r = tune(svc, ns, a.retriever, ds, a.k, a.rounds)
+            if a.out:
+                json.dump(r, open(a.out, "w"), indent=1, default=str)
+            if a.save_as and r["accepted"]:
+                svc.create_retriever(ns, {**r["body"], "retriever_name": a.save_as,
+                                          "description": f"{a.retriever}, tuned by minipeek ({r['picked']})"})
+                print(f"saved as {a.save_as}; `minipeek export {a.namespace}` writes it into the manifest")
+            print(json.dumps({k: r[k] for k in ("picked", "accepted", "heldout", "worse_families")}, indent=1))
+            return 0
+        if a.cmd == "sql":
+            from .sql import query
+
+            print(query(svc.ns(a.namespace), a.query))
+            return 0
+    except ApiError as e:
+        print(f"error {e.status}: {e.message}", file=sys.stderr)
+        return 2
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,140 @@
+# A short-video ad catalogue, decomposed into layers: the whole ad, 2 s segments and scenes, plus a text layer
+# over each ad's title, a slot taxonomy and a search that returns ads. This is a Mixpeek namespace manifest: the
+# same file applies to Mixpeek with POST /v1/manifest/apply.
+version: "1.0"
+metadata:
+  name: ads-demo
+  description: Ads decomposed into segments and scenes, searchable as ads.
+parameters:
+  - name: namespace
+    type: string
+    default: ads-demo
+namespaces:
+  - name: ${{ params.namespace }}
+    description: Ads decomposed into layers.
+    feature_extractors:
+      - {name: multimodal_extractor, version: v1}
+      - {name: text_extractor, version: v1}
+buckets:
+  - name: ads
+    namespace: ${{ params.namespace }}
+    description: Delivered ads, by reference.
+    schema:
+      properties:
+        video: {type: video, required: true}
+        asset_id: {type: string, required: true}
+        title: {type: string}
+    unique_key: {fields: [asset_id], default_policy: upsert}
+taxonomies:
+  - name: ad_tone
+    namespace: ${{ params.namespace }}
+    type: flat
+    match_on: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+    target_field: tone
+    labels:
+      - {label: offer, description: a discount or a deal on the price}
+      - {label: story, description: a customer telling their story}
+collections:
+  - name: ad_whole
+    namespace: ${{ params.namespace }}
+    description: One document per ad.
+    source: {type: bucket, bucket: ads}
+    feature_extractor:
+      feature_extractor_name: multimodal_extractor
+      version: v1
+      input_mappings: {video: video}
+      field_passthrough: [{source_path: asset_id}, {source_path: title}]
+      parameters: {split_method: whole, run_multimodal_embedding: true}
+  - name: ad_segments
+    namespace: ${{ params.namespace }}
+    description: Each ad cut into 2 s segments.
+    source: {type: bucket, bucket: ads}
+    feature_extractor:
+      feature_extractor_name: multimodal_extractor
+      version: v1
+      input_mappings: {video: video}
+      field_passthrough: [{source_path: asset_id}]
+      parameters: {split_method: time, time_split_interval: 2, run_multimodal_embedding: true}
+  - name: ad_scenes
+    namespace: ${{ params.namespace }}
+    description: Each ad cut at its scene changes.
+    source: {type: bucket, bucket: ads}
+    feature_extractor:
+      feature_extractor_name: multimodal_extractor
+      version: v1
+      input_mappings: {video: video}
+      field_passthrough: [{source_path: asset_id}]
+      parameters: {split_method: scene, scene_detection_threshold: 0.3, run_multimodal_embedding: true}
+  - name: ad_titles
+    namespace: ${{ params.namespace }}
+    description: Each ad's title as text.
+    source: {type: bucket, bucket: ads}
+    feature_extractor:
+      feature_extractor_name: text_extractor
+      version: v1
+      input_mappings: {text: title}
+      field_passthrough: [{source_path: asset_id}]
+    taxonomy_applications:
+      - {taxonomy: ad_tone, execution_mode: materialize}
+retrievers:
+  - name: segment_to_ad
+    namespace: ${{ params.namespace }}
+    description: Search the segments, return each matching ad once.
+    collections: [ad_segments]
+    input_schema:
+      query: {type: text, required: true}
+    stages:
+      - stage_name: find_segments
+        stage_id: feature_search
+        stage_type: filter
+        parameters:
+          searches:
+            - feature_uri: mixpeek://multimodal_extractor@v1/vertex_multimodal_embedding
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 50
+          final_top_k: 50
+      - stage_name: to_the_ad
+        stage_id: traverse_edge
+        stage_type: apply
+        parameters: {follow: lineage, target_collection_id: ad_whole, include_evidence: true}
+  - name: titles
+    namespace: ${{ params.namespace }}
+    description: Search ad titles.
+    collections: [ad_titles]
+    input_schema:
+      query: {type: text, required: true}
+    stages:
+      - stage_name: find
+        stage_id: feature_search
+        stage_type: filter
+        parameters:
+          searches:
+            - feature_uri: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 10
+          final_top_k: 10
+  - name: scenes_after
+    namespace: ${{ params.namespace }}
+    description: Scenes that start at or after a time.
+    collections: [ad_scenes]
+    input_schema:
+      after: {type: number, default: 0}
+    stages:
+      - stage_name: after
+        stage_id: attribute_filter
+        stage_type: filter
+        parameters:
+          conditions:
+            AND:
+              - {field: start_time, operator: gte, value: "{{INPUT.after}}"}
+      - stage_name: in_order
+        stage_id: sort_attribute
+        stage_type: sort
+        parameters: {field: start_time, direction: asc}
+clusters:
+  - name: segment_looks
+    namespace: ${{ params.namespace }}
+    source_collections: [ad_segments]
+    feature_uri: mixpeek://multimodal_extractor@v1/vertex_multimodal_embedding
+    algorithm: {name: kmeans, parameters: {n_clusters: 2}}
+    enrich_source_collection: true

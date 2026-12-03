@@ -1,0 +1,267 @@
+"""The HTTP API: Mixpeek's paths, bodies and the X-Namespace header, so a Mixpeek client points here unchanged.
+
+    minipeek serve                      # http://127.0.0.1:8088
+    client = Mixpeek(api_key="local", base_url="http://127.0.0.1:8088")
+
+Any bearer key is accepted: this is a local tool, bound to 127.0.0.1 unless you say otherwise.
+"""
+
+from __future__ import annotations
+
+from fastapi import Body, FastAPI, Header, Query, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+
+from . import __version__, plugins
+from .service import ApiError, Service
+from .store import NotFound, Store
+
+
+def create_app(store: Store | None = None) -> FastAPI:
+    plugins.load()
+    svc = Service(store)
+    app = FastAPI(title="minipeek", version=__version__,
+                  description="A local, single-process Mixpeek: same API, same manifests, Parquet on disk.")
+
+    @app.exception_handler(ApiError)
+    async def _api_error(_req: Request, e: ApiError):
+        return JSONResponse({"success": False, "status": e.status, "error": {"message": e.message, **e.detail}},
+                            status_code=e.status)
+
+    @app.exception_handler(NotFound)
+    async def _nf(_req: Request, e: NotFound):
+        return JSONResponse({"success": False, "status": 404, "error": {"message": str(e)}}, status_code=404)
+
+    NS = Header(None, alias="X-Namespace")
+
+    @app.get("/v1/health")
+    def health():
+        return {"status": "ok", "version": __version__, "store": str(svc.store.root)}
+
+    # namespaces
+    @app.post("/v1/namespaces")
+    def create_namespace(body: dict = Body(...)):
+        return svc.create_namespace(body)
+
+    @app.get("/v1/namespaces")
+    @app.post("/v1/namespaces/list")
+    def list_namespaces():
+        rows = [n.record for n in svc.store.namespaces()]
+        return {"results": rows, "pagination": {"total": len(rows)}}
+
+    @app.get("/v1/namespaces/{ident}")
+    def get_namespace(ident: str):
+        return svc.ns(ident).record
+
+    @app.delete("/v1/namespaces/{ident}")
+    def delete_namespace(ident: str):
+        svc.ns(ident)
+        return {"deleted": svc.store.delete_namespace(ident)["namespace_id"]}
+
+    @app.post("/v1/namespaces/{ident}/documents/upsert")
+    def byo_upsert(ident: str, body: dict = Body(...)):
+        ns = svc.ns(ident)
+        return svc.upsert_documents(ns, body.get("collection_id"), body.get("documents") or [])
+
+    # buckets and objects
+    @app.post("/v1/buckets")
+    def create_bucket(body: dict = Body(...), x_namespace: str = NS):
+        return svc.create_bucket(svc.ns(x_namespace), body)
+
+    @app.get("/v1/buckets")
+    @app.post("/v1/buckets/list")
+    def list_buckets(x_namespace: str = NS):
+        rows = svc.ns(x_namespace).list("buckets")
+        return {"results": rows, "pagination": {"total": len(rows)}}
+
+    @app.get("/v1/buckets/{b}")
+    def get_bucket(b: str, x_namespace: str = NS):
+        return svc._get(svc.ns(x_namespace), "buckets", b)
+
+    @app.delete("/v1/buckets/{b}")
+    def delete_bucket(b: str, x_namespace: str = NS):
+        return {"deleted": svc.ns(x_namespace).delete("buckets", b)["bucket_id"]}
+
+    @app.post("/v1/buckets/{b}/objects")
+    def create_object(b: str, body: dict = Body(...), x_namespace: str = NS):
+        return svc.create_object(svc.ns(x_namespace), b, body)
+
+    @app.post("/v1/buckets/{b}/objects/list")
+    def list_objects(b: str, body: dict | None = Body(None), x_namespace: str = NS):
+        return svc.list_objects(svc.ns(x_namespace), b, body)
+
+    @app.get("/v1/buckets/{b}/objects/{o}")
+    def get_object(b: str, o: str, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        row = next((r for r in ns.rows("buckets", svc._get(ns, "buckets", b)["bucket_id"]) if r["object_id"] == o), None)
+        if row is None:
+            raise ApiError(404, f"object '{o}' not found")
+        return row
+
+    # batches
+    @app.post("/v1/buckets/{b}/batches")
+    def create_batch(b: str, body: dict = Body(default={}), auto_submit: bool = Query(False), x_namespace: str = NS):
+        return svc.create_batch(svc.ns(x_namespace), b, {**body, "auto_submit": body.get("auto_submit") or auto_submit})
+
+    @app.post("/v1/buckets/{b}/batches/{bid}/estimate-cost")
+    def estimate(b: str, bid: str, x_namespace: str = NS):
+        return svc.estimate_batch(svc.ns(x_namespace), b, bid)
+
+    @app.post("/v1/buckets/{b}/batches/{bid}/submit")
+    def submit(b: str, bid: str, x_namespace: str = NS):
+        bt = svc.submit_batch(svc.ns(x_namespace), b, bid)
+        return {"task_id": bid, "status": bt["status"], "additional_data": {"batch_id": bid}, "batch": bt}
+
+    @app.get("/v1/buckets/{b}/batches/{bid}")
+    def get_batch(b: str, bid: str, x_namespace: str = NS):
+        return svc._batch(svc.ns(x_namespace), bid)
+
+    @app.post("/v1/buckets/{b}/batches/list")
+    @app.post("/v1/batches/list")
+    def list_batches(b: str | None = None, x_namespace: str = NS):
+        rows = list(svc.ns(x_namespace).batches.values())
+        return {"results": rows, "pagination": {"total": len(rows)}}
+
+    # collections and documents
+    @app.post("/v1/collections")
+    def create_collection(body: dict = Body(...), x_namespace: str = NS):
+        return svc.create_collection(svc.ns(x_namespace), body)
+
+    @app.get("/v1/collections")
+    @app.post("/v1/collections/list")
+    def list_collections(x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        rows = [svc.collection_view(ns, c) for c in ns.list("collections")]
+        return {"results": rows, "pagination": {"total": len(rows)}}
+
+    @app.get("/v1/collections/{c}")
+    def get_collection(c: str, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        return svc.collection_view(ns, svc._get(ns, "collections", c))
+
+    @app.delete("/v1/collections/{c}")
+    def delete_collection(c: str, x_namespace: str = NS):
+        return {"deleted": svc.ns(x_namespace).delete("collections", c)["collection_id"]}
+
+    @app.post("/v1/collections/{c}/documents/list")
+    def list_documents(c: str, body: dict | None = Body(None), x_namespace: str = NS):
+        return svc.list_documents(svc.ns(x_namespace), c, body)
+
+    @app.get("/v1/collections/{c}/documents/count")
+    def count_documents(c: str, x_namespace: str = NS):
+        return {"count": svc.list_documents(svc.ns(x_namespace), c, {"limit": 0})["total_documents"]}
+
+    @app.get("/v1/collections/{c}/documents/{d}")
+    def get_document(c: str, d: str, return_vectors: bool = False, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        hit = next((x for x in ns.rows("collections", svc._get(ns, "collections", c)["collection_id"]) if x["document_id"] == d), None)
+        if hit is None:
+            raise ApiError(404, f"document '{d}' not found")
+        from .service import public
+
+        return public(hit, return_vectors)
+
+    @app.post("/v1/collections/{c}/documents")
+    def create_document(c: str, body: dict = Body(...), x_namespace: str = NS):
+        return svc.upsert_documents(svc.ns(x_namespace), c, [body])
+
+    # retrievers
+    @app.post("/v1/retrievers")
+    def create_retriever(body: dict = Body(...), x_namespace: str = NS):
+        r = svc.create_retriever(svc.ns(x_namespace), body)
+        return {"retriever": r, **r}
+
+    @app.get("/v1/retrievers")
+    @app.post("/v1/retrievers/list")
+    def list_retrievers(x_namespace: str = NS):
+        rows = svc.ns(x_namespace).list("retrievers")
+        return {"results": rows, "pagination": {"total": len(rows)}}
+
+    @app.get("/v1/retrievers/stages")
+    def stages():
+        from .stages import STAGES
+
+        return {"results": [{"stage_id": s} for s in sorted(STAGES)]}
+
+    @app.get("/v1/retrievers/{r}")
+    def get_retriever(r: str, x_namespace: str = NS):
+        return svc._get(svc.ns(x_namespace), "retrievers", r)
+
+    @app.delete("/v1/retrievers/{r}")
+    def delete_retriever(r: str, x_namespace: str = NS):
+        return {"deleted": svc.ns(x_namespace).delete("retrievers", r)["retriever_id"]}
+
+    @app.post("/v1/retrievers/{r}/execute")
+    def execute(r: str, body: dict = Body(default={}), x_namespace: str = NS):
+        return svc.execute(svc.ns(x_namespace), r, body)
+
+    # taxonomies
+    @app.post("/v1/taxonomies")
+    def create_taxonomy(body: dict = Body(...), x_namespace: str = NS):
+        return svc.create_taxonomy(svc.ns(x_namespace), body)
+
+    @app.get("/v1/taxonomies")
+    @app.post("/v1/taxonomies/list")
+    def list_taxonomies(x_namespace: str = NS):
+        rows = [{k: v for k, v in t.items() if k != "label_vectors"} for t in svc.ns(x_namespace).list("taxonomies")]
+        return {"results": rows, "pagination": {"total": len(rows)}}
+
+    @app.post("/v1/taxonomies/{t}/execute")
+    def execute_taxonomy(t: str, body: dict = Body(default={}), x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        tax = svc._get(ns, "taxonomies", t)
+        target = body.get("target_collection_id") or body.get("source_collection_id")
+        if not target:
+            raise ApiError(422, "send target_collection_id, the collection to enrich")
+        return svc.apply_taxonomy(ns, tax, target)
+
+    # clusters
+    @app.post("/v1/clusters")
+    def create_cluster(body: dict = Body(...), x_namespace: str = NS):
+        return svc.create_cluster(svc.ns(x_namespace), body)
+
+    @app.get("/v1/clusters")
+    @app.post("/v1/clusters/list")
+    def list_clusters(x_namespace: str = NS):
+        rows = svc.ns(x_namespace).list("clusters")
+        return {"results": rows, "pagination": {"total": len(rows)}}
+
+    @app.post("/v1/clusters/{c}/execute")
+    def execute_cluster(c: str, x_namespace: str = NS):
+        return svc.execute_cluster(svc.ns(x_namespace), c)
+
+    @app.get("/v1/clusters/{c}/groups")
+    def cluster_groups(c: str, x_namespace: str = NS):
+        cl = svc._get(svc.ns(x_namespace), "clusters", c)
+        return {"results": (cl.get("last_run") or {}).get("groups") or []}
+
+    # the manifest
+    @app.post("/v1/manifest/apply", openapi_extra={"requestBody": {"content": {
+        "multipart/form-data": {"schema": {"type": "object", "properties": {"manifest_file": {"type": "string", "format": "binary"}}}},
+        "application/x-yaml": {"schema": {"type": "string"}}}}})
+    async def manifest_apply(request: Request, mode: str = Query("upsert"), dry_run: bool = Query(False)):
+        """Apply a namespace manifest: a multipart `manifest_file` (as Mixpeek takes it) or the YAML as the body.
+        Query `param.<name>=<value>` sets a manifest parameter."""
+        if request.headers.get("content-type", "").startswith("multipart/"):
+            form = await request.form()
+            f = form.get("manifest_file")
+            if f is None:
+                raise ApiError(422, "send the manifest as the multipart field manifest_file")
+            text = (await f.read()).decode()
+        else:
+            text = (await request.body()).decode()
+        params = {k[len("param."):]: v for k, v in request.query_params.items() if k.startswith("param.")}
+        try:
+            return svc.apply_manifest(text, mode=mode, dry_run=dry_run, params=params)
+        except (ValueError, KeyError) as e:
+            raise ApiError(422, f"manifest: {e}") from None
+
+    @app.get("/v1/manifest/export", response_class=PlainTextResponse)
+    def manifest_export(x_namespace: str = NS, namespace_id: str | None = None, seed: bool = True):
+        """A namespace as a manifest: `namespace_id` (Mixpeek's query parameter) or the X-Namespace header."""
+        return svc.export_manifest(svc.ns(namespace_id or x_namespace), seed=seed)
+
+    from .ui import mount
+
+    mount(app, svc)
+    return app
+

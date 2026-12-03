@@ -1,0 +1,87 @@
+# Short notes, embedded with e5 and searchable. Text only, so it runs anywhere with no media: the manifest the
+# parity check (scripts/parity.py) applies to minipeek and to Mixpeek and compares.
+version: "1.0"
+metadata:
+  name: notes-demo
+  description: Notes searchable by meaning.
+parameters:
+  - {name: namespace, type: string, default: notes-demo}
+namespaces:
+  - name: ${{ params.namespace }}
+    description: Notes searchable by meaning.
+    feature_extractors:
+      - {name: text_extractor, version: v1}
+buckets:
+  - name: notes
+    namespace: ${{ params.namespace }}
+    schema:
+      properties:
+        body: {type: text, required: true}
+        note_id: {type: string, required: true}
+        topic: {type: string}
+    unique_key: {fields: [note_id], default_policy: upsert}
+collections:
+  - name: notes_e5
+    namespace: ${{ params.namespace }}
+    source: {type: bucket, bucket: notes}
+    feature_extractor:
+      feature_extractor_name: text_extractor
+      version: v1
+      input_mappings: {text: body}
+      field_passthrough: [{source_path: note_id}, {source_path: topic}]
+retrievers:
+  - name: search
+    namespace: ${{ params.namespace }}
+    description: Notes closest in meaning to the query.
+    collections: [notes_e5]
+    input_schema:
+      query: {type: text, required: true}
+    stages:
+      - stage_name: find
+        stage_id: feature_search
+        stage_type: filter
+        parameters:
+          searches:
+            - feature_uri: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 10
+          final_top_k: 10
+  - name: by_topic
+    namespace: ${{ params.namespace }}
+    description: Notes of one topic, closest first.
+    collections: [notes_e5]
+    input_schema:
+      query: {type: text, required: true}
+      topic: {type: string, required: true}
+    stages:
+      - stage_name: topic
+        stage_id: attribute_filter
+        stage_type: filter
+        parameters:
+          conditions:
+            AND:
+              - {field: topic, operator: eq, value: "{{INPUT.topic}}"}
+      - stage_name: find
+        stage_id: feature_search
+        stage_type: filter
+        parameters:
+          searches:
+            - feature_uri: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 10
+          final_top_k: 10
+seed:
+  - bucket: notes
+    objects:
+      - {note_id: n01, topic: pets, texts: {body: "The dog sleeps all afternoon on the warm kitchen floor."}}
+      - {note_id: n02, topic: pets, texts: {body: "Our cat knocks every glass off the table at night."}}
+      - {note_id: n03, topic: pets, texts: {body: "Fresh food gave our old retriever his energy back."}}
+      - {note_id: n04, topic: food, texts: {body: "Slow-roasted tomatoes with garlic make a quick pasta sauce."}}
+      - {note_id: n05, topic: food, texts: {body: "Sourdough needs a lively starter and a long cold proof."}}
+      - {note_id: n06, topic: food, texts: {body: "A ripe avocado gives a little when you press it."}}
+      - {note_id: n07, topic: travel, texts: {body: "The night train from Vienna reaches Venice by breakfast."}}
+      - {note_id: n08, topic: travel, texts: {body: "Pack a light rain jacket for a week in Scotland."}}
+      - {note_id: n09, topic: travel, texts: {body: "Book mountain huts in the Dolomites months ahead."}}
+      - {note_id: n10, topic: money, texts: {body: "First box is fifty percent off with free delivery."}}
+      - {note_id: n11, topic: money, texts: {body: "Pay the card in full each month to avoid interest."}}
+      - {note_id: n12, topic: money, texts: {body: "An index fund spreads your savings across many companies."}}

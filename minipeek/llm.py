@@ -1,0 +1,132 @@
+"""Model calls for descriptions and structured output (an extractor's description_prompt and response_shape, the
+llm_enrich stage), through a provider's public API.
+
+    MINIPEEK_LLM=gemini   GEMINI_API_KEY    sends the video span itself (inline, up to ~18 MB)
+    MINIPEEK_LLM=openai   OPENAI_API_KEY    sends up to 8 frames of the span
+    MINIPEEK_LLM_MODEL    overrides the model the manifest names (Mixpeek's model names may not exist publicly)
+
+Unset, minipeek uses whichever key is present, Gemini first. With neither, a call raises LLMUnavailable and the
+extractor writes the reason into the document's _internal.warnings: the fields are missing, never invented.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+
+class LLMUnavailable(RuntimeError):
+    pass
+
+
+def provider() -> str | None:
+    p = os.environ.get("MINIPEEK_LLM")
+    if p:
+        return p.lower()
+    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
+        return "gemini"
+    if os.environ.get("OPENAI_API_KEY"):
+        return "openai"
+    return None
+
+
+def _post(url: str, body: dict, headers: dict) -> dict:
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
+    try:
+        with urllib.request.urlopen(req, timeout=600) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"{url.split('?')[0]} answered {e.code}: {e.read().decode()[:500]}") from None
+
+
+def _clean_schema(s: Any) -> Any:
+    """A response_shape as a JSON schema both providers accept (no maxItems for OpenAI strict mode, and so on)."""
+    if isinstance(s, dict):
+        return {k: _clean_schema(v) for k, v in s.items() if k not in ("maxItems", "minItems", "default", "examples")}
+    if isinstance(s, list):
+        return [_clean_schema(x) for x in s]
+    return s
+
+
+def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | None = None, text: str | None = None,
+             schema: dict | None = None, model: str | None = None, temperature: float = 0.0, provider_name: str | None = None,
+             api_key: str | None = None, max_tokens: int | None = None) -> tuple[str, Any]:
+    """(raw text, parsed JSON or None) for a prompt over one video, a few images or a text. provider_name and api_key
+    are a stage's own (Mixpeek's BYOK fields): `google` means Gemini."""
+    p = {"google": "gemini"}.get(provider_name or "", provider_name) or provider()
+    if p == "anthropic":
+        return _anthropic(prompt, text=text, images=images, schema=schema, model=model, temperature=temperature,
+                          api_key=api_key, max_tokens=max_tokens)
+    if p is None:
+        raise LLMUnavailable("no model provider: set GEMINI_API_KEY or OPENAI_API_KEY (or MINIPEEK_LLM)")
+    model = os.environ.get("MINIPEEK_LLM_MODEL") or model
+    if p == "gemini":
+        model = model if model and model.startswith("gemini") else "gemini-2.5-flash"
+        key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        parts: list[dict] = []
+        if video is not None:
+            data = Path(video).read_bytes()
+            if len(data) > 18_000_000:
+                raise ValueError(f"{video} is {len(data) // 1_000_000} MB; inline video is capped at 18 MB")
+            parts.append({"inline_data": {"mime_type": "video/mp4", "data": base64.b64encode(data).decode()}})
+        for im in images or []:
+            parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(im).decode()}})
+        parts.append({"text": prompt + (("\n\n" + text) if text else "")})
+        cfg: dict[str, Any] = {"temperature": temperature, **({"maxOutputTokens": max_tokens} if max_tokens else {})}
+        if schema:
+            cfg.update({"response_mime_type": "application/json", "response_schema": _clean_schema(schema)})
+        r = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
+                  {"contents": [{"role": "user", "parts": parts}], "generationConfig": cfg}, {})
+        out = "".join(x.get("text", "") for x in r["candidates"][0]["content"]["parts"])
+    elif p == "openai":
+        model = model if model and not model.startswith("gemini") else "gpt-4o-mini"
+        if video is not None and not images:
+            from . import media
+
+            d = media.duration(str(video))
+            images = [media.frame_at(str(video), d * (i + 0.5) / 8) for i in range(8)]
+        content: list[dict] = [{"type": "text", "text": prompt + (("\n\n" + text) if text else "")}]
+        for im in images or []:
+            content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(im).decode()}})
+        body: dict[str, Any] = {"model": model, "temperature": temperature, "messages": [{"role": "user", "content": content}],
+                                **({"max_tokens": max_tokens} if max_tokens else {})}
+        if schema:
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": _clean_schema(schema)}}
+        r = _post("https://api.openai.com/v1/chat/completions", body, {"Authorization": "Bearer " + (api_key or os.environ.get("OPENAI_API_KEY", ""))})
+        out = r["choices"][0]["message"]["content"]
+    else:
+        raise LLMUnavailable(f"unknown MINIPEEK_LLM {p!r}; use gemini or openai")
+    parsed = None
+    if schema:
+        try:
+            parsed = json.loads(out)
+        except json.JSONDecodeError:
+            parsed = None
+    return out, parsed
+
+
+def _anthropic(prompt, *, text=None, images=None, schema=None, model=None, temperature=0.0, api_key=None, max_tokens=None):
+    key = api_key or os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise LLMUnavailable("provider anthropic needs ANTHROPIC_API_KEY (or the stage's api_key)")
+    content: list[dict] = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(im).decode()}}
+                           for im in images or []]
+    ask = prompt + (("\n\n" + text) if text else "") + (("\n\nAnswer with JSON matching this schema only:\n" + json.dumps(schema)) if schema else "")
+    content.append({"type": "text", "text": ask})
+    r = _post("https://api.anthropic.com/v1/messages", {"model": model or "claude-haiku-5-5", "max_tokens": max_tokens or 2048,
+                                                         "temperature": temperature, "messages": [{"role": "user", "content": content}]},
+              {"x-api-key": key, "anthropic-version": "2023-06-01"})
+    out = "".join(b.get("text", "") for b in r.get("content", []))
+    parsed = None
+    if schema:
+        s = out[out.find("{"): out.rfind("}") + 1]
+        try:
+            parsed = json.loads(s)
+        except json.JSONDecodeError:
+            parsed = None
+    return out, parsed

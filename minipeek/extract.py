@@ -1,0 +1,336 @@
+"""Feature extractors: a collection's feature_extractor run over its source rows, in process.
+
+Supported, with Mixpeek's names and parameters:
+
+- text_extractor@v1       text -> one document, a text vector (multilingual_e5_large_instruct_v1 by default)
+- image_extractor@v1      image -> one document, an image vector (google_siglip_base_v1)
+- multimodal_extractor@v1 video (or image, text) -> one document per segment. split_method time (time_split_interval,
+                          default 10 s), scene (scene_detection_threshold), whole, or windows (split_windows).
+                          run_multimodal_embedding embeds each segment's middle frame; run_video_description with
+                          description_prompt (and response_shape) asks a model about the segment.
+- passthrough_extractor@v1 one document per row, its fields only
+
+A source is a bucket (rows are objects) or another collection (rows are its documents, so layers chain: scenes of
+an ad, then hooks of a scene). Every document keeps lineage to the object it came from.
+
+An extractor or parameter minipeek can't run raises ExtractError naming it. The batch records it; nothing is
+skipped quietly.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from typing import Any
+
+from . import embed, llm, media, plugins
+from .filters import get
+from .store import Namespace, new_id
+
+DEFAULT_OUTPUT = {
+    "text_extractor": "multilingual_e5_large_instruct_v1",
+    "image_extractor": "google_siglip_base_v1",
+    "multimodal_extractor": "vertex_multimodal_embedding",
+}
+SUPPORTED = ("text_extractor", "image_extractor", "multimodal_extractor", "passthrough_extractor")
+
+
+class ExtractError(ValueError):
+    pass
+
+
+def feature_uris(fe: dict) -> list[str]:
+    name, ver = fe.get("feature_extractor_name"), fe.get("version", "v1")
+    p = fe.get("parameters") or {}
+    plug = plugins.resolve(name, ver)
+    if plug and plug["kind"] == "python":
+        return [f"mixpeek://{name}@{ver}/{out}" for out in plug["vectors"]]
+    if plug:
+        base = DEFAULT_OUTPUT.get(plug["base"])
+        out = plug.get("model") or base
+        return [f"mixpeek://{name}@{ver}/{out}"] if out else []
+    if name == "passthrough_extractor":
+        return []
+    if name == "multimodal_extractor" and p.get("run_multimodal_embedding") is False:
+        return []
+    out = p.get("model") or p.get("embedding_model") or DEFAULT_OUTPUT.get(name)
+    return [f"mixpeek://{name}@{ver}/{out}"] if out else []
+
+
+def _base(row: dict, coll: dict, from_collection: bool) -> dict:
+    lin = (row.get("_internal") or {}).get("lineage") or {}
+    root = row.get("root_object_id") or lin.get("root_object_id") or row.get("object_id")
+    d: dict[str, Any] = {"document_id": new_id("documents"), "collection_id": coll["collection_id"],
+                         "root_object_id": root, "source_object_id": row.get("object_id") or row.get("source_object_id")}
+    lineage = {"root_object_id": root, "source_object_id": d["source_object_id"]}
+    if from_collection:
+        d["source_document_id"] = row.get("document_id")
+        lineage.update({"source_document_id": row.get("document_id"), "source_collection_id": row.get("collection_id")})
+    d["_internal"] = {"lineage": lineage, "created_at": time.time()}
+    fe = coll.get("feature_extractor") or {}
+    for fp in fe.get("field_passthrough") or []:
+        path = fp.get("source_path") if isinstance(fp, dict) else fp
+        target = (fp.get("target_path") if isinstance(fp, dict) else None) or path
+        v = get(row, path)
+        if v is not None:
+            d[target] = v
+    return d
+
+
+def _input(row: dict, fe: dict, name: str) -> Any:
+    m = (fe.get("input_mappings") or {}).get(name)
+    if m is None:
+        return None
+    if isinstance(m, dict):
+        m = m.get("path") or m.get("source_path") or m.get("field")
+    return get(row, m)
+
+
+def _warn(d: dict, msg: str) -> None:
+    d["_internal"].setdefault("warnings", []).append(msg)
+
+
+def _segments(path: str, p: dict, dur: float) -> list[tuple[float, float, str | None]]:
+    method = p.get("split_method", "time")
+    if method == "whole":
+        return [(0.0, dur, None)]
+    if method == "time":
+        step = float(p.get("time_split_interval") or 10)
+        out, t = [], 0.0
+        while t < dur - 1e-6:
+            out.append((round(t, 3), round(min(t + step, dur), 3), None))
+            t += step
+        return out
+    if method == "scene":
+        cuts = [0.0] + [c for c in media.scene_cuts(path, float(p.get("scene_detection_threshold") or 0.3)) if 0 < c < dur] + [dur]
+        return [(a, b, None) for a, b in zip(cuts, cuts[1:]) if b - a > 0.05]
+    if method == "windows":
+        out = []
+        for w in p.get("split_windows") or []:
+            a, b = float(w["start"]), float(w.get("end") if w.get("end") is not None else dur)
+            if a < dur:
+                out.append((a, min(b, dur), w.get("name")))
+        return out
+    raise ExtractError(f"split_method {method!r} is not supported here (use time, scene, whole or windows)")
+
+
+def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> list[dict]:
+    """Documents for these source rows."""
+    fe = coll.get("feature_extractor") or {"feature_extractor_name": "passthrough_extractor"}
+    name = fe.get("feature_extractor_name")
+    plug = plugins.resolve(name, fe.get("version", "v1"))
+    if plug and plug["kind"] == "python":
+        return _python_plugin(plug, fe, coll, rows, from_collection)
+    if plug:  # a declarative plugin runs the built-in it extends, with its input field and model
+        uri_out = embed.parse_uri(feature_uris(fe)[0])[2] if feature_uris(fe) else None
+        fe = {**fe, "feature_extractor_name": plug["base"], "version": plug["base_version"],
+              "parameters": {**(fe.get("parameters") or {}), **({"model": uri_out} if uri_out else {})}}
+        if plug.get("input_field") and not fe.get("input_mappings"):
+            key = {"text_extractor": "text", "image_extractor": "image"}.get(plug["base"], "video")
+            fe["input_mappings"] = {key: plug["input_field"]}
+        name = plug["base"]
+    if name not in SUPPORTED:
+        raise ExtractError(f"extractor {name!r} has no local implementation; minipeek runs {', '.join(SUPPORTED)}")
+    p = fe.get("parameters") or {}
+    uris = feature_uris(fe)
+    out_name = embed.parse_uri(uris[0])[2] if uris else None
+    emb = embed.embedder(out_name) if out_name else None
+    docs: list[dict] = []
+    for row in rows:
+        if name == "passthrough_extractor":
+            d = _base(row, coll, from_collection)
+            for k, v in row.items():
+                if not k.startswith("_") and k not in d and k not in ("object_id", "bucket_id", "blobs", "document_id",
+                                                                   "collection_id"):
+                    d.setdefault(k, v)
+            docs.append(d)
+        elif name == "text_extractor":
+            text = _input(row, fe, "text")
+            d = _base(row, coll, from_collection)
+            d["text"] = text
+            if text:
+                d["_vectors"] = {out_name: emb.text([str(text)])[0].tolist()}
+                d["_internal"]["embedder"] = emb.name
+            else:
+                _warn(d, "no text at the mapped input")
+            docs.append(d)
+        elif name == "image_extractor":
+            ref = _input(row, fe, "image")
+            d = _base(row, coll, from_collection)
+            if ref:
+                d["image_url"] = ref
+                d["_vectors"] = {out_name: emb.image([media.read_bytes(ref)])[0].tolist()}
+                d["_internal"]["embedder"] = emb.name
+            else:
+                _warn(d, "no image at the mapped input")
+            docs.append(d)
+    if name == "multimodal_extractor":
+        docs.extend(_multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb))
+    return docs
+
+
+class PluginContext:
+    """What a Python extractor gets beside the row: helpers to read media and embed, and where to warn."""
+
+    media = media
+    embed = embed
+    llm = llm
+
+    def __init__(self, coll: dict):
+        self.collection = coll
+
+
+def _python_plugin(plug, fe, coll, rows, from_collection) -> list[dict]:
+    docs = []
+    ctx = PluginContext(coll)
+    for row in rows:
+        produced = plug["fn"](row, fe.get("parameters") or {}, ctx)
+        if isinstance(produced, dict):
+            produced = [produced]
+        for i, item in enumerate(produced or []):
+            if not isinstance(item, dict):
+                raise ExtractError(f"extractor {fe.get('feature_extractor_name')} returned {type(item).__name__}, "
+                                   "not a dict")
+            d = _base(row, coll, from_collection)
+            internal = d.pop("_internal")
+            d.update({k: v for k, v in item.items() if k not in ("document_id", "collection_id")})
+            d["_internal"] = {**internal, **(item.get("_internal") or {}), "embedder": f"plugin:{fe.get('feature_extractor_name')}"}
+            for name, v in (d.get("_vectors") or {}).items():
+                want = plug["vectors"].get(name)
+                if want and len(v) != want:
+                    raise ExtractError(f"vector {name} has {len(v)} dimensions; the extractor declares {want}")
+            docs.append(d)
+    return docs
+
+
+def _workers() -> int:
+    return max(1, int(os.environ.get("MINIPEEK_WORKERS") or 4))
+
+
+def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[dict]:
+    """All rows of one batch at once: plan every segment, then read each source video's frames in one pass (videos
+    in parallel), embed every frame in one call, and cut a clip file only when a model needs it.
+
+    A row from another collection that is a span of a video (a scene, say) is read from its source video at that
+    span: its segments keep the source's clock and nothing is cut or re-encoded to make them."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    plans, out_by_row = [], {}
+    for idx, row in enumerate(rows):
+        video = _input(row, fe, "video")
+        window = None
+        if not video and from_collection:
+            video = row.get("source_video_url") or row.get("video_segment_url")
+            if row.get("source_video_url") and row.get("start_time") is not None:
+                window = (float(row["start_time"]), float(row.get("end_time") or row["start_time"]))
+        if not video:
+            out_by_row[idx] = _multimodal_still(row, coll, fe, p, from_collection, out_name, emb)
+            continue
+        plans.append((idx, row, video, window))
+
+    def probe(plan):
+        idx, row, video, window = plan
+        path = str(media.local_path(video))
+        info = media.video_info(path)
+        lo, hi = window or (0.0, info["duration"])
+        if p.get("split_method") == "scene":
+            cuts = [c for c in media.scene_cuts_cached(path, float(p.get("scene_detection_threshold") or 0.3)) if lo < c < hi]
+            bounds = [lo] + cuts + [hi]
+            segs = [(a, b, None) for a, b in zip(bounds, bounds[1:]) if b - a > 0.05]
+        else:
+            segs = [(a + lo, b + lo, w) for a, b, w in _segments(path, p, hi - lo)]
+        return idx, row, video, path, info, segs
+
+    with ThreadPoolExecutor(_workers()) as pool:
+        planned = list(pool.map(probe, plans))
+        by_path: dict[str, list[float]] = {}
+        for _idx, _row, _video, path, _info, segs in planned:
+            by_path.setdefault(path, []).extend((a + b) / 2 for a, b, _ in segs)
+        frames: dict[tuple[str, float], bytes] = {}
+        if emb:
+            def read(item):
+                path, times = item
+                ts = sorted(set(round(x, 3) for x in times))
+                return path, ts, media.frames_at(path, ts)
+
+            for path, ts, fr in pool.map(read, by_path.items()):
+                frames.update({(path, x): f for x, f in zip(ts, fr)})
+    keys = [(path, round((a + b) / 2, 3)) for _i, _r, _v, path, _inf, segs in planned for a, b, _ in segs]
+    vecs = emb.image([frames[k] for k in keys]) if emb and keys else []
+    needs_clip = bool(p.get("run_video_description") or p.get("response_shape"))
+    whole = p.get("split_method", "time") == "whole"
+    k = 0
+    for idx, row, video, path, info, segs in planned:
+        out = []
+        for a, b, wname in segs:
+            d = _base(row, coll, from_collection)
+            d.update({"start_time": round(a, 3), "end_time": round(b, 3), "duration": round(b - a, 3), "fps": info["fps"],
+                      "width": info["width"], "height": info["height"], "source_video_url": row.get("source_video_url") or video})
+            if wname:
+                d["window"] = wname
+            seg = media.local_path(video) if whole and not from_collection else None
+            if needs_clip and seg is None:  # a model reads the clip: cut it now, and only now
+                seg = media.cut(path, a, b)
+            if seg is not None:
+                d["video_segment_url"] = str(seg)
+            if emb:
+                d["_vectors"] = {out_name: vecs[k].tolist()}
+                d["_internal"]["embedder"] = emb.name
+            k += 1
+            if p.get("run_transcription"):
+                _warn(d, "run_transcription is not available locally; no transcription")
+            if needs_clip:
+                _describe(d, p, video=seg)
+            out.append(d)
+        out_by_row[idx] = out
+    return [d for i in range(len(rows)) for d in out_by_row.get(i, [])]
+
+
+def _multimodal_still(row, coll, fe, p, from_collection, out_name, emb) -> list[dict]:
+    image = _input(row, fe, "image")
+    text = _input(row, fe, "text")
+    d = _base(row, coll, from_collection)
+    if image:
+        d["image_url"] = image
+        if emb:
+            d["_vectors"] = {out_name: emb.image([media.read_bytes(image)])[0].tolist()}
+    elif text:
+        d["text"] = text
+        if emb:
+            d["_vectors"] = {out_name: emb.text([str(text)])[0].tolist()}
+    else:
+        _warn(d, "no video, image or text at the mapped inputs")
+    if emb:
+        d["_internal"]["embedder"] = emb.name
+    _describe(d, p, images=[media.read_bytes(image)] if image else None, text=text)
+    return [d]
+
+
+def _has_children(coll: dict) -> bool:
+    return bool(coll.get("_has_children"))
+
+
+def _describe(d: dict, p: dict, video=None, images=None, text=None) -> None:
+    if not (p.get("run_video_description") or p.get("response_shape")):
+        return
+    prompt = p.get("description_prompt") or "Describe this."
+    shape = p.get("response_shape")
+    if isinstance(shape, str):
+        prompt = prompt + "\n\n" + shape
+        shape = None
+    try:
+        raw, parsed = llm.generate(prompt, video=video, images=images, text=text, schema=shape,
+                                   model=p.get("description_model"),
+                                   temperature=float((p.get("generation_config") or {}).get("temperature", 0)))
+    except llm.LLMUnavailable as e:
+        _warn(d, f"description skipped: {e}")
+        return
+    except Exception as e:  # a failed call is recorded on the document, the batch goes on
+        _warn(d, f"description failed: {type(e).__name__}: {str(e)[:300]}")
+        return
+    if isinstance(parsed, dict):
+        for k, v in parsed.items():
+            d.setdefault(k, v)
+        d["json_output"] = parsed
+    else:
+        d["description"] = raw

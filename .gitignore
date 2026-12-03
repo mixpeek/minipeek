@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.minipeek/
+*.egg-info/
+dist/
+build/
+.DS_Store
+parity.json
+profile*.json
+.env
+.env.*

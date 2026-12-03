@@ -1,0 +1,463 @@
+"""Everything minipeek does, behind the same names and shapes as the Mixpeek API. The HTTP server and the Python
+client both call this; nothing here knows about HTTP."""
+
+from __future__ import annotations
+
+import copy
+import time
+from typing import Any
+
+import numpy as np
+
+from . import embed, events, extract
+from .filters import get, matches
+from .stages import STAGES, Ctx, StageError, render
+from .store import Conflict, Namespace, NotFound, Store, new_id
+
+BLOB_TYPES = {"video", "image", "audio", "pdf", "document", "file", "gif"}
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str, **detail):
+        super().__init__(message)
+        self.status, self.message, self.detail = status, message, detail
+
+
+def now() -> float:
+    return time.time()
+
+
+def public(doc: dict, vectors: bool = False) -> dict:
+    """A document as the API returns it: _vectors only when asked."""
+    out = {k: v for k, v in doc.items() if k != "_vectors"}
+    if vectors and doc.get("_vectors"):
+        out["_vectors"] = {k: (v.tolist() if hasattr(v, "tolist") else v) for k, v in doc["_vectors"].items()}
+    return out
+
+
+class Service:
+    def __init__(self, store: Store | None = None):
+        self.store = store or Store()
+
+    # ---- namespaces -----------------------------------------------------------------------------------------
+    def ns(self, ident: str | None) -> Namespace:
+        if not ident:
+            raise ApiError(400, "no namespace: send the X-Namespace header (a namespace name or id)")
+        try:
+            return self.store.namespace(ident)
+        except NotFound as e:
+            raise ApiError(404, str(e)) from None
+
+    def create_namespace(self, body: dict) -> dict:
+        rec = {"namespace_name": body["namespace_name"], "description": body.get("description"),
+               "feature_extractors": body.get("feature_extractors") or [], "payload_indexes": body.get("payload_indexes") or [],
+               "mode": body.get("mode") or "managed", "created_at": now()}
+        if body.get("namespace_id"):
+            rec["namespace_id"] = body["namespace_id"]
+        try:
+            out = self.store.create_namespace(rec).record
+            events.emit("resource", rec["namespace_name"], action="created", type="namespace", name=rec["namespace_name"])
+            return out
+        except Conflict as e:
+            raise ApiError(409, str(e)) from None
+
+    # ---- buckets and objects --------------------------------------------------------------------------------
+    def create_bucket(self, ns: Namespace, body: dict) -> dict:
+        rec = {"bucket_name": body["bucket_name"], "description": body.get("description"),
+               "bucket_schema": body.get("bucket_schema") or body.get("schema") or {"properties": {}},
+               "unique_key": body.get("unique_key"), "metadata": body.get("metadata") or {}, "created_at": now()}
+        try:
+            rec = ns.put("buckets", rec)
+            events.emit("resource", ns.name, action="created", type="bucket", name=rec["bucket_name"])
+        except Conflict as e:
+            raise ApiError(409, str(e)) from None
+        ns.write_rows("buckets", rec["bucket_id"], [])
+        return rec
+
+    def _schema_types(self, bucket: dict) -> dict[str, str]:
+        props = (bucket.get("bucket_schema") or {}).get("properties") or {}
+        return {k: (v.get("type") if isinstance(v, dict) else str(v)) for k, v in props.items()}
+
+    def create_object(self, ns: Namespace, bucket_ident: str, body: dict) -> dict:
+        b = self._get(ns, "buckets", bucket_ident)
+        fields: dict[str, Any] = {}
+        blobs = []
+        for bl in body.get("blobs") or []:
+            prop, data = bl["property"], bl.get("data")
+            if isinstance(data, dict) and "url" in data:
+                data = data["url"]
+            fields[prop] = data
+            blobs.append({"property": prop, "type": bl.get("type") or self._schema_types(b).get(prop), "data": data})
+        for k, v in body.items():  # flat fields beside the blobs, as a manifest seed writes them
+            if k not in ("blobs", "key_prefix", "skip_duplicates", "canonicalize_source", "force_remirror", "provenance",
+                         "edges", "idempotency_key", "metadata") and not isinstance(v, (type(None),)):
+                fields.setdefault(k, v)
+        types = self._schema_types(b)
+        for prop, t in types.items():
+            props = (b.get("bucket_schema") or {}).get("properties") or {}
+            if isinstance(props.get(prop), dict) and props[prop].get("required") and prop not in fields:
+                raise ApiError(422, f"object is missing required property '{prop}' of bucket {b['bucket_name']}")
+        obj = {"object_id": new_id("objects"), "bucket_id": b["bucket_id"], **fields, "blobs": blobs,
+               "edges": body.get("edges") or [], "metadata": body.get("metadata") or {}, "created_at": now()}
+        uk = (b.get("unique_key") or {}).get("fields")
+        rows = ns.rows("buckets", b["bucket_id"])
+        if uk:
+            same = next((r for r in rows if all(r.get(f) == obj.get(f) for f in uk)), None)
+            if same is not None:
+                if body.get("skip_duplicates"):
+                    return same
+                obj["object_id"] = same["object_id"]
+        ns.upsert_rows("buckets", b["bucket_id"], [obj], "object_id")
+        return obj
+
+    def list_objects(self, ns: Namespace, bucket_ident: str, body: dict | None = None) -> dict:
+        b = self._get(ns, "buckets", bucket_ident)
+        body = body or {}
+        rows = [r for r in ns.rows("buckets", b["bucket_id"]) if matches(r, body.get("filters"))]
+        off, lim = int(body.get("offset") or 0), int(body.get("limit") or 100)
+        return {"results": rows[off: off + lim], "pagination": {"total": len(rows), "offset": off, "limit": lim}}
+
+    # ---- collections and documents --------------------------------------------------------------------------
+    def _get(self, ns: Namespace, kind: str, ident: str) -> dict:
+        try:
+            return ns.get(kind, ident)
+        except NotFound as e:
+            raise ApiError(404, str(e)) from None
+
+    def create_collection(self, ns: Namespace, body: dict) -> dict:
+        src = dict(body.get("source") or {})
+        if src.get("type", "bucket") == "bucket":
+            ids = src.get("bucket_ids") or ([src["bucket"]] if src.get("bucket") else [])
+            src = {"type": "bucket", "bucket_ids": [self._get(ns, "buckets", i)["bucket_id"] for i in ids]}
+        else:
+            ids = src.get("collection_ids") or [src.get("collection_id") or src.get("collection")]
+            src = {"type": "collection", "collection_ids": [self._get(ns, "collections", i)["collection_id"] for i in ids if i]}
+        fe = dict(body.get("feature_extractor") or {"feature_extractor_name": "passthrough_extractor", "version": "v1"})
+        if "feature_extractor_name" not in fe and fe.get("name"):  # Mixpeek's manifest export writes `name`
+            fe["feature_extractor_name"] = fe.pop("name")
+        name = fe.get("feature_extractor_name")
+        if name not in extract.SUPPORTED and not extract.plugins.resolve(name, fe.get("version", "v1")):
+            raise ApiError(422, f"feature extractor '{name}@{fe.get('version', 'v1')}' is not available here; built in: "
+                                f"{', '.join(extract.SUPPORTED)}; plugins: {', '.join(sorted(extract.plugins.REGISTRY)) or 'none'}")
+        rec = {"collection_name": body["collection_name"], "description": body.get("description"), "source": src,
+               "feature_extractor": fe, "taxonomy_applications": body.get("taxonomy_applications") or [],
+               "metadata": body.get("metadata") or {}, "enabled": body.get("enabled", True), "created_at": now()}
+        rec["vector_indexes"] = [{"feature_uri": u, "name": embed.parse_uri(u)[2]} for u in extract.feature_uris(fe)]
+        try:
+            rec = ns.put("collections", rec)
+        except Conflict as e:
+            raise ApiError(409, str(e)) from None
+        ns.write_rows("collections", rec["collection_id"], [])
+        events.emit("resource", ns.name, action="created", type="collection", name=rec["collection_name"],
+                    extractor=fe.get("feature_extractor_name"), source=src)
+        return self.collection_view(ns, rec)
+
+    def collection_view(self, ns: Namespace, rec: dict) -> dict:
+        out = copy.deepcopy(rec)
+        out["document_count"] = len(ns.rows("collections", rec["collection_id"]))
+        out["feature_uris"] = [v["feature_uri"] for v in rec.get("vector_indexes") or []]
+        return out
+
+    def list_documents(self, ns: Namespace, coll_ident: str, body: dict | None = None) -> dict:
+        c = self._get(ns, "collections", coll_ident)
+        body = body or {}
+        rows = [r for r in ns.rows("collections", c["collection_id"]) if matches(r, body.get("filters"))]
+        if body.get("sort"):
+            s = body["sort"]
+            rows = sorted(rows, key=lambda r: (get(r, s.get("field")) is None, get(r, s.get("field"))),
+                          reverse=str(s.get("direction", "asc")).startswith("desc"))
+        off, lim = int(body.get("offset") or 0), int(body.get("limit") or 10)
+        page = rows[off: off + lim]
+        return {"results": [public(r, bool(body.get("return_vectors"))) for r in page],
+                "pagination": {"total": len(rows), "offset": off, "limit": lim}, "total_documents": len(rows)}
+
+    def upsert_documents(self, ns: Namespace, coll_ident: str, docs: list[dict]) -> dict:
+        """Write documents as they are (vectors under _vectors or `vectors`), as Mixpeek's BYO upsert does."""
+        c = self._get(ns, "collections", coll_ident)
+        out = []
+        for d in docs:
+            d = copy.deepcopy(d)
+            d.setdefault("document_id", new_id("documents"))
+            d["collection_id"] = c["collection_id"]
+            if "vectors" in d and "_vectors" not in d:
+                d["_vectors"] = d.pop("vectors")
+            out.append(d)
+        ns.upsert_rows("collections", c["collection_id"], out, "document_id")
+        return {"upserted": len(out), "document_ids": [d["document_id"] for d in out]}
+
+    # ---- batches: run extraction now, collection by collection, layer by layer ----------------------------------
+    def create_batch(self, ns: Namespace, bucket_ident: str, body: dict) -> dict:
+        b = self._get(ns, "buckets", bucket_ident)
+        ids = body.get("object_ids") or [r["object_id"] for r in ns.rows("buckets", b["bucket_id"])
+                                          if matches(r, body.get("filters"))]
+        bt = {"batch_id": new_id("batches"), "bucket_id": b["bucket_id"], "object_ids": ids,
+              "collection_ids": [self._get(ns, "collections", c)["collection_id"] for c in body.get("collection_ids") or []],
+              "dedup_strategy": body.get("dedup_strategy") or "skip", "batch_name": body.get("batch_name"),
+              "status": "DRAFT", "created_at": now()}
+        ns.batches[bt["batch_id"]] = bt
+        ns.save()
+        if body.get("auto_submit"):
+            return self.submit_batch(ns, bucket_ident, bt["batch_id"])
+        return bt
+
+    def estimate_batch(self, ns: Namespace, bucket_ident: str, batch_id: str) -> dict:
+        bt = self._batch(ns, batch_id)
+        return {"batch_id": batch_id, "object_count": len(bt["object_ids"]), "estimated_usd": 0.0, "estimated_credits": 0,
+                "already_extracted_count": 0, "warnings": ["minipeek runs locally: no credits are charged; model calls "
+                                                           "made through your own provider key are billed by that provider"]}
+
+    def _batch(self, ns: Namespace, batch_id: str) -> dict:
+        bt = ns.batches.get(batch_id)
+        if bt is None:
+            raise ApiError(404, f"batch '{batch_id}' not found")
+        return bt
+
+    def submit_batch(self, ns: Namespace, bucket_ident: str, batch_id: str) -> dict:
+        bt = self._batch(ns, batch_id)
+        bt.update({"status": "PROCESSING", "started_at": now(), "errors": [], "documents_written": {}})
+        objs = {r["object_id"]: r for r in ns.rows("buckets", bt["bucket_id"])}
+        rows = [objs[i] for i in bt["object_ids"] if i in objs]
+        targets = [c for c in ns.list("collections") if c["source"]["type"] == "bucket"
+                   and bt["bucket_id"] in c["source"].get("bucket_ids", [])
+                   and (not bt["collection_ids"] or c["collection_id"] in bt["collection_ids"])]
+        tier, done = 0, set()
+        frontier = [(c, rows, False) for c in targets]
+        while frontier:
+            nxt = []
+            for coll, src_rows, from_coll in frontier:
+                try:
+                    new_docs = self._extract_into(ns, coll, src_rows, from_coll, bt["dedup_strategy"])
+                except (extract.ExtractError, ValueError, OSError) as e:
+                    bt["errors"].append({"collection_id": coll["collection_id"], "tier": tier, "error": f"{type(e).__name__}: {e}"})
+                    continue
+                bt["documents_written"][coll["collection_name"]] = bt["documents_written"].get(coll["collection_name"], 0) + len(new_docs)
+                done.add(coll["collection_id"])
+                for child in ns.list("collections"):
+                    if child["source"]["type"] == "collection" and coll["collection_id"] in child["source"].get("collection_ids", []) \
+                            and (not bt["collection_ids"] or child["collection_id"] in bt["collection_ids"]):
+                        nxt.append((child, new_docs, True))
+            frontier, tier = nxt, tier + 1
+        bt["tiers"] = tier
+        bt["status"] = "COMPLETED" if not bt["errors"] else ("COMPLETED_WITH_ERRORS" if done else "FAILED")
+        bt["completed_at"] = now()
+        ns.save()
+        events.emit("batch", ns.name, batch_id=bt["batch_id"], status=bt["status"], documents_written=bt["documents_written"],
+                    errors=bt["errors"], seconds=round(bt["completed_at"] - bt["started_at"], 2))
+        return bt
+
+    def _extract_into(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool, dedup: str) -> list[dict]:
+        cid = coll["collection_id"]
+        have = ns.rows("collections", cid)
+        key = "source_document_id" if from_coll else "source_object_id"
+        src_key = "document_id" if from_coll else "object_id"
+        existing = {d.get(key) for d in have}
+        if dedup == "skip":
+            todo = [r for r in rows if r.get(src_key) not in existing]
+        else:
+            todo = rows
+        kids = any(c["source"]["type"] == "collection" and cid in c["source"].get("collection_ids", []) for c in ns.list("collections"))
+        new_docs = extract.run(ns, {**coll, "_has_children": kids}, todo, from_coll)
+        if dedup != "skip":
+            replaced = {r.get(src_key) for r in todo}
+            have = [d for d in have if d.get(key) not in replaced]
+        ns.write_rows("collections", cid, list(have) + new_docs)
+        for app in coll.get("taxonomy_applications") or []:
+            tax = ns.find("taxonomies", app.get("taxonomy_id") or app.get("taxonomy"))
+            if tax is not None:
+                self.apply_taxonomy(ns, tax, cid, [d["document_id"] for d in new_docs])
+        return new_docs
+
+    # ---- retrievers ------------------------------------------------------------------------------------------
+    def create_retriever(self, ns: Namespace, body: dict) -> dict:
+        cols = [self._get(ns, "collections", c)["collection_id"] for c in body.get("collection_identifiers") or body.get("collections") or []]
+        for s in body.get("stages") or []:
+            if s.get("stage_id") not in STAGES:
+                raise ApiError(422, f"stage '{s.get('stage_id')}' ({s.get('stage_name')}) is not available here; "
+                                    f"stages: {', '.join(sorted(STAGES))}")
+        rec = {"retriever_name": body["retriever_name"], "description": body.get("description"), "collection_ids": cols,
+               "stages": body.get("stages") or [], "input_schema": body.get("input_schema") or {},
+               "metadata": body.get("metadata") or {}, "created_at": now()}
+        try:
+            out = ns.put("retrievers", rec)
+            events.emit("resource", ns.name, action="created", type="retriever", name=rec["retriever_name"])
+            return out
+        except Conflict as e:
+            raise ApiError(409, str(e)) from None
+
+    def execute(self, ns: Namespace, ret_ident: str, body: dict) -> dict:
+        r = self._get(ns, "retrievers", ret_ident)
+        inputs = dict(body.get("inputs") or {})
+        for k, spec in (r.get("input_schema") or {}).items():
+            if k not in inputs and isinstance(spec, dict) and "default" in spec:
+                inputs[k] = spec["default"]
+        ctx = Ctx(ns, r, inputs, r["collection_ids"])
+        ctx.svc = self
+        docs: list[dict] = []
+        stats: dict[str, dict] = {}
+        t_all = time.perf_counter()
+        if body.get("filters"):
+            docs = [d for d in ctx.pool() if matches(d, body["filters"])]
+            ctx.first = False
+        for s in r["stages"]:
+            t0 = time.perf_counter()
+            fn = STAGES.get(s["stage_id"])
+            if fn is None:
+                raise ApiError(422, f"stage '{s['stage_id']}' is not available here")
+            n_in = len(docs)
+            ctx.meta = {}
+            try:
+                docs = fn(docs, render(s.get("parameters") or {}, inputs), ctx)
+            except StageError as e:
+                raise ApiError(422, f"stage {s.get('stage_name')}: {e}") from None
+            ctx.first = False
+            stats[s.get("stage_name") or s["stage_id"]] = {"stage_id": s["stage_id"], "input_count": n_in,
+                                                          "output_count": len(docs),
+                                                          "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
+                                                          **({"metadata": ctx.meta} if ctx.meta else {})}
+        if body.get("limit"):
+            docs = docs[: int(body["limit"])]
+        out = [public(d, bool(body.get("return_vectors"))) for d in docs]
+        events.emit("execute", ns.name, retriever=r["retriever_name"], inputs=inputs, results=len(out),
+                    ms=round((time.perf_counter() - t_all) * 1000, 2))
+        return {"retriever_id": r["retriever_id"], "execution_id": new_id("executions"), "status": "completed",
+                "documents": out, "results": out, "pagination": {"total": len(out)},
+                "stage_statistics": {"stages": stats, "total_duration_ms": round((time.perf_counter() - t_all) * 1000, 2)},
+                "warnings": ctx.warnings, "budget": {}, "degraded": []}
+
+    # ---- taxonomies ------------------------------------------------------------------------------------------
+    def create_taxonomy(self, ns: Namespace, body: dict) -> dict:
+        """A flat taxonomy, from inline labels (the manifest form, with match_on) or the API form (a retriever over
+        a label collection)."""
+        rec = {"taxonomy_name": body.get("taxonomy_name") or body.get("name"), "description": body.get("description"),
+               "config": body.get("config") or {}, "labels": body.get("labels") or [], "match_on": body.get("match_on"),
+               "target_field": body.get("target_field") or "taxonomy", "created_at": now()}
+        if rec["labels"]:
+            if not rec["match_on"]:
+                raise ApiError(422, "a taxonomy with inline labels needs match_on, the feature URI the labels are embedded in")
+            out = embed.parse_uri(rec["match_on"])[2]
+            texts = [f"{l['label']}: {l.get('description') or ''}".strip() for l in rec["labels"]]
+            rec["label_vectors"] = embed.embedder(out).text(texts, role="document").tolist()
+        try:
+            out = ns.put("taxonomies", rec)
+            events.emit("resource", ns.name, action="created", type="taxonomy", name=rec["taxonomy_name"])
+            return out
+        except Conflict as e:
+            raise ApiError(409, str(e)) from None
+
+    def apply_taxonomy(self, ns: Namespace, tax: dict, coll_ident: str, document_ids: list[str] | None = None) -> dict:
+        c = self._get(ns, "collections", coll_ident)
+        rows = ns.rows("collections", c["collection_id"])
+        sel = [d for d in rows if document_ids is None or d["document_id"] in set(document_ids)]
+        field = tax.get("target_field") or "taxonomy"
+        n = 0
+        if tax.get("labels"):
+            out = embed.parse_uri(tax["match_on"])[2]
+            lv = np.asarray(tax["label_vectors"], dtype=np.float32)
+            for d in sel:
+                v = (d.get("_vectors") or {}).get(out)
+                if v is None:
+                    continue
+                sc = lv @ np.asarray(v, dtype=np.float32)
+                i = int(np.argmax(sc))
+                d[field] = {"label": tax["labels"][i]["label"], "score": float(sc[i])}
+                n += 1
+        else:
+            cfg = tax["config"]
+            ret = cfg.get("retriever_id") or cfg.get("retriever")
+            for d in sel:
+                inputs = {}
+                for m in cfg.get("input_mappings") or []:
+                    inputs[m["input_key"]] = get(d, m.get("path")) if m.get("source_type", "payload") == "payload" else \
+                        (d.get("_vectors") or {}).get(m.get("path"))
+                res = self.execute(ns, ret, {"inputs": inputs, "limit": int(cfg.get("top_k") or 1)})["documents"]
+                if res:
+                    top = res[0]
+                    fields = (cfg.get("source_collection") or {}).get("enrichment_fields")
+                    names = [f if isinstance(f, str) else f.get("field_path") for f in fields] if fields else None
+                    d[field] = {k: top.get(k) for k in names} if names else {k: v for k, v in top.items() if not k.startswith("_")}
+                    n += 1
+        ns.write_rows("collections", c["collection_id"], rows)
+        return {"taxonomy_id": tax["taxonomy_id"], "collection_id": c["collection_id"], "documents_enriched": n}
+
+    # ---- clusters --------------------------------------------------------------------------------------------
+    def create_cluster(self, ns: Namespace, body: dict) -> dict:
+        rec = {"cluster_name": body.get("cluster_name") or body.get("name") or new_id("clusters"),
+               "collection_ids": [self._get(ns, "collections", c)["collection_id"] for c in body.get("collection_ids") or body.get("source_collections") or []],
+               "vector_config": body.get("vector_config") or {"feature_uri": body.get("feature_uri"),
+                                                              "clustering_method": ((body.get("algorithm") or {}).get("name") or "kmeans"),
+                                                              "kmeans_parameters": (body.get("algorithm") or {}).get("parameters") or {}},
+               "filters": body.get("filters"), "enrich_source_collection": bool(body.get("enrich_source_collection")),
+               "description": body.get("description"), "created_at": now()}
+        try:
+            out = ns.put("clusters", rec)
+            events.emit("resource", ns.name, action="created", type="cluster", name=rec["cluster_name"])
+            return out
+        except Conflict as e:
+            raise ApiError(409, str(e)) from None
+
+    def execute_cluster(self, ns: Namespace, ident: str) -> dict:
+        cl = self._get(ns, "clusters", ident)
+        vc = cl["vector_config"]
+        method = vc.get("clustering_method") or "kmeans"
+        if method != "kmeans":
+            raise ApiError(422, f"clustering_method '{method}' is not available here; minipeek runs kmeans")
+        out = embed.parse_uri(vc["feature_uri"])[2]
+        docs = [(cid, d) for cid in cl["collection_ids"] for d in ns.rows("collections", cid)
+                if (d.get("_vectors") or {}).get(out) is not None and matches(d, cl.get("filters"))]
+        if not docs:
+            raise ApiError(422, f"no documents carry {vc['feature_uri']} in the cluster's collections")
+        x = np.asarray([d["_vectors"][out] for _, d in docs], dtype=np.float32)
+        kp = vc.get("kmeans_parameters") or vc.get("algorithm_params") or {}
+        k = min(int(kp.get("n_clusters") or 8), len(docs))
+        labels, centers = kmeans(x, k, int(kp.get("max_iter") or 300), int(kp.get("random_state") or 42))
+        groups = []
+        for g in range(k):
+            members = [docs[i][1]["document_id"] for i in np.where(labels == g)[0]]
+            groups.append({"cluster_id": f"cl_{g}", "label": f"cluster {g}", "num_members": len(members),
+                           "member_document_ids": members})
+        run = {"run_id": new_id("executions"), "cluster_id": cl["cluster_id"], "status": "COMPLETED", "groups": groups,
+               "centroids": centers.tolist(), "completed_at": now()}
+        cl["last_run"] = run
+        ns.put("clusters", cl)
+        if cl.get("enrich_source_collection"):
+            for cid in cl["collection_ids"]:
+                rows = ns.rows("collections", cid)
+                by = {did: g["cluster_id"] for g in groups for did in g["member_document_ids"]}
+                for d in rows:
+                    if d["document_id"] in by:
+                        d[f"cluster_{cl['cluster_name']}"] = by[d["document_id"]]
+                ns.write_rows("collections", cid, rows)
+        return {k: v for k, v in run.items() if k != "centroids"}
+
+    # ---- the manifest ----------------------------------------------------------------------------------------
+    def apply_manifest(self, text: str, mode: str = "upsert", dry_run: bool = False, params: dict | None = None) -> dict:
+        from .manifest import apply
+
+        r = apply(self, text, mode=mode, dry_run=dry_run, params=params or {})
+        if not dry_run:
+            nsr = next((x for x in r["resources"] if x["resource_type"] == "namespace"), {})
+            events.emit("apply", nsr.get("name"), created=r["created_count"], updated=r["updated_count"], failed=r["failed_count"])
+        return r
+
+    def export_manifest(self, ns: Namespace, seed: bool = True) -> str:
+        from .manifest import export
+
+        return export(self, ns, seed=seed)
+
+
+def kmeans(x: np.ndarray, k: int, iters: int = 300, seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
+    """k-means++ then Lloyd, in numpy."""
+    rng = np.random.default_rng(seed)
+    c = [x[rng.integers(len(x))]]
+    for _ in range(1, k):
+        d2 = np.min(((x[:, None, :] - np.asarray(c)[None]) ** 2).sum(-1), axis=1)
+        c.append(x[rng.choice(len(x), p=d2 / d2.sum())] if d2.sum() > 0 else x[rng.integers(len(x))])
+    centers = np.asarray(c)
+    labels = np.zeros(len(x), dtype=int)
+    for _ in range(iters):
+        labels = np.argmin(((x[:, None, :] - centers[None]) ** 2).sum(-1), axis=1)
+        new = np.asarray([x[labels == g].mean(0) if np.any(labels == g) else centers[g] for g in range(k)])
+        if np.allclose(new, centers, atol=1e-6):
+            break
+        centers = new
+    return labels, centers

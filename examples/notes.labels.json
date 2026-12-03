@@ -1,0 +1,21 @@
+{
+ "dataset_name": "notes-v1",
+ "description": "Questions about the notes example, with the notes that answer each. A Mixpeek evaluation dataset: the same file posts to POST /v1/retrievers/evaluations/datasets.",
+ "relevance_field": "note_id",
+ "queries": [
+  {"query_id": "q01", "query_input": {"query": "a lazy dog"}, "relevant_documents": ["n01"], "family": "pets"},
+  {"query_id": "q02", "query_input": {"query": "a naughty cat"}, "relevant_documents": ["n02"], "family": "pets"},
+  {"query_id": "q03", "query_input": {"query": "an old dog with more energy"}, "relevant_documents": ["n03"], "family": "pets"},
+  {"query_id": "q04", "query_input": {"query": "pets"}, "relevant_documents": ["n01", "n02", "n03"], "family": "pets"},
+  {"query_id": "q05", "query_input": {"query": "pasta sauce"}, "relevant_documents": ["n04"], "family": "food"},
+  {"query_id": "q06", "query_input": {"query": "baking bread"}, "relevant_documents": ["n05"], "family": "food"},
+  {"query_id": "q07", "query_input": {"query": "is the avocado ripe"}, "relevant_documents": ["n06"], "family": "food"},
+  {"query_id": "q08", "query_input": {"query": "a sleeper train"}, "relevant_documents": ["n07"], "family": "travel"},
+  {"query_id": "q09", "query_input": {"query": "packing for rain"}, "relevant_documents": ["n08"], "family": "travel"},
+  {"query_id": "q10", "query_input": {"query": "hiking huts in Italy"}, "relevant_documents": ["n09"], "family": "travel"},
+  {"query_id": "q11", "query_input": {"query": "a discount on the first order"}, "relevant_documents": ["n10"], "family": "money"},
+  {"query_id": "q12", "query_input": {"query": "credit card interest"}, "relevant_documents": ["n11"], "family": "money"},
+  {"query_id": "q13", "query_input": {"query": "investing for beginners"}, "relevant_documents": ["n12"], "family": "money"},
+  {"query_id": "q14", "query_input": {"query": "submarine repair manual"}, "relevant_documents": [], "family": "no_answer"}
+ ]
+}

@@ -1,0 +1,288 @@
+"""The namespace manifest, both ways: apply a Mixpeek manifest here, and export a namespace as one Mixpeek applies.
+
+Apply reads the same YAML `POST /v1/manifest/apply` takes: parameters (`${{ params.x }}`), namespaces, buckets,
+collections (bucket or collection sources, feature_extractor, taxonomy_applications), retrievers, taxonomies
+(inline labels with match_on, or a config), clusters and seed. It creates what is missing in dependency order, then
+runs one batch per seeded bucket, as the platform's seed batches do. Sections minipeek doesn't run (alerts,
+triggers, webhooks, extractors, storage_connections, bucket_syncs, a retriever's planner) are reported as skipped,
+with the reason, and never dropped quietly.
+
+Export writes the namespace back as a manifest with `${{ params.namespace }}` in place of the name, so the file you
+tuned here applies to Mixpeek unchanged.
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+from typing import Any
+
+import yaml
+
+from .store import Conflict
+
+SKIPPED_SECTIONS = ("alerts", "triggers", "webhooks", "extractors", "storage_connections", "bucket_syncs")
+BUCKET_RESERVED = ("blobs", "texts")
+
+
+def _subst(x: Any, params: dict) -> Any:
+    if isinstance(x, str):
+        m = re.fullmatch(r"\$\{\{\s*params\.(\w+)\s*\}\}", x)
+        if m:
+            return params.get(m.group(1), x)
+        return re.sub(r"\$\{\{\s*params\.(\w+)\s*\}\}", lambda mm: str(params.get(mm.group(1), mm.group(0))), x)
+    if isinstance(x, dict):
+        return {k: _subst(v, params) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_subst(v, params) for v in x]
+    return x
+
+
+def _order_collections(cols: list[dict]) -> list[dict]:
+    names = {c["name"] for c in cols}
+    done: list[dict] = []
+    left = list(cols)
+    while left:
+        progressed = False
+        for c in list(left):
+            src = c.get("source") or {}
+            dep = src.get("collection") if src.get("type") == "collection" else None
+            if dep is None or dep not in names or dep in {d["name"] for d in done}:
+                done.append(c)
+                left.remove(c)
+                progressed = True
+        if not progressed:
+            raise ValueError("collections' sources form a cycle: " + ", ".join(c["name"] for c in left))
+    return done
+
+
+def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: dict | None = None) -> dict:
+    from .service import ApiError
+
+    m = yaml.safe_load(text) or {}
+    p = {x["name"]: x.get("default") for x in m.get("parameters") or []}
+    p.update(params or {})
+    m = _subst(m, p)
+    results: list[dict] = []
+    warnings: list[str] = []
+
+    def res(kind, name, ns, status, rid=None, error=None):
+        results.append({"resource_type": kind, "name": name, "namespace": ns, "resource_id": rid, "status": status,
+                        "error": error})
+
+    for sec in SKIPPED_SECTIONS:
+        for item in m.get(sec) or []:
+            res(sec.rstrip("s"), item.get("name") or item.get("bucket") or "?", item.get("namespace"), "skipped",
+                error=f"minipeek doesn't run {sec}; Mixpeek applies them from the same manifest")
+    if dry_run:
+        for kind in ("namespaces", "buckets", "taxonomies", "collections", "retrievers", "clusters"):
+            for item in m.get(kind) or []:
+                ns = svc.store.find_namespace(item.get("namespace") or item.get("name"))
+                exists = ns is not None and (kind == "namespaces" or ns.find(kind, item["name"]) is not None)
+                res(kind[:-1] if kind != "taxonomies" else "taxonomy", item["name"], item.get("namespace"),
+                    "exists" if exists else "would_create")
+        return _summary(results, warnings, dry_run=True, seed_batches=[])
+
+    default_ns = (m.get("namespaces") or [{}])[0].get("name")
+    for n in m.get("namespaces") or []:
+        ns = svc.store.find_namespace(n["name"])
+        if ns is None:
+            rec = svc.create_namespace({"namespace_name": n["name"], "description": n.get("description"),
+                                        "feature_extractors": n.get("feature_extractors"), "payload_indexes": n.get("payload_indexes")})
+            res("namespace", n["name"], n["name"], "created", rec["namespace_id"])
+        else:
+            if mode == "upsert":
+                svc.store.update_namespace(ns, {k: n[k] for k in ("description", "feature_extractors", "payload_indexes") if k in n})
+            res("namespace", n["name"], n["name"], "updated" if mode == "upsert" else "exists", ns.id)
+
+    def ns_of(item):
+        return svc.ns(item.get("namespace") or default_ns)
+
+    def put(kind, item, create_fn, body):
+        ns = ns_of(item)
+        have = ns.find(kind, item["name"])
+        label = {"buckets": "bucket", "collections": "collection", "retrievers": "retriever", "taxonomies": "taxonomy",
+                 "clusters": "cluster"}[kind]
+        if have is not None:
+            if mode == "create":
+                res(label, item["name"], ns.name, "failed", error=f"{label} '{item['name']}' already exists")
+                return
+            if mode == "create_missing":
+                res(label, item["name"], ns.name, "exists", have[f"{label}_id"])
+                return
+            ns.delete(kind, have[f"{label}_id"]) if kind not in ("buckets", "collections") else None
+            if kind in ("buckets", "collections"):
+                rec = copy.deepcopy(body)
+                rec.pop(f"{label}_name", None)
+                updated = {**have, **_translate_update(kind, rec, ns, svc)}
+                ns.put(kind, updated)
+                res(label, item["name"], ns.name, "updated", have[f"{label}_id"])
+                return
+        try:
+            rec = create_fn(ns, body)
+            res(label, item["name"], ns.name, "created", rec.get(f"{label}_id"))
+        except (ApiError, Conflict, ValueError, KeyError) as e:
+            res(label, item["name"], ns.name, "failed", error=getattr(e, "message", str(e)))
+
+    for b in m.get("buckets") or []:
+        put("buckets", b, svc.create_bucket, {"bucket_name": b["name"], "description": b.get("description"),
+                                              "bucket_schema": b.get("schema") or {"properties": {}},
+                                              "unique_key": b.get("unique_key"), "metadata": b.get("metadata")})
+    for t in m.get("taxonomies") or []:
+        cfg = copy.deepcopy(t.get("config") or {})
+        put("taxonomies", t, svc.create_taxonomy, {"taxonomy_name": t["name"], "description": t.get("description"),
+                                                   "config": cfg, "match_on": t.get("match_on"),
+                                                   "target_field": t.get("target_field"),
+                                                   "labels": t.get("labels") or [{"label": n["name"], "description": n.get("description")}
+                                                                                 for n in t.get("nodes") or []]})
+    for c in _order_collections(m.get("collections") or []):
+        src = c.get("source") or {}
+        source = {"type": "bucket", "bucket_ids": [src["bucket"]]} if src.get("type", "bucket") == "bucket" else \
+            {"type": "collection", "collection_ids": [src["collection"]]}
+        ns = ns_of(c)
+        apps = []
+        for a in c.get("taxonomy_applications") or []:
+            tax = ns.find("taxonomies", a.get("taxonomy") or a.get("taxonomy_id"))
+            if tax is None:
+                warnings.append(f"collection {c['name']}: taxonomy {a.get('taxonomy')} not found")
+                continue
+            apps.append({"taxonomy_id": tax["taxonomy_id"], "execution_mode": a.get("execution_mode", "materialize")})
+        put("collections", c, svc.create_collection, {"collection_name": c["name"], "description": c.get("description"),
+                                                      "source": source, "feature_extractor": c.get("feature_extractor"),
+                                                      "taxonomy_applications": apps, "metadata": c.get("metadata")})
+    for r in m.get("retrievers") or []:
+        if r.get("planner"):
+            warnings.append(f"retriever {r['name']}: planner is not run here; the stages run as written")
+        put("retrievers", r, svc.create_retriever, {"retriever_name": r["name"], "description": r.get("description"),
+                                                    "collection_identifiers": r.get("collections") or [],
+                                                    "stages": r.get("stages") or [], "input_schema": r.get("input_schema") or {}})
+    for cl in m.get("clusters") or []:
+        put("clusters", cl, svc.create_cluster, {"cluster_name": cl["name"], "description": cl.get("description"),
+                                                 "collection_ids": cl.get("source_collections") or [],
+                                                 "feature_uri": cl.get("feature_uri"), "algorithm": cl.get("algorithm"),
+                                                 "vector_config": cl.get("vector_config"), "filters": cl.get("filters"),
+                                                 "enrich_source_collection": cl.get("enrich_source_collection")})
+    seed_batches = []
+    for s in m.get("seed") or []:
+        ns = svc.ns(s.get("namespace") or default_ns)
+        ids = []
+        for o in s.get("objects") or []:
+            b = ns.get("buckets", s["bucket"])
+            types = svc._schema_types(b)
+            blobs = [{"property": k, "type": types.get(k), "data": v if isinstance(v, str) else v.get("path")}
+                     for k, v in (o.get("blobs") or {}).items()]
+            blobs += [{"property": k, "type": "text", "data": v} for k, v in (o.get("texts") or {}).items()]
+            flat = {k: v for k, v in o.items() if k not in BUCKET_RESERVED}
+            # a flat property the schema types as a blob is a blob (the 20-ad manifest writes video: <url> flat)
+            for k in list(flat):
+                if types.get(k) in ("video", "image", "audio", "pdf", "document") and isinstance(flat[k], str):
+                    blobs.append({"property": k, "type": types[k], "data": flat.pop(k)})
+            ids.append(svc.create_object(ns, s["bucket"], {"blobs": blobs, **flat})["object_id"])
+        if ids:
+            bt = svc.create_batch(ns, s["bucket"], {"object_ids": ids, "batch_name": f"seed {s['bucket']}"})
+            bt = svc.submit_batch(ns, s["bucket"], bt["batch_id"])
+            seed_batches.append({"bucket": s["bucket"], "batch_id": bt["batch_id"], "status": bt["status"],
+                                 "documents_written": bt.get("documents_written"), "errors": bt.get("errors")})
+    if m.get("edges"):
+        warnings.append(f"{len(m['edges'])} edges are kept on their objects only when written inline; edges: sections are not resolved here yet")
+    return _summary(results, warnings, dry_run=False, seed_batches=seed_batches)
+
+
+def _translate_update(kind, rec, ns, svc) -> dict:
+    out = {k: v for k, v in rec.items() if v is not None}
+    if kind == "collections" and "source" in out:
+        src = out["source"]
+        if src["type"] == "bucket":
+            out["source"] = {"type": "bucket", "bucket_ids": [ns.get("buckets", i)["bucket_id"] for i in src["bucket_ids"]]}
+        else:
+            out["source"] = {"type": "collection", "collection_ids": [ns.get("collections", i)["collection_id"] for i in src["collection_ids"]]}
+    return out
+
+
+def _summary(results, warnings, dry_run, seed_batches) -> dict:
+    count = lambda s: sum(1 for r in results if r["status"] == s)  # noqa: E731
+    return {"success": not any(r["status"] == "failed" for r in results), "resources": results,
+            "created_count": count("created"), "updated_count": count("updated"), "failed_count": count("failed"),
+            "skipped_count": count("skipped"), "would_create_count": count("would_create"),
+            "errors": [r for r in results if r["status"] == "failed"], "warnings": warnings, "dry_run": dry_run,
+            "seed_batches": seed_batches}
+
+
+def export(svc, ns, seed: bool = True) -> str:
+    """The namespace as a Mixpeek manifest. Blob references that are local files can't travel: they are listed in
+    the header comment, and the seed keeps only objects whose blobs are URLs."""
+    P = "${{ params.namespace }}"
+    name = lambda kind, rid: ns.get(kind, rid)[{"buckets": "bucket_name", "collections": "collection_name",  # noqa: E731
+                                               "retrievers": "retriever_name", "taxonomies": "taxonomy_name"}[kind]]
+    fes = []
+    for c in ns.list("collections"):
+        fe = c.get("feature_extractor") or {}
+        key = {"name": fe.get("feature_extractor_name"), "version": fe.get("version", "v1")}
+        if key not in fes:
+            fes.append(key)
+    m: dict[str, Any] = {"version": "1.0", "metadata": {"name": ns.name, "description": ns.record.get("description") or
+                                                       f"Exported from minipeek namespace {ns.name}"},
+                         "parameters": [{"name": "namespace", "type": "string", "default": ns.name}],
+                         "namespaces": [{"name": P, "description": ns.record.get("description") or ns.name,
+                                         "feature_extractors": fes, **({"payload_indexes": ns.record["payload_indexes"]}
+                                                                       if ns.record.get("payload_indexes") else {})}]}
+    m["buckets"] = [{"name": b["bucket_name"], "namespace": P, **({"description": b["description"]} if b.get("description") else {}),
+                     "schema": b.get("bucket_schema") or {"properties": {}}, **({"unique_key": b["unique_key"]} if b.get("unique_key") else {})}
+                    for b in ns.list("buckets")]
+    m["taxonomies"] = []
+    for t in ns.list("taxonomies"):
+        spec: dict[str, Any] = {"name": t["taxonomy_name"], "namespace": P}
+        if t.get("description"):
+            spec["description"] = t["description"]
+        if t.get("labels"):
+            spec.update({"type": "flat", "match_on": t["match_on"], "target_field": t.get("target_field"), "labels": t["labels"]})
+        else:
+            spec["config"] = t["config"]
+        m["taxonomies"].append(spec)
+    m["collections"] = []
+    for c in ns.list("collections"):
+        src = c["source"]
+        source = {"type": "bucket", "bucket": name("buckets", src["bucket_ids"][0])} if src["type"] == "bucket" else \
+            {"type": "collection", "collection": name("collections", src["collection_ids"][0])}
+        spec = {"name": c["collection_name"], "namespace": P, **({"description": c["description"]} if c.get("description") else {}),
+                "source": source, "feature_extractor": c.get("feature_extractor")}
+        if c.get("taxonomy_applications"):
+            spec["taxonomy_applications"] = [{"taxonomy": name("taxonomies", a["taxonomy_id"]),
+                                              "execution_mode": a.get("execution_mode", "materialize")} for a in c["taxonomy_applications"]]
+        m["collections"].append(spec)
+    m["retrievers"] = [{"name": r["retriever_name"], "namespace": P, **({"description": r["description"]} if r.get("description") else {}),
+                        "collections": [name("collections", cid) for cid in r["collection_ids"]],
+                        "input_schema": r.get("input_schema") or {}, "stages": r["stages"]} for r in ns.list("retrievers")]
+    m["clusters"] = [{"name": cl["cluster_name"], "namespace": P, "source_collections": [name("collections", c) for c in cl["collection_ids"]],
+                      "feature_uri": cl["vector_config"].get("feature_uri"),
+                      "algorithm": {"name": cl["vector_config"].get("clustering_method") or "kmeans",
+                                    "parameters": cl["vector_config"].get("kmeans_parameters") or {}},
+                      **({"enrich_source_collection": True} if cl.get("enrich_source_collection") else {})}
+                     for cl in ns.list("clusters")]
+    local = []
+    if seed:
+        m["seed"] = []
+        for b in ns.list("buckets"):
+            objs = []
+            for o in ns.rows("buckets", b["bucket_id"]):
+                blobs = {bl["property"]: bl["data"] for bl in o.get("blobs") or [] if bl.get("type") not in ("text", "string", None)}
+                texts = {bl["property"]: bl["data"] for bl in o.get("blobs") or [] if bl.get("type") == "text"}
+                bad = [v for v in blobs.values() if not str(v).startswith(("http://", "https://", "samples/"))]
+                if bad:
+                    local.extend(bad)
+                    continue
+                flat = {k: v for k, v in o.items() if k not in ("object_id", "bucket_id", "blobs", "edges", "metadata", "created_at")
+                        and k not in blobs and k not in texts and not k.startswith("_")}
+                objs.append({**({"blobs": blobs} if blobs else {}), **({"texts": texts} if texts else {}), **flat})
+            if objs:
+                m["seed"].append({"bucket": b["bucket_name"], "objects": objs})
+        if not m["seed"]:
+            del m["seed"]
+    for k in ("taxonomies", "clusters"):
+        if not m[k]:
+            del m[k]
+    head = f"# Exported by minipeek from namespace {ns.name}. Apply with POST /v1/manifest/apply (Mixpeek) or minipeek apply.\n"
+    if local:
+        head += (f"# {len(local)} object(s) with local-file blobs were left out of seed: give them a URL or push them with "
+                 "`minipeek push`, which uploads them.\n")
+    return head + yaml.safe_dump(m, sort_keys=False, allow_unicode=True, width=120)
