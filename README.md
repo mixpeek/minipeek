@@ -98,8 +98,9 @@ compares the rankings. On Mixpeek's standalone image, with the e5 model both sid
 |---|---|---|---|
 | manifest | minipeek's exported manifest, applied to Mixpeek, which extracts the seed itself | 8 of 8 | 1.8e-7 |
 | documents | minipeek's documents, vectors and lineage, written with Mixpeek's BYO upsert | 8 of 8 | 1.8e-7 |
+| back | Mixpeek's own export of the manifest leg's namespace, applied to minipeek | 8 of 8 | 0 |
 
-The score differences are float32 rounding. Mixpeek's CI also checks minipeek's routes against its OpenAPI spec, its
+The score differences are float32 rounding. The run's record is [`docs/parity-2026-12-03.json`](docs/parity-2026-12-03.json). Mixpeek's CI also checks minipeek's routes against its OpenAPI spec, its
 example manifests against its manifest model, and its stage catalog against the stage registry
 ([`minipeek/contract/`](minipeek/contract)).
 

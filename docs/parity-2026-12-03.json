@@ -1,0 +1,518 @@
+{
+ "api": "Mixpeek standalone image (local)",
+ "manifest": "notes.manifest.yaml",
+ "k": 5,
+ "local_apply_s": 109.79,
+ "embedder": "intfloat/multilingual-e5-large-instruct",
+ "legs": {
+  "manifest": {
+   "apply": {
+    "success": true,
+    "created_count": 6,
+    "failed_count": 0,
+    "errors": []
+   },
+   "batches": [
+    {
+     "batch_id": "btch_22e308939b8a",
+     "status": "COMPLETED"
+    }
+   ],
+   "seconds": 188.0,
+   "queries": {
+    "a sleepy dog": {
+     "local": [
+      "n01",
+      "n03",
+      "n06",
+      "n05",
+      "n08"
+     ],
+     "mixpeek": [
+      "n01",
+      "n03",
+      "n06",
+      "n05",
+      "n08"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    },
+    "a cheap first order": {
+     "local": [
+      "n10",
+      "n06",
+      "n05",
+      "n04",
+      "n08"
+     ],
+     "mixpeek": [
+      "n10",
+      "n06",
+      "n05",
+      "n04",
+      "n08"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    },
+    "an overnight train": {
+     "local": [
+      "n07",
+      "n08",
+      "n09",
+      "n05",
+      "n02"
+     ],
+     "mixpeek": [
+      "n07",
+      "n08",
+      "n09",
+      "n05",
+      "n02"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    },
+    "how to bake bread": {
+     "local": [
+      "n05",
+      "n06",
+      "n04",
+      "n08",
+      "n09"
+     ],
+     "mixpeek": [
+      "n05",
+      "n06",
+      "n04",
+      "n08",
+      "n09"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    },
+    "saving for retirement": {
+     "local": [
+      "n12",
+      "n11",
+      "n06",
+      "n08",
+      "n10"
+     ],
+     "mixpeek": [
+      "n12",
+      "n11",
+      "n06",
+      "n08",
+      "n10"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.7881393432617188e-07
+    },
+    "a cat breaking things": {
+     "local": [
+      "n02",
+      "n06",
+      "n05",
+      "n03",
+      "n10"
+     ],
+     "mixpeek": [
+      "n02",
+      "n06",
+      "n05",
+      "n03",
+      "n10"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 5.960464477539063e-08
+    },
+    "what to pack for rain": {
+     "local": [
+      "n08",
+      "n09",
+      "n10",
+      "n06",
+      "n05"
+     ],
+     "mixpeek": [
+      "n08",
+      "n09",
+      "n10",
+      "n06",
+      "n05"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 5.960464477539063e-08
+    },
+    "a healthier old dog": {
+     "local": [
+      "n03",
+      "n05",
+      "n06",
+      "n01",
+      "n02"
+     ],
+     "mixpeek": [
+      "n03",
+      "n05",
+      "n06",
+      "n01",
+      "n02"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    }
+   }
+  },
+  "documents": {
+   "apply": {
+    "success": true,
+    "created_count": 5,
+    "failed_count": 0,
+    "errors": []
+   },
+   "pushed": {
+    "collections": {
+     "notes_e5": {
+      "collection_id": "col_2972a8c3bb",
+      "documents": 12,
+      "vector_names": {
+       "multilingual_e5_large_instruct_v1": "multilingual_e5_large_instruct_v1"
+      }
+     }
+    }
+   },
+   "seconds": 18.7,
+   "queries": {
+    "a sleepy dog": {
+     "local": [
+      "n01",
+      "n03",
+      "n06",
+      "n05",
+      "n08"
+     ],
+     "mixpeek": [
+      "n01",
+      "n03",
+      "n06",
+      "n05",
+      "n08"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    },
+    "a cheap first order": {
+     "local": [
+      "n10",
+      "n06",
+      "n05",
+      "n04",
+      "n08"
+     ],
+     "mixpeek": [
+      "n10",
+      "n06",
+      "n05",
+      "n04",
+      "n08"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    },
+    "an overnight train": {
+     "local": [
+      "n07",
+      "n08",
+      "n09",
+      "n05",
+      "n02"
+     ],
+     "mixpeek": [
+      "n07",
+      "n08",
+      "n09",
+      "n05",
+      "n02"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    },
+    "how to bake bread": {
+     "local": [
+      "n05",
+      "n06",
+      "n04",
+      "n08",
+      "n09"
+     ],
+     "mixpeek": [
+      "n05",
+      "n06",
+      "n04",
+      "n08",
+      "n09"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    },
+    "saving for retirement": {
+     "local": [
+      "n12",
+      "n11",
+      "n06",
+      "n08",
+      "n10"
+     ],
+     "mixpeek": [
+      "n12",
+      "n11",
+      "n06",
+      "n08",
+      "n10"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    },
+    "a cat breaking things": {
+     "local": [
+      "n02",
+      "n06",
+      "n05",
+      "n03",
+      "n10"
+     ],
+     "mixpeek": [
+      "n02",
+      "n06",
+      "n05",
+      "n03",
+      "n10"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 5.960464477539063e-08
+    },
+    "what to pack for rain": {
+     "local": [
+      "n08",
+      "n09",
+      "n10",
+      "n06",
+      "n05"
+     ],
+     "mixpeek": [
+      "n08",
+      "n09",
+      "n10",
+      "n06",
+      "n05"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.7881393432617188e-07
+    },
+    "a healthier old dog": {
+     "local": [
+      "n03",
+      "n05",
+      "n06",
+      "n01",
+      "n02"
+     ],
+     "mixpeek": [
+      "n03",
+      "n05",
+      "n06",
+      "n01",
+      "n02"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 1.1920928955078125e-07
+    }
+   }
+  },
+  "back": {
+   "apply": {
+    "success": true,
+    "created_count": 5,
+    "failed_count": 0,
+    "skipped_count": 0
+   },
+   "errors": [],
+   "warnings": [],
+   "queries": {
+    "a sleepy dog": {
+     "local": [
+      "n01",
+      "n03",
+      "n06",
+      "n05",
+      "n08"
+     ],
+     "mixpeek": [
+      "n01",
+      "n03",
+      "n06",
+      "n05",
+      "n08"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 0.0
+    },
+    "a cheap first order": {
+     "local": [
+      "n10",
+      "n06",
+      "n05",
+      "n04",
+      "n08"
+     ],
+     "mixpeek": [
+      "n10",
+      "n06",
+      "n05",
+      "n04",
+      "n08"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 0.0
+    },
+    "an overnight train": {
+     "local": [
+      "n07",
+      "n08",
+      "n09",
+      "n05",
+      "n02"
+     ],
+     "mixpeek": [
+      "n07",
+      "n08",
+      "n09",
+      "n05",
+      "n02"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 0.0
+    },
+    "how to bake bread": {
+     "local": [
+      "n05",
+      "n06",
+      "n04",
+      "n08",
+      "n09"
+     ],
+     "mixpeek": [
+      "n05",
+      "n06",
+      "n04",
+      "n08",
+      "n09"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 0.0
+    },
+    "saving for retirement": {
+     "local": [
+      "n12",
+      "n11",
+      "n06",
+      "n08",
+      "n10"
+     ],
+     "mixpeek": [
+      "n12",
+      "n11",
+      "n06",
+      "n08",
+      "n10"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 0.0
+    },
+    "a cat breaking things": {
+     "local": [
+      "n02",
+      "n06",
+      "n05",
+      "n03",
+      "n10"
+     ],
+     "mixpeek": [
+      "n02",
+      "n06",
+      "n05",
+      "n03",
+      "n10"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 0.0
+    },
+    "what to pack for rain": {
+     "local": [
+      "n08",
+      "n09",
+      "n10",
+      "n06",
+      "n05"
+     ],
+     "mixpeek": [
+      "n08",
+      "n09",
+      "n10",
+      "n06",
+      "n05"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 0.0
+    },
+    "a healthier old dog": {
+     "local": [
+      "n03",
+      "n05",
+      "n06",
+      "n01",
+      "n02"
+     ],
+     "mixpeek": [
+      "n03",
+      "n05",
+      "n06",
+      "n01",
+      "n02"
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "max_score_diff": 0.0
+    }
+   }
+  }
+ },
+ "all_same_order": true,
+ "run_at": "2026-12-03"
+}
