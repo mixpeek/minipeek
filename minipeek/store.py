@@ -192,12 +192,13 @@ class Namespace:
         self._resources: dict[str, dict[str, dict]] = {k: {} for k in RESOURCE_KINDS}
         self._rows: dict[tuple[str, str], list[dict]] = {}
         self._row_mtime: dict[tuple[str, str], int | None] = {}
-        res = self.dir / "resources.json"
+        self.state = self.dir / ".minipeek"
+        res = self.state / "resources.json"
         if res.exists():
             loaded = json.loads(res.read_text())
             for k in RESOURCE_KINDS:
                 self._resources[k] = loaded.get(k, {})
-        self.batches: dict[str, dict] = json.loads((self.dir / "batches.json").read_text()) if (self.dir / "batches.json").exists() else {}
+        self.batches: dict[str, dict] = json.loads((self.state / "batches.json").read_text()) if (self.state / "batches.json").exists() else {}
 
     @property
     def id(self) -> str:
@@ -209,12 +210,12 @@ class Namespace:
 
     # ---- configs -------------------------------------------------------------------------------------------
     def _save_resources(self) -> None:
-        self.dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.dir / "resources.json.tmp"
+        self.state.mkdir(parents=True, exist_ok=True)
+        tmp = self.state / "resources.json.tmp"
         tmp.write_text(json.dumps(self._resources, indent=1, default=str))
-        os.replace(tmp, self.dir / "resources.json")
-        (self.dir / "batches.json").write_text(json.dumps(self.batches, indent=1, default=str))
-        self._res_mtime = (self.dir / "resources.json").stat().st_mtime_ns
+        os.replace(tmp, self.state / "resources.json")
+        (self.state / "batches.json").write_text(json.dumps(self.batches, indent=1, default=str))
+        self._res_mtime = (self.state / "resources.json").stat().st_mtime_ns
 
     def save(self) -> None:
         with self._lock:
@@ -222,7 +223,7 @@ class Namespace:
 
     def refresh(self) -> None:
         """Read again what another process (an MCP agent, the CLI) wrote since this process last looked."""
-        res = self.dir / "resources.json"
+        res = self.state / "resources.json"
         try:
             m = res.stat().st_mtime_ns
         except FileNotFoundError:
@@ -232,7 +233,7 @@ class Namespace:
                 loaded = json.loads(res.read_text())
                 for k in RESOURCE_KINDS:
                     self._resources[k] = loaded.get(k, {})
-                b = self.dir / "batches.json"
+                b = self.state / "batches.json"
                 if b.exists():
                     self.batches = json.loads(b.read_text())
                 self._res_mtime = m
@@ -283,7 +284,10 @@ class Namespace:
     # ---- rows (objects of a bucket, documents of a collection) -------------------------------------------------
     def _path(self, kind: str, rid: str) -> Path:
         r = self._resources[kind][rid]
-        return self.dir / kind / f"{r[NAME_FIELD[kind]]}.parquet"
+        # collections are the dataset's docs/ tables; bucket objects are minipeek's own state (assets.parquet is
+        # their layer-1 view)
+        base = self.state / kind
+        return base / f"{r[NAME_FIELD[kind]]}.parquet"
 
     def rows(self, kind: str, ident: str) -> list[dict]:
         r = self.get(kind, ident)
@@ -336,24 +340,20 @@ class Store:
         events.bind(self.root)
         self._ns: dict[str, Namespace] = {}
         self._lock = threading.RLock()
-        for d in sorted(self.root.iterdir()):
-            f = d / "namespace.json"
-            if f.exists():
-                rec = json.loads(f.read_text())
-                self._ns[rec["namespace_id"]] = Namespace(d, rec)
+        self.rescan()
 
     def namespaces(self) -> list[Namespace]:
         self.rescan()
         return list(self._ns.values())
 
     def rescan(self) -> None:
-        for d in sorted(self.root.iterdir()):
-            f = d / "namespace.json"
+        for d in sorted(p for p in self.root.iterdir() if p.is_dir()):
+            f = d / ".minipeek" / "namespace.json"
             if f.exists():
                 rec = json.loads(f.read_text())
                 if rec["namespace_id"] not in self._ns:
                     self._ns[rec["namespace_id"]] = Namespace(d, rec)
-        for nid in [k for k, n in self._ns.items() if not (n.dir / "namespace.json").exists()]:
+        for nid in [k for k, n in self._ns.items() if not (n.state / "namespace.json").exists()]:
             del self._ns[nid]
 
     def namespace(self, ident: str) -> Namespace:
@@ -378,8 +378,8 @@ class Store:
                 raise Conflict(f"a namespace named '{name}' already exists")
             record.setdefault("namespace_id", new_id("namespaces"))
             d = self.root / name
-            d.mkdir(parents=True, exist_ok=True)
-            (d / "namespace.json").write_text(json.dumps(record, indent=1, default=str))
+            (d / ".minipeek").mkdir(parents=True, exist_ok=True)
+            (d / ".minipeek" / "namespace.json").write_text(json.dumps(record, indent=1, default=str))
             ns = Namespace(d, record)
             ns.save()
             self._ns[record["namespace_id"]] = ns
@@ -388,7 +388,7 @@ class Store:
     def update_namespace(self, ns: Namespace, fields: dict) -> Namespace:
         with self._lock:
             ns.record.update({k: v for k, v in fields.items() if k not in ("namespace_id",)})
-            (ns.dir / "namespace.json").write_text(json.dumps(ns.record, indent=1, default=str))
+            (ns.state / "namespace.json").write_text(json.dumps(ns.record, indent=1, default=str))
             return ns
 
     def delete_namespace(self, ident: str) -> dict:

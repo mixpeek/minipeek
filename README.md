@@ -12,7 +12,8 @@ layers, search across them with multi-stage retrievers, cluster and classify, th
 your own labels. When it works, take the same manifest to Mixpeek and it builds the same thing.
 
 It speaks Mixpeek's API, reads and writes Mixpeek's namespace manifests, runs every one of Mixpeek's 38 retriever
-stages, and keeps your data in Parquet files you can open with DuckDB or pandas. There is no Ray, no database and no
+stages, and keeps your data as open [MVS datasets](https://github.com/mixpeek/mvs-format): Parquet files and a manifest that
+DuckDB, Polars, pandas or an Iceberg catalog read directly. There is no Ray, no database and no
 queue: one Python process, and ffmpeg for video.
 
 ```bash
@@ -58,6 +59,7 @@ minipeek tune notes-demo search examples/notes.labels.json --save-as search_tune
 minipeek export notes-demo -o tuned.manifest.yaml                     # a manifest Mixpeek applies unchanged
 minipeek push notes-demo --api https://api.mixpeek.com                # apply it to Mixpeek (MIXPEEK_API_KEY)
 minipeek push notes-demo --api https://api.mixpeek.com --documents    # or ship the documents, vectors included
+minipeek import-mvs ~/.minipeek/notes-demo/versions/<v> --api https://api.mixpeek.com   # or the MVS dataset itself
 ```
 
 `tune` searches variants of a retriever built from what the namespace has: each layer's vectors alone, every layer
@@ -196,22 +198,38 @@ no guide to quality. Every document records which embedder made its vectors.
 Descriptions, `llm_enrich` and the other model stages call your own provider: set `GEMINI_API_KEY`,
 `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, or pass a stage's own `provider` and `api_key`.
 
-## The files
+## The files are MVS
+
+Every namespace is stored as [MVS datasets](https://github.com/mixpeek/mvs-format), the open layer of
+[Mixpeek's storage format](https://docs.mixpeek.com/vector-store/storage-format): plain Parquet plus one
+`manifest.json`. Each checkpoint (a batch, a cluster run, an upsert, a manifest apply) writes a new version that is
+never changed afterwards, and `CURRENT` names the newest:
 
 ```
 ~/.minipeek/<namespace>/
-  namespace.json, resources.json      the namespace and its buckets, collections, retrievers, taxonomies, clusters
-  buckets/<bucket>.parquet            one row per object
-  collections/<collection>.parquet    one row per document
+  CURRENT
+  versions/<version>/
+    manifest.json                 format mvs-dataset 0.1, each file's role, rows and SHA-256, the dataset digest,
+                                  the feature declarations, and the namespace's Mixpeek manifest
+    assets.parquet                one row per source object, its uri, media type and metadata
+    segments.parquet              one row per piece: its asset, layer (the collection), parent, time range, text
+    features/<name>.parquet       one file per embedding, vector as fixed_size_list<float32>[dim]
+    relations.parquet             derived_from, member_of_cluster, labeled_by
+    clusters.parquet  labels.parquet
+    collections/<name>.parquet    each collection as SQL rows: document_id, collection_id, fields, _internal, _vectors
+    mixpeek-manifest.yaml
 ```
 
-A collection file follows the row contract MVS uses to expose collections as SQL tables: `document_id`,
-`collection_id`, one column per field, `metadata`, `_internal` (lineage), `_vectors` (one float32 list per vector
-index) and `_extra`. So it reads anywhere:
+Any engine that reads Parquet opens it, with nothing of ours installed. The tests read the same version with DuckDB,
+Polars and an Iceberg table registered over the files (pyiceberg `add_files`, no copy), and check it with the
+mvs-format validator:
 
 ```bash
-minipeek sql notes-demo "select topic, count(*) from notes_e5 group by 1"
-duckdb -c "select note_id, _internal.lineage.root_object_id from '$HOME/.minipeek/notes-demo/collections/notes_e5.parquet'"
+minipeek sql notes-demo "select layer, count(*) from mvs.segments group by 1"
+duckdb -c "select s.layer, a.uri from 'segments.parquet' s join 'assets.parquet' a using (asset_id)"   # inside a version
+python -m mvs_format validate ~/.minipeek/notes-demo/versions/$(cat ~/.minipeek/notes-demo/CURRENT)
+minipeek export notes-demo --layer1 ./share                        # a version to hand to someone
+minipeek import-mvs ./share/<version> --api https://api.mixpeek.com  # and into Mixpeek, from the files alone
 ```
 
 ## The UI, the API, MCP

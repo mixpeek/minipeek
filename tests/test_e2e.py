@@ -7,6 +7,7 @@ import pyarrow.parquet as pq
 import yaml
 
 import minipeek
+import minipeek.layer1
 from conftest import EXAMPLES
 
 
@@ -99,7 +100,7 @@ def test_files_are_the_mvs_sql_row_contract(home, videos):
     svc = minipeek.local()
     svc.apply_manifest(seeded(videos))
     ns = svc.ns("ads-demo")
-    t = pq.read_table(ns.dir / "collections" / "ad_segments.parquet")
+    t = pq.read_table(ns.dir / ".minipeek" / "collections" / "ad_segments.parquet")
     cols = t.column_names
     assert cols[:2] == ["document_id", "collection_id"]
     assert cols[-4:] == ["metadata", "_internal", "_vectors", "_extra"]
@@ -276,3 +277,44 @@ def test_a_misspelled_section_and_a_missing_stage_id_are_refused(home, videos):
     with pytest.raises(ApiError, match="no stage_id"):
         svc.create_retriever(svc.ns("ads-demo"), {"retriever_name": "x", "collection_identifiers": ["ad_titles"],
                                                   "stages": [{"stage_name": "find", "parameters": {}}]})
+
+
+def test_a_namespace_is_an_mvs_dataset(home, videos, tmp_path):
+    import hashlib
+
+    duckdb = pytest_importorskip("duckdb")
+    svc = minipeek.local()
+    svc.apply_manifest(seeded(videos))
+    ns = svc.ns("ads-demo")
+    svc.execute_cluster(ns, "segment_looks")
+    d = minipeek.layer1.current(ns)
+    m = json.loads((d / "manifest.json").read_text())
+    assert m["format"] == "mvs-dataset" and m["format_version"] == "0.1" and m["required_features"] == []
+    assert m["dataset_id"] == "ads-demo" and m["producer"]["name"] == "minipeek" and m["time_unit"] == "ms"
+    for rel, f in m["tables"].items():  # every file listed, with the digest of its bytes
+        assert hashlib.sha256((d / rel).read_bytes()).hexdigest() == f["sha256"], rel
+    assert m["dataset_digest"] == minipeek.layer1.dataset_digest(m["tables"])
+    assert {"assets.parquet", "segments.parquet", "relations.parquet", "clusters.parquet", "labels.parquet",
+            "collections/ad_segments.parquet"} <= set(m["tables"])
+    feat = next(f for f in m["features"] if f["feature_uri"].endswith("vertex_multimodal_embedding"))
+    assert feat["kind"] == "dense" and feat["dim"] == 256 and m["tables"][feat["table"]]["role"] == "features"
+    con = duckdb.connect()
+    n = con.sql(f"select count(*) from '{d}/segments.parquet' s join '{d}/assets.parquet' a using (asset_id)").fetchall()[0][0]
+    assert n == m["tables"]["segments.parquet"]["rows"] == 17
+    rel = dict(con.sql(f"select type, count(*) from '{d}/relations.parquet' group by 1").fetchall())
+    assert rel["derived_from"] == 17 and rel["member_of_cluster"] == 8 and rel["labeled_by"] == 2
+    assert con.sql(f"select value from '{d}/labels.parquet' order by value").fetchall() == [("offer",), ("story",)]
+    assert str(pq.read_schema(d / feat["table"]).field("vector").type).startswith("fixed_size_list<element: float>")
+    assert con.sql(f"select distinct media_type, uri like 'file://%' from '{d}/assets.parquet'").fetchall() == [("video", True)]
+    # each checkpoint is a new version, and an earlier one is never rewritten
+    first = minipeek.layer1.current(ns)
+    before = {p: p.read_bytes() for p in first.rglob("*.parquet")}
+    svc.execute_cluster(ns, "segment_looks")
+    assert minipeek.layer1.current(ns) != first
+    assert {p: p.read_bytes() for p in first.rglob("*.parquet")} == before
+
+
+def pytest_importorskip(name):
+    import pytest
+
+    return pytest.importorskip(name)

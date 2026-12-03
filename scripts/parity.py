@@ -101,6 +101,19 @@ def main():
                                 "pushed": pushed, "seconds": round(time.time() - t, 1),
                                 "queries": {q: compare(local[q], mixpeek_top(a.api, key, d_ns, "search", q, a.field), a.k) for q in QUERIES}}
 
+    # MVS leg: minipeek's layer-1 dataset, exported as a version directory, imported into Mixpeek from its files
+    from minipeek.layer1 import export_version
+    from minipeek.mvs_import import import_dataset
+
+    l_ns = a.prefix + "-mvs"
+    t = time.time()
+    vdir = export_version(ns, Path(os.environ.get("MINIPEEK_HOME", ".")) / "_exports", svc.export_manifest(ns, seed=False))
+    imported = import_dataset(vdir, a.api, key, target=l_ns)
+    time.sleep(3)
+    rec["legs"]["mvs"] = {"apply": imported.get("apply"), "imported": imported.get("collections"), "dataset": vdir.name,
+                          "seconds": round(time.time() - t, 1),
+                          "queries": {q: compare(local[q], mixpeek_top(a.api, key, l_ns, "search", q, a.field), a.k) for q in QUERIES}}
+
     # back again: Mixpeek's export of the manifest leg, applied here
     try:
         nid = _req(a.api, key, None, "GET", f"/v1/namespaces/{m_ns}").get("namespace_id")

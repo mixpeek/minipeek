@@ -32,7 +32,7 @@
     <circle cx="84" cy="-28" r="13" fill="#ef4444"/>
     <text class="w" x="0" y="70">minipeek</text>
     <text class="t" x="2" y="122">Mixpeek on your laptop. Decompose, search, tune.</text>
-    <text class="s" x="2" y="166">same API · same manifests · Parquet on disk · one process</text>
+    <text class="s" x="2" y="166">same API · same manifests · MVS on disk · one process</text>
   </g>
 
   <!-- a namespace flowing left to right, as the designer draws it -->

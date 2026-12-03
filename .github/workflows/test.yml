@@ -13,7 +13,9 @@ jobs:
       - uses: actions/setup-python@v6
         with: {python-version: "${{ matrix.python }}"}
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-      - run: pip install -e '.[dev]'
+      - run: pip install -e '.[dev]' polars pyiceberg[sql-sqlite]
+      - name: the MVS format validator (skipped by its test until it installs)
+        run: pip install 'mvs-format @ git+https://github.com/mixpeek/mvs-format#subdirectory=python' || true
       - run: pytest -q
         env: {MINIPEEK_EMBEDDINGS: hash}
       - name: the contract matches the code
