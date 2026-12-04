@@ -49,10 +49,17 @@ def main(argv=None) -> int:
     s.add_argument("goal", help="what you want to find, in your words")
     s.add_argument("samples", nargs="+", help="a folder or files: text, images, videos, or .jsonl/.json/.csv rows")
     s.add_argument("--example", action="append", default=[], help='a search and the files it should find: "a red sofa => sofa1.jpg, sofa2.jpg"')
-    s.add_argument("--examples", help="a JSON file: [{\"query\": ..., \"expect\": [files]}]")
+    s.add_argument("--examples", help="a JSON file [{\"query\": ..., \"expect\": [files]}], a folder of Mixpeek .mvs exports, or mixpeek://NAMESPACE")
     s.add_argument("--name", help="the namespace to save the winner as (made from the goal if left out)")
     s.add_argument("--criteria", help='what "best" means: plain words ("favor recall, top 10, under 50 ms", or what counts as '
                                       'relevant, judged by an LLM when there are no examples) or JSON {metric, k, max_query_ms, min_gain, judge}')
+    s = sub.add_parser("import-signals", help="Mixpeek interactions and annotations (a .mvs export, or mixpeek://NS) as examples.json")
+    s.add_argument("source", help="a .mvs export directory, or mixpeek://NAMESPACE (with --api and MIXPEEK_API_KEY)")
+    s.add_argument("--api", default="https://api.mixpeek.com")
+    s.add_argument("--namespace", help="which ns/<id> in the export, when it holds several")
+    s.add_argument("--relevance-field", default="source", help="the content field that names a sample (default source)")
+    s.add_argument("--min-interactions", type=int, default=1)
+    s.add_argument("--out", default="examples.json")
     s = sub.add_parser("up", help="start the API, the UI and print the MCP command (the default)")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8088)
@@ -240,10 +247,23 @@ def main(argv=None) -> int:
 
             print(json.dumps(import_dataset(a.dir, a.api, target=a.target, manifest=a.manifest, namespace=a.namespace), indent=1))
             return 0
+        if a.cmd == "import-signals":
+            from . import signals
+
+            kw = {"relevance_field": a.relevance_field, "min_interactions": a.min_interactions}
+            if a.source.startswith("mixpeek://"):
+                ex, rep = signals.from_api(a.api, a.source[len("mixpeek://"):], **kw)
+            else:
+                ex, rep = signals.from_mvs(a.source, a.namespace, **kw)
+            open(a.out, "w").write(json.dumps(ex, indent=1))
+            print(json.dumps({**rep, "out": a.out}, indent=1))
+            return 0
         if a.cmd == "explore":
             from .explore import explore, summary
 
-            ex = list(a.example) + (json.load(open(a.examples)) if a.examples else [])
+            from .explore import load_examples
+
+            ex = list(a.example) + (load_examples(a.examples, a.samples) or [] if a.examples else [])
             print(summary(explore(svc, a.goal, a.samples if len(a.samples) > 1 else a.samples[0], ex or None, a.name,
                                   criteria=a.criteria)))
             return 0

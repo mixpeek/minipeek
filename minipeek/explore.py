@@ -363,6 +363,14 @@ def parse_example(e: str | dict) -> dict:
 
 def load_examples(examples, samples) -> list | None:
     """Examples as given (a list, or a path to a JSON/JSONL file), or the samples folder's own examples.json."""
+    if isinstance(examples, str) and examples.startswith("mixpeek://"):  # a live Mixpeek namespace's signals
+        from . import signals
+
+        return signals.from_api(os.environ.get("MIXPEEK_API_URL", "https://api.mixpeek.com"), examples[len("mixpeek://"):])[0]
+    if isinstance(examples, str) and Path(os.path.expanduser(examples)).is_dir():  # a .mvs export of Mixpeek signals
+        from . import signals
+
+        return signals.from_mvs(os.path.expanduser(examples))[0]
     if isinstance(examples, str):
         p = Path(os.path.expanduser(examples))
         if not p.exists():

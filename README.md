@@ -53,6 +53,14 @@ only if it gives advice someone could act on") turn on an LLM judge when there a
 searches from your goal and samples, judges what each decomposition returns, and every decomposition is scored on
 the same judgments (`GEMINI_API_KEY` or `OPENAI_API_KEY`; calls and cost are in the result).
 
+**Signals from Mixpeek** make the next round's examples. Export the namespace's collections from Mixpeek as .mvs
+(`POST /v1/collections/{id}/export` with `"export_format": "mvs"`, one tar per collection), unpack them into one
+folder, and pass it: `minipeek explore GOAL ./samples --examples ./export`, or `minipeek import-signals ./export
+--out examples.json` to see them first. Clicks, purchases and feedback in `mxp_retriever_interactions`, and labels in
+`mxp_document_annotations`, become searches and the files they should find, by the same rules Mixpeek's evaluations
+use. `--examples mixpeek://NAMESPACE` reads them from a live namespace instead (`MIXPEEK_API_KEY`, and `MIXPEEK_API_URL`
+when it isn't api.mixpeek.com).
+
 An `examples.json` in the folder (a search and the files it should find) is picked up on its own. Without one,
 each sample is checked against its own words and the result says so. On five kinds of samples, each agent run
 was one `explore` call and a finished answer
@@ -359,7 +367,11 @@ minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpe
   `http://127.0.0.1:8088`. The OpenAPI spec is at `/openapi.json`.
 - **MCP**: `claude mcp add minipeek -- minipeek mcp`. Tools: `apply_manifest`, `describe_namespace`,
   `execute_retriever`, `evaluate_retriever`, `tune_retriever`, `export_manifest`, `list_documents`, `run_cluster`,
-  `sql`. Give an agent your data and your questions, and watch it iterate in the designer.
+  `sql`, `explore`, `import_signals`, `experiments`. Give an agent your data and your questions, and watch it
+  iterate in the designer.
+- **Native API** for what Mixpeek doesn't have: `POST /minipeek/explore` (runs in the background; poll
+  `GET /minipeek/explore/{run_id}`), `GET /minipeek/experiments` and `/minipeek/experiments/{id}`, and
+  `POST /minipeek/signals/import`. They sit outside `/v1`, so a Mixpeek client sees only Mixpeek's paths.
 
 ```python
 import minipeek

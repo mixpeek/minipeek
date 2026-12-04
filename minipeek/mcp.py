@@ -52,8 +52,40 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
         rec = explore(svc, a["goal"], a["samples"], a.get("examples"), a.get("name"), criteria=a.get("criteria"))
         return summary(rec, os.environ.get("MINIPEEK_UI_URL", "http://127.0.0.1:8088"))
 
+    def import_signals(a):
+        from . import signals
+
+        kw = {k: a[k] for k in ("relevance_field", "min_interactions", "relevant_labels", "min_sources", "or_reviewed", "retriever_id") if k in a}
+        src = a["source"]
+        ex, rep = (signals.from_api(a.get("api") or "https://api.mixpeek.com", src[len("mixpeek://"):], **kw)
+                   if src.startswith("mixpeek://") else signals.from_mvs(src, a.get("namespace"), **kw))
+        if a.get("out"):
+            open(os.path.expanduser(a["out"]), "w").write(json.dumps(ex, indent=1))
+        return {"report": rep, "examples": ex[:50], "examples_total": len(ex), "written_to": a.get("out")}
+
+    def experiments(a):
+        import pathlib
+
+        d = svc.store.root / "experiments"
+        if a.get("id"):
+            return json.loads((d / f"{pathlib.Path(a['id']).name}.json").read_text())
+        out = []
+        for f in sorted(d.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:20] if d.is_dir() else []:
+            r = json.loads(f.read_text())
+            out.append({k: r.get(k) for k in ("id", "goal", "status", "winner", "winner_score", "namespace", "seconds")})
+        return out
+
     S = {"type": "string"}
     return {
+        "import_signals": ("Turn a Mixpeek namespace's signals (interactions: clicks, purchases, feedback; annotations: "
+                           "labels on results) into examples for the next explore round, by Mixpeek's own dataset rules. "
+                           "source is a .mvs export of the namespace or mixpeek://NAMESPACE (live, with MIXPEEK_API_KEY). "
+                           "Pass out to write examples.json, then give that path to explore as examples.",
+                           {"type": "object", "properties": {"source": S, "api": S, "namespace": S, "out": S,
+                                                             "relevance_field": S, "min_interactions": {"type": "integer"}},
+                            "required": ["source"]}, import_signals),
+        "experiments": ("List recent explore experiments, or read one in full by id (every decomposition, its scores "
+                        "and its profile).", {"type": "object", "properties": {"id": S}}, experiments),
         "explore": (
             "START HERE whenever the user describes what they want to find in their files. Call it directly: it reads the "
             "files itself, so don't list or open them first. One call does the whole job: "
@@ -68,7 +100,8 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
                 "goal": {"type": "string", "description": "What the user wants to find, in their words"},
                 "samples": {"type": "string", "description": "Path to a folder (or one file) of sample data"},
                 "examples": {"description": "Optional. Searches with the files that should come back: a list of "
-                             "{query, expect: [file names]}, or the path to a JSON file of them. An examples.json in the "
+                             "{query, expect: [file names]}, the path to a JSON file of them, a .mvs export of a Mixpeek "
+                             "namespace (its signals become examples), or mixpeek://NAMESPACE. An examples.json in the "
                              "samples folder is used on its own.",
                              "anyOf": [{"type": "string"},
                                        {"type": "array", "items": {"type": "object", "properties": {"query": S, "expect": {"type": "array", "items": S}},
