@@ -74,7 +74,7 @@ def read_points(plane: mvs.Plane, ns: str) -> dict[str, dict]:
         for c in plane.read(ns):
             for op in c["ops"]:
                 mvs.apply(points, op)
-    except mvs.FormatError as e:
+    except mvs.MvsError as e:
         raise PushError(f"the .mvs namespace doesn't read: {e}") from None
     return points
 

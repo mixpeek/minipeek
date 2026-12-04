@@ -46,6 +46,8 @@ jobs:
         with: {workspaces: mvs-format/reader}
       - name: build the mvs-format reader
         run: cargo build --release --locked --manifest-path mvs-format/reader/Cargo.toml
+      - name: minipeek's codec is mvs-format's own (minipeek/_mvs_wal.py = python/mvs/wal.py on mvs-format main)
+        run: python scripts/sync_mvs_wal.py mvs-format --check
       - run: pip install -e . ./mvs-format/python
       - name: write namespaces with minipeek; check each with `mvs v2-fsck --strict`, and read it back with mvs-format's Python reader
         run: python scripts/mvs_check.py mvs-format/reader/target/release/mvs

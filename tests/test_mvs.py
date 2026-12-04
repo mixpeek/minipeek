@@ -95,7 +95,8 @@ def test_commit_layout_and_round_trip():
     assert raw & 0x80000000 and b[72] == 1  # CRC flag set; first frame is an Upsert
     c = mvs.decode_commit(b, expect=5)
     assert c["ops"][0][:2] == ("upsert", "d1") and c["ops"][0][2]["e"].tolist() == [1.0, 2.0, 3.0]
-    assert c["ops"][0][4] == b'{"a":"\xc3\xa9","b":1}'  # compact, UTF-8, keys sorted, as serde_json writes it
+    assert mvs._json_bytes(c["ops"][0][3]) == b'{"a":"\xc3\xa9","b":1}'  # compact, UTF-8, keys sorted, as serde_json writes it
+    assert b'{"a":"\xc3\xa9","b":1}' in b  # and that is what the frame holds
     assert c["ops"][1] == ("delete", "d0")
 
 
@@ -116,9 +117,9 @@ def test_large_bodies_are_zstd_and_flagged():
 ])
 def test_damaged_commits_are_refused(damage, error):
     b = mvs.encode_commit(3, [("delete", "x"), ("delete", "y")], WRITER)
-    with pytest.raises(mvs.FormatError, match=error):
+    with pytest.raises(mvs.MvsError, match=error):
         mvs.decode_commit(damage(b))
-    with pytest.raises(mvs.FormatError, match="claims 3"):
+    with pytest.raises(mvs.MvsError, match="claims 3"):
         mvs.decode_commit(b, expect=4)
 
 
@@ -192,3 +193,14 @@ def test_rows_for_one_collection_cannot_name_another(tmp_path):
     assert [d["document_id"] for d in ns.all_documents()] == ["d1"]
     ops = [op[0] for c in s.plane.read(ns.id) for op in c["ops"]]
     assert ops == ["upsert", "upsert", "delete"]
+
+
+def test_the_codec_is_mvs_formats_own_copy():
+    """minipeek/_mvs_wal.py is mvs-format's python/mvs/wal.py, byte for byte as recorded in _mvs_wal.UPSTREAM."""
+    import hashlib
+    from pathlib import Path
+
+    d = Path(mvs.__file__).parent
+    pin = dict(line.split(" ", 1) for line in (d / "_mvs_wal.UPSTREAM").read_text().splitlines()[1:] if " " in line)
+    assert hashlib.sha256((d / "_mvs_wal.py").read_bytes()).hexdigest() == pin["sha256"]
+    assert mvs.encode_commit.__module__.endswith("_mvs_wal")

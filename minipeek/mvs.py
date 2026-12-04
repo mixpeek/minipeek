@@ -30,42 +30,25 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import struct
-import time
-import zlib
 from pathlib import Path
-from typing import Any, Iterator
-
-import msgpack
-import numpy as np
-import xxhash
-
-MAGIC = b"MVS2WAL1"
-VERSION = 1
-HEADER = struct.Struct("<8sHHQ16sQQIQ")  # magic, version, flags, commit, writer, nonce, created_ms, op count, body len
-FOOTER = 16
-CRC_FLAG = 0x8000_0000
-ZSTD, CALLS = 1, 2
-RAW_LIMIT = 65_536
-U64 = (1 << 64) - 1
-KINDS = {1: "upsert", 2: "patch", 3: "delete", 4: "delete_by_filter", 5: "delete_namespace"}
-KIND_OF = {v: k for k, v in KINDS.items()}
-MAX_OPS = (1 << 24) - 1
+from typing import Iterator
 
 
-class FormatError(ValueError):
-    pass
+# The codec is mvs-format's own (github.com/mixpeek/mvs-format, python/mvs/wal.py), carried here verbatim as
+# _mvs_wal.py so minipeek, Mixpeek's collection export and the open format encode commits with one implementation.
+# _mvs_wal.UPSTREAM names the mvs-format commit it was copied from; CI fails when the copy differs from mvs-format.
+from ._mvs_wal import (  # noqa: E402,F401
+    CRC_FLAG, FOOTER, HEADER, KIND_OF, KINDS, MAGIC, MAX_OPS, RAW_LIMIT, U64, VERSION, ZSTD, MvsError, decode_commit,
+    decode_op, desc, encode_commit, encode_op, json_bytes as _json_bytes, undesc,
+)
 
+CALLS = 2
+class FormatError(MvsError):
+    """A refusal of the plane here (a gap in the commit numbers, a taken number). The codec's own refusals are
+    MvsError, its parent, with the spec's refusal code."""
 
-def desc(n: int) -> str:
-    return f"{U64 - n:020d}"
-
-
-def undesc(name: str) -> int | None:
-    stem = name[:-4] if name.endswith(".wal") else name.removesuffix(".json")
-    if len(stem) != 20 or not stem.isdigit() or int(stem) > U64:
-        return None
-    return U64 - int(stem)
+    def __init__(self, message: str, code: str = "Invalid"):
+        super().__init__(code, message)
 
 
 def valid_namespace_id(ns: str) -> bool:
@@ -74,150 +57,7 @@ def valid_namespace_id(ns: str) -> bool:
 
 # ---- ops ------------------------------------------------------------------------------------------------------------
 
-def _json_bytes(v: Any) -> bytes:
-    """JSON as the shard's serde_json writes it: compact, UTF-8, object keys sorted."""
-    return json.dumps(v, separators=(",", ":"), ensure_ascii=False, sort_keys=True, default=_json_default).encode()
 
-
-def _json_default(x: Any) -> Any:
-    if hasattr(x, "tolist"):
-        return x.tolist()
-    return str(x)
-
-
-def _f32(v: Any) -> bytes:
-    return np.ascontiguousarray(v, dtype="<f4").tobytes()
-
-
-def _wire_vec(v: Any) -> dict:
-    if isinstance(v, dict) and "indices" in v:  # sparse
-        return {"Sparse": [[int(i) for i in v["indices"]], _f32(v["values"])]}
-    a = np.asarray(v, dtype=np.float32)
-    if a.ndim == 2:  # multi-vector: one row per token
-        return {"Multi": [_f32(t) for t in a]}
-    return {"Dense": _f32(a)}
-
-
-def encode_op(op: tuple) -> tuple[int, bytes]:
-    """("upsert", id, {name: vector}, payload[, payload JSON bytes]) | ("patch", id, set, unset) | ("delete", id)
-    | ("delete_by_filter", filter) | ("delete_namespace",)  ->  (kind byte, msgpack payload)"""
-    k = op[0]
-    if k == "upsert":
-        pid, vectors, payload = op[1], op[2], op[3]
-        vecs = [[name, _wire_vec(v)] for name, v in (vectors or {}).items() if v is not None]
-        body = [str(pid), vecs, op[4] if len(op) > 4 else _json_bytes(payload)]
-    elif k == "patch":
-        body = [str(op[1]), _json_bytes(op[2]), list(op[3])]
-    elif k == "delete":
-        body = [str(op[1])]
-    elif k == "delete_by_filter":
-        body = [_json_bytes(op[1])]
-    elif k == "delete_namespace":
-        return 5, b""
-    else:
-        raise FormatError(f"unknown op {k!r}")
-    return KIND_OF[k], msgpack.packb(body, use_bin_type=True)
-
-
-def _vec(w: dict) -> Any:
-    (tag, v), = w.items()
-    if tag == "Dense":
-        return np.frombuffer(v, dtype="<f4")
-    if tag == "Sparse":
-        return {"indices": list(v[0]), "values": np.frombuffer(v[1], dtype="<f4")}
-    if tag == "Multi":
-        return np.stack([np.frombuffer(t, dtype="<f4") for t in v]) if v else np.zeros((0, 0), np.float32)
-    raise FormatError(f"unknown vector kind {tag!r}")
-
-
-def decode_op(kind: int, payload: bytes) -> tuple:
-    if kind not in KINDS:
-        raise FormatError(f"op kind {kind} is not one of 1 to 5")
-    if kind == 5:
-        return ("delete_namespace",)
-    b = msgpack.unpackb(payload, raw=False)
-    if kind == 1:
-        pid, vecs, pay = b
-        return ("upsert", pid, {name: _vec(w) for name, w in vecs}, json.loads(pay), bytes(pay))
-    if kind == 2:
-        return ("patch", b[0], json.loads(b[1]), list(b[2]))
-    if kind == 3:
-        return ("delete", b[0])
-    return ("delete_by_filter", json.loads(b[0]))
-
-
-# ---- commit objects -------------------------------------------------------------------------------------------------
-
-def encode_commit(n: int, ops: list[tuple], writer: bytes, created_ms: int | None = None, nonce: int | None = None) -> bytes:
-    if n < 1:
-        raise FormatError("commit numbers start at 1")
-    if len(ops) > MAX_OPS:
-        raise FormatError(f"{len(ops)} ops in one commit; the format allows {MAX_OPS}")
-    frames = bytearray()
-    for op in ops:
-        kind, payload = encode_op(op)
-        frame = bytes([kind]) + payload
-        frames += struct.pack("<II", len(frame) | CRC_FLAG, zlib.crc32(frame) & 0xFFFFFFFF) + frame
-    flags = 0
-    stored = bytes(frames)
-    if len(stored) > RAW_LIMIT:
-        import zstandard
-
-        stored = zstandard.ZstdCompressor(level=1).compress(stored)
-        flags |= ZSTD
-    head = HEADER.pack(MAGIC, VERSION, flags, n, writer, secrets.randbits(64) if nonce is None else nonce,
-                       int(time.time() * 1000) if created_ms is None else created_ms, len(ops), len(stored))
-    body = head + stored
-    return body + struct.pack("<Q", xxhash.xxh3_64_intdigest(body)) + MAGIC
-
-
-def decode_commit(data: bytes, expect: int | None = None) -> dict:
-    """A commit object's header and ops, after every check a v2 reader makes (spec A.3.3.1)."""
-    if len(data) < HEADER.size + FOOTER:
-        raise FormatError(f"commit object of {len(data)} bytes")
-    if data[:8] != MAGIC or data[-8:] != MAGIC:
-        raise FormatError("bad commit magic")
-    magic, version, flags, n, writer, nonce, created, count, blen = HEADER.unpack_from(data)
-    if version != VERSION:
-        raise FormatError(f"commit object version {version}")
-    end = len(data) - FOOTER
-    if xxhash.xxh3_64_intdigest(data[:end]) != struct.unpack_from("<Q", data, end)[0]:
-        raise FormatError("commit object digest mismatch")
-    if HEADER.size + blen != end:
-        raise FormatError("commit body length disagrees with the object")
-    stored = data[HEADER.size:end]
-    if flags & ZSTD:
-        import io
-
-        import zstandard
-
-        body = zstandard.ZstdDecompressor().stream_reader(io.BytesIO(stored), read_across_frames=True).read()
-    else:
-        body = stored
-    ops, at = [], 0
-    for i in range(count):
-        if at + 8 > len(body):
-            raise FormatError(f"commit {n}: frame {i} header truncated")
-        raw, crc = struct.unpack_from("<II", body, at)
-        if not raw & CRC_FLAG:
-            raise FormatError(f"commit {n}: frame {i} has no CRC")
-        ln = raw & ~CRC_FLAG
-        at += 8
-        if ln == 0 or at + ln > len(body):
-            raise FormatError(f"commit {n}: frame {i} truncated")
-        frame = body[at: at + ln]
-        if zlib.crc32(frame) & 0xFFFFFFFF != crc:
-            raise FormatError(f"commit {n}: frame {i} CRC mismatch")
-        ops.append(decode_op(frame[0], frame[1:]))
-        at += ln
-    if at != len(body):
-        raise FormatError(f"commit {n}: trailing bytes after {count} frames")
-    if expect is not None and n != expect:
-        raise FormatError(f"commit object claims {n} under the key of {expect}")
-    return {"commit": n, "writer": writer, "nonce": nonce, "created_ms": created, "ops": ops}
-
-
-# ---- a local plane ---------------------------------------------------------------------------------------------------
 
 class Plane:
     """A directory holding MVS v2 namespaces at ns/<id>/, the layout a bucket prefix holds."""
