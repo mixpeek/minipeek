@@ -1,0 +1,1574 @@
+{
+ "set_id": "public-ami-meetings",
+ "schema": "manifest-evolution/input-set@1",
+ "internal": false,
+ "source": "AMI Meeting Corpus, scenario meetings ES2002a/b/c/d, audio and manual annotations 1.6.2, CC BY 4.0, https://groups.inf.ed.ac.uk/ami/corpus/ (annotations: https://groups.inf.ed.ac.uk/ami/AMICorpusAnnotations/ami_public_manual_1.6.2.zip)",
+ "media_ref": "url (meeting WAVs), or recipe+file cut by build_audio_meetings_media.sh",
+ "roles": {
+  "meeting": null,
+  "topic": "meeting",
+  "utterance": "meeting"
+ },
+ "objects": [
+  {
+   "object_id": "ami-ES2002a",
+   "role": "meeting",
+   "duration_s": 1272.64,
+   "media": {
+    "url": "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2002a/audio/ES2002a.Mix-Headset.wav"
+   },
+   "label": "AMI scenario meeting ES2002a (kick-off)",
+   "attributes": {
+    "series": "ES2002",
+    "phase": "kick-off",
+    "meeting_no": 1,
+    "speakers": {
+     "A": "ID",
+     "B": "PM",
+     "C": "UI",
+     "D": "ME"
+    }
+   },
+   "parents": []
+  },
+  {
+   "object_id": "ami-ES2002b",
+   "role": "meeting",
+   "duration_s": 2279.754688,
+   "media": {
+    "url": "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2002b/audio/ES2002b.Mix-Headset.wav"
+   },
+   "label": "AMI scenario meeting ES2002b (functional design)",
+   "attributes": {
+    "series": "ES2002",
+    "phase": "functional design",
+    "meeting_no": 2,
+    "speakers": {
+     "A": "ID",
+     "B": "PM",
+     "C": "UI",
+     "D": "ME"
+    }
+   },
+   "parents": []
+  },
+  {
+   "object_id": "ami-ES2002d",
+   "role": "meeting",
+   "duration_s": 2624.170625,
+   "media": {
+    "url": "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2002d/audio/ES2002d.Mix-Headset.wav"
+   },
+   "label": "AMI scenario meeting ES2002d (detailed design)",
+   "attributes": {
+    "series": "ES2002",
+    "phase": "detailed design",
+    "meeting_no": 4,
+    "speakers": {
+     "A": "ID",
+     "B": "PM",
+     "C": "ME",
+     "D": "UI"
+    }
+   },
+   "parents": []
+  },
+  {
+   "object_id": "ami-t-a-intro",
+   "role": "topic",
+   "duration_s": 38.29,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-a-intro.wav",
+    "source": "ES2002a 50.42-88.71 s"
+   },
+   "label": "introduction of participants and their roles",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002a.topic.vkaraisk.1"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 50.42,
+     "src_in_s": 0.0,
+     "src_out_s": 38.29
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-a-goals",
+   "role": "topic",
+   "duration_s": 62.49,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-a-goals.wav",
+    "source": "ES2002a 89.30-151.79 s"
+   },
+   "label": "project goals and design process",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002a.topic.vkaraisk.2"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 89.3,
+     "src_in_s": 0.0,
+     "src_out_s": 62.49
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-a-animals",
+   "role": "topic",
+   "duration_s": 301.82,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-a-animals.wav",
+    "source": "ES2002a 151.79-453.61 s"
+   },
+   "label": "drawing animals on the whiteboard",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002a.topic.vkaraisk.3"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 151.79,
+     "src_in_s": 0.0,
+     "src_out_s": 301.82
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-a-budget",
+   "role": "topic",
+   "duration_s": 76.3,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-a-budget.wav",
+    "source": "ES2002a 455.51-531.81 s"
+   },
+   "label": "project budget",
+   "attributes": {
+    "ami_topic_type": "project budget",
+    "ami_topic_id": "ES2002a.topic.vkaraisk.4"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 455.51,
+     "src_in_s": 0.0,
+     "src_out_s": 76.3
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-a-issues",
+   "role": "topic",
+   "duration_s": 203.87,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-a-issues.wav",
+    "source": "ES2002a 531.83-735.70 s"
+   },
+   "label": "possible issues with project goals",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002a.topic.vkaraisk.5"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 531.83,
+     "src_in_s": 0.0,
+     "src_out_s": 203.87
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-a-ideas",
+   "role": "topic",
+   "duration_s": 223.16,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-a-ideas.wav",
+    "source": "ES2002a 753.67-976.83 s"
+   },
+   "label": "initial ideas about RC design",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002a.topic.vkaraisk.7"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 753.67,
+     "src_in_s": 0.0,
+     "src_out_s": 223.16
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-a-closing",
+   "role": "topic",
+   "duration_s": 132.28,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-a-closing.wav",
+    "source": "ES2002a 977.17-1109.45 s"
+   },
+   "label": "closing",
+   "attributes": {
+    "ami_topic_type": "closing",
+    "ami_topic_id": "ES2002a.topic.vkaraisk.9"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 977.17,
+     "src_in_s": 0.0,
+     "src_out_s": 132.28
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-b-opening",
+   "role": "topic",
+   "duration_s": 49.55,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-b-opening.wav",
+    "source": "ES2002b 14.59-64.14 s"
+   },
+   "label": "opening",
+   "attributes": {
+    "ami_topic_type": "opening",
+    "ami_topic_id": "ES2002b.topic.vkaraisk.1"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 14.59,
+     "src_in_s": 0.0,
+     "src_out_s": 49.55
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-b-newreq",
+   "role": "topic",
+   "duration_s": 103.65,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-b-newreq.wav",
+    "source": "ES2002b 100.92-204.57 s"
+   },
+   "label": "new requirements",
+   "attributes": {
+    "ami_topic_type": "new requirements",
+    "ami_topic_id": "ES2002b.topic.vkaraisk.2"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 100.92,
+     "src_in_s": 0.0,
+     "src_out_s": 103.65
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-b-existing",
+   "role": "topic",
+   "duration_s": 194.92,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-b-existing.wav",
+    "source": "ES2002b 265.53-460.45 s"
+   },
+   "label": "evaluation of existing products",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002b.topic.vkaraisk.4"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 265.53,
+     "src_in_s": 0.0,
+     "src_out_s": 194.92
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-b-target",
+   "role": "topic",
+   "duration_s": 198.11,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-b-target.wav",
+    "source": "ES2002b 1100.05-1298.16 s"
+   },
+   "label": "target group",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002b.topic.vkaraisk.12"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 1100.05,
+     "src_in_s": 0.0,
+     "src_out_s": 198.11
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-b-speech",
+   "role": "topic",
+   "duration_s": 117.45,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-b-speech.wav",
+    "source": "ES2002b 1298.16-1415.61 s"
+   },
+   "label": "speech recognition",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002b.topic.vkaraisk.13"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 1298.16,
+     "src_in_s": 0.0,
+     "src_out_s": 117.45
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-b-transmission",
+   "role": "topic",
+   "duration_s": 111.37,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-b-transmission.wav",
+    "source": "ES2002b 1665.48-1776.85 s"
+   },
+   "label": "transmission technology",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002b.topic.vkaraisk.16"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 1665.48,
+     "src_in_s": 0.0,
+     "src_out_s": 111.37
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-b-energy",
+   "role": "topic",
+   "duration_s": 46.87,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-b-energy.wav",
+    "source": "ES2002b 1776.85-1823.72 s"
+   },
+   "label": "energy source",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002b.topic.vkaraisk.17"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 1776.85,
+     "src_in_s": 0.0,
+     "src_out_s": 46.87
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-b-closing",
+   "role": "topic",
+   "duration_s": 15.31,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-b-closing.wav",
+    "source": "ES2002b 2150.51-2165.82 s"
+   },
+   "label": "closing",
+   "attributes": {
+    "ami_topic_type": "closing",
+    "ami_topic_id": "ES2002b.topic.vkaraisk.22"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 2150.51,
+     "src_in_s": 0.0,
+     "src_out_s": 15.31
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-d-opening",
+   "role": "topic",
+   "duration_s": 65.93,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-d-opening.wav",
+    "source": "ES2002d 2.41-68.34 s"
+   },
+   "label": "opening",
+   "attributes": {
+    "ami_topic_type": "opening",
+    "ami_topic_id": "ES2002d.topic.vkaraisk.1"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 2.41,
+     "src_in_s": 0.0,
+     "src_out_s": 65.93
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-d-prototype",
+   "role": "topic",
+   "duration_s": 342.76,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-d-prototype.wav",
+    "source": "ES2002d 59.26-402.02 s"
+   },
+   "label": "presentation of prototype",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002d.topic.vkaraisk.2"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 59.26,
+     "src_in_s": 0.0,
+     "src_out_s": 342.76
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-d-costing",
+   "role": "topic",
+   "duration_s": 143.52,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-d-costing.wav",
+    "source": "ES2002d 402.02-545.54 s"
+   },
+   "label": "costing",
+   "attributes": {
+    "ami_topic_type": "costing",
+    "ami_topic_id": "ES2002d.topic.vkaraisk.4"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 402.02,
+     "src_in_s": 0.0,
+     "src_out_s": 143.52
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-d-overbudget",
+   "role": "topic",
+   "duration_s": 350.12,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-d-overbudget.wav",
+    "source": "ES2002d 545.54-895.66 s"
+   },
+   "label": "adapting design to budget restrictions",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002d.topic.vkaraisk.5"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 545.54,
+     "src_in_s": 0.0,
+     "src_out_s": 350.12
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-d-evaluation",
+   "role": "topic",
+   "duration_s": 372.64,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-d-evaluation.wav",
+    "source": "ES2002d 979.64-1352.28 s"
+   },
+   "label": "evaluation of target achievement",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002d.topic.vkaraisk.7"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 979.64,
+     "src_in_s": 0.0,
+     "src_out_s": 372.64
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-d-teamwork",
+   "role": "topic",
+   "duration_s": 123.2,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-d-teamwork.wav",
+    "source": "ES2002d 1764.07-1887.27 s"
+   },
+   "label": "team work",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002d.topic.vkaraisk.13"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 1764.07,
+     "src_in_s": 0.0,
+     "src_out_s": 123.2
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-d-tools",
+   "role": "topic",
+   "duration_s": 331.85,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-d-tools.wav",
+    "source": "ES2002d 1887.27-2219.12 s"
+   },
+   "label": "tools",
+   "attributes": {
+    "ami_topic_type": "other",
+    "ami_topic_id": "ES2002d.topic.vkaraisk.14"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 1887.27,
+     "src_in_s": 0.0,
+     "src_out_s": 331.85
+    }
+   ]
+  },
+  {
+   "object_id": "ami-t-d-chitchat",
+   "role": "topic",
+   "duration_s": 181.74,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-t-d-chitchat.wav",
+    "source": "ES2002d 2219.12-2400.86 s"
+   },
+   "label": "chitchat",
+   "attributes": {
+    "ami_topic_type": "chitchat",
+    "ami_topic_id": "ES2002d.topic.vkaraisk.15"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 2219.12,
+     "src_in_s": 0.0,
+     "src_out_s": 181.74
+    }
+   ]
+  },
+  {
+   "object_id": "ami-u-a-designer",
+   "role": "utterance",
+   "duration_s": 3.547,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-u-a-designer.wav",
+    "source": "ES2002a 77.408-80.955 s"
+   },
+   "label": "Hi, I'm David and I'm supposed to be an industrial designer.",
+   "attributes": {
+    "speaker_role": "ID",
+    "speaker": "A",
+    "meeting": "ES2002a"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 77.408,
+     "src_in_s": 0.0,
+     "src_out_s": 3.547
+    }
+   ]
+  },
+  {
+   "object_id": "ami-u-a-beagle",
+   "role": "utterance",
+   "duration_s": 1.074,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-u-a-beagle.wav",
+    "source": "ES2002a 203.230-204.304 s"
+   },
+   "label": "A beagle.",
+   "attributes": {
+    "speaker_role": "ME",
+    "speaker": "D",
+    "meeting": "ES2002a"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 203.23,
+     "src_in_s": 0.0,
+     "src_out_s": 1.074
+    }
+   ]
+  },
+  {
+   "object_id": "ami-u-a-monkey",
+   "role": "utterance",
+   "duration_s": 3.067,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-u-a-monkey.wav",
+    "source": "ES2002a 254.613-257.680 s"
+   },
+   "label": "Well, my favourite animal would be a monkey.",
+   "attributes": {
+    "speaker_role": "UI",
+    "speaker": "C",
+    "meeting": "ES2002a"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 254.613,
+     "src_in_s": 0.0,
+     "src_out_s": 3.067
+    }
+   ]
+  },
+  {
+   "object_id": "ami-u-a-price",
+   "role": "utterance",
+   "duration_s": 23.072,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-u-a-price.wav",
+    "source": "ES2002a 472.000-495.072 s"
+   },
+   "label": "so according to the brief um we're gonna be selling this remote control for twenty five Euro, um and we're aiming to make fifty million Euro. Um so we're gonna be selling this on an international scal",
+   "attributes": {
+    "speaker_role": "PM",
+    "speaker": "B",
+    "meeting": "ES2002a"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002a",
+     "at_s": 472.0,
+     "src_in_s": 0.0,
+     "src_out_s": 23.072
+    }
+   ]
+  },
+  {
+   "object_id": "ami-u-b-speechdoubt",
+   "role": "utterance",
+   "duration_s": 18.566,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-u-b-speechdoubt.wav",
+    "source": "ES2002b 1307.853-1326.419 s"
+   },
+   "label": "I I think one thing we should try not to avoid is not to say we have to use speech recognition right now, because um, based on what you've go y everybody's saying, right, you want something simple. Yo",
+   "attributes": {
+    "speaker_role": "ID",
+    "speaker": "A",
+    "meeting": "ES2002b"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 1307.853,
+     "src_in_s": 0.0,
+     "src_out_s": 18.566
+    }
+   ]
+  },
+  {
+   "object_id": "ami-u-b-speechseen",
+   "role": "utterance",
+   "duration_s": 10.2,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-u-b-speechseen.wav",
+    "source": "ES2002b 1396.817-1407.017 s"
+   },
+   "label": "I reckon one problem with speech recognition is um I've actually seen one of them used and uh the technology that was in that one wasn't particularly amazing, so you end up yelling at the control for ",
+   "attributes": {
+    "speaker_role": "UI",
+    "speaker": "C",
+    "meeting": "ES2002b"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 1396.817,
+     "src_in_s": 0.0,
+     "src_out_s": 10.2
+    }
+   ]
+  },
+  {
+   "object_id": "ami-u-b-lunch",
+   "role": "utterance",
+   "duration_s": 3.736,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-u-b-lunch.wav",
+    "source": "ES2002b 2162.399-2166.135 s"
+   },
+   "label": "Then we get to go find out what was picked up for lunch for us.",
+   "attributes": {
+    "speaker_role": "ME",
+    "speaker": "D",
+    "meeting": "ES2002b"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002b",
+     "at_s": 2162.399,
+     "src_in_s": 0.0,
+     "src_out_s": 3.736
+    }
+   ]
+  },
+  {
+   "object_id": "ami-u-d-ninja",
+   "role": "utterance",
+   "duration_s": 2.266,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-u-d-ninja.wav",
+    "source": "ES2002d 71.750-74.016 s"
+   },
+   "label": "Ninja Homer, made in Japan.",
+   "attributes": {
+    "speaker_role": "ID",
+    "speaker": "A",
+    "meeting": "ES2002d"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 71.75,
+     "src_in_s": 0.0,
+     "src_out_s": 2.266
+    }
+   ]
+  },
+  {
+   "object_id": "ami-u-d-plastic",
+   "role": "utterance",
+   "duration_s": 15.604,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-u-d-plastic.wav",
+    "source": "ES2002d 539.580-555.184 s"
+   },
+   "label": "How about these? Are we wanting them in no they're just is everything gonna be plastic? Okay. So we're w w quite far over. Now we're gonna something's gonna have to go. Um we're at sixteen point eight",
+   "attributes": {
+    "speaker_role": "PM",
+    "speaker": "B",
+    "meeting": "ES2002d"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 539.58,
+     "src_in_s": 0.0,
+     "src_out_s": 15.604
+    }
+   ]
+  },
+  {
+   "object_id": "ami-u-d-spongy",
+   "role": "utterance",
+   "duration_s": 10.59,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-u-d-spongy.wav",
+    "source": "ES2002d 1161.860-1172.450 s"
+   },
+   "label": "Um, soft and spongy, have we achieved that? We've used mostly plastic in the end so it's going to be quite a bit of a compromise for price. Five?",
+   "attributes": {
+    "speaker_role": "ME",
+    "speaker": "C",
+    "meeting": "ES2002d"
+   },
+   "parents": [
+    {
+     "object_id": "ami-ES2002d",
+     "at_s": 1161.86,
+     "src_in_s": 0.0,
+     "src_out_s": 10.59
+    }
+   ]
+  },
+  {
+   "object_id": "ami-o-c-snowman",
+   "role": "utterance",
+   "duration_s": 2.348,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-o-c-snowman.wav",
+    "source": "ES2002c 1647.700-1650.048 s"
+   },
+   "label": "I'd quite like a sort of uh snowman type shape.",
+   "attributes": {
+    "speaker_role": "UI",
+    "speaker": "C",
+    "meeting": "ES2002c"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "ami-o-c-solar",
+   "role": "utterance",
+   "duration_s": 13.9,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-o-c-solar.wav",
+    "source": "ES2002c 1179.199-1193.099 s"
+   },
+   "label": "I think whatever it is you still need a battery 'cause I don't think anybody wants to keep doing one thing. Okay the other ones are a solar powered cell, which may not be a great idea in Europe or any",
+   "attributes": {
+    "speaker_role": "ID",
+    "speaker": "A",
+    "meeting": "ES2002c"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "ami-o-c-kinetic",
+   "role": "utterance",
+   "duration_s": 5.91,
+   "media": {
+    "recipe": "build_audio_meetings_media.sh",
+    "file": "ami-o-c-kinetic.wav",
+    "source": "ES2002c 1404.368-1410.278 s"
+   },
+   "label": "Um that's why I think the option of the the kinetic thing which basically means as long as you shake it like a watch, like an automatic watch",
+   "attributes": {
+    "speaker_role": "ID",
+    "speaker": "A",
+    "meeting": "ES2002c"
+   },
+   "parents": []
+  }
+ ],
+ "queries": [
+  {
+   "query_id": "aq01",
+   "kind": "piece_to_parent",
+   "text": "someone introduces himself as the industrial designer",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002a",
+     "pieces": [
+      {
+       "object_id": "ami-u-a-designer",
+       "span": [
+        0.0,
+        3.55
+       ]
+      },
+      {
+       "object_id": "ami-t-a-intro",
+       "span": [
+        26.99,
+        30.53
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq02",
+   "kind": "piece_to_parent",
+   "text": "my favourite animal would be a monkey",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002a",
+     "pieces": [
+      {
+       "object_id": "ami-u-a-monkey",
+       "span": [
+        0.0,
+        3.07
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq03",
+   "kind": "piece_to_parent",
+   "text": "Ninja Homer, made in Japan",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002d",
+     "pieces": [
+      {
+       "object_id": "ami-u-d-ninja",
+       "span": [
+        0.0,
+        2.27
+       ]
+      },
+      {
+       "object_id": "ami-t-d-prototype",
+       "span": [
+        12.49,
+        14.76
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq04",
+   "kind": "piece_to_parent",
+   "text": "is everything gonna be plastic? we're quite far over",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002d",
+     "pieces": [
+      {
+       "object_id": "ami-u-d-plastic",
+       "span": [
+        0.0,
+        15.6
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq05",
+   "kind": "attribute_filter",
+   "text": "the topic annotated as 'closing' in each meeting",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002a",
+     "pieces": [
+      {
+       "object_id": "ami-t-a-closing",
+       "span": [
+        0.0,
+        132.28
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ami-ES2002b",
+     "pieces": [
+      {
+       "object_id": "ami-t-b-closing",
+       "span": [
+        0.0,
+        15.31
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "ES2002d's wrap-up is annotated chitchat, so the attribute excludes it"
+  },
+  {
+   "query_id": "aq06",
+   "kind": "attribute_filter",
+   "text": "the kick-off meeting of the series",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002a",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq07",
+   "kind": "attribute_filter",
+   "text": "anything said by the user interface designer",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002a",
+     "pieces": [
+      {
+       "object_id": "ami-u-a-monkey",
+       "span": [
+        0.0,
+        3.07
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ami-ES2002b",
+     "pieces": [
+      {
+       "object_id": "ami-u-b-speechseen",
+       "span": [
+        0.0,
+        10.2
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ami-o-c-snowman",
+     "pieces": [
+      {
+       "object_id": "ami-o-c-snowman",
+       "span": [
+        0.0,
+        2.35
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "utterance pieces only; the orphan from ES2002c is returned as itself"
+  },
+  {
+   "query_id": "aq08",
+   "kind": "attribute_filter",
+   "text": "the detailed design meeting, the last one in the series held in this set",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002d",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq09",
+   "kind": "meaning",
+   "text": "people draw their favourite animal on the whiteboard",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002a",
+     "pieces": [
+      {
+       "object_id": "ami-t-a-animals",
+       "span": [
+        0.0,
+        301.82
+       ]
+      },
+      {
+       "object_id": "ami-u-a-beagle",
+       "span": [
+        0.0,
+        1.07
+       ]
+      },
+      {
+       "object_id": "ami-u-a-monkey",
+       "span": [
+        0.0,
+        3.07
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq10",
+   "kind": "meaning",
+   "text": "should the remote control use voice commands",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002b",
+     "pieces": [
+      {
+       "object_id": "ami-t-b-speech",
+       "span": [
+        0.0,
+        117.45
+       ]
+      },
+      {
+       "object_id": "ami-u-b-speechdoubt",
+       "span": [
+        0.0,
+        18.57
+       ]
+      },
+      {
+       "object_id": "ami-u-b-speechseen",
+       "span": [
+        0.0,
+        10.2
+       ]
+      },
+      {
+       "object_id": "ami-t-b-transmission",
+       "span": [
+        41.6,
+        80.56
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq11",
+   "kind": "meaning",
+   "text": "the remote has to sell for 25 euros and cost no more than 12.50 to produce",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002a",
+     "pieces": [
+      {
+       "object_id": "ami-t-a-budget",
+       "span": [
+        0.0,
+        76.3
+       ]
+      },
+      {
+       "object_id": "ami-u-a-price",
+       "span": [
+        0.0,
+        23.07
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq12",
+   "kind": "meaning",
+   "text": "choosing the age range of the customers to aim the product at",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002b",
+     "pieces": [
+      {
+       "object_id": "ami-t-b-target",
+       "span": [
+        157.44,
+        165.4
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq13",
+   "kind": "meaning",
+   "text": "the design costs too much, so features have to be dropped to fit the budget",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002d",
+     "pieces": [
+      {
+       "object_id": "ami-t-d-overbudget",
+       "span": [
+        0.0,
+        350.12
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq14",
+   "kind": "meaning",
+   "text": "it was hard to collaborate because they could only talk inside the meeting room",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002d",
+     "pieces": [
+      {
+       "object_id": "ami-t-d-teamwork",
+       "span": [
+        0.0,
+        123.2
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq15",
+   "kind": "meaning",
+   "text": "a self-charging remote you power by shaking it, like an automatic watch",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-o-c-kinetic",
+     "pieces": [
+      {
+       "object_id": "ami-o-c-kinetic",
+       "span": [
+        0.0,
+        5.91
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "only the ES2002c orphan answers; its meeting is not in the set"
+  },
+  {
+   "query_id": "aq16",
+   "kind": "meaning",
+   "text": "teletext is dropped and the remote should only control the television",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002b",
+     "pieces": [
+      {
+       "object_id": "ami-t-b-newreq",
+       "span": [
+        0.0,
+        103.65
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq17",
+   "kind": "join",
+   "text": "the user interface designer speaking while the team discusses speech recognition",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002b",
+     "pieces": [
+      {
+       "object_id": "ami-t-b-speech",
+       "span": [
+        98.66,
+        108.86
+       ]
+      },
+      {
+       "object_id": "ami-u-b-speechseen",
+       "span": [
+        0.0,
+        10.2
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "needs the UI utterance (attribute) inside the speech-recognition topic span"
+  },
+  {
+   "query_id": "aq18",
+   "kind": "join",
+   "text": "the marketing expert names his favourite animal during the whiteboard drawing exercise",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002a",
+     "pieces": [
+      {
+       "object_id": "ami-t-a-animals",
+       "span": [
+        51.44,
+        52.51
+       ]
+      },
+      {
+       "object_id": "ami-u-a-beagle",
+       "span": [
+        0.0,
+        1.07
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "aq19",
+   "kind": "join",
+   "text": "the project manager asks about plastic while the costing sheet is being gone through",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ami-ES2002d",
+     "pieces": [
+      {
+       "object_id": "ami-t-d-costing",
+       "span": [
+        137.56,
+        143.52
+       ]
+      },
+      {
+       "object_id": "ami-u-d-plastic",
+       "span": [
+        0.0,
+        5.96
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "the utterance straddles the costing/over-budget boundary at 545.54 s; only its first 6 s overlap costing"
+  },
+  {
+   "query_id": "aq20",
+   "kind": "no_answer",
+   "text": "a customer calls to ask for a refund",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "aq21",
+   "kind": "no_answer",
+   "text": "the weather forecast for the weekend",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "aq22",
+   "kind": "no_answer",
+   "text": "the team sets a launch date for the product",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": [],
+   "note": "checked: no utterance in ES2002a/b/d mentions a launch or release date"
+  }
+ ],
+ "hard_cases": {
+  "orphan_pieces": [
+   "ami-o-c-snowman",
+   "ami-o-c-solar",
+   "ami-o-c-kinetic"
+  ],
+  "no_answer_queries": [
+   "aq20",
+   "aq21",
+   "aq22"
+  ],
+  "joins": [
+   "aq17",
+   "aq18",
+   "aq19"
+  ]
+ }
+}

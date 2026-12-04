@@ -20,6 +20,7 @@ skipped quietly.
 from __future__ import annotations
 
 import os
+import re
 import time
 from typing import Any
 
@@ -32,6 +33,8 @@ DEFAULT_OUTPUT = {
     "image_extractor": "google_siglip_base_v1",
     "multimodal_extractor": "vertex_multimodal_embedding",
 }
+TRANSCRIPTION_OUTPUT = "multilingual_e5_large_instruct_v1"  # Mixpeek's multimodal_extractor_v1_transcription_embedding
+SPLIT_BY = ("none", "characters", "words", "sentences", "paragraphs", "pages")
 SUPPORTED = ("text_extractor", "image_extractor", "multimodal_extractor", "passthrough_extractor")
 
 
@@ -51,8 +54,11 @@ def feature_uris(fe: dict) -> list[str]:
         return [f"mixpeek://{name}@{ver}/{out}"] if out else []
     if name == "passthrough_extractor":
         return []
-    if name == "multimodal_extractor" and p.get("run_multimodal_embedding") is False:
-        return []
+    if name == "multimodal_extractor":  # the visual vector, and the spoken words' E5 vector when asked for
+        out = [] if p.get("run_multimodal_embedding") is False else [p.get("model") or p.get("embedding_model") or DEFAULT_OUTPUT[name]]
+        if p.get("run_transcription_embedding"):
+            out.append(TRANSCRIPTION_OUTPUT)
+        return [f"mixpeek://{name}@{ver}/{o}" for o in out]
     out = p.get("model") or p.get("embedding_model") or DEFAULT_OUTPUT.get(name)
     return [f"mixpeek://{name}@{ver}/{out}"] if out else []
 
@@ -114,6 +120,35 @@ def _segments(path: str, p: dict, dur: float) -> list[tuple[float, float, str | 
     raise ExtractError(f"split_method {method!r} is not supported here (use time, scene, whole or windows)")
 
 
+def split_text(text: str, p: dict) -> list[str]:
+    """text_extractor's split_by, chunk_size and chunk_overlap, counted in the strategy's own unit (as Mixpeek does)."""
+    by = str(p.get("split_by") or "none")
+    by = {"character": "characters", "word": "words", "sentence": "sentences", "paragraph": "paragraphs", "page": "pages"}.get(by, by)
+    if by == "none":
+        return [text]
+    if by not in SPLIT_BY:
+        raise ExtractError(f"split_by {by!r} is not supported here (use {', '.join(SPLIT_BY)})")
+    size = max(1, int(p.get("chunk_size") or 1000))
+    overlap = max(0, min(int(p.get("chunk_overlap") or 0), size - 1))
+    if by == "characters":
+        units, sep = list(text), ""
+    elif by == "words":
+        units, sep = text.split(), " "
+    elif by == "sentences":
+        units, sep = [x for x in re.split(r"(?<=[.!?])\s+", " ".join(text.split())) if x], " "
+    elif by == "paragraphs":
+        units, sep = [" ".join(x.split()) for x in re.split(r"\n\s*\n", text) if x.strip()], "\n\n"
+    else:  # pages: pdftotext's form feeds
+        units, sep = [" ".join(x.split()) for x in text.split("\f")], "\n\n"
+    out, i = [], 0
+    while i < len(units):
+        chunk = sep.join(units[i:i + size]).strip()
+        if chunk:
+            out.append(chunk)
+        i += size - overlap
+    return out or [text]
+
+
 def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> list[dict]:
     """Documents for these source rows."""
     fe = coll.get("feature_extractor") or {"feature_extractor_name": "passthrough_extractor"}
@@ -133,12 +168,16 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
         raise ExtractError(f"extractor {name!r} has no local implementation; minipeek runs {', '.join(SUPPORTED)}")
     p = fe.get("parameters") or {}
     uris = feature_uris(fe)
+    if name == "multimodal_extractor":  # the visual vector's; the transcription's is made beside it
+        uris = uris if p.get("run_multimodal_embedding") is not False else []
     out_name = embed.parse_uri(uris[0])[2] if uris else None
     emb = embed.embedder(out_name) if out_name else None
     if emb is not None and name in ("text_extractor", "image_extractor"):  # one batch for every row, then cache hits
         vals = [v for v in (_input(r, fe, "text" if name == "text_extractor" else "image") for r in rows) if v]
-        if vals:
-            emb.text([str(v) for v in vals]) if name == "text_extractor" else emb.image([media.read_bytes(v) for v in vals])
+        if vals and name == "text_extractor":
+            emb.text([c for v in vals for c in split_text(str(v), p)])
+        elif vals:
+            emb.image([media.read_bytes(v) for v in vals])
     docs: list[dict] = []
     for row in rows:
         if name == "passthrough_extractor":
@@ -150,14 +189,18 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             docs.append(d)
         elif name == "text_extractor":
             text = _input(row, fe, "text")
-            d = _base(row, coll, from_collection)
-            d["text"] = text
-            if text:
-                d["_vectors"] = {out_name: emb.text([str(text)])[0].tolist()}
-                d["_internal"]["embedder"] = emb.name
-            else:
-                _warn(d, "no text at the mapped input")
-            docs.append(d)
+            chunks = split_text(str(text), p) if text else [None]
+            for i, chunk in enumerate(chunks):
+                d = _base(row, coll, from_collection)
+                d["text"] = chunk
+                if len(chunks) > 1 or (p.get("split_by") or "none") != "none":
+                    d["chunk_index"] = i
+                if chunk:
+                    d["_vectors"] = {out_name: emb.text([chunk])[0].tolist()}
+                    d["_internal"]["embedder"] = emb.name
+                else:
+                    _warn(d, "no text at the mapped input")
+                docs.append(d)
         elif name == "image_extractor":
             ref = _input(row, fe, "image")
             d = _base(row, coll, from_collection)
@@ -251,7 +294,8 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
         for _idx, _row, _video, path, _info, segs in planned:
             by_path.setdefault(path, []).extend((a + b) / 2 for a, b, _ in segs)
         frames: dict[tuple[str, float], bytes] = {}
-        if emb:
+        by_path = {path: ts for path, ts in by_path.items() if media.video_info(path)["width"]}  # audio has no frames
+        if emb or p.get("run_ocr"):
             def read(item):
                 path, times = item
                 ts = sorted(set(round(x, 3) for x in times))
@@ -260,7 +304,19 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
             for path, ts, fr in pool.map(read, by_path.items()):
                 frames.update({(path, x): f for x, f in zip(ts, fr)})
     keys = [(path, round((a + b) / 2, 3)) for _i, _r, _v, path, _inf, segs in planned for a, b, _ in segs]
-    vecs = emb.image([frames[k] for k in keys]) if emb and keys else []
+    seen_keys = [x for x in keys if x in frames]
+    vecs = dict(zip(seen_keys, emb.image([frames[x] for x in seen_keys]))) if emb and seen_keys else {}
+    speech = bool(p.get("run_transcription") or p.get("run_transcription_embedding"))
+    said: dict[tuple, str] = {}
+    if speech:
+        with ThreadPoolExecutor(min(2, _workers())) as pool:  # Whisper is heavy: two files at a time at most
+            tr = dict(zip({x[3] for x in planned}, pool.map(media.transcript, list({x[3] for x in planned}))))
+        said = {(path, a, b): media.words_between(tr[path], a, b) for _i, _r, _v, path, _inf, segs in planned for a, b, _ in segs}
+    temb = embed.embedder(TRANSCRIPTION_OUTPUT) if p.get("run_transcription_embedding") else None
+    tvecs = {}
+    if temb is not None:
+        spoken = [t for t in said.values() if t]
+        tvecs = dict(zip(spoken, temb.text(spoken))) if spoken else {}
     needs_clip = bool(p.get("run_video_description") or p.get("response_shape"))
     whole = p.get("split_method", "time") == "whole"
     k = 0
@@ -277,12 +333,20 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
                 seg = media.cut(path, a, b)
             if seg is not None:
                 d["video_segment_url"] = str(seg)
-            if emb:
-                d["_vectors"] = {out_name: vecs[k].tolist()}
+            key = (path, round((a + b) / 2, 3))
+            if emb and key in vecs:
+                d["_vectors"] = {out_name: vecs[key].tolist()}
                 d["_internal"]["embedder"] = emb.name
+            elif emb:
+                _warn(d, "no picture to embed (audio only)")
             k += 1
-            if p.get("run_transcription"):
-                _warn(d, "run_transcription is not available locally; no transcription")
+            if speech:
+                d["transcription"] = said.get((path, a, b), "")
+                if temb is not None and d["transcription"]:
+                    d.setdefault("_vectors", {})[TRANSCRIPTION_OUTPUT] = tvecs[d["transcription"]].tolist()
+                    d["_internal"].setdefault("embedder", temb.name)
+            if p.get("run_ocr") and key in frames:
+                d["ocr_text"] = media.ocr(frames[key])
             if needs_clip:
                 _describe(d, p, video=seg)
             out.append(d)
@@ -298,6 +362,8 @@ def _multimodal_still(row, coll, fe, p, from_collection, out_name, emb) -> list[
         d["image_url"] = image
         if emb:
             d["_vectors"] = {out_name: emb.image([media.read_bytes(image)])[0].tolist()}
+        if p.get("run_ocr"):
+            d["ocr_text"] = media.ocr(media.read_bytes(image))
     elif text:
         d["text"] = text
         if emb:

@@ -1,0 +1,626 @@
+{
+ "embeddings": "hash",
+ "rows": [
+  {
+   "id": "notes-f2",
+   "dataset": "synth_notes",
+   "examples": "labelled",
+   "criteria": null,
+   "goal": "find notes about a topic",
+   "questions": 16,
+   "build_s": 0.0,
+   "explore_s": 0.8,
+   "status": "done",
+   "metric": "f2",
+   "k": 5,
+   "self_check": false,
+   "winner": "bm25",
+   "tree": "texts > text_e5",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "texts",
+     "children": [
+      {
+       "tier": "text_e5",
+       "what": "whole text",
+       "extractor": "text_extractor",
+       "parameters": {},
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 7,
+   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "truth_on": "held-out",
+   "truth_queries": 6,
+   "winner_truth": 1.0,
+   "naive_truth": 0.9667,
+   "winner_truth_f2": 1.0,
+   "naive_truth_f2": 0.9667,
+   "winner_p95_ms": 1.03,
+   "explore_heldout": {
+    "queries": 6,
+    "metric": "f2",
+    "baseline": 0.9667,
+    "winner": 1.0,
+    "baseline_f2": 0.9667,
+    "winner_f2": 1.0,
+    "passed": true
+   },
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "notes-f2-20261204-163021",
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 1.2,
+   "peak_rss_mb": 54.8
+  },
+  {
+   "id": "notes-none",
+   "dataset": "synth_notes",
+   "examples": "none",
+   "criteria": null,
+   "goal": "find notes about a topic",
+   "questions": 16,
+   "build_s": 0.0,
+   "explore_s": 0.9,
+   "status": "done",
+   "metric": "f2",
+   "k": 5,
+   "self_check": true,
+   "winner": "baseline",
+   "tree": "texts > text_e5",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "texts",
+     "children": [
+      {
+       "tier": "text_e5",
+       "what": "whole text",
+       "extractor": "text_extractor",
+       "parameters": {},
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 1,
+   "rounds_to_plateau": 0,
+   "decompositions_tried": 7,
+   "stopped": "round 1: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "truth_on": "every question (explore saw none of the answers)",
+   "truth_queries": 16,
+   "winner_truth": 0.95,
+   "naive_truth": 0.95,
+   "winner_truth_f2": 0.95,
+   "naive_truth_f2": 0.95,
+   "winner_p95_ms": 0.86,
+   "explore_heldout": {
+    "queries": 14,
+    "metric": "f2",
+    "baseline": 0.5556,
+    "winner": 0.5556,
+    "baseline_f2": 0.5556,
+    "winner_f2": 0.5556,
+    "passed": true
+   },
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "notes-none-20261204-163022",
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 1.3,
+   "peak_rss_mb": 53.9
+  },
+  {
+   "id": "notes-latency",
+   "dataset": "synth_notes",
+   "examples": "labelled",
+   "criteria": {
+    "metric": "f1",
+    "max_query_ms": 20
+   },
+   "goal": "find notes about a topic",
+   "questions": 16,
+   "build_s": 0.0,
+   "explore_s": 0.5,
+   "status": "done",
+   "metric": "f1",
+   "k": 5,
+   "self_check": false,
+   "winner": "bm25",
+   "tree": "texts > text_e5",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "texts",
+     "children": [
+      {
+       "tier": "text_e5",
+       "what": "whole text",
+       "extractor": "text_extractor",
+       "parameters": {},
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 4,
+   "stopped": "round 2: the best change gained +0.000 f1 and +0.000 f2, under 0.005",
+   "truth_on": "held-out",
+   "truth_queries": 6,
+   "winner_truth": 1.0,
+   "naive_truth": 0.9667,
+   "winner_truth_f2": 1.0,
+   "naive_truth_f2": 0.9667,
+   "winner_p95_ms": 1.07,
+   "explore_heldout": {
+    "queries": 6,
+    "metric": "f1",
+    "baseline": 0.9667,
+    "winner": 1.0,
+    "baseline_f2": 0.9667,
+    "winner_f2": 1.0,
+    "passed": true
+   },
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "notes-latency-20261204-163024",
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 0.8,
+   "peak_rss_mb": 52.9
+  },
+  {
+   "id": "reports-f2",
+   "dataset": "synth_long",
+   "examples": "labelled",
+   "criteria": {
+    "metric": "f2",
+    "k": 1
+   },
+   "goal": "find the report that mentions a survey",
+   "questions": 12,
+   "build_s": 0.0,
+   "explore_s": 1.6,
+   "status": "done",
+   "metric": "f2",
+   "k": 1,
+   "self_check": false,
+   "winner": "rerank",
+   "tree": "texts > text_e5",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "texts",
+     "children": [
+      {
+       "tier": "text_e5",
+       "what": "whole text",
+       "extractor": "text_extractor",
+       "parameters": {},
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 15,
+   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "truth_on": "held-out",
+   "truth_queries": 4,
+   "winner_truth": 1.0,
+   "naive_truth": 0.25,
+   "winner_truth_f2": 1.0,
+   "naive_truth_f2": 0.25,
+   "winner_p95_ms": 1.89,
+   "explore_heldout": {
+    "queries": 4,
+    "metric": "f2",
+    "baseline": 0.25,
+    "winner": 1.0,
+    "baseline_f2": 0.25,
+    "winner_f2": 1.0,
+    "passed": true
+   },
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "reports-f2-20261204-163024",
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 2.0,
+   "peak_rss_mb": 61.1
+  },
+  {
+   "id": "reports-mrr",
+   "dataset": "synth_long",
+   "examples": "labelled",
+   "criteria": {
+    "metric": "mrr",
+    "k": 3
+   },
+   "goal": "find the report that mentions a survey",
+   "questions": 12,
+   "build_s": 0.0,
+   "explore_s": 1.8,
+   "status": "done",
+   "metric": "mrr",
+   "k": 3,
+   "self_check": false,
+   "winner": "rerank",
+   "tree": "texts > text_e5",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "texts",
+     "children": [
+      {
+       "tier": "text_e5",
+       "what": "whole text",
+       "extractor": "text_extractor",
+       "parameters": {},
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 15,
+   "stopped": "round 2: the best change gained +0.000 mrr and +0.000 f2, under 0.005",
+   "truth_on": "held-out",
+   "truth_queries": 4,
+   "winner_truth": 1.0,
+   "naive_truth": 0.5,
+   "winner_truth_f2": 1.0,
+   "naive_truth_f2": 0.3571,
+   "winner_p95_ms": 2.09,
+   "explore_heldout": {
+    "queries": 4,
+    "metric": "mrr",
+    "baseline": 0.5,
+    "winner": 1.0,
+    "baseline_f2": 0.3571,
+    "winner_f2": 1.0,
+    "passed": true
+   },
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "reports-mrr-20261204-163026",
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 2.2,
+   "peak_rss_mb": 62.0
+  },
+  {
+   "id": "clips-f2",
+   "dataset": "synth_videos",
+   "examples": "labelled",
+   "criteria": null,
+   "goal": "find clips by the colours in them",
+   "questions": 8,
+   "build_s": 1.1,
+   "explore_s": 3.3,
+   "status": "done",
+   "metric": "f2",
+   "k": 5,
+   "self_check": false,
+   "winner": "video-whole+2s",
+   "tree": "videos > video_whole; videos > video_2s",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "videos",
+     "children": [
+      {
+       "tier": "video_whole",
+       "what": "whole",
+       "extractor": "multimodal_extractor",
+       "parameters": {
+        "split_method": "whole",
+        "run_multimodal_embedding": true
+       },
+       "searched": true,
+       "children": []
+      },
+      {
+       "tier": "video_2s",
+       "what": "2s",
+       "extractor": "multimodal_extractor",
+       "parameters": {
+        "split_method": "time",
+        "time_split_interval": 2,
+        "run_multimodal_embedding": true
+       },
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 20,
+   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
+   "truth_queries": 8,
+   "winner_truth": 0.5056,
+   "naive_truth": 0.4189,
+   "winner_truth_f2": 0.5056,
+   "naive_truth_f2": 0.4189,
+   "winner_p95_ms": 0.71,
+   "explore_heldout": null,
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "clips-f2-20261204-163030",
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 5.0,
+   "peak_rss_mb": 53.6
+  },
+  {
+   "id": "clips-tiny",
+   "dataset": "synth_videos",
+   "examples": "tiny",
+   "criteria": null,
+   "goal": "find clips by the colours in them",
+   "questions": 8,
+   "build_s": 0.0,
+   "explore_s": 2.0,
+   "status": "done",
+   "metric": "f2",
+   "k": 5,
+   "self_check": false,
+   "winner": "baseline",
+   "tree": "videos > video_whole",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "videos",
+     "children": [
+      {
+       "tier": "video_whole",
+       "what": "whole",
+       "extractor": "multimodal_extractor",
+       "parameters": {
+        "split_method": "whole",
+        "run_multimodal_embedding": true
+       },
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 1,
+   "rounds_to_plateau": 0,
+   "decompositions_tried": 14,
+   "stopped": "round 1: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
+   "truth_queries": 8,
+   "winner_truth": 0.7174,
+   "naive_truth": 0.7174,
+   "winner_truth_f2": 0.7174,
+   "naive_truth_f2": 0.7174,
+   "winner_p95_ms": 0.45,
+   "explore_heldout": null,
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "clips-tiny-20261204-163034",
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 2.5,
+   "peak_rss_mb": 51.2
+  },
+  {
+   "id": "clips-noisy",
+   "dataset": "synth_videos",
+   "examples": "noisy",
+   "criteria": null,
+   "goal": "find clips by the colours in them",
+   "questions": 8,
+   "build_s": 0.0,
+   "explore_s": 4.4,
+   "status": "done",
+   "metric": "f2",
+   "k": 5,
+   "self_check": false,
+   "winner": "video-2s",
+   "tree": "videos > video_2s",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "videos",
+     "children": [
+      {
+       "tier": "video_2s",
+       "what": "2s",
+       "extractor": "multimodal_extractor",
+       "parameters": {
+        "split_method": "time",
+        "time_split_interval": 2,
+        "run_multimodal_embedding": true
+       },
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 22,
+   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
+   "truth_queries": 8,
+   "winner_truth": 0.3608,
+   "naive_truth": 0.2909,
+   "winner_truth_f2": 0.3608,
+   "naive_truth_f2": 0.2909,
+   "winner_p95_ms": 0.66,
+   "explore_heldout": null,
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "clips-noisy-20261204-163036",
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 5.4,
+   "peak_rss_mb": 55.3
+  },
+  {
+   "id": "cards-f1",
+   "dataset": "synth_images",
+   "examples": "labelled",
+   "criteria": {
+    "metric": "f1"
+   },
+   "goal": "find cards by colour",
+   "questions": 8,
+   "build_s": 2.7,
+   "explore_s": 1.2,
+   "status": "done",
+   "metric": "f1",
+   "k": 5,
+   "self_check": false,
+   "winner": "rerank",
+   "tree": "images > image_siglip",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "images",
+     "children": [
+      {
+       "tier": "image_siglip",
+       "what": "image",
+       "extractor": "image_extractor",
+       "parameters": {},
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 11,
+   "stopped": "round 2: the best change gained +0.000 f1 and +0.000 f2, under 0.005",
+   "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
+   "truth_queries": 8,
+   "winner_truth": 1.0,
+   "naive_truth": 0.2188,
+   "winner_truth_f2": 1.0,
+   "naive_truth_f2": 0.2574,
+   "winner_p95_ms": 2.32,
+   "explore_heldout": null,
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "cards-f1-20261204-163044",
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 4.3,
+   "peak_rss_mb": 52.5
+  },
+  {
+   "id": "cards-none",
+   "dataset": "synth_images",
+   "examples": "none",
+   "criteria": null,
+   "goal": "find cards by colour",
+   "questions": 8,
+   "build_s": 0.0,
+   "explore_s": 1.1,
+   "status": "done",
+   "metric": "f2",
+   "k": 5,
+   "self_check": true,
+   "winner": "rerank",
+   "tree": "images > image_siglip",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "images",
+     "children": [
+      {
+       "tier": "image_siglip",
+       "what": "image",
+       "extractor": "image_extractor",
+       "parameters": {},
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 11,
+   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "truth_on": "every question (explore saw none of the answers)",
+   "truth_queries": 8,
+   "winner_truth": 0.8824,
+   "naive_truth": 0.2574,
+   "winner_truth_f2": 0.8824,
+   "naive_truth_f2": 0.2574,
+   "winner_p95_ms": 2.39,
+   "explore_heldout": {
+    "queries": 8,
+    "metric": "f2",
+    "baseline": 0.1389,
+    "winner": 0.5556,
+    "baseline_f2": 0.1389,
+    "winner_f2": 0.5556,
+    "passed": true
+   },
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "cards-none-20261204-163046",
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 1.5,
+   "peak_rss_mb": 52.5
+  }
+ ]
+}

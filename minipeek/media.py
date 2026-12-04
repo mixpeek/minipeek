@@ -144,3 +144,69 @@ def scene_cuts(path: str, threshold: float = 0.3) -> list[float]:
 def scene_cuts_cached(path: str, threshold: float = 0.3) -> tuple[float, ...]:
     """scene_cuts, once per video and threshold: every layer that cuts at scenes reuses it."""
     return tuple(scene_cuts(path, threshold))
+
+
+# ---- words in the media: speech, text in the picture, text in a PDF -------------------------------------------------
+
+def _tool(name: str) -> str:
+    import shutil
+
+    p = shutil.which(name)
+    if not p:
+        raise FileNotFoundError(f"{name} is not installed (minipeek runs it for this parameter)")
+    return p
+
+
+def transcript(path: str, model: str | None = None) -> list[dict]:
+    """Speech in a video or audio file as timed segments [{start, end, text}], from Whisper, once per file and model.
+
+    The whole file is transcribed once and a segment's words are read from it by time, so cutting a file into many
+    segments costs one transcription."""
+    model = model or os.environ.get("MINIPEEK_WHISPER_MODEL") or "base"
+    st = Path(path).stat()
+    key = hashlib.sha256(f"{Path(path).resolve()}:{st.st_size}:{st.st_mtime_ns}:{model}".encode()).hexdigest()[:24]
+    dest = cache_dir() / f"transcript-{key}.json"
+    if not dest.exists():
+        if not probe(str(path)).get("streams") or not any(s.get("codec_type") == "audio" for s in probe(str(path))["streams"]):
+            segs: list[dict] = []
+        else:
+            with tempfile.TemporaryDirectory() as td:
+                p = subprocess.run([_tool("whisper"), str(path), "--model", model, "--output_format", "json", "--output_dir", td,
+                                    "--threads", os.environ.get("MINIPEEK_THREADS") or "4", "--fp16", "False", "--verbose", "False"],
+                                   capture_output=True, text=True, timeout=7200)
+                out = Path(td) / (Path(path).stem + ".json")
+                if p.returncode != 0 or not out.exists():
+                    raise ValueError(f"whisper could not transcribe {path}: {p.stderr.strip()[-300:]}")
+                segs = [{"start": round(s["start"], 3), "end": round(s["end"], 3), "text": s["text"].strip()}
+                        for s in json.loads(out.read_text()).get("segments", [])]
+        dest.write_text(json.dumps(segs))
+    return json.loads(dest.read_text())
+
+
+def words_between(segs: list[dict], a: float, b: float) -> str:
+    """The transcript's words in [a, b): a segment counts when its middle falls inside."""
+    return " ".join(s["text"] for s in segs if a <= (s["start"] + s["end"]) / 2 < b).strip()
+
+
+def ocr(image: bytes) -> str:
+    """Text in a picture, from Tesseract, once per image."""
+    key = hashlib.sha256(image).hexdigest()[:24]
+    dest = cache_dir() / f"ocr-{key}.txt"
+    if not dest.exists():
+        with tempfile.NamedTemporaryFile(suffix=".jpg") as f:
+            f.write(image)
+            f.flush()
+            p = subprocess.run([_tool("tesseract"), f.name, "-", "--psm", "3"], capture_output=True, text=True, timeout=120,
+                               env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+        if p.returncode != 0:
+            raise ValueError(f"tesseract failed: {p.stderr.strip()[:300]}")
+        dest.write_text(" ".join(p.stdout.split()))
+    return dest.read_text()
+
+
+def pdf_text(path: str) -> str:
+    """A PDF's text, its pages separated by form feeds (what text_extractor's split_by pages splits on)."""
+    p = subprocess.run([_tool("pdftotext"), "-layout", str(path), "-"], capture_output=True, text=True, timeout=600)
+    if p.returncode != 0:
+        raise ValueError(f"pdftotext could not read {path}: {p.stderr.strip()[:300]}")
+    return p.stdout

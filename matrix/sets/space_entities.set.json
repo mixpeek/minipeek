@@ -1,0 +1,1232 @@
+{
+ "set_id": "public-space-entities",
+ "schema": "manifest-evolution/input-set@1",
+ "internal": false,
+ "source": "NASA Image and Video Library (https://images.nasa.gov; NASA media generally not copyrighted, https://www.nasa.gov/nasa-brand-center/images-and-media/) for videos, caption files and photos; Wikipedia lead summaries (CC BY-SA 4.0, revision ids in each text's media.url); shots and image labels by mxp-decomp",
+ "media_ref": "url (NASA videos and images, Wikipedia revisions; caption and summary text inline), or recipe+file cut by build_space_entities_media.sh",
+ "roles": {
+  "entity": null,
+  "video": "entity",
+  "image": "entity",
+  "text": "entity",
+  "caption": "video",
+  "shot": "video"
+ },
+ "objects": [
+  {
+   "object_id": "ent-artemis-1",
+   "role": "entity",
+   "media": {
+    "none": "an entity has no media of its own"
+   },
+   "label": "Artemis I",
+   "attributes": {
+    "agency": "NASA",
+    "launch_year": 2022,
+    "destination": "Moon",
+    "crewed": false,
+    "kind": "mission"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "ent-perseverance",
+   "role": "entity",
+   "media": {
+    "none": "an entity has no media of its own"
+   },
+   "label": "Perseverance rover (Mars 2020)",
+   "attributes": {
+    "agency": "NASA",
+    "launch_year": 2020,
+    "destination": "Mars",
+    "crewed": false,
+    "kind": "rover"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "ent-webb",
+   "role": "entity",
+   "media": {
+    "none": "an entity has no media of its own"
+   },
+   "label": "James Webb Space Telescope",
+   "attributes": {
+    "agency": "NASA",
+    "launch_year": 2021,
+    "destination": "Sun-Earth L2",
+    "crewed": false,
+    "kind": "telescope"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "ent-apollo-11",
+   "role": "entity",
+   "media": {
+    "none": "an entity has no media of its own"
+   },
+   "label": "Apollo 11",
+   "attributes": {
+    "agency": "NASA",
+    "launch_year": 1969,
+    "destination": "Moon",
+    "crewed": true,
+    "kind": "mission"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "vid-artemis",
+   "role": "video",
+   "duration_s": 151.567,
+   "media": {
+    "url": "https://images-assets.nasa.gov/video/Artemis%20I%20Launches%20to%20the%20Moon%20%28Official%20NASA%20Recap%29/Artemis%20I%20Launches%20to%20the%20Moon%20%28Official%20NASA%20Recap%29~small.mp4",
+    "captions_url": "https://images-assets.nasa.gov/video/Artemis%20I%20Launches%20to%20the%20Moon%20%28Official%20NASA%20Recap%29/Artemis%20I%20Launches%20to%20the%20Moon%20%28Official%20NASA%20Recap%29.srt",
+    "nasa_id": "Artemis I Launches to the Moon (Official NASA Recap)"
+   },
+   "parents": [
+    {
+     "object_id": "ent-artemis-1"
+    }
+   ]
+  },
+  {
+   "object_id": "vid-percy",
+   "role": "video",
+   "duration_s": 205.034,
+   "media": {
+    "url": "https://images-assets.nasa.gov/video/JPL-20210222-M2020f-0001-Perseverance%20Rover%E2%80%99s%20Descent%20and%20Touchdown%20on%20Mars/JPL-20210222-M2020f-0001-Perseverance%20Rover%E2%80%99s%20Descent%20and%20Touchdown%20on%20Mars~small.mp4",
+    "captions_url": "https://images-assets.nasa.gov/video/JPL-20210222-M2020f-0001-Perseverance%20Rover%E2%80%99s%20Descent%20and%20Touchdown%20on%20Mars/JPL-20210222-M2020f-0001-Perseverance%20Rover%E2%80%99s%20Descent%20and%20Touchdown%20on%20Mars.srt",
+    "nasa_id": "JPL-20210222-M2020f-0001-Perseverance Rover’s Descent and Touchdown on Mars"
+   },
+   "parents": [
+    {
+     "object_id": "ent-perseverance"
+    }
+   ]
+  },
+  {
+   "object_id": "vid-webb",
+   "role": "video",
+   "duration_s": 56.17,
+   "media": {
+    "url": "https://images-assets.nasa.gov/video/GSFC_201908006_JWST_m13273_SMS_Deploy/GSFC_201908006_JWST_m13273_SMS_Deploy~small.mp4",
+    "captions_url": "https://images-assets.nasa.gov/video/GSFC_201908006_JWST_m13273_SMS_Deploy/GSFC_201908006_JWST_m13273_SMS_Deploy.vtt",
+    "nasa_id": "GSFC_201908006_JWST_m13273_SMS_Deploy"
+   },
+   "parents": [
+    {
+     "object_id": "ent-webb"
+    }
+   ]
+  },
+  {
+   "object_id": "cap-art-ignition",
+   "role": "caption",
+   "duration_s": 2.03,
+   "media": {
+    "caption_of": "vid-artemis",
+    "text": "Boosters and ignition!"
+   },
+   "label": "Boosters and ignition!",
+   "parents": [
+    {
+     "object_id": "vid-artemis",
+     "at_s": 57.46,
+     "src_in_s": 0.0,
+     "src_out_s": 2.03
+    }
+   ]
+  },
+  {
+   "object_id": "cap-art-liftoff",
+   "role": "caption",
+   "duration_s": 2.09,
+   "media": {
+    "caption_of": "vid-artemis",
+    "text": "And liftoff of Artemis I!"
+   },
+   "label": "And liftoff of Artemis I!",
+   "parents": [
+    {
+     "object_id": "vid-artemis",
+     "at_s": 59.49,
+     "src_in_s": 0.0,
+     "src_out_s": 2.09
+    }
+   ]
+  },
+  {
+   "object_id": "cap-art-webb",
+   "role": "caption",
+   "duration_s": 3.91,
+   "media": {
+    "caption_of": "vid-artemis",
+    "text": "We are understanding now from the James Webb Space Telescope"
+   },
+   "label": "We are understanding now from the James Webb Space Telescope",
+   "parents": [
+    {
+     "object_id": "vid-artemis",
+     "at_s": 96.11,
+     "src_in_s": 0.0,
+     "src_out_s": 3.91
+    }
+   ]
+  },
+  {
+   "object_id": "cap-art-flyingfree",
+   "role": "caption",
+   "duration_s": 1.95,
+   "media": {
+    "caption_of": "vid-artemis",
+    "text": "Orion is now flying free."
+   },
+   "label": "Orion is now flying free.",
+   "parents": [
+    {
+     "object_id": "vid-artemis",
+     "at_s": 114.0,
+     "src_in_s": 0.0,
+     "src_out_s": 1.95
+    }
+   ]
+  },
+  {
+   "object_id": "cap-pcy-parachute",
+   "role": "caption",
+   "duration_s": 1.47,
+   "media": {
+    "caption_of": "vid-percy",
+    "text": "that the parachute has deployed"
+   },
+   "label": "that the parachute has deployed",
+   "parents": [
+    {
+     "object_id": "vid-percy",
+     "at_s": 19.38,
+     "src_in_s": 0.0,
+     "src_out_s": 1.47
+    }
+   ]
+  },
+  {
+   "object_id": "cap-pcy-heatshield",
+   "role": "caption",
+   "duration_s": 1.95,
+   "media": {
+    "caption_of": "vid-percy",
+    "text": "and the heat shield has been separated."
+   },
+   "label": "and the heat shield has been separated.",
+   "parents": [
+    {
+     "object_id": "vid-percy",
+     "at_s": 37.68,
+     "src_in_s": 0.0,
+     "src_out_s": 1.95
+    }
+   ]
+  },
+  {
+   "object_id": "cap-pcy-skycrane",
+   "role": "caption",
+   "duration_s": 1.5,
+   "media": {
+    "caption_of": "vid-percy",
+    "text": "Sky crane maneuver has started"
+   },
+   "label": "Sky crane maneuver has started",
+   "parents": [
+    {
+     "object_id": "vid-percy",
+     "at_s": 172.5,
+     "src_in_s": 0.0,
+     "src_out_s": 1.5
+    }
+   ]
+  },
+  {
+   "object_id": "cap-pcy-touchdown",
+   "role": "caption",
+   "duration_s": 2.24,
+   "media": {
+    "caption_of": "vid-percy",
+    "text": "- [Female Announcer] Touchdown confirmed"
+   },
+   "label": "- [Female Announcer] Touchdown confirmed",
+   "parents": [
+    {
+     "object_id": "vid-percy",
+     "at_s": 188.99,
+     "src_in_s": 0.0,
+     "src_out_s": 2.24
+    }
+   ]
+  },
+  {
+   "object_id": "cap-webb-struts",
+   "role": "caption",
+   "duration_s": 4.05,
+   "media": {
+    "caption_of": "vid-webb",
+    "text": "struts unfold to place the secondary mirror almost 24 feet from the Primary Mirror."
+   },
+   "label": "struts unfold to place the secondary mirror almost 24 feet from the Primary Mirror.",
+   "parents": [
+    {
+     "object_id": "vid-webb",
+     "at_s": 16.36,
+     "src_in_s": 0.0,
+     "src_out_s": 4.05
+    }
+   ]
+  },
+  {
+   "object_id": "cap-webb-weightless",
+   "role": "caption",
+   "duration_s": 4.07,
+   "media": {
+    "caption_of": "vid-webb",
+    "text": "Engineers offload the weight of the secondary mirror and struts so they deploy as if it was weightless."
+   },
+   "label": "Engineers offload the weight of the secondary mirror and struts so they deploy as if it was weightless.",
+   "parents": [
+    {
+     "object_id": "vid-webb",
+     "at_s": 24.54,
+     "src_in_s": 0.0,
+     "src_out_s": 4.07
+    }
+   ]
+  },
+  {
+   "object_id": "sh-art-ignition",
+   "role": "shot",
+   "duration_s": 1.3,
+   "media": {
+    "recipe": "build_space_entities_media.sh",
+    "file": "sh-art-ignition.mp4",
+    "source": "vid-artemis 58.6-59.9 s"
+   },
+   "label": "close view of the rocket's base as the engines and boosters ignite",
+   "parents": [
+    {
+     "object_id": "vid-artemis",
+     "at_s": 58.6,
+     "src_in_s": 0.0,
+     "src_out_s": 1.3
+    }
+   ]
+  },
+  {
+   "object_id": "sh-art-orion-view",
+   "role": "shot",
+   "duration_s": 8.6,
+   "media": {
+    "recipe": "build_space_entities_media.sh",
+    "file": "sh-art-orion-view.mp4",
+    "source": "vid-artemis 110.9-119.5 s"
+   },
+   "label": "camera on Orion's solar array wing: the spacecraft's side against black space, a crescent world beyond",
+   "parents": [
+    {
+     "object_id": "vid-artemis",
+     "at_s": 110.9,
+     "src_in_s": 0.0,
+     "src_out_s": 8.6
+    }
+   ]
+  },
+  {
+   "object_id": "sh-pcy-parachute",
+   "role": "shot",
+   "duration_s": 14.7,
+   "media": {
+    "recipe": "build_space_entities_media.sh",
+    "file": "sh-pcy-parachute.mp4",
+    "source": "vid-percy 12.8-27.5 s"
+   },
+   "label": "split screen, upward camera: the red-and-white parachute opens and inflates",
+   "parents": [
+    {
+     "object_id": "vid-percy",
+     "at_s": 12.8,
+     "src_in_s": 0.0,
+     "src_out_s": 14.7
+    }
+   ]
+  },
+  {
+   "object_id": "sh-pcy-surface",
+   "role": "shot",
+   "duration_s": 120.0,
+   "media": {
+    "recipe": "build_space_entities_media.sh",
+    "file": "sh-pcy-surface.mp4",
+    "source": "vid-percy 40.0-160.0 s"
+   },
+   "label": "downward camera: the reddish Martian surface with craters and ridges, growing closer",
+   "parents": [
+    {
+     "object_id": "vid-percy",
+     "at_s": 40.0,
+     "src_in_s": 0.0,
+     "src_out_s": 120.0
+    }
+   ]
+  },
+  {
+   "object_id": "sh-pcy-skycrane",
+   "role": "shot",
+   "duration_s": 10.0,
+   "media": {
+    "recipe": "build_space_entities_media.sh",
+    "file": "sh-pcy-skycrane.mp4",
+    "source": "vid-percy 172.0-182.0 s"
+   },
+   "label": "split screen: the rover hangs on cables below the descent stage over a dusty surface",
+   "parents": [
+    {
+     "object_id": "vid-percy",
+     "at_s": 172.0,
+     "src_in_s": 0.0,
+     "src_out_s": 10.0
+    }
+   ]
+  },
+  {
+   "object_id": "sh-pcy-celebrate",
+   "role": "shot",
+   "duration_s": 4.4,
+   "media": {
+    "recipe": "build_space_entities_media.sh",
+    "file": "sh-pcy-celebrate.mp4",
+    "source": "vid-percy 194.1-198.5 s"
+   },
+   "label": "masked mission-control team cheering, NASA and JPL logos on the wall",
+   "parents": [
+    {
+     "object_id": "vid-percy",
+     "at_s": 194.1,
+     "src_in_s": 0.0,
+     "src_out_s": 4.4
+    }
+   ]
+  },
+  {
+   "object_id": "sh-webb-struts",
+   "role": "shot",
+   "duration_s": 7.9,
+   "media": {
+    "recipe": "build_space_entities_media.sh",
+    "file": "sh-webb-struts.mp4",
+    "source": "vid-webb 16.2-24.1 s"
+   },
+   "label": "clean room: long struts swing out above the gold hexagonal mirror segments",
+   "parents": [
+    {
+     "object_id": "vid-webb",
+     "at_s": 16.2,
+     "src_in_s": 0.0,
+     "src_out_s": 7.9
+    }
+   ]
+  },
+  {
+   "object_id": "sh-webb-gloves",
+   "role": "shot",
+   "duration_s": 8.1,
+   "media": {
+    "recipe": "build_space_entities_media.sh",
+    "file": "sh-webb-gloves.mp4",
+    "source": "vid-webb 24.1-32.2 s"
+   },
+   "label": "close-up of gloved hands and cables in a clean room",
+   "parents": [
+    {
+     "object_id": "vid-webb",
+     "at_s": 24.1,
+     "src_in_s": 0.0,
+     "src_out_s": 8.1
+    }
+   ]
+  },
+  {
+   "object_id": "img-art-pad",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://images-assets.nasa.gov/image/KSC-20220411-PH-JBS01_0004/KSC-20220411-PH-JBS01_0004~orig.jpg",
+    "nasa_id": "KSC-20220411-PH-JBS01_0004"
+   },
+   "label": "sunrise view of SLS and Orion on Launch Pad 39B between lightning towers, mist over water",
+   "parents": [
+    {
+     "object_id": "ent-artemis-1"
+    }
+   ]
+  },
+  {
+   "object_id": "img-art-orion",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://images-assets.nasa.gov/image/art001e000672/art001e000672~orig.jpg",
+    "nasa_id": "art001e000672"
+   },
+   "label": "Orion spacecraft with the NASA worm logo, the Moon and a small Earth in the distance",
+   "parents": [
+    {
+     "object_id": "ent-artemis-1"
+    }
+   ]
+  },
+  {
+   "object_id": "img-pcy-selfie",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://images-assets.nasa.gov/image/PIA24542/PIA24542~orig.jpg",
+    "nasa_id": "PIA24542"
+   },
+   "label": "Perseverance rover selfie on rocky Martian ground with the Ingenuity helicopter behind it",
+   "parents": [
+    {
+     "object_id": "ent-perseverance"
+    }
+   ]
+  },
+  {
+   "object_id": "img-pcy-vista",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://images-assets.nasa.gov/image/PIA24745/PIA24745~orig.jpg",
+    "nasa_id": "PIA24745"
+   },
+   "label": "wide panorama of Jezero Crater: reddish rocky plain and distant ridges",
+   "parents": [
+    {
+     "object_id": "ent-perseverance"
+    }
+   ]
+  },
+  {
+   "object_id": "img-webb-segment",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://images-assets.nasa.gov/image/GSFC_20171208_Archive_e001917/GSFC_20171208_Archive_e001917~orig.jpg",
+    "nasa_id": "GSFC_20171208_Archive_e001917"
+   },
+   "label": "a gold-coated hexagonal mirror segment glowing in a test frame, a technician in a clean-room suit beside it",
+   "parents": [
+    {
+     "object_id": "ent-webb"
+    }
+   ]
+  },
+  {
+   "object_id": "img-webb-canisters",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://images-assets.nasa.gov/image/GSFC_20171208_Archive_e001658/GSFC_20171208_Archive_e001658~orig.jpg",
+    "nasa_id": "GSFC_20171208_Archive_e001658"
+   },
+   "label": "rows of round silver shipping canisters on a clean-room floor, technicians in white suits",
+   "parents": [
+    {
+     "object_id": "ent-webb"
+    }
+   ]
+  },
+  {
+   "object_id": "img-apollo-launch",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://images-assets.nasa.gov/image/6900540/6900540~orig.jpg",
+    "nasa_id": "6900540"
+   },
+   "label": "black-and-white photo of the Saturn V lifting off beside its launch tower in a burst of exhaust",
+   "parents": [
+    {
+     "object_id": "ent-apollo-11"
+    }
+   ]
+  },
+  {
+   "object_id": "img-apollo-aldrin",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://images-assets.nasa.gov/image/as11-40-5903/as11-40-5903~orig.jpg",
+    "nasa_id": "as11-40-5903"
+   },
+   "label": "an astronaut in a white spacesuit standing on the grey lunar surface, visor reflecting the scene",
+   "parents": [
+    {
+     "object_id": "ent-apollo-11"
+    }
+   ]
+  },
+  {
+   "object_id": "orphan-img-hubble",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://images-assets.nasa.gov/image/s31-151-008/s31-151-008~orig.jpg",
+    "nasa_id": "s31-151-008"
+   },
+   "label": "the Hubble Space Telescope held by a shuttle robotic arm above Earth (not an entity in the set)",
+   "parents": []
+  },
+  {
+   "object_id": "txt-artemis-1",
+   "role": "text",
+   "chars": 697,
+   "media": {
+    "url": "https://en.wikipedia.org/w/index.php?title=Artemis_I&oldid=1363527634",
+    "licence": "CC BY-SA 4.0",
+    "text": "Artemis I, formerly Exploration Mission-1 (EM-1), was an uncrewed Moon-orbiting mission. As the first major spaceflight of NASA's Artemis program, Artemis I marked the agency's return to lunar exploration after the conclusion of the Apollo program nearly five decades earlier. It was the first integrated flight test of the Orion spacecraft and Space Launch System (SLS) rocket, and its main objective was to test the Orion spacecraft, especially its heat shield, in preparation for subsequent Artemis missions. These missions seek to reestablish a human presence on the Moon and demonstrate technologies and business approaches needed for future scientific studies, including exploration of Mars."
+   },
+   "label": "Wikipedia lead summary: Artemis I",
+   "parents": [
+    {
+     "object_id": "ent-artemis-1"
+    }
+   ]
+  },
+  {
+   "object_id": "txt-perseverance",
+   "role": "text",
+   "chars": 386,
+   "media": {
+    "url": "https://en.wikipedia.org/w/index.php?title=Perseverance_(rover)&oldid=1387930988",
+    "licence": "CC BY-SA 4.0",
+    "text": "Perseverance is a NASA rover that has been exploring Mars since February 18, 2021, as part of the Mars 2020 mission. Built and managed by the Jet Propulsion Laboratory, the car-sized rover was launched on July 30, 2020, from Cape Canaveral aboard an Atlas V rocket and landed in Jezero Crater, a site chosen for its ancient river delta that may preserve evidence of past microbial life."
+   },
+   "label": "Wikipedia lead summary: Perseverance (rover)",
+   "parents": [
+    {
+     "object_id": "ent-perseverance"
+    }
+   ]
+  },
+  {
+   "object_id": "txt-webb",
+   "role": "text",
+   "chars": 528,
+   "media": {
+    "url": "https://en.wikipedia.org/w/index.php?title=James_Webb_Space_Telescope&oldid=1388692390",
+    "licence": "CC BY-SA 4.0",
+    "text": "The James Webb Space Telescope (JWST) is a space telescope designed to conduct infrared astronomy. It is the largest telescope in space, and is equipped with high-resolution and high-sensitivity instruments, allowing it to view objects too old, distant, or faint for the Hubble Space Telescope. This enables investigations across many fields of astronomy and cosmology, such as observation of the first stars and the formation of the first galaxies, and detailed atmospheric characterization of potentially habitable exoplanets."
+   },
+   "label": "Wikipedia lead summary: James Webb Space Telescope",
+   "parents": [
+    {
+     "object_id": "ent-webb"
+    }
+   ]
+  },
+  {
+   "object_id": "txt-apollo-11",
+   "role": "text",
+   "chars": 321,
+   "media": {
+    "url": "https://en.wikipedia.org/w/index.php?title=Apollo_11&oldid=1388242439",
+    "licence": "CC BY-SA 4.0",
+    "text": "Apollo 11 was the American spaceflight that first landed humans on the Moon, and the fifth crewed mission of NASA's Apollo program. The mission was crewed by Commander Neil Armstrong, Command Module Pilot Michael Collins, and Lunar Module Pilot Edwin \"Buzz\" Aldrin, all of whom were on their second and final spaceflight."
+   },
+   "label": "Wikipedia lead summary: Apollo 11",
+   "parents": [
+    {
+     "object_id": "ent-apollo-11"
+    }
+   ]
+  },
+  {
+   "object_id": "orphan-txt-voyager-1",
+   "role": "text",
+   "chars": 287,
+   "media": {
+    "url": "https://en.wikipedia.org/w/index.php?title=Voyager_1&oldid=1388745830",
+    "licence": "CC BY-SA 4.0",
+    "text": "Voyager 1 is a space probe launched by NASA on September 5, 1977, as part of the Voyager program, to study the outer Solar System and the interstellar space beyond the Sun's heliosphere. At a distance of 173.02 AU as of November 2026, it is the most distant human-made object from Earth."
+   },
+   "label": "Wikipedia lead summary: Voyager 1",
+   "parents": []
+  }
+ ],
+ "queries": [
+  {
+   "query_id": "eq01",
+   "kind": "piece_to_parent",
+   "text": "touchdown confirmed",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-perseverance",
+     "pieces": [
+      {
+       "object_id": "cap-pcy-touchdown",
+       "span": [
+        0.0,
+        2.24
+       ]
+      },
+      {
+       "object_id": "vid-percy",
+       "span": [
+        188.99,
+        191.23
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq02",
+   "kind": "piece_to_parent",
+   "text": "a rover selfie with a small helicopter in the background",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-perseverance",
+     "pieces": [
+      {
+       "object_id": "img-pcy-selfie"
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq03",
+   "kind": "piece_to_parent",
+   "text": "boosters and ignition, and liftoff",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-artemis-1",
+     "pieces": [
+      {
+       "object_id": "cap-art-ignition",
+       "span": [
+        0.0,
+        2.03
+       ]
+      },
+      {
+       "object_id": "cap-art-liftoff",
+       "span": [
+        0.0,
+        2.09
+       ]
+      },
+      {
+       "object_id": "sh-art-ignition",
+       "span": [
+        0.0,
+        1.3
+       ]
+      },
+      {
+       "object_id": "vid-artemis",
+       "span": [
+        57.46,
+        61.58
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq04",
+   "kind": "piece_to_parent",
+   "text": "struts unfold to place the secondary mirror almost 24 feet from the primary mirror",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-webb",
+     "pieces": [
+      {
+       "object_id": "cap-webb-struts",
+       "span": [
+        0.0,
+        4.05
+       ]
+      },
+      {
+       "object_id": "sh-webb-struts",
+       "span": [
+        0.0,
+        7.9
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq05",
+   "kind": "attribute_filter",
+   "text": "missions launched before 2000",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-apollo-11",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq06",
+   "kind": "attribute_filter",
+   "text": "missions whose destination is the Moon",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-artemis-1",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ent-apollo-11",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq07",
+   "kind": "attribute_filter",
+   "text": "crewed missions",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-apollo-11",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq08",
+   "kind": "meaning",
+   "text": "an astronaut walking on the Moon",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-apollo-11",
+     "pieces": [
+      {
+       "object_id": "img-apollo-aldrin"
+      },
+      {
+       "object_id": "txt-apollo-11"
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq09",
+   "kind": "meaning",
+   "text": "a gold hexagonal telescope mirror",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-webb",
+     "pieces": [
+      {
+       "object_id": "img-webb-segment"
+      },
+      {
+       "object_id": "sh-webb-struts",
+       "span": [
+        0.0,
+        7.9
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq10",
+   "kind": "meaning",
+   "text": "a rocket waiting on the launch pad at sunrise",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-artemis-1",
+     "pieces": [
+      {
+       "object_id": "img-art-pad"
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq11",
+   "kind": "meaning",
+   "text": "a landing site chosen because an old river delta may hold signs of past microbial life",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-perseverance",
+     "pieces": [
+      {
+       "object_id": "txt-perseverance"
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq12",
+   "kind": "meaning",
+   "text": "an infrared observatory built to see the first galaxies",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-webb",
+     "pieces": [
+      {
+       "object_id": "txt-webb"
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "cap-art-webb names the telescope inside the Artemis video but says nothing about infrared or first galaxies"
+  },
+  {
+   "query_id": "eq13",
+   "kind": "meaning",
+   "text": "a space probe that has travelled beyond the Sun's heliosphere",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "orphan-txt-voyager-1",
+     "pieces": [
+      {
+       "object_id": "orphan-txt-voyager-1"
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "only the orphan text answers; Voyager 1 is not an entity in the set"
+  },
+  {
+   "query_id": "eq14",
+   "kind": "meaning",
+   "text": "a space telescope held by a shuttle's robotic arm above Earth",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "orphan-img-hubble",
+     "pieces": [
+      {
+       "object_id": "orphan-img-hubble"
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "only the orphan image answers; Hubble is not an entity in the set"
+  },
+  {
+   "query_id": "eq15",
+   "kind": "join",
+   "text": "the call that the parachute has deployed, while the parachute is seen opening",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-perseverance",
+     "pieces": [
+      {
+       "object_id": "cap-pcy-parachute",
+       "span": [
+        0.0,
+        1.47
+       ]
+      },
+      {
+       "object_id": "sh-pcy-parachute",
+       "span": [
+        6.58,
+        8.05
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "caption span inside the parachute shot"
+  },
+  {
+   "query_id": "eq16",
+   "kind": "join",
+   "text": "the sky crane call-out while the rover hangs on cables below the descent stage",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-perseverance",
+     "pieces": [
+      {
+       "object_id": "cap-pcy-skycrane",
+       "span": [
+        0.0,
+        1.5
+       ]
+      },
+      {
+       "object_id": "sh-pcy-skycrane",
+       "span": [
+        0.5,
+        2.0
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq17",
+   "kind": "join",
+   "text": "'Orion is now flying free' said over a view from the spacecraft itself",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-artemis-1",
+     "pieces": [
+      {
+       "object_id": "cap-art-flyingfree",
+       "span": [
+        0.0,
+        1.95
+       ]
+      },
+      {
+       "object_id": "sh-art-orion-view",
+       "span": [
+        3.1,
+        5.05
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq18",
+   "kind": "join",
+   "text": "the narration about making the mirror weightless while gloved hands handle cables",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ent-webb",
+     "pieces": [
+      {
+       "object_id": "cap-webb-weightless",
+       "span": [
+        0.0,
+        4.07
+       ]
+      },
+      {
+       "object_id": "sh-webb-gloves",
+       "span": [
+        0.44,
+        4.51
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "eq19",
+   "kind": "no_answer",
+   "text": "a space shuttle landing on a runway",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "eq20",
+   "kind": "no_answer",
+   "text": "astronauts floating inside the International Space Station",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "eq21",
+   "kind": "no_answer",
+   "text": "a Chinese rover on the far side of the Moon",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": []
+  }
+ ],
+ "hard_cases": {
+  "orphan_pieces": [
+   "orphan-img-hubble",
+   "orphan-txt-voyager-1"
+  ],
+  "no_answer_queries": [
+   "eq19",
+   "eq20",
+   "eq21"
+  ],
+  "joins": [
+   "eq15",
+   "eq16",
+   "eq17",
+   "eq18"
+  ],
+  "cross_entity_mentions": [
+   {
+    "piece": "cap-art-webb",
+    "mentions": "ent-webb",
+    "belongs_to": "ent-artemis-1"
+   }
+  ]
+ }
+}

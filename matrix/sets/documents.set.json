@@ -1,0 +1,1626 @@
+{
+ "set_id": "public-gov-documents",
+ "schema": "manifest-evolution/input-set@1",
+ "internal": false,
+ "source": "US government works, public domain (17 U.S.C. 105): NIST AI 100-1 (https://doi.org/10.6028/NIST.AI.100-1), IRS Publication 15-T 2026 (https://www.irs.gov/pub/irs-pdf/p15t.pdf), IRS Form 1040 2025 (https://www.irs.gov/pub/irs-pdf/f1040.pdf); regions hand-labelled by mxp-decomp",
+ "media_ref": "url+sha256 (PDFs), or recipe+file rendered and cropped by build_documents_media.py",
+ "roles": {
+  "document": null,
+  "page": "document",
+  "region": "page",
+  "table": "page"
+ },
+ "objects": [
+  {
+   "object_id": "doc-nist-ai-rmf",
+   "role": "document",
+   "pages": 48,
+   "media": {
+    "url": "https://nvlpubs.nist.gov/nistpubs/ai/NIST.AI.100-1.pdf",
+    "sha256": "7576edb531d9848825814ee88e28b1795d3a84b435b4b797d3670eafdc4a89f1"
+   },
+   "label": "NIST AI 100-1: AI Risk Management Framework 1.0",
+   "attributes": {
+    "publisher": "NIST",
+    "published": "2023-01",
+    "doc_type": "framework"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "doc-irs-p15t-2026",
+   "role": "document",
+   "pages": 71,
+   "media": {
+    "url": "https://www.irs.gov/pub/irs-pdf/p15t.pdf",
+    "sha256": "31b3e2428628e8d2e40f6266c2c8f1b9b0b6ccd24607895f9b3be3d9d306d3fb"
+   },
+   "label": "IRS Publication 15-T (2026): Federal Income Tax Withholding Methods",
+   "attributes": {
+    "publisher": "IRS",
+    "published": "2025-12",
+    "doc_type": "tax publication",
+    "for_use_in": 2026
+   },
+   "parents": []
+  },
+  {
+   "object_id": "nist-p04",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p04.png",
+    "source": "doc-nist-ai-rmf page 4"
+   },
+   "attributes": {
+    "page_no": 4,
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "doc-nist-ai-rmf",
+     "page": 4
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p10",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p10.png",
+    "source": "doc-nist-ai-rmf page 10"
+   },
+   "attributes": {
+    "page_no": 10,
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "doc-nist-ai-rmf",
+     "page": 10
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p15",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p15.png",
+    "source": "doc-nist-ai-rmf page 15"
+   },
+   "attributes": {
+    "page_no": 15,
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "doc-nist-ai-rmf",
+     "page": 15
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p17",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p17.png",
+    "source": "doc-nist-ai-rmf page 17"
+   },
+   "attributes": {
+    "page_no": 17,
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "doc-nist-ai-rmf",
+     "page": 17
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p27",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p27.png",
+    "source": "doc-nist-ai-rmf page 27"
+   },
+   "attributes": {
+    "page_no": 27,
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "doc-nist-ai-rmf",
+     "page": 27
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p01",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p01.png",
+    "source": "doc-irs-p15t-2026 page 1"
+   },
+   "attributes": {
+    "page_no": 1,
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "doc-irs-p15t-2026",
+     "page": 1
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p06",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p06.png",
+    "source": "doc-irs-p15t-2026 page 6"
+   },
+   "attributes": {
+    "page_no": 6,
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "doc-irs-p15t-2026",
+     "page": 6
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p07",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p07.png",
+    "source": "doc-irs-p15t-2026 page 7"
+   },
+   "attributes": {
+    "page_no": 7,
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "doc-irs-p15t-2026",
+     "page": 7
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p12",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p12.png",
+    "source": "doc-irs-p15t-2026 page 12"
+   },
+   "attributes": {
+    "page_no": 12,
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "doc-irs-p15t-2026",
+     "page": 12
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p68",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p68.png",
+    "source": "doc-irs-p15t-2026 page 68"
+   },
+   "attributes": {
+    "page_no": 68,
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "doc-irs-p15t-2026",
+     "page": 68
+    }
+   ]
+  },
+  {
+   "object_id": "f1040-p1",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "f1040-p1.png",
+    "source": "IRS Form 1040 (2025) page 1",
+    "url": "https://www.irs.gov/pub/irs-pdf/f1040.pdf",
+    "sha256": "3d31c226df0d189ced80e039d01cf0f8820c1019681a0f0ca6264de277b7e982"
+   },
+   "label": "Form 1040 (2025) page 1; the form itself is not in the set",
+   "attributes": {
+    "page_no": 1,
+    "publisher": "IRS"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "f1040-p2",
+   "role": "page",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "f1040-p2.png",
+    "source": "IRS Form 1040 (2025) page 2",
+    "url": "https://www.irs.gov/pub/irs-pdf/f1040.pdf",
+    "sha256": "3d31c226df0d189ced80e039d01cf0f8820c1019681a0f0ca6264de277b7e982"
+   },
+   "label": "Form 1040 (2025) page 2; the form itself is not in the set",
+   "attributes": {
+    "page_no": 2,
+    "publisher": "IRS"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "nist-p04-toc",
+   "role": "table",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p04-toc.png",
+    "source": "nist-p04 bbox [0.147, 0.127, 0.853, 0.73]"
+   },
+   "label": "Table of Contents",
+   "attributes": {
+    "kind": "table of contents",
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "nist-p04",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.147,
+       0.127,
+       0.853,
+       0.73
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p04-list-of-tables",
+   "role": "table",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p04-list-of-tables.png",
+    "source": "nist-p04 bbox [0.147, 0.765, 0.853, 0.86]"
+   },
+   "label": "List of Tables (Tables 1-4: GOVERN, MAP, MEASURE, MANAGE)",
+   "attributes": {
+    "kind": "list of tables",
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "nist-p04",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.147,
+       0.765,
+       0.853,
+       0.86
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p10-fig1",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p10-fig1.png",
+    "source": "nist-p10 bbox [0.147, 0.075, 0.853, 0.368]"
+   },
+   "label": "Fig. 1: examples of potential harms (people, organization, ecosystem)",
+   "attributes": {
+    "kind": "figure",
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "nist-p10",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.147,
+       0.075,
+       0.853,
+       0.368
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p10-challenges",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p10-challenges.png",
+    "source": "nist-p10 bbox [0.147, 0.398, 0.853, 0.866]"
+   },
+   "label": "1.2 Challenges for AI Risk Management, 1.2.1 Risk Measurement",
+   "attributes": {
+    "kind": "section",
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "nist-p10",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.147,
+       0.398,
+       0.853,
+       0.866
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p10-third-party",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p10-third-party.png",
+    "source": "nist-p10 bbox [0.147, 0.598, 0.853, 0.814]"
+   },
+   "label": "Risks related to third-party software, hardware, and data",
+   "attributes": {
+    "kind": "paragraph",
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "nist-p10",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.147,
+       0.598,
+       0.853,
+       0.814
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p15-fig2",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p15-fig2.png",
+    "source": "nist-p15 bbox [0.147, 0.075, 0.853, 0.565]"
+   },
+   "label": "Fig. 2: Lifecycle and Key Dimensions of an AI System",
+   "attributes": {
+    "kind": "figure",
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "nist-p15",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.147,
+       0.075,
+       0.853,
+       0.565
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p17-sec3",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p17-sec3.png",
+    "source": "nist-p17 bbox [0.147, 0.091, 0.853, 0.322]"
+   },
+   "label": "3. AI Risks and Trustworthiness (intro)",
+   "attributes": {
+    "kind": "section",
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "nist-p17",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.147,
+       0.091,
+       0.853,
+       0.322
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p17-fig4",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p17-fig4.png",
+    "source": "nist-p17 bbox [0.147, 0.33, 0.853, 0.515]"
+   },
+   "label": "Fig. 4: characteristics of trustworthy AI systems",
+   "attributes": {
+    "kind": "figure",
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "nist-p17",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.147,
+       0.33,
+       0.853,
+       0.515
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p27-govern",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p27-govern.png",
+    "source": "nist-p27 bbox [0.147, 0.093, 0.853, 0.79]"
+   },
+   "label": "5.1 GOVERN function text and Table 1",
+   "attributes": {
+    "kind": "section",
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "nist-p27",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.147,
+       0.093,
+       0.853,
+       0.79
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "nist-p27-table1",
+   "role": "table",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "nist-p27-table1.png",
+    "source": "nist-p27 bbox [0.147, 0.495, 0.853, 0.79]"
+   },
+   "label": "Table 1: categories and subcategories for the GOVERN function (GOVERN 1.1-1.4)",
+   "attributes": {
+    "kind": "table",
+    "publisher": "NIST"
+   },
+   "parents": [
+    {
+     "object_id": "nist-p27",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.147,
+       0.495,
+       0.853,
+       0.79
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p01-contents",
+   "role": "table",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p01-contents.png",
+    "source": "p15t-p01 bbox [0.515, 0.073, 0.931, 0.458]"
+   },
+   "label": "Contents (sections 1-7)",
+   "attributes": {
+    "kind": "table of contents",
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "p15t-p01",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.515,
+       0.073,
+       0.931,
+       0.458
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p06-nra",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p06-nra.png",
+    "source": "p15t-p06 bbox [0.515, 0.13, 0.935, 0.857]"
+   },
+   "label": "Withholding Adjustment for Nonresident Alien Employees",
+   "attributes": {
+    "kind": "section",
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "p15t-p06",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.515,
+       0.13,
+       0.935,
+       0.857
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p06-table1",
+   "role": "table",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p06-table1.png",
+    "source": "p15t-p06 bbox [0.521, 0.628, 0.925, 0.787]"
+   },
+   "label": "Table 1: amount to add for nonresident aliens (weekly $226.90 ... annually $11,800)",
+   "attributes": {
+    "kind": "table",
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "p15t-p06",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.521,
+       0.628,
+       0.925,
+       0.787
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p07-table2",
+   "role": "table",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p07-table2.png",
+    "source": "p15t-p07 bbox [0.075, 0.044, 0.479, 0.204]"
+   },
+   "label": "Table 2: amount to add for nonresident aliens (weekly $309.60 ... annually $16,100)",
+   "attributes": {
+    "kind": "table",
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "p15t-p07",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.075,
+       0.044,
+       0.479,
+       0.204
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p07-example",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p07-example.png",
+    "source": "p15t-p07 bbox [0.069, 0.417, 0.489, 0.783]"
+   },
+   "label": "Example: $300 weekly wages, married nonresident alien, 2019 Form W-4",
+   "attributes": {
+    "kind": "example",
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "p15t-p07",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.069,
+       0.417,
+       0.489,
+       0.783
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p07-w4p",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p07-w4p.png",
+    "source": "p15t-p07 bbox [0.515, 0.049, 0.935, 0.928]"
+   },
+   "label": "Form W-4P (pensions and annuities)",
+   "attributes": {
+    "kind": "section",
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "p15t-p07",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.515,
+       0.049,
+       0.935,
+       0.928
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p12-pct",
+   "role": "table",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p12-pct.png",
+    "source": "p15t-p12 bbox [0.069, 0.083, 0.931, 0.536]"
+   },
+   "label": "2026 Percentage Method Tables for Automated Payroll Systems (annual brackets)",
+   "attributes": {
+    "kind": "table",
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "p15t-p12",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.069,
+       0.083,
+       0.931,
+       0.536
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p68-title",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p68-title.png",
+    "source": "p15t-p68 bbox [0.181, 0.052, 0.819, 0.115]"
+   },
+   "label": "Tables for Withholding on Distributions of Indian Casino Profits to Tribal Members",
+   "attributes": {
+    "kind": "title",
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "p15t-p68",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.181,
+       0.052,
+       0.819,
+       0.115
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p68-weekly",
+   "role": "table",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p68-weekly.png",
+    "source": "p15t-p68 bbox [0.069, 0.146, 0.931, 0.305]"
+   },
+   "label": "Casino Tables 1-2: weekly and biweekly distribution period",
+   "attributes": {
+    "kind": "table",
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "p15t-p68",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.069,
+       0.146,
+       0.931,
+       0.305
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "p15t-p68-annual",
+   "role": "table",
+   "pages": 1,
+   "media": {
+    "recipe": "build_documents_media.py",
+    "file": "p15t-p68-annual.png",
+    "source": "p15t-p68 bbox [0.069, 0.677, 0.931, 0.841]"
+   },
+   "label": "Casino Tables 7-8: annual and daily distribution period",
+   "attributes": {
+    "kind": "table",
+    "publisher": "IRS"
+   },
+   "parents": [
+    {
+     "object_id": "p15t-p68",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.069,
+       0.677,
+       0.931,
+       0.841
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "queries": [
+  {
+   "query_id": "dq01",
+   "kind": "piece_to_parent",
+   "text": "nonresident alien table: add $309.60 for a weekly payroll period",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-irs-p15t-2026",
+     "pieces": [
+      {
+       "object_id": "p15t-p07-table2",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "doc-irs-p15t-2026",
+       "span": {
+        "page": 7,
+        "bbox": [
+         0.075,
+         0.044,
+         0.479,
+         0.204
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq02",
+   "kind": "piece_to_parent",
+   "text": "Lifecycle and Key Dimensions of an AI System",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-nist-ai-rmf",
+     "pieces": [
+      {
+       "object_id": "nist-p15-fig2",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "doc-nist-ai-rmf",
+       "span": {
+        "page": 15,
+        "bbox": [
+         0.147,
+         0.075,
+         0.853,
+         0.565
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq03",
+   "kind": "piece_to_parent",
+   "text": "weekly distribution not over $310: withhold $0",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-irs-p15t-2026",
+     "pieces": [
+      {
+       "object_id": "p15t-p68-weekly",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "doc-irs-p15t-2026",
+       "span": {
+        "page": 68,
+        "bbox": [
+         0.069,
+         0.146,
+         0.931,
+         0.305
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq04",
+   "kind": "piece_to_parent",
+   "text": "Form 1040 standard deduction of $31,500 for married filing jointly",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "f1040-p2",
+     "pieces": [
+      {
+       "object_id": "f1040-p2"
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "the matching page is an orphan: the form is not in the set, so the page is returned as itself"
+  },
+  {
+   "query_id": "dq05",
+   "kind": "attribute_filter",
+   "text": "documents published in 2023",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-nist-ai-rmf",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq06",
+   "kind": "attribute_filter",
+   "text": "tables from the IRS publication",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-irs-p15t-2026",
+     "pieces": [
+      {
+       "object_id": "p15t-p01-contents",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "p15t-p06-table1",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "p15t-p07-table2",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "p15t-p12-pct",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "p15t-p68-weekly",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "p15t-p68-annual",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "role table and publisher IRS; the loose Form 1040 pages are pages, not tables"
+  },
+  {
+   "query_id": "dq07",
+   "kind": "attribute_filter",
+   "text": "figures in the NIST framework",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-nist-ai-rmf",
+     "pieces": [
+      {
+       "object_id": "nist-p10-fig1",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "nist-p15-fig2",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "nist-p17-fig4",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq08",
+   "kind": "meaning",
+   "text": "examples of harm an AI system can do to people, an organization or an ecosystem",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-nist-ai-rmf",
+     "pieces": [
+      {
+       "object_id": "nist-p10-fig1",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq09",
+   "kind": "meaning",
+   "text": "how much extra wage to add when figuring withholding for a nonresident alien paid monthly",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-irs-p15t-2026",
+     "pieces": [
+      {
+       "object_id": "p15t-p06-table1",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "p15t-p07-table2",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "Table 1 (983.30) for Forms W-4 from 2019 or earlier, Table 2 (1,341.70) for 2020 or later; both answer"
+  },
+  {
+   "query_id": "dq10",
+   "kind": "meaning",
+   "text": "worked example: withholding for a married nonresident alien earning $300 a week",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-irs-p15t-2026",
+     "pieces": [
+      {
+       "object_id": "p15t-p07-example",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq11",
+   "kind": "meaning",
+   "text": "the characteristics that make an AI system trustworthy, such as safe, secure, fair and accountable",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-nist-ai-rmf",
+     "pieces": [
+      {
+       "object_id": "nist-p17-fig4",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "nist-p17-sec3",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq12",
+   "kind": "meaning",
+   "text": "organizational policies and accountability structures for managing AI risk",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-nist-ai-rmf",
+     "pieces": [
+      {
+       "object_id": "nist-p27-govern",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "nist-p27-table1",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq13",
+   "kind": "meaning",
+   "text": "annual income tax brackets for married filing jointly used by automated payroll systems",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-irs-p15t-2026",
+     "pieces": [
+      {
+       "object_id": "p15t-p12-pct",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq14",
+   "kind": "meaning",
+   "text": "why AI risks are hard to measure",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-nist-ai-rmf",
+     "pieces": [
+      {
+       "object_id": "nist-p10-challenges",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq15",
+   "kind": "join",
+   "text": "the table that sits inside the section on withholding adjustments for nonresident alien employees",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-irs-p15t-2026",
+     "pieces": [
+      {
+       "object_id": "p15t-p06-nra",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.014,
+         0.685,
+         0.976,
+         0.904
+        ]
+       }
+      },
+      {
+       "object_id": "p15t-p06-table1",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "region join on page 6: the table bbox lies inside the section bbox"
+  },
+  {
+   "query_id": "dq16",
+   "kind": "join",
+   "text": "the paragraph about third-party software, hardware and data within the challenges for AI risk management section",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-nist-ai-rmf",
+     "pieces": [
+      {
+       "object_id": "nist-p10-challenges",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.427,
+         1.0,
+         0.889
+        ]
+       }
+      },
+      {
+       "object_id": "nist-p10-third-party",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq17",
+   "kind": "join",
+   "text": "the GOVERN categories table within the GOVERN function section",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "doc-nist-ai-rmf",
+     "pieces": [
+      {
+       "object_id": "nist-p27-govern",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.577,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "nist-p27-table1",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from rendered pages and page text, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "dq18",
+   "kind": "no_answer",
+   "text": "California state income tax withholding rates",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": [],
+   "note": "checked: no page of either document mentions California"
+  },
+  {
+   "query_id": "dq19",
+   "kind": "no_answer",
+   "text": "a company balance sheet with quarterly earnings",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "dq20",
+   "kind": "no_answer",
+   "text": "accident statistics for self-driving cars",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": [],
+   "note": "checked: neither document mentions self-driving or autonomous vehicles"
+  }
+ ],
+ "hard_cases": {
+  "orphan_pieces": [
+   "f1040-p1",
+   "f1040-p2"
+  ],
+  "no_answer_queries": [
+   "dq18",
+   "dq19",
+   "dq20"
+  ],
+  "joins": [
+   "dq15",
+   "dq16",
+   "dq17"
+  ]
+ }
+}

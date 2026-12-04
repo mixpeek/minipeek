@@ -32,13 +32,16 @@ from typing import Any
 
 import yaml
 
-from . import events, profile
+from . import events, media, profile
 from .evaluate import _agg, evaluate, heldout_ids, score_query, tune
 
 TEXT_EXT = {".txt", ".md"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
 ROW_EXT = {".jsonl", ".json", ".csv"}
+AUDIO_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac"}
+PDF_EXT = {".pdf"}
+MEDIA_EXT = IMAGE_EXT | VIDEO_EXT | AUDIO_EXT
 E5 = "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1"
 MINILM = "mixpeek://text_extractor@v1/all_minilm_l6_v2_v1"
 SIGLIP = "mixpeek://image_extractor@v1/google_siglip_base_v1"
@@ -94,7 +97,12 @@ def _flat_text(row: dict) -> str:
 
 
 def read_samples(samples: str | list[str]) -> dict[str, list[dict]]:
-    """{"texts": [...], "images": [...], "videos": [...]}, each object with source, title, and text or a file."""
+    """{"texts": [...], "images": [...], "videos": [...], "audios": [...]}, each object with source, key, title, and text
+    or a file.
+
+    `source` names what a search returns; `key` names the object. They differ when a row points at several files (a
+    product's photos, an entity's videos and images): each file is its own object, and all of them carry the row's
+    source, so a hit on any of them returns the row."""
     paths: list[Path] = []
     for s in [samples] if isinstance(samples, str) else samples:
         p = Path(os.path.expanduser(str(s))).resolve()
@@ -110,17 +118,17 @@ def read_samples(samples: str | list[str]) -> dict[str, list[dict]]:
         if p.suffix.lower() in ROW_EXT:
             try:
                 for r in _rows(p):
-                    for v in r.values():
-                        if isinstance(v, str) and Path(v.split("?")[0]).suffix.lower() in IMAGE_EXT | VIDEO_EXT \
-                                and not re.match(r"^https?://", v):
+                    for v in _refs(r):
+                        if not re.match(r"^https?://", v):
                             referenced.add((p.parent / v).resolve() if not Path(v).is_absolute() else Path(v).resolve())
             except (ValueError, csv.Error):
                 pass
     paths = [p for p in paths if p not in referenced]
-    media = {p for p in paths if p.suffix.lower() in IMAGE_EXT | VIDEO_EXT}
-    sidecars = {m.with_suffix(e) for m in media for e in (".json", ".txt", ".md")}
-    out: dict[str, list[dict]] = {"texts": [], "images": [], "videos": []}
+    media_files = {p for p in paths if p.suffix.lower() in MEDIA_EXT}
+    sidecars = {m.with_suffix(e) for m in media_files for e in (".json", ".txt", ".md")}
+    out: dict[str, list[dict]] = {"texts": [], "images": [], "videos": [], "audios": []}
     seen: set[str] = set()
+    keys: set[str] = set()
 
     def source(name: str) -> str:
         base, i = name, 2
@@ -129,20 +137,33 @@ def read_samples(samples: str | list[str]) -> dict[str, list[dict]]:
         seen.add(name)
         return name
 
+    def add(kind: str, o: dict) -> None:
+        k, i = o["source"], 2
+        while k in keys:
+            k, i = f"{o['source']}#{i}", i + 1
+        keys.add(k)
+        out[kind].append({**o, "key": k})
+
     for p in paths:
         ext = p.suffix.lower()
         if p in sidecars:
             continue
-        if ext in IMAGE_EXT | VIDEO_EXT:
+        if ext in MEDIA_EXT:
             meta = _sidecar(p)
             title = str(meta.get("title") or meta.get("name") or p.stem.replace("_", " ").replace("-", " "))
             desc = str(meta.get("description") or meta.get("caption") or _flat_text({k: v for k, v in meta.items() if k not in ("title", "name")}))
-            out["images" if ext in IMAGE_EXT else "videos"].append(
-                {"source": source(p.name), "title": title, "description": desc, "file": str(p)})
+            add(_kind(p.name), {"source": source(p.name), "title": title, "description": desc, "file": str(p)})
+        elif ext in PDF_EXT:
+            try:
+                body = media.pdf_text(str(p)).strip()
+            except (ValueError, FileNotFoundError, OSError):
+                body = ""
+            if body:
+                add("texts", {"source": source(p.name), "title": body.splitlines()[0][:120].strip(), "text": body[:400000]})
         elif ext in TEXT_EXT:
             body = p.read_text(errors="replace").strip()
             if body:
-                out["texts"].append({"source": source(p.name), "title": body.splitlines()[0][:120], "text": body[:20000]})
+                add("texts", {"source": source(p.name), "title": body.splitlines()[0][:120], "text": body[:400000]})
         elif ext in ROW_EXT:
             try:
                 rows = _rows(p)
@@ -151,38 +172,77 @@ def read_samples(samples: str | list[str]) -> dict[str, list[dict]]:
             for i, r in enumerate(rows):
                 rid = str(r.get("id") or r.get("_id") or r.get("doc_id") or r.get("source") or r.get("sku")
                           or r.get("name") or f"{p.stem}-{i + 1}")
-                ref = next((str(v) for v in r.values() if isinstance(v, str)
-                            and Path(v.split("?")[0]).suffix.lower() in IMAGE_EXT | VIDEO_EXT), None)
-                if ref and not re.match(r"^https?://", ref) and not Path(ref).is_absolute():
-                    ref = str((p.parent / ref).resolve())
-                text = _flat_text({k: v for k, v in r.items() if str(v) != ref})
+                raw = _refs(r)
+                refs = []
+                for ref in raw:
+                    if not re.match(r"^https?://", ref) and not Path(ref).is_absolute():
+                        ref = str((p.parent / ref).resolve())
+                    refs.append(ref)
+                text = _flat_text({k: v for k, v in r.items() if not (isinstance(v, str) and v in raw)
+                                   and not (isinstance(v, list) and v and all(isinstance(x, str) and x in raw for x in v))})
                 title = str(r.get("title") or r.get("name") or text[:80])
-                if ref:
-                    kind = "images" if Path(ref.split("?")[0]).suffix.lower() in IMAGE_EXT else "videos"
-                    out[kind].append({"source": source(rid), "title": title, "description": text, "file": ref})
-                elif text:
-                    out["texts"].append({"source": source(rid), "title": title, "text": text})
+                src = source(rid)
+                if len(refs) == 1:
+                    add(_kind(refs[0]), {"source": src, "title": title, "description": text, "file": refs[0]})
+                    continue
+                if text:  # the row's own words are one object; each file it points at is another
+                    add("texts", {"source": src, "title": title, "text": text})
+                for ref in refs:
+                    add(_kind(ref), {"source": src, "title": title, "description": "", "file": ref})
     return {k: v for k, v in out.items() if v}
 
 
-# ---- 2. decompositions ------------------------------------------------------------------------------------------------
+def _kind(ref: str) -> str:
+    ext = Path(ref.split("?")[0]).suffix.lower()
+    return "images" if ext in IMAGE_EXT else "videos" if ext in VIDEO_EXT else "audios"
 
-def _layer(name, bucket, extractor, inputs, feature_uri, params=None, model=None):
+
+def _refs(row: dict) -> list[str]:
+    """The media files a row points at: string fields, or lists of strings, ending in a media extension."""
+    out = []
+    for v in row.values():
+        for x in (v if isinstance(v, list) else [v]):
+            if isinstance(x, str) and Path(x.split("?")[0]).suffix.lower() in MEDIA_EXT:
+                out.append(x)
+    return out
+
+
+# ---- 2. decompositions: a tree of tiers -------------------------------------------------------------------------------
+#
+# A decomposition is a tree. Each bucket is a root (the objects as given); each tier below it is a collection whose
+# source is the bucket or another tier: videos cut into scenes, scenes into frames, frames read for their text; texts
+# split into passages; images read for their text; audio cut into segments and transcribed. Every tier passes `source`
+# down, so a search on any tier returns the object at the top (each sample once). explore climbs this tree one change
+# at a time: add a tier under one that is there, take a tier away, change how a tier cuts, or change the search.
+
+def _layer(name, bucket, extractor, inputs, uris, params=None, model=None, parent=None, label=""):
     fe = {"feature_extractor_name": extractor, "version": "v1", "input_mappings": inputs,
           "field_passthrough": [{"source_path": "source"}, {"source_path": "title"}]
-                               + ([{"source_path": "description"}] if bucket in ("images", "videos") else [])}
+                               + ([{"source_path": "description"}] if bucket in ("images", "videos", "audios") and not parent else [])}
     if params or model:
         fe["parameters"] = {**(params or {}), **({"model": model} if model else {})}
-    return {"name": name, "bucket": bucket, "fe": fe, "uri": feature_uri}
+    return {"name": name, "bucket": bucket, "fe": fe, "uris": [u for u in (uris if isinstance(uris, list) else [uris]) if u],
+            "parent": parent, "label": label}
 
 
 SPLITS = {"whole": {"split_method": "whole"}, "2s": {"split_method": "time", "time_split_interval": 2},
           "5s": {"split_method": "time", "time_split_interval": 5}, "10s": {"split_method": "time", "time_split_interval": 10},
+          "30s": {"split_method": "time", "time_split_interval": 30}, "60s": {"split_method": "time", "time_split_interval": 60},
           "scenes": {"split_method": "scene", "scene_detection_threshold": 0.3}}
+VIDEO_CUTS = ("whole", "2s", "5s", "10s", "scenes")
+AUDIO_CUTS = ("10s", "30s", "60s", "whole")
+TEXT_SPLITS = {"sentences3": {"split_by": "sentences", "chunk_size": 3, "chunk_overlap": 1},
+               "paragraphs": {"split_by": "paragraphs", "chunk_size": 1},
+               "pages": {"split_by": "pages", "chunk_size": 1},
+               "words200": {"split_by": "words", "chunk_size": 200, "chunk_overlap": 40}}
+FRAMES = {"split_method": "time", "time_split_interval": 2}
+TE5 = "mixpeek://multimodal_extractor@v1/multilingual_e5_large_instruct_v1"
 
 
 def baseline_config(objs) -> dict:
-    return {"text_model": "e5", "captions": False, "video": ("whole",), "fusion": "rrf", "hybrid": False, "rerank": False}
+    return {"text_model": "e5", "text_split": None, "text_whole": True, "captions": False, "video": ("whole",),
+            "frames": False, "ocr": False, "speech": False, "audio": "30s",
+            "fusion": "rrf", "hybrid": False, "rerank": False}
 
 
 STOP = set("a an the and or of for to in on by with my our their your i we me us it its is are be find search help "
@@ -195,14 +255,30 @@ def short_name(goal: str) -> str:
     return slug("-".join(words[:4]) or goal)
 
 
+def _c(cfg: dict) -> dict:
+    """A config with every key (one saved by an older minipeek has fewer)."""
+    return {**baseline_config({}), **cfg}
+
+
 def config_key(cfg: dict) -> str:
+    cfg = _c(cfg)
     parts = []
     if cfg["text_model"] != "e5":
         parts.append(cfg["text_model"])
+    if cfg["text_split"]:
+        parts.append(("" if cfg["text_whole"] else "only-") + cfg["text_split"])
     if cfg["captions"]:
         parts.append("captions")
     if tuple(cfg["video"]) != ("whole",):
         parts.append("video-" + "+".join(cfg["video"]))
+    if cfg["frames"]:
+        parts.append("frames")
+    if cfg["ocr"]:
+        parts.append("ocr")
+    if cfg["speech"]:
+        parts.append("speech")
+    if cfg["audio"] != "30s":
+        parts.append("audio-" + cfg["audio"])
     if cfg["fusion"] != "rrf" and cfg.get("_layers", 2) > 1:
         parts.append(cfg["fusion"])
     if cfg.get("hybrid"):
@@ -213,14 +289,27 @@ def config_key(cfg: dict) -> str:
 
 
 def describe(cfg: dict, objs) -> str:
+    cfg = _c(cfg)
     bits = []
     if "texts" in objs:
-        bits.append(f"text with {'e5' if cfg['text_model'] == 'e5' else 'MiniLM'}")
+        m = "e5" if cfg["text_model"] == "e5" else "MiniLM"
+        if cfg["text_split"]:
+            bits.append((f"text with {m}, whole and as " if cfg["text_whole"] else f"text with {m} as ")
+                        + {"sentences3": "3-sentence passages", "paragraphs": "paragraphs", "pages": "pages",
+                           "words200": "200-word passages"}[cfg["text_split"]])
+        else:
+            bits.append(f"text with {m}")
     if "images" in objs:
-        bits.append("images with SigLIP" + (" plus their own words" if cfg["captions"] else ""))
+        bits.append("images with SigLIP" + (" plus their own words" if cfg["captions"] else "")
+                    + (" plus the text in them (OCR)" if cfg["ocr"] else ""))
     if "videos" in objs:
         bits.append("videos as " + " and ".join({"whole": "whole videos", "scenes": "scenes"}.get(v, v + " segments") for v in cfg["video"])
+                    + (", each cut into 2 s frames" if cfg["frames"] else "")
+                    + (", their on-screen text read (OCR)" if cfg["ocr"] else "")
+                    + (", their speech transcribed" if cfg["speech"] else "")
                     + (" plus their own words" if cfg["captions"] else ""))
+    if "audios" in objs:
+        bits.append("audio as " + ("whole files" if cfg["audio"] == "whole" else cfg["audio"] + " segments") + ", transcribed")
     out = "; ".join(bits) + (f"; layers fused by {cfg['fusion']}" if cfg["fusion"] != "rrf" else "")
     if cfg.get("hybrid"):
         out += "; plus BM25 keyword search over the text"
@@ -230,45 +319,130 @@ def describe(cfg: dict, objs) -> str:
 
 
 def layers_for(cfg: dict, objs) -> list[dict]:
+    cfg = _c(cfg)
     out = []
     if "texts" in objs:
-        if cfg["text_model"] == "e5":
-            out.append(_layer("text_e5", "texts", "text_extractor", {"text": "text"}, E5))
-        else:
-            out.append(_layer("text_minilm", "texts", "text_extractor", {"text": "text"}, MINILM, model="all_minilm_l6_v2_v1"))
+        uri, model = (E5, None) if cfg["text_model"] == "e5" else (MINILM, "all_minilm_l6_v2_v1")
+        tag = "e5" if cfg["text_model"] == "e5" else "minilm"
+        if cfg["text_whole"] or not cfg["text_split"]:
+            out.append(_layer(f"text_{tag}", "texts", "text_extractor", {"text": "text"}, uri, model=model, label="whole text"))
+        if cfg["text_split"]:
+            out.append(_layer(f"text_{tag}_{cfg['text_split']}", "texts", "text_extractor", {"text": "text"}, uri,
+                              TEXT_SPLITS[cfg["text_split"]], model=model, label=cfg["text_split"]))
     if "images" in objs:
-        out.append(_layer("image_siglip", "images", "image_extractor", {"image": "image"}, SIGLIP))
+        out.append(_layer("image_siglip", "images", "image_extractor", {"image": "image"}, SIGLIP, label="image"))
         if cfg["captions"]:
-            out.append(_layer("image_words", "images", "text_extractor", {"text": "description"}, E5))
+            out.append(_layer("image_words", "images", "text_extractor", {"text": "description"}, E5, label="its words"))
+        if cfg["ocr"]:
+            out.append(_layer("image_ocr", "images", "multimodal_extractor", {"image": "image"}, [],
+                              {"run_multimodal_embedding": False, "run_ocr": True}, label="OCR"))
+            out.append(_layer("image_ocr_text", "images", "text_extractor", {"text": "ocr_text"}, E5, parent="image_ocr",
+                              label="OCR text"))
     if "videos" in objs:
+        speech = {"run_transcription": True, "run_transcription_embedding": True} if cfg["speech"] else {}
+        top = f"video_{cfg['video'][0]}"
         for v in cfg["video"]:
-            out.append(_layer(f"video_{v}", "videos", "multimodal_extractor", {"video": "video"}, MM,
-                              {**SPLITS[v], "run_multimodal_embedding": True}))
+            ocr_here = cfg["ocr"] and not cfg["frames"] and f"video_{v}" == top
+            out.append(_layer(f"video_{v}", "videos", "multimodal_extractor", {"video": "video"}, [MM] + ([TE5] if speech else []),
+                              {**SPLITS[v], "run_multimodal_embedding": True, **speech, **({"run_ocr": True} if ocr_here else {})},
+                              label=v))
+        if cfg["frames"]:
+            out.append(_layer(f"{top}_frames", "videos", "multimodal_extractor", {"video": "video"}, MM,
+                              {**FRAMES, "run_multimodal_embedding": True, **({"run_ocr": True} if cfg["ocr"] else {})},
+                              parent=top, label="2 s frames"))
+        if cfg["ocr"]:
+            read = f"{top}_frames" if cfg["frames"] else top
+            out.append(_layer(f"{read}_ocr", "videos", "text_extractor", {"text": "ocr_text"}, E5, parent=read, label="OCR text"))
         if cfg["captions"]:
-            out.append(_layer("video_words", "videos", "text_extractor", {"text": "description"}, E5))
+            out.append(_layer("video_words", "videos", "text_extractor", {"text": "description"}, E5, label="its words"))
+    if "audios" in objs:
+        out.append(_layer(f"audio_{cfg['audio']}", "audios", "multimodal_extractor", {"video": "audio"}, TE5,
+                          {**SPLITS[cfg["audio"]], "run_multimodal_embedding": False, "run_transcription": True,
+                           "run_transcription_embedding": True}, label=cfg["audio"] + " speech"))
     return out
+
+
+def tree(layers: list[dict]) -> list[dict]:
+    """The decomposition as a tree: each bucket, the tiers cut from it, and the tiers cut from those."""
+    nodes = {l["name"]: {"tier": l["name"], "what": l.get("label") or l["name"], "extractor": l["fe"]["feature_extractor_name"],
+                         "parameters": (l["fe"].get("parameters") or {}), "searched": bool(l["uris"]), "children": []}
+             for l in layers}
+    roots: dict[str, dict] = {}
+    for l in layers:
+        if l["parent"] and l["parent"] in nodes:
+            nodes[l["parent"]]["children"].append(nodes[l["name"]])
+        else:
+            roots.setdefault(l["bucket"], {"bucket": l["bucket"], "children": []})["children"].append(nodes[l["name"]])
+    return list(roots.values())
+
+
+def tree_text(layers: list[dict]) -> str:
+    """One path per leaf: videos > video_scenes > video_scenes_frames > video_scenes_frames_ocr."""
+    def walk(n, path):
+        here = path + [n.get("tier") or n.get("bucket")]
+        if not n["children"]:
+            return [" > ".join(here)]
+        return [x for c in n["children"] for x in walk(c, here)]
+    return "; ".join(x for r in tree(layers) for x in walk(r, []))
 
 
 def _text_field(cfg: dict, objs) -> str | None:
     """The document field a keyword search and a reranker read: the text itself, or a media file's own words."""
     if "texts" in objs:
         return "text"
-    if any(o.get("description") for o in objs.get("images", []) + objs.get("videos", [])):
+    if any(o.get("description") for o in objs.get("images", []) + objs.get("videos", []) + objs.get("audios", [])):
         return "description"
+    if "audios" in objs or _c(cfg)["speech"]:
+        return "transcription"
     return None
 
 
+def _has_pages(objs) -> bool:
+    return any("\f" in (o.get("text") or "") for o in objs.get("texts", []))
+
+
+def _long_text(objs) -> bool:
+    return any(len((o.get("text") or "").split()) > 120 for o in objs.get("texts", []))
+
+
+def _tool(name: str) -> bool:
+    """A tier that needs a local tool (tesseract for OCR, whisper for speech) is tried only where the tool is installed."""
+    import shutil
+
+    return shutil.which(name) is not None
+
+
+def _has_audio(objs: list[dict]) -> bool:
+    for o in objs[:20]:
+        try:
+            if any(s.get("codec_type") == "audio" for s in media.probe(str(media.local_path(o["file"]))).get("streams", [])):
+                return True
+        except (ValueError, OSError):
+            continue
+    return False
+
+
 def neighbors(cfg: dict, objs) -> list[dict]:
-    """Every config one change away: the text model, the samples' own words, the video cut, the fusion."""
+    """Every config one change away: a tier added, removed or cut differently; the text model; the search."""
+    cfg = _c(cfg)
     has_words = any(o.get("description") for o in objs.get("images", []) + objs.get("videos", []))
     out = []
     if "texts" in objs:
         out.append({**cfg, "text_model": "minilm" if cfg["text_model"] == "e5" else "e5"})
+        if _long_text(objs):
+            for s in TEXT_SPLITS:
+                if s != cfg["text_split"] and (s != "pages" or _has_pages(objs)):
+                    out.append({**cfg, "text_split": s})
+            if cfg["text_split"]:
+                out.append({**cfg, "text_split": None, "text_whole": True})
+                out.append({**cfg, "text_whole": not cfg["text_whole"]})
     if has_words:
         out.append({**cfg, "captions": not cfg["captions"]})
+    if ("images" in objs or "videos" in objs) and (cfg["ocr"] or _tool("tesseract")):
+        out.append({**cfg, "ocr": not cfg["ocr"]})
     if "videos" in objs:
         cur = tuple(cfg["video"])
-        for v in SPLITS:
+        for v in VIDEO_CUTS:
             if v not in cur:
                 out.append({**cfg, "video": (v,)})               # replace the cut
                 if len(cur) < 2:
@@ -276,6 +450,13 @@ def neighbors(cfg: dict, objs) -> list[dict]:
         if len(cur) > 1:
             for v in cur:
                 out.append({**cfg, "video": tuple(x for x in cur if x != v)})
+        out.append({**cfg, "frames": not cfg["frames"]})
+        if _has_audio(objs["videos"]) and (cfg["speech"] or _tool("whisper")):
+            out.append({**cfg, "speech": not cfg["speech"]})
+    if "audios" in objs:
+        for a in AUDIO_CUTS:
+            if a != cfg["audio"]:
+                out.append({**cfg, "audio": a})
     if _text_field(cfg, objs):
         out.append({**cfg, "hybrid": not cfg.get("hybrid")})
         out.append({**cfg, "rerank": not cfg.get("rerank")})
@@ -289,28 +470,34 @@ def neighbors(cfg: dict, objs) -> list[dict]:
 def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: str) -> str:
     props = {"texts": {"text": {"type": "text", "required": True}},
              "images": {"image": {"type": "image", "required": True}, "description": {"type": "text"}},
-             "videos": {"video": {"type": "video", "required": True}, "description": {"type": "text"}}}
+             "videos": {"video": {"type": "video", "required": True}, "description": {"type": "text"}},
+             "audios": {"audio": {"type": "audio", "required": True}, "description": {"type": "text"}}}
     used = sorted({l["bucket"] for l in variant["layers"]})
+    searched = [l["name"] for l in variant["layers"] if l["uris"]]
+    searches = [{"feature_uri": u, "collection_identifiers": [l["name"]],
+                 "query": {"input_mode": "text", "value": "{{INPUT.query}}"}, "top_k": 50}
+                for l in variant["layers"] for u in l["uris"]]
     m: dict[str, Any] = {
         "version": "1.0", "metadata": {"name": ns, "description": goal[:200]},
         "parameters": [{"name": "namespace", "type": "string", "default": ns}],
         "namespaces": [{"name": "${{ params.namespace }}", "description": goal[:200],
                         "feature_extractors": [{"name": n, "version": "v1"} for n in sorted({l["fe"]["feature_extractor_name"] for l in variant["layers"]})]}],
         "buckets": [{"name": b, "namespace": "${{ params.namespace }}",
-                     "schema": {"properties": {**props[b], "source": {"type": "string", "required": True}, "title": {"type": "string"}}},
-                     "unique_key": {"fields": ["source"], "default_policy": "upsert"}} for b in used],
-        "collections": [{"name": l["name"], "namespace": "${{ params.namespace }}", "source": {"type": "bucket", "bucket": l["bucket"]},
+                     "schema": {"properties": {**props[b], "source": {"type": "string", "required": True}, "key": {"type": "string"},
+                                               "title": {"type": "string"}}},
+                     "unique_key": {"fields": ["key"], "default_policy": "upsert"}} for b in used],
+        "collections": [{"name": l["name"], "namespace": "${{ params.namespace }}",
+                         "source": {"type": "collection", "collection": l["parent"]} if l["parent"] else {"type": "bucket", "bucket": l["bucket"]},
                          "feature_extractor": l["fe"]} for l in variant["layers"]],
         "retrievers": [{
             "name": "search", "namespace": "${{ params.namespace }}", "description": f"{goal[:150]} (each sample once)",
-            "collections": [l["name"] for l in variant["layers"]],
+            "collections": searched,
             "input_schema": {"query": {"type": "text", "required": True}},
             "stages": [{"stage_name": "find", "stage_id": "feature_search", "stage_type": "filter",
-                        "parameters": {"searches": [{"feature_uri": l["uri"], "collection_identifiers": [l["name"]],
-                                                     "query": {"input_mode": "text", "value": "{{INPUT.query}}"}, "top_k": 50}
-                                                    for l in variant["layers"]]
-                                                   + ([{"feature_uri": variant["layers"][0]["uri"], "lexical": True,
-                                                        "collection_identifiers": [l["name"] for l in variant["layers"]],
+                        "parameters": {"searches": searches
+                                                   + ([{"feature_uri": searches[0]["feature_uri"], "lexical": True,
+                                                        "lexical_field": variant.get("text_field") or "text",
+                                                        "collection_identifiers": searched,
                                                         "query": {"input_mode": "text", "value": "{{INPUT.query}}"},
                                                         "top_k": 50}] if variant.get("hybrid") else []),
                                        "fusion": variant.get("fusion", "rrf"), "final_top_k": 50}},
@@ -323,14 +510,15 @@ def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: 
                        {"stage_name": "top", "stage_id": "limit", "stage_type": "reduce", "parameters": {"limit": k}}]}],
         "seed": [],
     }
+    blob = {"images": "image", "videos": "video", "audios": "audio"}
     for b in used:
         objs_b = []
         for o in objs[b]:
-            row = {"source": o["source"], "title": o["title"]}
+            row = {"source": o["source"], "key": o.get("key") or o["source"], "title": o["title"]}
             if b == "texts":
                 row["texts"] = {"text": o["text"]}
             else:
-                row["blobs"] = {"image" if b == "images" else "video": o["file"]}
+                row["blobs"] = {blob[b]: o["file"]}
                 if o.get("description"):
                     row["texts"] = {"description": o["description"]}
             objs_b.append(row)
@@ -459,6 +647,15 @@ def labels(objs, examples, name) -> tuple[dict, list[str], bool]:
 
 
 # ---- 4. run ----------------------------------------------------------------------------------------------------------
+
+def _depth(layers: list[dict]) -> int:
+    """Tiers below the bucket on the longest path (1 = every tier reads the objects themselves)."""
+    par = {l["name"]: l["parent"] for l in layers}
+
+    def d(n):
+        return 1 + (d(par[n]) if par.get(n) else 0)
+    return max((d(n) for n in par), default=0)
+
 
 def _rss_mb() -> float:
     r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -610,7 +807,9 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         texts[key] = manifest(vns, objs, variant, k, goal)  # the variant as its own manifest, for export and the winner
         retr = f"r-{slug(key, 48)}"
         row: dict[str, Any] = {"id": key, "round": rnd, "why": describe(cfg, objs), "config": cfg,
-                               "layers": [l["name"] for l in variant["layers"]], "namespace": vns, "work_retriever": retr}
+                               "layers": [l["name"] for l in variant["layers"]], "tree": tree(variant["layers"]),
+                               "tree_text": tree_text(variant["layers"]), "depth": _depth(variant["layers"]),
+                               "namespace": vns, "work_retriever": retr}
         c0, w0 = time.process_time(), time.time()
         snap = profile.snapshot()
         try:
@@ -628,10 +827,23 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                     raise RuntimeError("; ".join(str(x.get("error")) for x in r.get("resources", []) if x.get("status") == "failed")[:500])
                 wns = svc.ns(work)
                 if not first and new:  # extract only the new layers, from the objects already there
-                    for b in sorted({l["bucket"] for l in new}):
-                        bt = svc.create_batch(wns, b, {"collection_ids": [l["name"] for l in new if l["bucket"] == b],
+                    # a new tier under one built earlier reads that tier's documents; the rest come from the bucket
+                    manual: set[str] = set()
+                    for l in new:
+                        if l["parent"] and (l["parent"] in built or l["parent"] in manual):
+                            manual.add(l["name"])
+                    for b in sorted({l["bucket"] for l in new if l["name"] not in manual}):
+                        bt = svc.create_batch(wns, b, {"collection_ids": [l["name"] for l in new if l["bucket"] == b and l["name"] not in manual],
                                                        "batch_name": f"explore {key}"})
-                        svc.submit_batch(wns, b, bt["batch_id"])
+                        out_bt = svc.submit_batch(wns, b, bt["batch_id"])
+                        if out_bt.get("errors"):
+                            raise RuntimeError("; ".join(e["error"] for e in out_bt["errors"])[:500])
+                    for l in new:
+                        if l["name"] in manual:
+                            par = wns.find("collections", l["parent"])
+                            svc._extract_into(wns, wns.find("collections", l["name"]), wns.rows("collections", par["collection_id"]),
+                                              True, "upsert")
+                    wns.save()
             built.update(l["name"] for l in variant["layers"])
             row["built"] = [l["name"] for l in new]
             row["apply_s"] = round(time.time() - w0, 2)
@@ -681,6 +893,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     events.emit("explore", name, phase="variant", experiment=exp_id, round=0, variant=best["id"], f2=(best.get("score") or {}).get("f2"), best=True)
     save()
     rnd = 0
+    looked = False
     while rnd < max_rounds:
         rnd += 1
         round_best = None
@@ -689,6 +902,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                 return 2
             return 0 if {l["name"] for l in layers_for(nb, objs)} <= built else 1
 
+        round_rows = []
         for nb in sorted(neighbors(cfg, objs), key=cost):
             if nb.get("rerank") and not cfg.get("rerank") and crit["max_query_ms"] is not None and crit["max_query_ms"] < 300:
                 continue  # a cross-encoder on CPU won't meet a budget this tight; don't spend the time measuring it
@@ -700,9 +914,30 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=row["id"],
                         f2=(row.get("score") or {}).get("f2"), error=row.get("error"))
             save()
+            round_rows.append((nb, row))
             if better(row, round_best):
                 round_best = row
         rescore_all()
+        both = ok(round_best) and ok(best)
+        if both and not looked and round_best["score"][metric] - best["score"][metric] < min_gain:
+            # one change gained nothing: try two at once (a tier and the cut under it, say) before stopping
+            looked = True
+            top = sorted([(nb, r) for nb, r in round_rows if ok(r)], key=lambda x: -x[1]["score"][metric])[:4]
+            for i in range(len(top)):
+                for j in range(i + 1, len(top)):
+                    a, b = top[i][0], top[j][0]
+                    both_cfg = {**cfg, **{kk: v for kk, v in a.items() if v != cfg.get(kk)},
+                                **{kk: v for kk, v in b.items() if v != cfg.get(kk)}}
+                    if config_key(both_cfg) in scored:
+                        continue
+                    row = run_variant(both_cfg, rnd)
+                    row["lookahead"] = True
+                    events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=row["id"],
+                                f2=(row.get("score") or {}).get("f2"), error=row.get("error"))
+                    save()
+                    if better(row, round_best):
+                        round_best = row
+            rescore_all()
         both = ok(round_best) and ok(best)
         gain = (round_best["score"][metric] - best["score"][metric]) if both else 0.0
         gain_f1 = (round_best["score"][second] - best["score"][second]) if both else 0.0
@@ -739,6 +974,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             r.get("error") or r.get("over_budget") or "" for r in rec["variants"])[:800])
     base = base if "score" in base else best
     rec["winner"] = best["id"]
+    rec["tree"], rec["tree_text"], rec["depth"] = best.get("tree"), best.get("tree_text"), best.get("depth")
     for q in ds["queries"]:  # the labels the judge built (or the examples' own)
         q["relevant_documents"] = sorted(qrels[q["query_id"]])
     rec["no_answer_queries"] = sum(1 for q in ds["queries"] if not q["relevant_documents"])
@@ -755,7 +991,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         svc.apply_manifest(final_text)
     ns = svc.ns(name)
     retr = "search"
-    if len(tuning["queries"]) >= 6:
+    if len(tuning["queries"]) >= 6 and not self_check:  # a cutoff fitted to stand-in queries cuts real answers
         import contextlib
 
         with contextlib.redirect_stdout(sys.stderr), profile.phase("tune"):
@@ -826,6 +1062,8 @@ def summary(rec: dict, url: str = "http://127.0.0.1:8088") -> str:
             lines.append(f"| {r['id']} | {r.get('why', '')} | failed: {r.get('error', '')[:80]} | | | | | |")
         if r.get("over_budget"):
             lines.append(f"|  | (not eligible: {r['over_budget']}) | | | | | | |")
+    if rec.get("tree_text"):
+        lines += ["", f"The winner's tree ({rec.get('depth')} tier{'s' if rec.get('depth') != 1 else ''} deep): {rec['tree_text']}"]
     if rec.get("rounds"):
         m = (rec.get("criteria") or {}).get("metric", "f2")
         curve = " -> ".join(f"r{r['round']} {r.get('value', r.get('f2')):.3f}" for r in rec["rounds"] if r.get("value", r.get("f2")) is not None)

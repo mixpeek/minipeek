@@ -285,7 +285,7 @@ async function showExperiment(id) {
   const rows = (r.variants || []).map((v) => {
     const s = v.score || {};
     return `<tr class="${v.id === r.winner ? 'winner' : ''} ${v.error ? 'bad' : ''}"><td>r${v.round ?? 0}</td>
-      <td><b>${esc(v.id)}</b>${v.id === r.winner ? ' <span class="chip win">winner</span>' : ''}<div class="muted">${esc(v.why || '')}</div></td>
+      <td><b>${esc(v.id)}</b>${v.id === r.winner ? ' <span class="chip win">winner</span>' : ''}<div class="muted">${esc(v.why || '')}</div>${v.tree_text ? `<div class="muted tree">${esc(v.tree_text)}</div>` : ''}</td>
       ${v.error ? `<td colspan="9" class="err">${esc(v.error)}</td>` : `<td>${f3(s.f2)}</td><td>${f3(s.f1)}</td><td>${f3(s.precision)}</td><td>${f3(s.recall)}</td><td>${f3(s.ndcg10)}</td>
       <td title="${esc(Object.entries((v.profile || {}).phases_s || {}).map(([k, x]) => k + ' ' + x + ' s').join(', '))}">${v.profile ? v.profile.wall_s.toFixed(2) + ' s' : (v.apply_s ?? '–') + ' s'}${v.built && v.built.length ? '<div class="muted">built ' + esc(v.built.join(', ')) + '</div>' : (v.profile ? '<div class="muted">reused layers</div>' : '')}</td><td>${v.query_ms ?? '–'} ms</td><td>${Object.values(v.documents || {}).reduce((a, b) => a + b, 0)}</td><td>${v.store_bytes != null ? (v.store_bytes / 1024).toFixed(0) + ' KB' : '–'}</td>`}</tr>`;
   }).join('');
@@ -305,7 +305,8 @@ async function showExperiment(id) {
     ${r.self_check ? '<p class="note">No examples were given, so each sample was searched for with its own words. That ranks decompositions but flatters them: give a few real searches and the files they should find for a true measure.</p>' : ''}
     ${(r.warnings || []).length ? `<p class="note">${r.warnings.map(esc).join('<br>')}</p>` : ''}
     ${r.winner ? `<div class="verdict"><div><div class="muted">Best decomposition</div><div class="big">${esc(r.winner)}</div>
-        <div class="muted">${esc((r.variants.find((v) => v.id === r.winner) || {}).why || '')}</div></div>
+        <div class="muted">${esc((r.variants.find((v) => v.id === r.winner) || {}).why || '')}</div>
+        ${r.tree_text ? `<div class="muted">Tree, ${r.depth} tier${r.depth === 1 ? '' : 's'} deep: ${esc(r.tree_text)} (Open in Designer draws it)</div>` : ''}</div>
       <div><div class="muted">F2 / F1 / NDCG@10${r.retriever === 'search_tuned' ? ', after tuning' : ''}</div><div class="big">${f3(r.winner_score?.f2)} / ${f3(r.winner_score?.f1)} / ${f3(r.winner_score?.ndcg10)}</div>
         <div class="muted">${h ? `held-out F2 ${f3(h.winner_f2)} vs baseline ${f3(h.baseline_f2)}: ${h.passed ? 'pass' : 'worse'}` : 'too few examples to hold some out (need 9)'}</div></div>
       <div class="actions"><button class="primary" id="exp-open">Open in Designer</button><button id="exp-run">Search it</button></div></div>` : ''}

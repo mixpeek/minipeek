@@ -1,0 +1,1473 @@
+{
+ "set_id": "public-newsreels",
+ "schema": "manifest-evolution/input-set@1",
+ "internal": false,
+ "source": "Universal Newsreels on the Internet Archive, Public Domain (http://creativecommons.org/licenses/publicdomain/): https://archive.org/details/1947-01-13_US_Will_Keep_Faith_Says_Byrnes, https://archive.org/details/1960-09-29_spotlight_of_history_on_the_un, https://archive.org/details/1959-10-05_West_Coast_Hails_First_World_Series (orphan source); story lists from the archive descriptions, times and shots labelled by mxp-decomp",
+ "media_ref": "url (archive.org 512kb MP4s), or recipe+file cut by build_newsreels_media.sh",
+ "roles": {
+  "newsreel": null,
+  "story": "newsreel",
+  "shot": "newsreel"
+ },
+ "objects": [
+  {
+   "object_id": "nr-1947-01-13",
+   "role": "newsreel",
+   "duration_s": 444.245,
+   "media": {
+    "url": "https://archive.org/download/1947-01-13_US_Will_Keep_Faith_Says_Byrnes/1947-01-13_US_Will_Keep_Faith_Says_Byrnes_512kb.mp4"
+   },
+   "label": "U.S. Will Keep Faith Says Byrnes (Universal Newsreel, complete)",
+   "attributes": {
+    "date": "1947-01-13",
+    "year": 1947,
+    "publisher": "Universal Newsreel",
+    "archive_id": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "nr-1960-09-29",
+   "role": "newsreel",
+   "duration_s": 369.336,
+   "media": {
+    "url": "https://archive.org/download/1960-09-29_spotlight_of_history_on_the_un/1960-09-29_spotlight_of_history_on_the_un_512kb.mp4"
+   },
+   "label": "Spotlight Of History On The U.N. (Universal-International News, complete)",
+   "attributes": {
+    "date": "1960-09-29",
+    "year": 1960,
+    "publisher": "Universal Newsreel",
+    "archive_id": "1960-09-29_spotlight_of_history_on_the_un"
+   },
+   "parents": []
+  },
+  {
+   "object_id": "st47-byrnes",
+   "role": "story",
+   "duration_s": 89.0,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st47-byrnes.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 0.0-89.0 s"
+   },
+   "label": "U.S. Will Keep Faith Says Byrnes",
+   "attributes": {
+    "title_card": "U.S. Will Keep Faith Says Byrnes",
+    "category": "politics"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 0.0,
+     "src_in_s": 0.0,
+     "src_out_s": 89.0
+    }
+   ]
+  },
+  {
+   "object_id": "st47-tokyo",
+   "role": "story",
+   "duration_s": 63.5,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st47-tokyo.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 89.0-152.5 s"
+   },
+   "label": "Tokyo Reds Demonstrate",
+   "attributes": {
+    "title_card": "Tokyo Reds Demonstrate",
+    "category": "politics"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 89.0,
+     "src_in_s": 0.0,
+     "src_out_s": 63.5
+    }
+   ]
+  },
+  {
+   "object_id": "st47-hazard",
+   "role": "story",
+   "duration_s": 70.5,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st47-hazard.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 152.5-223.0 s"
+   },
+   "label": "War Hazard Eliminated",
+   "attributes": {
+    "title_card": "War Hazard Eliminated",
+    "category": "science"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 152.5,
+     "src_in_s": 0.0,
+     "src_out_s": 70.5
+    }
+   ]
+  },
+  {
+   "object_id": "st47-fireescape",
+   "role": "story",
+   "duration_s": 82.2,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st47-fireescape.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 223.0-305.2 s"
+   },
+   "label": "New Safety Fire Escape",
+   "attributes": {
+    "title_card": "New Safety Fire Escape",
+    "category": "science"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 223.0,
+     "src_in_s": 0.0,
+     "src_out_s": 82.2
+    }
+   ]
+  },
+  {
+   "object_id": "st47-airshow",
+   "role": "story",
+   "duration_s": 57.8,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st47-airshow.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 305.2-363.0 s"
+   },
+   "label": "All-American Air Spectacle",
+   "attributes": {
+    "title_card": "All-American Air Spectacle",
+    "category": "aviation"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 305.2,
+     "src_in_s": 0.0,
+     "src_out_s": 57.8
+    }
+   ]
+  },
+  {
+   "object_id": "st47-boxing",
+   "role": "story",
+   "duration_s": 78.3,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st47-boxing.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 363.0-441.3 s"
+   },
+   "label": "Amateur Sluggers",
+   "attributes": {
+    "title_card": "Amateur Sluggers",
+    "category": "sports"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 363.0,
+     "src_in_s": 0.0,
+     "src_out_s": 78.3
+    }
+   ]
+  },
+  {
+   "object_id": "st60-un",
+   "role": "story",
+   "duration_s": 93.2,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st60-un.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 0.0-93.2 s"
+   },
+   "label": "Spotlight Of History On The U.N.",
+   "attributes": {
+    "title_card": "Spotlight Of History On The U.N.",
+    "category": "politics"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 0.0,
+     "src_in_s": 0.0,
+     "src_out_s": 93.2
+    }
+   ]
+  },
+  {
+   "object_id": "st60-washington",
+   "role": "story",
+   "duration_s": 32.5,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st60-washington.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 93.2-125.7 s"
+   },
+   "label": "Washington, D.C.",
+   "attributes": {
+    "title_card": "Washington, D.C.",
+    "category": "politics"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 93.2,
+     "src_in_s": 0.0,
+     "src_out_s": 32.5
+    }
+   ]
+  },
+  {
+   "object_id": "st60-france",
+   "role": "story",
+   "duration_s": 64.6,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st60-france.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 125.7-190.3 s"
+   },
+   "label": "France",
+   "attributes": {
+    "title_card": "France",
+    "category": "culture"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 125.7,
+     "src_in_s": 0.0,
+     "src_out_s": 64.6
+    }
+   ]
+  },
+  {
+   "object_id": "st60-fashion",
+   "role": "story",
+   "duration_s": 74.6,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st60-fashion.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 190.3-264.9 s"
+   },
+   "label": "Fashion Parade",
+   "attributes": {
+    "title_card": "Fashion Parade",
+    "category": "fashion"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 190.3,
+     "src_in_s": 0.0,
+     "src_out_s": 74.6
+    }
+   ]
+  },
+  {
+   "object_id": "st60-football",
+   "role": "story",
+   "duration_s": 104.4,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "st60-football.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 264.9-369.3 s"
+   },
+   "label": "Football",
+   "attributes": {
+    "title_card": "Football",
+    "category": "sports"
+   },
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 264.9,
+     "src_in_s": 0.0,
+     "src_out_s": 104.4
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-byrnes-lectern",
+   "role": "shot",
+   "duration_s": 62.5,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-byrnes-lectern.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 19.5-82.0 s"
+   },
+   "label": "a man in a dark suit speaks at a lectern crowded with microphones (Byrnes, per the description)",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 19.5,
+     "src_in_s": 0.0,
+     "src_out_s": 62.5
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-tokyo-banner",
+   "role": "shot",
+   "duration_s": 4.6,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-tokyo-banner.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 120.5-125.1 s"
+   },
+   "label": "demonstrators carry a large banner painted with cartoon caricatures",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 120.5,
+     "src_in_s": 0.0,
+     "src_out_s": 4.6
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-tokyo-police",
+   "role": "shot",
+   "duration_s": 4.0,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-tokyo-police.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 131.0-135.0 s"
+   },
+   "label": "rows of uniformed police stand in front of a crowd with flags",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 131.0,
+     "src_in_s": 0.0,
+     "src_out_s": 4.0
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-sodium-drums",
+   "role": "shot",
+   "duration_s": 3.2,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-sodium-drums.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 162.3-165.5 s"
+   },
+   "label": "metal drums stacked on a truck beside the water",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 162.3,
+     "src_in_s": 0.0,
+     "src_out_s": 3.2
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-lake-explosion",
+   "role": "shot",
+   "duration_s": 22.0,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-lake-explosion.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 178.0-200.0 s"
+   },
+   "label": "white explosion plumes erupt from the water at the foot of a cliff",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 178.0,
+     "src_in_s": 0.0,
+     "src_out_s": 22.0
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-facade-descent",
+   "role": "shot",
+   "duration_s": 5.5,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-facade-descent.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 243.5-249.0 s"
+   },
+   "label": "a man climbs out of a window and lowers himself down the outside of a brick building",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 243.5,
+     "src_in_s": 0.0,
+     "src_out_s": 5.5
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-handshake",
+   "role": "shot",
+   "duration_s": 2.6,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-handshake.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 302.5-305.1 s"
+   },
+   "label": "two men in suits shake hands outdoors",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 302.5,
+     "src_in_s": 0.0,
+     "src_out_s": 2.6
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-bomber-takeoff",
+   "role": "shot",
+   "duration_s": 14.9,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-bomber-takeoff.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 309.1-324.0 s"
+   },
+   "label": "a large four-engine propeller bomber takes off and climbs",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 309.1,
+     "src_in_s": 0.0,
+     "src_out_s": 14.9
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-airshow-crowd",
+   "role": "shot",
+   "duration_s": 2.0,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-airshow-crowd.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 327.0-329.0 s"
+   },
+   "label": "a packed grandstand behind parked aircraft and flags",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 327.0,
+     "src_in_s": 0.0,
+     "src_out_s": 2.0
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-antique-plane",
+   "role": "shot",
+   "duration_s": 17.0,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-antique-plane.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 345.5-362.5 s"
+   },
+   "label": "an early open-frame aeroplane flies overhead",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 345.5,
+     "src_in_s": 0.0,
+     "src_out_s": 17.0
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-knockdown",
+   "role": "shot",
+   "duration_s": 3.0,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-knockdown.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 396.5-399.5 s"
+   },
+   "label": "a boxer goes down onto the canvas",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 396.5,
+     "src_in_s": 0.0,
+     "src_out_s": 3.0
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-ringside",
+   "role": "shot",
+   "duration_s": 1.2,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-ringside.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 409.8-411.0 s"
+   },
+   "label": "close-up of spectators watching from ringside",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 409.8,
+     "src_in_s": 0.0,
+     "src_out_s": 1.2
+    }
+   ]
+  },
+  {
+   "object_id": "sh47-count",
+   "role": "shot",
+   "duration_s": 7.8,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh47-count.mp4",
+    "source": "1947-01-13_US_Will_Keep_Faith_Says_Byrnes 433.5-441.3 s"
+   },
+   "label": "a boxer down on the canvas while the referee stands over him",
+   "parents": [
+    {
+     "object_id": "nr-1947-01-13",
+     "at_s": 433.5,
+     "src_in_s": 0.0,
+     "src_out_s": 7.8
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-castro",
+   "role": "shot",
+   "duration_s": 2.4,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-castro.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 11.6-14.0 s"
+   },
+   "label": "airport crowd; a bearded man in a military cap (Castro, per the description)",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 11.6,
+     "src_in_s": 0.0,
+     "src_out_s": 2.4
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-airliner",
+   "role": "shot",
+   "duration_s": 9.3,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-airliner.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 16.5-25.8 s"
+   },
+   "label": "people crowd the boarding stairs of a Pan Am airliner",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 16.5,
+     "src_in_s": 0.0,
+     "src_out_s": 9.3
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-un-speaker",
+   "role": "shot",
+   "duration_s": 7.8,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-un-speaker.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 64.0-71.8 s"
+   },
+   "label": "a speaker at the rostrum of the UN General Assembly",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 64.0,
+     "src_in_s": 0.0,
+     "src_out_s": 7.8
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-un-hall",
+   "role": "shot",
+   "duration_s": 7.1,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-un-hall.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 86.0-93.1 s"
+   },
+   "label": "wide view of the General Assembly hall, delegates seated",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 86.0,
+     "src_in_s": 0.0,
+     "src_out_s": 7.1
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-reception",
+   "role": "shot",
+   "duration_s": 4.4,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-reception.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 108.4-112.8 s"
+   },
+   "label": "men in white tie and women in ball gowns at a formal reception",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 108.4,
+     "src_in_s": 0.0,
+     "src_out_s": 4.4
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-contraption",
+   "role": "shot",
+   "duration_s": 2.3,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-contraption.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 132.9-135.2 s"
+   },
+   "label": "a strange wheeled contraption standing in a park",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 132.9,
+     "src_in_s": 0.0,
+     "src_out_s": 2.3
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-fur-model",
+   "role": "shot",
+   "duration_s": 5.1,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-fur-model.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 235.9-241.0 s"
+   },
+   "label": "a fashion model in a coat with a large fur collar",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 235.9,
+     "src_in_s": 0.0,
+     "src_out_s": 5.1
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-applause",
+   "role": "shot",
+   "duration_s": 2.3,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-applause.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 253.0-255.3 s"
+   },
+   "label": "diners at a table applaud the show",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 253.0,
+     "src_in_s": 0.0,
+     "src_out_s": 2.3
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-football-crowd",
+   "role": "shot",
+   "duration_s": 3.4,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-football-crowd.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 269.6-273.0 s"
+   },
+   "label": "spectators in the stands of a football stadium",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 269.6,
+     "src_in_s": 0.0,
+     "src_out_s": 3.4
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-goal-line",
+   "role": "shot",
+   "duration_s": 3.0,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-goal-line.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 306.0-309.0 s"
+   },
+   "label": "a pile-up of players at the goal line under the goalposts",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 306.0,
+     "src_in_s": 0.0,
+     "src_out_s": 3.0
+    }
+   ]
+  },
+  {
+   "object_id": "sh60-fans-cheer",
+   "role": "shot",
+   "duration_s": 0.8,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "sh60-fans-cheer.mp4",
+    "source": "1960-09-29_spotlight_of_history_on_the_un 322.2-323.0 s"
+   },
+   "label": "fans on their feet cheering in the stands",
+   "parents": [
+    {
+     "object_id": "nr-1960-09-29",
+     "at_s": 322.2,
+     "src_in_s": 0.0,
+     "src_out_s": 0.8
+    }
+   ]
+  },
+  {
+   "object_id": "o59-coliseum",
+   "role": "shot",
+   "duration_s": 11.1,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "o59-coliseum.mp4",
+    "source": "1959-10-05_West_Coast_Hails_First_World_Series 4.0-15.1 s",
+    "source_url": "https://archive.org/download/1959-10-05_West_Coast_Hails_First_World_Series/1959-10-05_West_Coast_Hails_First_World_Series_512kb.mp4"
+   },
+   "label": "a packed Los Angeles Memorial Coliseum seen from the stands, baseball diamond below",
+   "parents": []
+  },
+  {
+   "object_id": "o59-crowd",
+   "role": "shot",
+   "duration_s": 2.4,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "o59-crowd.mp4",
+    "source": "1959-10-05_West_Coast_Hails_First_World_Series 30.9-33.3 s",
+    "source_url": "https://archive.org/download/1959-10-05_West_Coast_Hails_First_World_Series/1959-10-05_West_Coast_Hails_First_World_Series_512kb.mp4"
+   },
+   "label": "close-up of baseball spectators in the stands",
+   "parents": []
+  },
+  {
+   "object_id": "o59-mound",
+   "role": "shot",
+   "duration_s": 3.5,
+   "media": {
+    "recipe": "build_newsreels_media.sh",
+    "file": "o59-mound.mp4",
+    "source": "1959-10-05_West_Coast_Hails_First_World_Series 57.5-61.0 s",
+    "source_url": "https://archive.org/download/1959-10-05_West_Coast_Hails_First_World_Series/1959-10-05_West_Coast_Hails_First_World_Series_512kb.mp4"
+   },
+   "label": "baseball players gathered around the pitcher's mound",
+   "parents": []
+  }
+ ],
+ "queries": [
+  {
+   "query_id": "vq01",
+   "kind": "piece_to_parent",
+   "text": "a boxer down on the canvas while the referee stands over him",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1947-01-13",
+     "pieces": [
+      {
+       "object_id": "sh47-count",
+       "span": [
+        0.0,
+        7.8
+       ]
+      },
+      {
+       "object_id": "sh47-knockdown",
+       "span": [
+        0.0,
+        3.0
+       ]
+      },
+      {
+       "object_id": "nr-1947-01-13",
+       "span": [
+        433.5,
+        441.3
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq02",
+   "kind": "piece_to_parent",
+   "text": "a strange wheeled contraption standing in a park",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1960-09-29",
+     "pieces": [
+      {
+       "object_id": "sh60-contraption",
+       "span": [
+        0.0,
+        2.3
+       ]
+      },
+      {
+       "object_id": "nr-1960-09-29",
+       "span": [
+        132.9,
+        135.2
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq03",
+   "kind": "piece_to_parent",
+   "text": "a fashion model in a coat with a big fur collar",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1960-09-29",
+     "pieces": [
+      {
+       "object_id": "sh60-fur-model",
+       "span": [
+        0.0,
+        5.1
+       ]
+      },
+      {
+       "object_id": "nr-1960-09-29",
+       "span": [
+        235.9,
+        241.0
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq04",
+   "kind": "piece_to_parent",
+   "text": "a man climbing down the outside wall of a tall building",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1947-01-13",
+     "pieces": [
+      {
+       "object_id": "sh47-facade-descent",
+       "span": [
+        0.0,
+        5.5
+       ]
+      },
+      {
+       "object_id": "nr-1947-01-13",
+       "span": [
+        243.5,
+        249.0
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq05",
+   "kind": "attribute_filter",
+   "text": "newsreels released in 1960",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1960-09-29",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq06",
+   "kind": "attribute_filter",
+   "text": "the sports stories",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1947-01-13",
+     "pieces": [
+      {
+       "object_id": "st47-boxing",
+       "span": [
+        0.0,
+        78.3
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "nr-1960-09-29",
+     "pieces": [
+      {
+       "object_id": "st60-football",
+       "span": [
+        0.0,
+        104.4
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "story category sports; the 1959 baseball shots are orphans with no story"
+  },
+  {
+   "query_id": "vq07",
+   "kind": "attribute_filter",
+   "text": "the story whose title card reads 'War Hazard Eliminated'",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1947-01-13",
+     "pieces": [
+      {
+       "object_id": "st47-hazard",
+       "span": [
+        0.0,
+        70.5
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq08",
+   "kind": "meaning",
+   "text": "a huge crowd of protesters waving flags and banners",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1947-01-13",
+     "pieces": [
+      {
+       "object_id": "st47-tokyo",
+       "span": [
+        0.0,
+        63.5
+       ]
+      },
+      {
+       "object_id": "sh47-tokyo-banner",
+       "span": [
+        0.0,
+        4.6
+       ]
+      },
+      {
+       "object_id": "sh47-tokyo-police",
+       "span": [
+        0.0,
+        4.0
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq09",
+   "kind": "meaning",
+   "text": "explosions on a lake",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1947-01-13",
+     "pieces": [
+      {
+       "object_id": "st47-hazard",
+       "span": [
+        0.0,
+        70.5
+       ]
+      },
+      {
+       "object_id": "sh47-lake-explosion",
+       "span": [
+        0.0,
+        22.0
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq10",
+   "kind": "meaning",
+   "text": "an American football game",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1960-09-29",
+     "pieces": [
+      {
+       "object_id": "st60-football",
+       "span": [
+        0.0,
+        104.4
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq11",
+   "kind": "meaning",
+   "text": "a big propeller bomber taking off at an air show",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1947-01-13",
+     "pieces": [
+      {
+       "object_id": "sh47-bomber-takeoff",
+       "span": [
+        0.0,
+        14.9
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq12",
+   "kind": "meaning",
+   "text": "a statesman addressing an audience from a lectern",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1947-01-13",
+     "pieces": [
+      {
+       "object_id": "sh47-byrnes-lectern",
+       "span": [
+        0.0,
+        62.5
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "nr-1960-09-29",
+     "pieces": [
+      {
+       "object_id": "sh60-un-speaker",
+       "span": [
+        0.0,
+        7.8
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq13",
+   "kind": "meaning",
+   "text": "a baseball game in a packed stadium",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "o59-coliseum",
+     "pieces": [
+      {
+       "object_id": "o59-coliseum",
+       "span": [
+        0.0,
+        11.1
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "o59-mound",
+     "pieces": [
+      {
+       "object_id": "o59-mound",
+       "span": [
+        0.0,
+        3.5
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "o59-crowd",
+     "pieces": [
+      {
+       "object_id": "o59-crowd",
+       "span": [
+        0.0,
+        2.4
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "only the orphan shots answer; their reel is not in the set"
+  },
+  {
+   "query_id": "vq14",
+   "kind": "join",
+   "text": "spectators watching from ringside during the amateur boxing story",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1947-01-13",
+     "pieces": [
+      {
+       "object_id": "st47-boxing",
+       "span": [
+        46.8,
+        48.0
+       ]
+      },
+      {
+       "object_id": "sh47-ringside",
+       "span": [
+        0.0,
+        1.2
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "needs the ringside shot inside the boxing story's span"
+  },
+  {
+   "query_id": "vq15",
+   "kind": "join",
+   "text": "the crowd in the stands during the football story",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1960-09-29",
+     "pieces": [
+      {
+       "object_id": "st60-football",
+       "span": [
+        4.7,
+        8.1
+       ]
+      },
+      {
+       "object_id": "sh60-football-crowd",
+       "span": [
+        0.0,
+        3.4
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "nr-1960-09-29",
+     "pieces": [
+      {
+       "object_id": "st60-football",
+       "span": [
+        57.3,
+        58.1
+       ]
+      },
+      {
+       "object_id": "sh60-fans-cheer",
+       "span": [
+        0.0,
+        0.8
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq16",
+   "kind": "join",
+   "text": "an airliner on the tarmac within the United Nations story",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1960-09-29",
+     "pieces": [
+      {
+       "object_id": "st60-un",
+       "span": [
+        16.5,
+        25.8
+       ]
+      },
+      {
+       "object_id": "sh60-airliner",
+       "span": [
+        0.0,
+        9.3
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq17",
+   "kind": "join",
+   "text": "people applauding during the fashion parade",
+   "source": "mxp-decomp",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "nr-1960-09-29",
+     "pieces": [
+      {
+       "object_id": "st60-fashion",
+       "span": [
+        62.7,
+        65.0
+       ]
+      },
+      {
+       "object_id": "sh60-applause",
+       "span": [
+        0.0,
+        2.3
+       ]
+      }
+     ],
+     "labels": [
+      {
+       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "vq18",
+   "kind": "no_answer",
+   "text": "a tennis match",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "vq19",
+   "kind": "no_answer",
+   "text": "a rocket launch",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "vq20",
+   "kind": "no_answer",
+   "text": "a motor race on a track",
+   "source": "mxp-decomp",
+   "no_answer": true,
+   "true_positives": []
+  }
+ ],
+ "hard_cases": {
+  "orphan_pieces": [
+   "o59-coliseum",
+   "o59-crowd",
+   "o59-mound"
+  ],
+  "no_answer_queries": [
+   "vq18",
+   "vq19",
+   "vq20"
+  ],
+  "joins": [
+   "vq14",
+   "vq15",
+   "vq16",
+   "vq17"
+  ]
+ }
+}

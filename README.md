@@ -161,7 +161,26 @@ retrievers:
 ```
 
 Split methods are `time`, `scene`, `whole` and `windows`, as in Mixpeek. Descriptions and structured fields
-(`description_prompt`, `response_shape`) go to your own model provider.
+(`description_prompt`, `response_shape`) go to your own model provider. Mixpeek's other tier parameters run locally
+too: `run_ocr` reads the text in each segment's frame or each image (Tesseract) into `ocr_text`; `run_transcription`
+and `run_transcription_embedding` transcribe speech (Whisper, once per file) into `transcription` and its E5 vector,
+for video and audio alike; text_extractor's `split_by` (`sentences`, `paragraphs`, `pages`, `words`, `characters`)
+with `chunk_size` and `chunk_overlap` cuts text into passages. A PDF sample is read as text with its pages kept.
+
+explore searches these trees itself. Each round it tries every decomposition one change away: a tier added under one
+that is there (frames under scenes, the text read from those frames, passages under a document), a tier removed, a
+different cut, or a change to the search. When no single change gains, it tries two at once before it stops. The
+experiment records the tree it picked (`tree_text`, `depth`), and Open in Designer draws it.
+
+## The entry-point matrix
+
+`matrix/scenarios.yaml` lists the ways a person might start: products, mixed-modality rows (a mission's text,
+photos and videos), video stories, meeting audio, page images, whole PDFs, abstracts, and synthetic sets; with
+labelled examples, the questions alone (an LLM judge decides), nothing, a noisy copy, or five files; scored by F2,
+F1, NDCG, MRR, a latency budget or the judge. `python scripts/matrix.py` runs each row in a process of its own and
+scores the winner against the naive decomposition on the truth explore never tuned on, recording rounds to diminishing
+returns, the tree, wall time, peak memory, cost and whether it was one shot. CI runs the synthetic rows
+(`--ci`) and fails when one that was one shot no longer is. The latest full run is in `matrix/results.md`.
 
 ## Parity with Mixpeek, measured
 
@@ -394,7 +413,8 @@ print(svc.execute(ns, "search", {"inputs": {"query": "baking bread"}})["document
 - minipeek runs on one machine. It isn't a server for production traffic, and it has no auth: it binds to
   127.0.0.1.
 - Search is exact (a matrix product), which is right up to a few hundred thousand vectors per collection.
-- Transcription isn't run locally yet; a collection that asks for it records a warning on each document.
+- Transcription needs the `whisper` command and OCR the `tesseract` command; explore tries those tiers only where they
+  are installed, and a collection that asks for one without it fails its batch with the reason.
 - A retriever's `planner` and the alert, trigger and webhook sections of a manifest are kept for Mixpeek and not run
   here; apply reports them as skipped.
 
