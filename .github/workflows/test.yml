@@ -30,7 +30,7 @@ jobs:
       - run: pytest -q
         env: {MINIPEEK_EMBEDDINGS: hash}
       - name: the contract matches the code
-        run: python scripts/refresh_contract.py && git diff --exit-code minipeek/contract/contract.json
+        run: python scripts/refresh_contract.py && git diff --exit-code minipeek/contract/
   mvs-format:
     # minipeek's .mvs files, checked by the open format's own reader: github.com/mixpeek/mvs-format, reader/
     runs-on: ubuntu-latest

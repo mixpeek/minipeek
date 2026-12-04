@@ -1,0 +1,10 @@
+{"body": {"blobs": [{"data": "hello there", "property": "body", "type": "text"}]}, "method": "POST", "path": "/v1/buckets/notes/objects", "status": 200}
+{"body": {"bucket_name": "notes", "bucket_schema": {"properties": {"body": {"type": "text"}}}}, "method": "POST", "path": "/v1/buckets", "status": 200}
+{"body": {"collection_identifiers": ["notes_text"], "retriever_name": "x", "stages": [{"stage_id": "no_such_stage", "stage_name": "s"}]}, "method": "POST", "path": "/v1/retrievers", "status": 422}
+{"body": {"collection_name": "notes_text", "feature_extractor": {"feature_extractor_name": "text_extractor", "input_mappings": {"text": "body"}, "version": "v1"}, "source": {"bucket_ids": ["notes"], "type": "bucket"}}, "method": "POST", "path": "/v1/collections", "status": 200}
+{"body": {"collection_name": "y", "feature_extractor": {"feature_extractor_name": "made_up"}, "source": {"bucket_ids": ["notes"], "type": "bucket"}}, "method": "POST", "path": "/v1/collections", "status": 422}
+{"body": {"filters": {"AND": [{"field": "asset_id", "operator": "eq", "value": "B"}]}, "limit": 2}, "method": "POST", "path": "/v1/collections/ad_segments/documents/list", "status": 200}
+{"body": {"inputs": {"query": "percent off"}}, "method": "POST", "path": "/v1/retrievers/titles/execute", "status": 200}
+{"body": {"namespace_name": "manual"}, "method": "POST", "path": "/v1/namespaces", "status": 200}
+{"body": {"object_ids": ["obj_id"]}, "method": "POST", "path": "/v1/buckets/notes/batches", "status": 200}
+{"body": {}, "method": "POST", "path": "/v1/retrievers/missing/execute", "status": 404}

@@ -8,6 +8,9 @@ Any bearer key is accepted: this is a local tool, bound to 127.0.0.1 unless you 
 
 from __future__ import annotations
 
+import json
+import os
+
 from fastapi import Body, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
@@ -21,6 +24,9 @@ def create_app(store: Store | None = None) -> FastAPI:
     svc = Service(store)
     app = FastAPI(title="minipeek", version=__version__,
                   description="A local, single-process Mixpeek: same API, same manifests, .mvs on disk.")
+
+    if os.environ.get("MINIPEEK_RECORD_REQUESTS"):  # scripts/refresh_contract.py: the bodies Mixpeek's CI validates
+        app.add_middleware(_RecordRequests, path=os.environ["MINIPEEK_RECORD_REQUESTS"])
 
     @app.exception_handler(ApiError)
     async def _api_error(_req: Request, e: ApiError):
@@ -346,3 +352,44 @@ def _native(app: FastAPI, svc: Service) -> None:
         if body.get("out"):
             __import__("pathlib").Path(body["out"]).write_text(json.dumps(ex, indent=1))
         return {"examples": ex, "report": rep}
+
+
+class _RecordRequests:
+    """Appends each /v1 request's method, path and JSON body to a JSONL file (contract/requests.jsonl, through
+    scripts/refresh_contract.py). Mixpeek's CI validates every recorded body with Mixpeek's own request models."""
+
+    def __init__(self, app, path: str):
+        self.app, self.path = app, path
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/v1/"):
+            return await self.app(scope, receive, send)
+        chunks, more = [], True
+        while more:
+            msg = await receive()
+            chunks.append(msg.get("body", b""))
+            more = msg.get("more_body", False)
+        raw = b"".join(chunks)
+        try:
+            body = json.loads(raw) if raw.strip() else None
+        except ValueError:
+            body = None
+        sent, status = False, {}
+
+        async def replay():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": raw, "more_body": False}
+            return await receive()
+
+        async def send_(msg):
+            if msg["type"] == "http.response.start":
+                status["code"] = msg["status"]
+            await send(msg)
+
+        await self.app(scope, replay, send_)
+        if body is not None:  # with minipeek's answer: Mixpeek should accept what was accepted and refuse what was refused
+            with open(self.path, "a") as f:
+                f.write(json.dumps({"method": scope["method"], "path": scope["path"], "body": body,
+                                    "status": status.get("code")}, sort_keys=True) + "\n")
