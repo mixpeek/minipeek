@@ -226,8 +226,21 @@ minipeek's commits are checked against Mixpeek's own code: `tests/fixtures/mvs-s
 shard's encoder wrote, and the tests require minipeek to decode each one to the same ops and to encode the same ops
 to the same bytes.
 
+### SQL engines
+
+`.mvs` is read by SQL engines in place, with no export and no second copy. The
+[mvs-format](https://github.com/mixpeek/mvs-format) repo defines how each collection reads as a SQL table
+([`spec/sql-tables.md`](https://github.com/mixpeek/mvs-format/blob/main/spec/sql-tables.md)). The table is named
+after the collection, and its columns are `document_id`, `collection_id`, your fields at their own paths,
+`metadata`, `_internal` and the vectors. A field the API exposes at `x.y` is the column `x.y`.
+
+minipeek follows that mapping. `minipeek sql` hands each collection to DuckDB as that table, straight from the
+`.mvs` files. The mvs-format roadmap adds a reader from `.mvs` to Arrow, so DuckDB, Polars and pandas can query a
+bucket directly, then a DuckDB extension with vector search. mvs-format's validator also checks minipeek's
+namespaces: `mvs v2-fsck` finds no failures.
+
 ```bash
-minipeek sql notes-demo "select count(*) from notes"                # DuckDB over the documents, read from .mvs
+minipeek sql notes-demo "select topic, count(*) from notes_e5 group by 1"   # each collection is a table
 minipeek export notes-demo --mvs ./share                           # the .mvs files, plus the namespace manifest
 minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpeek, from the files alone
 ```
