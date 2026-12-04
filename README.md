@@ -247,6 +247,7 @@ Its vectors are searchable as `mixpeek://caption_stats@v1/len_vec`, and a manife
 | `all_minilm_l6_v2_v1` | `sentence-transformers/all-MiniLM-L6-v2` |
 | `google_siglip_base_v1` | `google/siglip-base-patch16-224` |
 | `vertex_multimodal_embedding` | a stand-in: SigLIP base (Vertex is hosted, so its scores differ) |
+| `gemini-embedding-2` | Gemini Embedding 2 itself, on Vertex AI in `MINIPEEK_VERTEX_PROJECT`: text, image, video and audio files whole, with Mixpeek's task prefixes. A hosted model has no stand-in, so with no project set it refuses. |
 
 Install them with the `models` extra (`pip install "minipeek[models] @ git+https://github.com/mixpeek/minipeek"`):
 onnxruntime, tokenizers and Pillow, with no torch: about 110 MB of libraries, against about 1 GB for a torch install. The models' own ONNX exports are fetched
@@ -257,7 +258,11 @@ dependency free, good for wiring and tests, and no guide to quality. Every docum
 vectors.
 
 Descriptions, `llm_enrich` and the other model stages call your own provider: set `GEMINI_API_KEY`,
-`OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, or pass a stage's own `provider` and `api_key`.
+`OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, or pass a stage's own `provider` and `api_key`. For Gemini on Vertex AI,
+billed to a project of yours, set `MINIPEEK_VERTEX_PROJECT` (and `MINIPEEK_VERTEX_ACCOUNT` to use gcloud's token for
+a named account rather than Application Default Credentials). `llm_enrich`'s `multimodal_inputs` sends the caller's
+own files with each call, as Mixpeek does. Hosted calls cost money, so set `MINIPEEK_EMBED_CACHE_DIR`: each input is
+then embedded once across runs, and `minipeek.llm.USAGE` counts every call and token.
 
 ## The files are .mvs
 

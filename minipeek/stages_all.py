@@ -151,6 +151,8 @@ def feature_search(docs, p, ctx):
         raise StageError("Multi-vector (hybrid) grouped search is not yet supported. Please use a single feature_filter "
                          "when using group_by, or remove the group_by configuration for multi-vector search.")
     pool_all = ctx.pool() if ctx.first else docs
+    if p.get("pre_filters"):  # every search's scope, before any vector is compared
+        pool_all = [d for d in pool_all if matches(d, p["pre_filters"])]
     if p.get("collection_identifiers") and ctx.first:
         ids = {ctx.collection_id(c) for c in p["collection_identifiers"]}
         pool_all = [d for d in pool_all if d.get("collection_id") in ids]
@@ -170,7 +172,7 @@ def feature_search(docs, p, ctx):
             pool = [d for d in pool if d.get("collection_id") in ids]
         if s.get("filters"):
             pool = [d for d in pool if matches(d, s["filters"])]
-        cached = _matrix(ctx, out) if (ctx.first and pool is pool_all and not p.get("collection_identifiers")) else None
+        cached = _matrix(ctx, out) if (ctx.first and pool is pool_all and not p.get("collection_identifiers") and not p.get("pre_filters")) else None
         if cached is not None:
             cand, m = cached
         else:
@@ -1096,31 +1098,78 @@ def code_execution(docs, p, ctx):
     return out_docs
 
 
+def _input_media(p: dict, ctx) -> list[tuple[bytes, str]]:
+    """The caller's own files named by multimodal_inputs ({input field: kind}), sent with every candidate."""
+    from . import media
+
+    out = []
+    for field, kind in (p.get("multimodal_inputs") or {}).items():
+        ref = get(ctx.inputs, field)
+        if ref in (None, ""):
+            continue
+        data = media.read_bytes(str(ref))
+        mime = media.sniff_mime(data)
+        if not mime:
+            raise StageError(f"multimodal_inputs.{field}: not an image, video or audio file minipeek recognises")
+        if kind == "video" and mime == "audio/mp4":  # Mixpeek sends what the stage declares: an MP4 declared video goes as video
+            mime = "video/mp4"
+        out.append((data, mime))
+    return out
+
+
+def _prompt(p: dict, d: dict, ctx) -> str:
+    prompt = render(p.get("prompt", ""), ctx.inputs)
+    if not p.get("prompt_as_written"):
+        prompt = re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), prompt)
+        if "{{" in prompt or "{%" in prompt:  # expressions, filters and loops, as Mixpeek renders them (Jinja)
+            try:
+                import jinja2
+            except ImportError:
+                raise StageError("this prompt uses Jinja expressions; pip install minipeek[templates]") from None
+            prompt = jinja2.Environment().from_string(prompt).render(DOC=d, INPUT=ctx.inputs)
+    return prompt
+
+
 def llm_enrich(docs, p, ctx):
     cap = int(p.get("max_candidates") or 10)
-    out = []
-    for i, d in enumerate(docs):
+    shared = _input_media(p, ctx)
+
+    def one(d):
         r = dict(d)
-        if i < cap and when_ok(d, p.get("when")):
-            video = None
-            if p.get("include_media"):
-                from . import media
+        video = None
+        if p.get("include_media"):
+            from . import media
 
-                ref = get(d, p.get("video_field") or "video_segment_url")
-                video = media.local_path(ref) if ref else None
-            images = None
-            if p.get("include_media") and p.get("image_field") and get(d, p["image_field"]):
-                from . import media
+            ref = get(d, p.get("video_field") or "video_segment_url")
+            video = media.local_path(ref) if ref else None
+        images = None
+        if p.get("include_media") and p.get("image_field") and get(d, p["image_field"]):
+            from . import media
 
-                images = [media.read_bytes(get(d, p["image_field"]))]
-            prompt = render(p.get("prompt", ""), ctx.inputs)
-            if not p.get("prompt_as_written"):
-                prompt = re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), prompt)
-            raw, parsed = model_call(prompt, {**p, "temperature": p.get("temperature", 0.2)}, schema=p.get("output_schema"),
-                                     text=doc_json(d) if p.get("include_document_text", True) and not video else None, video=video,
-                                     images=images)
-            put(r, p.get("output_field") or "summary", parsed if parsed is not None else raw)
-        out.append(r)
+            images = [media.read_bytes(get(d, p["image_field"]))]
+        try:
+            raw, parsed = llm.generate(_prompt(p, d, ctx), text=doc_json(d) if p.get("include_document_text", True) and not video else None,
+                                       video=video, images=images, media=shared or None, schema=p.get("output_schema") or p.get("schema"),
+                                       model=p.get("model_name") or p.get("model"), temperature=float(p.get("temperature", 0.2) or 0.0),
+                                       provider_name=p.get("provider"), api_key=p.get("api_key"),
+                                       max_tokens=p.get("max_tokens") or p.get("max_output_tokens"))
+        except llm.LLMUnavailable as e:
+            raise StageError(str(e)) from None
+        put(r, p.get("output_field") or "summary", parsed if parsed is not None else raw)
+        return r
+
+    todo = [i for i, d in enumerate(docs) if i < cap and when_ok(d, p.get("when"))]
+    out = list(docs)
+    workers = max(1, min(int(p.get("max_concurrency") or 1), len(todo) or 1))
+    if workers > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(workers) as ex:
+            for i, r in zip(todo, ex.map(lambda i: one(docs[i]), todo)):
+                out[i] = r
+    else:
+        for i in todo:
+            out[i] = one(docs[i])
     return out
 
 

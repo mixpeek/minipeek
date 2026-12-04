@@ -11,7 +11,7 @@ import numpy as np
 
 from . import embed, events, extract
 from .filters import get, matches
-from .stages import STAGES, Ctx, StageError, render
+from .stages import STAGES, Ctx, StageError, render, render_filter
 from .store import Conflict, Namespace, NotFound, Store, new_id
 
 BLOB_TYPES = {"video", "image", "audio", "pdf", "document", "file", "gif"}
@@ -309,7 +309,10 @@ class Service:
             n_in = len(docs)
             ctx.meta = {}
             try:
-                docs = fn(docs, render(s.get("parameters") or {}, inputs), ctx)
+                params = render(s.get("parameters") or {}, inputs)
+                if s.get("pre_filters"):  # a stage-level filter beside parameters, as Mixpeek's stage config carries it
+                    params = {**params, "pre_filters": render_filter(s["pre_filters"], inputs)}
+                docs = fn(docs, params, ctx)
             except StageError as e:
                 raise ApiError(422, f"stage {s.get('stage_name')}: {e}") from None
             ctx.first = False

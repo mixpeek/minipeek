@@ -48,6 +48,28 @@ def read_bytes(ref: str) -> bytes:
     return local_path(ref).read_bytes()
 
 
+def sniff_mime(data: bytes) -> str | None:
+    """A media file's type from its first bytes, for a blob served or named without one."""
+    h = data[:64]
+    if h[4:8] == b"ftyp":
+        import re
+
+        if h[8:11] == b"M4A" or (re.search(rb"hdlr.{8}soun", data, re.S) and not re.search(rb"hdlr.{8}vide", data, re.S)):
+            return "audio/mp4"  # an MP4 with only a sound track, whatever its brand says
+        return "video/quicktime" if h[8:10] == b"qt" else "video/mp4"
+    for sig, mime in ((b"\x1aE\xdf\xa3", "video/webm"), (b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG", "image/png"),
+                      (b"GIF8", "image/gif"), (b"ID3", "audio/mpeg"), (b"fLaC", "audio/flac"), (b"OggS", "audio/ogg")):
+        if h.startswith(sig):
+            return mime
+    if h[:4] == b"RIFF":
+        return {b"WAVE": "audio/wav", b"WEBP": "image/webp", b"AVI ": "video/x-msvideo"}.get(h[8:12])
+    if h[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "audio/mpeg"
+    if h[:2] in (b"\xff\xf1", b"\xff\xf9"):
+        return "audio/aac"
+    return None
+
+
 @lru_cache(maxsize=512)
 def probe(path: str) -> dict:
     p = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path],

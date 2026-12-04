@@ -8,6 +8,10 @@ instead, MINIPEEK_EMBEDDINGS=torch runs them through those:
     all_minilm_l6_v2_v1                sentence-transformers/all-MiniLM-L6-v2     text, 384
     google_siglip_base_v1              google/siglip-base-patch16-224             text and image, 768
     vertex_multimodal_embedding        a stand-in: SigLIP base (Vertex is a hosted model; scores differ)
+    gemini-embedding-2                 Gemini Embedding 2 itself, on Vertex AI (MINIPEEK_VERTEX_PROJECT): text, image,
+                                       video and audio, 3072; the same vectors Mixpeek's multimodal_extractor@v2 makes
+
+MINIPEEK_EMBED_CACHE_DIR keeps vectors on disk by content, so a hosted model embeds each input once across runs.
 
 MINIPEEK_EMBEDDINGS=hash (or no model libraries) uses a deterministic hashing embedder instead: fast and dependency
 free, good for wiring tests, useless for judging quality. Every document records which embedder made its vectors
@@ -39,7 +43,12 @@ MODELS = {
     "all_minilm_l6_v2_v1": ("st", "sentence-transformers/all-MiniLM-L6-v2"),
     "google_siglip_base_v1": ("siglip", "google/siglip-base-patch16-224"),
     "vertex_multimodal_embedding": ("siglip", "google/siglip-base-patch16-224"),
+    "gemini-embedding-2": ("vertex", "gemini-embedding-2"),
 }
+# Gemini Embedding 2 takes no taskType: the task is a text prefix, the one Mixpeek's producers share
+# (server/shared/inference/gemini_embedding_task.py). Media parts go unprefixed.
+GEMINI_PREFIX = {"query": "Represent this query for retrieving relevant documents: ",
+                 "document": "Represent this document for retrieval: "}
 # Mixpeek prefixes e5 text by role: queries "query: ",
 # indexed documents "passage: ". A vector made without the prefix doesn't line up with one made with it.
 E5_PREFIX = {"query": "query: ", "document": "passage: "}
@@ -239,6 +248,46 @@ def _onnx_ok() -> bool:
         return False
 
 
+class VertexEmbedder:
+    """Gemini Embedding 2 on Vertex AI, one embedContent call per input. A file goes inline (up to 18 MB) with its
+    type read from its first bytes."""
+
+    def __init__(self, model: str):
+        from . import llm
+
+        self.name, self.model = model, model
+        llm.vertex_url(model, "embedContent")  # fails now, with the reason, when no project is set
+
+    def _one(self, parts: list[dict]) -> list[float]:
+        from . import llm
+
+        r = llm._post(llm.vertex_url(self.model, "embedContent"), {"content": {"parts": parts}},
+                      {"Authorization": "Bearer " + llm.vertex_token()})
+        llm._count(self.model, {"promptTokenCount": (r.get("usageMetadata") or {}).get("promptTokenCount")})
+        return r["embedding"]["values"]
+
+    def text(self, texts: list[str], role: str = "document") -> np.ndarray:
+        pre = GEMINI_PREFIX.get(role, "")
+        return _unit(np.asarray([self._one([{"text": pre + t}]) for t in texts], dtype=np.float32))
+
+    def media(self, items: list[bytes]) -> np.ndarray:
+        import base64
+
+        from . import media
+
+        out = []
+        for data in items:
+            mime = media.sniff_mime(data)
+            if not mime:
+                raise ValueError("gemini-embedding-2: not a media file minipeek recognises (image, video or audio)")
+            if len(data) > 18_000_000:
+                raise ValueError(f"gemini-embedding-2: a {mime} input is {len(data) // 1_000_000} MB; inline is capped at 18 MB")
+            out.append(self._one([{"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}]))
+        return _unit(np.asarray(out, dtype=np.float32))
+
+    image = media
+
+
 class Cached:
     """Any embedder, with vectors kept by content: the same text (in the same role) or the same image bytes is
     embedded once per process, however many namespaces, variants or tuning candidates ask for it. Misses in one call
@@ -252,8 +301,27 @@ class Cached:
         self._bytes = 0
         self._cap = int(float(os.environ.get("MINIPEEK_EMBED_CACHE_MB") or 256) * (1 << 20))
         self.hits = self.misses = 0
+        d = os.environ.get("MINIPEEK_EMBED_CACHE_DIR")
+        self._dir = None
+        if d:
+            from pathlib import Path
+
+            self._dir = Path(d).expanduser() / re.sub(r"[^\w.-]", "_", self.name)
+            self._dir.mkdir(parents=True, exist_ok=True)
+
+    def _disk(self, k: bytes):
+        if self._dir is None or k in self._c:
+            return
+        f = self._dir / (k.hex() + ".npy")
+        if f.exists():
+            v = np.load(f)
+            v.flags.writeable = False
+            self._c[k] = v
+            self._bytes += v.nbytes
 
     def _get(self, keys: list[bytes], compute) -> np.ndarray:
+        for k in keys:
+            self._disk(k)
         missing = [i for i, k in enumerate(keys) if k not in self._c]
         self.hits += len(keys) - len(missing)
         self.misses += len(missing)
@@ -264,6 +332,8 @@ class Cached:
                 v.flags.writeable = False
                 self._c[keys[i]] = v
                 self._bytes += v.nbytes
+                if self._dir is not None:
+                    np.save(self._dir / (keys[i].hex() + ".npy"), v)
             while self._bytes > self._cap and self._c:
                 _, old = self._c.popitem(last=False)
                 self._bytes -= old.nbytes
@@ -286,6 +356,17 @@ class Cached:
         keys = [b"i" + hashlib.sha1(b).digest() for b in images]
         return self._get(keys, lambda idx: self.inner.image([images[i] for i in idx]))
 
+    def media(self, items: list[bytes]) -> np.ndarray:
+        """A whole file (image, video or audio) as one vector, for an embedder that reads files natively."""
+        if not hasattr(self.inner, "media"):
+            raise AttributeError(f"{self.name} does not embed whole media files")
+        keys = [b"m" + hashlib.sha1(b).digest() for b in items]
+        return self._get(keys, lambda idx: self.inner.media([items[i] for i in idx]))
+
+    @property
+    def native_media(self) -> bool:
+        return hasattr(self.inner, "media")
+
 
 @lru_cache(maxsize=None)
 def embedder(output: str):
@@ -298,6 +379,8 @@ def _embedder(output: str):
     if mode() == "hash" or output not in MODELS:
         return HashEmbedder()
     kind, model = MODELS[output]
+    if kind == "vertex":
+        return VertexEmbedder(model)  # a hosted model has no stand-in: a missing project is an error, never hash vectors
     try:
         if mode() == "onnx" or (mode() == "auto" and _onnx_ok()):
             return OnnxEmbedder(output)

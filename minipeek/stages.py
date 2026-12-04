@@ -48,6 +48,24 @@ def render(value: Any, inputs: dict) -> Any:
     return value
 
 
+def render_filter(value: Any, inputs: dict) -> Any:
+    """A filter's {{INPUT.x}} values, Jinja expressions included ({{INPUT.v or '3.0'}}), as Mixpeek renders them."""
+    if isinstance(value, str) and "{{" in value:
+        m = re.fullmatch(r"\s*\{\{\s*INPUT\.([\w.]+)\s*\}\}\s*", value)
+        if m:
+            return get(inputs, m.group(1))
+        try:
+            import jinja2
+        except ImportError:
+            return render(value, inputs)
+        return jinja2.Environment().from_string(value).render(INPUT=inputs)
+    if isinstance(value, dict):
+        return {k: render_filter(v, inputs) for k, v in value.items()}
+    if isinstance(value, list):
+        return [render_filter(v, inputs) for v in value]
+    return value
+
+
 class Ctx:
     def __init__(self, ns, retriever: dict, inputs: dict, collection_ids: list[str]):
         self.ns, self.retriever, self.inputs, self.collection_ids = ns, retriever, inputs, collection_ids
@@ -73,6 +91,11 @@ def _query_vec(q: dict, out: str, ctx: Ctx) -> np.ndarray | None:
     e = embed.embedder(out)
     if mode == "text":
         return e.text([str(value)], role="query")[0]
+    if mode in ("image", "video", "audio", "content") and getattr(e, "native_media", False):
+        return e.media([media.read_bytes(str(value))])[0]  # the whole file, as Mixpeek embeds it
+    if mode == "content":  # an embedder that reads only images: a picture, or a video's middle frame
+        data = media.read_bytes(str(value))
+        mode = "video" if (media.sniff_mime(data) or "").startswith("video/") else "image"
     if mode in ("image", "video"):
         data = media.read_bytes(value) if mode == "image" else media.frame_at(str(media.local_path(value)), 0.5)
         return e.image([data])[0]
@@ -88,7 +111,7 @@ def _query_vec(q: dict, out: str, ctx: Ctx) -> np.ndarray | None:
                     raise StageError(f"document {ref.get('document_id')} has no {out} vector")
                 return np.asarray(v, dtype=np.float32)
         raise StageError(f"document {ref.get('document_id')} not found for a document query")
-    raise StageError(f"input_mode {mode!r} is not supported (text, image, video, vector, document)")
+    raise StageError(f"input_mode {mode!r} is not supported (text, image, video, audio, content, vector, document)")
 
 
 def feature_search(docs: list[dict], p: dict, ctx: Ctx) -> list[dict]:
