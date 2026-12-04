@@ -1,0 +1,19 @@
+{
+  "commit": 2,
+  "ops": [
+    {
+      "id": "doc_a",
+      "op": "patch",
+      "set": {
+        "title": "bye"
+      },
+      "unset": [
+        "tags"
+      ]
+    },
+    {
+      "id": "doc_b",
+      "op": "delete"
+    }
+  ]
+}

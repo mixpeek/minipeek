@@ -74,7 +74,7 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
                            {"type": "object", "properties": {"namespace": S, "retriever": S, "dataset": {"type": "object"}, "k": {"type": "integer"},
                                                              "rounds": {"type": "integer"}, "save_as": S}, "required": ["namespace", "retriever", "dataset"]},
                            lambda a: _tune(svc, a)),
-        "sql": ("Run SQL over the namespace's Parquet files (each collection is a table). Needs duckdb.",
+        "sql": ("Run SQL over the namespace's documents, read from its .mvs files (each collection is a table). Needs duckdb.",
                 {"type": "object", "properties": {"namespace": S, "query": S, "limit": {"type": "integer"}}, "required": ["namespace", "query"]}, sql),
     }
 

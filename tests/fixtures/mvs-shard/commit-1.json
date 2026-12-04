@@ -1,0 +1,83 @@
+{
+  "commit": 1,
+  "ops": [
+    {
+      "id": "doc_a",
+      "op": "upsert",
+      "payload": {
+        "_internal": {
+          "lineage": {
+            "root_object_id": "obj_1"
+          }
+        },
+        "collection_id": "col_1",
+        "document_id": "doc_a",
+        "n": 3,
+        "tags": [
+          "x",
+          "y"
+        ],
+        "title": "héllo"
+      },
+      "vectors": [
+        [
+          "text",
+          {
+            "dense": [
+              0.5,
+              -1.25,
+              3.0,
+              0.0
+            ]
+          }
+        ],
+        [
+          "splade",
+          {
+            "sparse": {
+              "indices": [
+                2,
+                7,
+                11
+              ],
+              "values": [
+                0.25,
+                0.5,
+                1.0
+              ]
+            }
+          }
+        ],
+        [
+          "colbert",
+          {
+            "multi": [
+              [
+                1.0,
+                2.0
+              ],
+              [
+                3.0,
+                4.0
+              ],
+              [
+                5.0,
+                6.0
+              ]
+            ]
+          }
+        ]
+      ]
+    },
+    {
+      "id": "doc_b",
+      "op": "upsert",
+      "payload": {
+        "document_id": "doc_b",
+        "none": null,
+        "ok": true
+      },
+      "vectors": []
+    }
+  ]
+}

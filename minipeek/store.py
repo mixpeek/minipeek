@@ -1,14 +1,20 @@
-"""Local storage: one directory per namespace, Parquet for rows, JSON for configuration.
+"""Local storage, laid out the way Mixpeek lays out a namespace: documents in .mvs, configuration beside them.
 
-    <root>/<namespace_name>/
-        namespace.json             the namespace record
-        resources.json             buckets, collections, retrievers, taxonomies, clusters (their configs)
-        buckets/<bucket>.parquet   one row per object
-        collections/<coll>.parquet one row per document, vectors included
-        manifest.yaml              the last manifest applied, as applied
+    <root>/mvs/ns/<namespace_id>/       the namespace's documents and objects, an MVS v2 namespace (mvs.py)
+        exists.json
+        wal/<desc(n)>.wal               one commit per write
+    <root>/namespaces/<name>/           the control plane (what Mixpeek keeps in its database)
+        namespace.json                  the namespace record
+        resources.json                  buckets, collections, retrievers, taxonomies, clusters
+        batches.json
 
-Rows follow MVS's collections-as-SQL-tables row contract (see _write_rows), so a collection file has the columns
-a SQL engine reading that MVS collection sees. Any Parquet reader (pandas, DuckDB, Polars) opens the files directly.
+Every document is one MVS point, as Mixpeek writes it: the point id is the document_id, the vectors are named by
+their vector index, and the payload is the document (document_id, collection_id, your fields at your paths,
+metadata, _internal). A bucket's objects are points too, in the bucket's system collection mvs_bucket_<bucket_id>
+(named under _internal.collection_id), as on Mixpeek.
+
+A write commits only what changed. A read replays commits it hasn't seen, so a second process (an MCP agent, the
+CLI) sees the server's writes and the server sees theirs.
 """
 
 from __future__ import annotations
@@ -16,12 +22,14 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import shutil
 import threading
 from pathlib import Path
 from typing import Any, Iterable
 
-import pyarrow as pa
-import pyarrow.parquet as pq
+import numpy as np
+
+from . import mvs
 
 RESOURCE_KINDS = ("buckets", "collections", "retrievers", "taxonomies", "clusters")
 PREFIX = {"namespaces": "ns", "buckets": "bkt", "collections": "col", "retrievers": "ret", "taxonomies": "tax",
@@ -30,7 +38,10 @@ NAME_FIELD = {"buckets": "bucket_name", "collections": "collection_name", "retri
               "taxonomies": "taxonomy_name", "clusters": "cluster_name"}
 ID_FIELD = {"buckets": "bucket_id", "collections": "collection_id", "retrievers": "retriever_id",
             "taxonomies": "taxonomy_id", "clusters": "cluster_id"}
-IDENTITY = {"collections": ("document_id", "collection_id"), "buckets": ("object_id", "bucket_id")}
+POINT_ID = {"collections": "document_id", "buckets": "object_id"}
+GROUP_FIELD = {"collections": "collection_id", "buckets": "bucket_id"}
+SYSTEM = "mvs_bucket_"
+COMMIT_OPS = 4096
 
 
 def new_id(kind: str) -> str:
@@ -48,157 +59,81 @@ class NotFound(KeyError):
 
 class Conflict(ValueError):
     pass
-FORMAT = "minipeek-tables/1"
 
 
-def _exact(vals: list) -> pa.Array | None:
-    """The values as one Arrow column, only if they read back exactly as written."""
-    try:
-        arr = pa.array(vals)
-    except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError, OverflowError):
-        return None
-    if pa.types.is_null(arr.type):
-        return None
-    return arr if arr.to_pylist() == vals else None
+def _to_point(kind: str, row: dict, group_name: str | None = None) -> tuple:
+    """("upsert", point id, vectors, payload, payload JSON bytes): the bytes double as the row's fingerprint.
+    The payload names its collection under _internal (collection_name; for objects the system collection id), so a
+    .mvs namespace read on its own says which collection each point belongs to."""
+    payload = {k: v for k, v in row.items() if k != "_vectors"}
+    if kind == "buckets":
+        payload["_internal"] = {**(payload.get("_internal") or {}), "collection_id": SYSTEM + str(row["bucket_id"])}
+    elif group_name is not None:
+        payload["_internal"] = {**(payload.get("_internal") or {}), "collection_name": group_name}
+    return ("upsert", str(row[POINT_ID[kind]]), dict(row.get("_vectors") or {}), payload, mvs._json_bytes(payload))
 
 
-def _drop_none(x: Any) -> Any:
-    if isinstance(x, dict):
-        return {k: _drop_none(v) for k, v in x.items() if v is not None}
-    if isinstance(x, list):
-        return [_drop_none(v) for v in x]
-    return x
-
-
-def _write_rows(path: Path, rows: list[dict], kind: str = "collections") -> None:
-    """Rows to Parquet in the row contract MVS uses to expose a collection as a SQL table: identity columns, one column per top-level customer field, `metadata` as JSON, `_internal` as a
-    struct, `_vectors` as a struct of one list<float32> per vector index, and `_extra`, a JSON object holding any
-    value its column can't hold exactly. A reader without minipeek sees the same columns MVS's SQL surface serves."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".parquet.tmp")
-    ident = IDENTITY[kind]
-    keys: list[str] = []
-    for r in rows:
-        for k in r:
-            if k not in keys and k not in ident and k not in ("metadata", "_internal", "_vectors", "_extra"):
-                keys.append(k)
-    cols: dict[str, pa.Array] = {}
-    extra: list[dict] = [{} for _ in rows]
-    for c in ident:
-        cols[c] = pa.array([str(r.get(c)) if r.get(c) is not None else None for r in rows], pa.string())
-    for k in keys:
-        present = [k in r for r in rows]
-        vals = [r.get(k) for r in rows]
-        # a null in a column means "absent"; a field someone set to null is kept exactly in _extra
-        arr = None if any(p and v is None for v, p in zip(vals, present)) else _exact(vals)
-        if arr is None:
-            for i, r in enumerate(rows):
-                if k in r:
-                    extra[i][k] = r[k]
+def _to_row(payload: dict, vectors: dict) -> tuple[tuple[str, str] | None, dict]:
+    row = dict(payload)
+    internal = row.get("_internal")
+    if isinstance(internal, dict) and str(internal.get("collection_id", "")).startswith(SYSTEM):
+        rest = {k: v for k, v in internal.items() if k != "collection_id"}
+        if rest:
+            row["_internal"] = rest
         else:
-            cols[k] = arr
-    cols["metadata"] = pa.array([json.dumps(r["metadata"], default=str) if "metadata" in r else None for r in rows],
-                                pa.string())
-    internals = [_drop_none(r.get("_internal") or {}) for r in rows]
-    try:  # a struct whose keys differ by row; a key a row lacks reads back null, and nulls are dropped on read
-        arr = pa.array(internals) if any(internals) else None
-        if arr is not None and [_drop_none(x) for x in arr.to_pylist()] != internals:
-            arr = None
-    except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError):
-        arr = None
-    if arr is None:
-        cols["_internal"] = pa.array([json.dumps(x, default=str) for x in internals], pa.string())
+            row.pop("_internal")
+        group = ("buckets", str(row.get("bucket_id") or internal["collection_id"][len(SYSTEM):]))
+    elif "document_id" in row and row.get("collection_id"):
+        group = ("collections", str(row["collection_id"]))
+        if isinstance(internal, dict) and "collection_name" in internal:
+            rest = {k: v for k, v in internal.items() if k != "collection_name"}
+            if rest:
+                row["_internal"] = rest
+            else:
+                row.pop("_internal")
     else:
-        cols["_internal"] = arr
-    vec_names = sorted({k for r in rows for k in (r.get("_vectors") or {})})
-    if vec_names:
-        fields = [pa.field(v, pa.list_(pa.float32())) for v in vec_names]
-        def plain(x):
-            return x.tolist() if hasattr(x, "tolist") else x
-
-        cols["_vectors"] = pa.array([{v: plain((r.get("_vectors") or {}).get(v)) for v in vec_names} for r in rows],
-                                    pa.struct(fields))
-    cols["_extra"] = pa.array([json.dumps(e, default=str) if e else None for e in extra], pa.string())
-    table = pa.table(cols)
-    table = table.replace_schema_metadata({b"format": FORMAT.encode(), b"kind": kind.encode()})
-    pq.write_table(table, tmp)
-    os.replace(tmp, path)
+        group = None
+    if vectors:
+        row["_vectors"] = vectors
+    return group, row
 
 
-def _as_matrix(la: pa.Array) -> list:
-    """A list<float> column as one float32 matrix, rows handed out as views (about 1 KB per 256-d vector instead of
-    8 KB as Python floats). Rows with no vector are None; ragged or nested rows fall back to Python lists."""
-    import numpy as np
-
-    n = len(la)
-    valid = la.is_valid().to_numpy(zero_copy_only=False)
-    offs = la.offsets.to_numpy()
-    lens = np.diff(offs)
-    dims = set(lens[valid].tolist())
-    if len(dims) == 1 and pa.types.is_floating(la.type.value_type):
-        d = dims.pop()
-        flat = la.values.to_numpy(zero_copy_only=False).astype(np.float32, copy=False)
-        out: list = [None] * n
-        for i in range(n):
-            if valid[i]:
-                out[i] = flat[offs[i]: offs[i] + d]
-        return out
-    return [x for x in la.to_pylist()]
-
-
-def _read_rows(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    t = pq.read_table(path)
-    rows = []
-    vecs: dict[str, Any] = {}
-    if "_vectors" in t.column_names:
-        col = t.column("_vectors").combine_chunks()
-        for fi in range(col.type.num_fields):
-            name, la = col.type.field(fi).name, col.field(fi)
-            vecs[name] = _as_matrix(la)
-    data = {n: (t.column(n).to_pylist() if n != "_vectors" else None) for n in t.column_names}
-    for i in range(t.num_rows):
-        r: dict[str, Any] = {}
-        for n, vals in data.items():
-            v = vals[i] if vals is not None else None
-            if n == "_extra":
-                if v:
-                    r.update(json.loads(v))
-            elif n == "metadata":
-                if v is not None:
-                    r["metadata"] = json.loads(v)
-            elif n == "_internal":
-                v = json.loads(v) if isinstance(v, str) else _drop_none(v or {})
-                if v:
-                    r["_internal"] = v
-            elif n == "_vectors":
-                vv = {k: m[i] for k, m in vecs.items() if m[i] is not None}
-                if vv:
-                    r["_vectors"] = vv
-            elif v is not None:
-                r[n] = v
-        rows.append(r)
-    return rows
+def _same_vectors(a: dict, b: dict) -> bool:
+    if a.keys() != b.keys():
+        return False
+    for k, v in a.items():
+        w = b[k]
+        if v is w:
+            continue
+        if isinstance(v, dict) or isinstance(w, dict):
+            if v != w:
+                return False
+        elif not np.array_equal(np.asarray(v, np.float32), np.asarray(w, np.float32)):
+            return False
+    return True
 
 
 class Namespace:
-    """One namespace on disk. Rows are cached in memory and written through on every change."""
+    """One namespace: its configuration in JSON, its rows in a .mvs namespace, cached in memory."""
 
-    def __init__(self, root: Path, record: dict):
+    def __init__(self, root: Path, record: dict, plane: mvs.Plane):
         self.dir = root
+        self.state = root
         self.record = record
+        self.plane = plane
         self._lock = threading.RLock()
         self._resources: dict[str, dict[str, dict]] = {k: {} for k in RESOURCE_KINDS}
-        self._rows: dict[tuple[str, str], list[dict]] = {}
-        self._row_mtime: dict[tuple[str, str], int | None] = {}
-        self.state = self.dir / ".minipeek"
-        res = self.state / "resources.json"
+        res = self.dir / "resources.json"
         if res.exists():
             loaded = json.loads(res.read_text())
             for k in RESOURCE_KINDS:
                 self._resources[k] = loaded.get(k, {})
-        self.batches: dict[str, dict] = json.loads((self.state / "batches.json").read_text()) if (self.state / "batches.json").exists() else {}
+        self.batches: dict[str, dict] = json.loads((self.dir / "batches.json").read_text()) if (self.dir / "batches.json").exists() else {}
+        self._head = 0
+        self._wal_mtime: int | None = None
+        self._points: dict[str, tuple[tuple[str, str] | None, dict]] = {}
+        self._groups: dict[tuple[str, str], list[dict]] | None = None
+        self._fp: dict[str, bytes] = {}
 
     @property
     def id(self) -> str:
@@ -210,12 +145,12 @@ class Namespace:
 
     # ---- configs -------------------------------------------------------------------------------------------
     def _save_resources(self) -> None:
-        self.state.mkdir(parents=True, exist_ok=True)
-        tmp = self.state / "resources.json.tmp"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.dir / "resources.json.tmp"
         tmp.write_text(json.dumps(self._resources, indent=1, default=str))
-        os.replace(tmp, self.state / "resources.json")
-        (self.state / "batches.json").write_text(json.dumps(self.batches, indent=1, default=str))
-        self._res_mtime = (self.state / "resources.json").stat().st_mtime_ns
+        os.replace(tmp, self.dir / "resources.json")
+        (self.dir / "batches.json").write_text(json.dumps(self.batches, indent=1, default=str))
+        self._res_mtime = (self.dir / "resources.json").stat().st_mtime_ns
 
     def save(self) -> None:
         with self._lock:
@@ -223,7 +158,7 @@ class Namespace:
 
     def refresh(self) -> None:
         """Read again what another process (an MCP agent, the CLI) wrote since this process last looked."""
-        res = self.state / "resources.json"
+        res = self.dir / "resources.json"
         try:
             m = res.stat().st_mtime_ns
         except FileNotFoundError:
@@ -233,7 +168,7 @@ class Namespace:
                 loaded = json.loads(res.read_text())
                 for k in RESOURCE_KINDS:
                     self._resources[k] = loaded.get(k, {})
-                b = self.state / "batches.json"
+                b = self.dir / "batches.json"
                 if b.exists():
                     self.batches = json.loads(b.read_text())
                 self._res_mtime = m
@@ -273,54 +208,118 @@ class Namespace:
     def delete(self, kind: str, ident: str) -> dict:
         with self._lock:
             r = self.get(kind, ident)
-            del self._resources[kind][r[ID_FIELD[kind]]]
             if kind in ("buckets", "collections"):
-                p = self._path(kind, r[ID_FIELD[kind]])
-                p.unlink(missing_ok=True)
-                self._rows.pop((kind, r[ID_FIELD[kind]]), None)
+                self.write_rows(kind, r[ID_FIELD[kind]], [])
+            del self._resources[kind][r[ID_FIELD[kind]]]
             self._save_resources()
             return r
 
-    # ---- rows (objects of a bucket, documents of a collection) -------------------------------------------------
-    def _path(self, kind: str, rid: str) -> Path:
-        r = self._resources[kind][rid]
-        # collections are the dataset's docs/ tables; bucket objects are minipeek's own state (assets.parquet is
-        # their layer-1 view)
-        base = self.state / kind
-        return base / f"{r[NAME_FIELD[kind]]}.parquet"
+    # ---- rows: the .mvs namespace ----------------------------------------------------------------------------
+    def _sync(self) -> None:
+        """Fold in the commits this process hasn't read. The WAL directory's mtime moves on every new commit, so
+        an unchanged namespace costs one stat."""
+        wal = self.plane.prefix(self.id) / "wal"
+        try:
+            m = wal.stat().st_mtime_ns
+        except FileNotFoundError:
+            m = None
+        if m == self._wal_mtime and self._groups is not None:
+            return
+        head = self.plane.head(self.id) if m is not None else 0
+        if head < self._head:  # the namespace was dropped and written again: read it from the start
+            self._head, self._points, self._fp = 0, {}, {}
+        if head > self._head:
+            for c in self.plane.read(self.id, after=self._head):
+                self._fold(c["ops"])
+                self._head = c["commit"]
+            self._groups = None
+        self._wal_mtime = m
+        if self._groups is None:
+            groups: dict[tuple[str, str], list[dict]] = {}
+            for g, row in self._points.values():
+                if g is not None:
+                    groups.setdefault(g, []).append(row)
+            self._groups = groups
+
+    def _fold(self, ops: list[tuple], own: bool = False) -> None:
+        """`own`: ops this process built from caller rows, so payloads are parsed again from their bytes."""
+        for op in ops:
+            k = op[0]
+            if k == "upsert":
+                pid, vecs, pay = op[1], op[2], op[3]
+                prev = self._points.get(pid)
+                merged = {**(prev[1].get("_vectors") or {}), **vecs} if prev else dict(vecs)
+                # a fresh row, so a caller editing rows in place never edits what the fingerprint describes
+                self._points[pid] = _to_row(json.loads(op[4]) if own else pay, merged)
+                self._fp[pid] = op[4] if len(op) > 4 else mvs._json_bytes(pay)
+            elif k == "delete":
+                self._points.pop(op[1], None)
+                self._fp.pop(op[1], None)
+            else:  # patch, delete_by_filter, delete_namespace: minipeek doesn't write them; fold as the format says
+                rows = {pid: {"payload": {k2: v for k2, v in r.items() if k2 != "_vectors"}, "vectors": r.get("_vectors") or {}}
+                        for pid, (_, r) in self._points.items()}
+                mvs.apply(rows, op)
+                self._points = {pid: _to_row(r["payload"], r["vectors"]) for pid, r in rows.items()}
+                self._fp.clear()
+
+    def _commit(self, ops: list[tuple]) -> None:
+        """Commit ops in groups of COMMIT_OPS and fold them in."""
+        for i in range(0, len(ops), COMMIT_OPS):
+            chunk = ops[i: i + COMMIT_OPS]
+            n = self.plane.commit(self.id, chunk)
+            if n == self._head + 1:
+                self._fold(chunk, own=True)
+                self._head = n
+                try:
+                    self._wal_mtime = (self.plane.prefix(self.id) / "wal").stat().st_mtime_ns
+                except FileNotFoundError:
+                    pass
+            else:  # another process committed in between: read everything up to ours, in order
+                self._wal_mtime = None
+                self._sync()
+        self._groups = None
 
     def rows(self, kind: str, ident: str) -> list[dict]:
         r = self.get(kind, ident)
-        key = (kind, r[ID_FIELD[kind]])
         with self._lock:
-            p = self._path(kind, key[1])
-            m = p.stat().st_mtime_ns if p.exists() else None
-            if key not in self._rows or self._row_mtime.get(key) != m:
-                self._rows[key] = _read_rows(p)
-                self._row_mtime[key] = m
-            return self._rows[key]
+            self._sync()
+            return self._groups.setdefault((kind, r[ID_FIELD[kind]]), [])
 
     def write_rows(self, kind: str, ident: str, rows: Iterable[dict]) -> None:
+        """Make the group hold exactly these rows: upsert what changed, delete what is gone."""
         r = self.get(kind, ident)
-        key = (kind, r[ID_FIELD[kind]])
         with self._lock:
+            self._sync()
+            gid = r[ID_FIELD[kind]]
             rows = list(rows)
-            self._rows[key] = rows
-            p = self._path(kind, key[1])
-            _write_rows(p, rows, kind)
-            self._row_mtime[key] = p.stat().st_mtime_ns
+            keep = {str(x[POINT_ID[kind]]) for x in rows}
+            ops: list[tuple] = []
+            for pid, (g, old) in list(self._points.items()):
+                if g == (kind, gid) and pid not in keep:
+                    ops.append(("delete", pid))
+            for row in rows:
+                pid = str(row[POINT_ID[kind]])
+                op = _to_point(kind, row, r.get(NAME_FIELD[kind]))
+                prev = self._points.get(pid)
+                if prev is not None:
+                    old = prev[1]
+                    fp = self._fp.get(pid)
+                    new_fp = op[4]
+                    old_vecs, new_vecs = old.get("_vectors") or {}, row.get("_vectors") or {}
+                    if fp == new_fp and _same_vectors(old_vecs, new_vecs):
+                        continue
+                    if not set(old_vecs) <= set(new_vecs):  # a vector removed: upsert merges vectors, so delete first
+                        ops.append(("delete", pid))
+                ops.append(op)
+            self._commit(ops)
 
     def upsert_rows(self, kind: str, ident: str, new: list[dict], key_field: str) -> None:
+        r = self.get(kind, ident)
         with self._lock:
-            have = {x[key_field]: i for i, x in enumerate(self.rows(kind, ident))}
-            rows = list(self.rows(kind, ident))
-            for n in new:
-                if n[key_field] in have:
-                    rows[have[n[key_field]]] = n
-                else:
-                    have[n[key_field]] = len(rows)
-                    rows.append(n)
-            self.write_rows(kind, ident, rows)
+            self._sync()
+            if any(row.get(GROUP_FIELD[kind]) not in (None, r[ID_FIELD[kind]]) for row in new):
+                raise Conflict(f"rows for {kind[:-1]} {r[ID_FIELD[kind]]} name another one")
+            self._commit([_to_point(kind, {GROUP_FIELD[kind]: r[ID_FIELD[kind]], **row}, r.get(NAME_FIELD[kind])) for row in new])
 
     def all_documents(self) -> list[dict]:
         out = []
@@ -333,10 +332,13 @@ class Store:
     """Every namespace under one root directory (MINIPEEK_HOME, default ~/.minipeek)."""
 
     def __init__(self, root: str | Path | None = None):
+        from . import __version__, events
+
         self.root = Path(root or os.environ.get("MINIPEEK_HOME") or Path.home() / ".minipeek").resolve()
         self.root.mkdir(parents=True, exist_ok=True)
-        from . import events
-
+        self.control = self.root / "namespaces"
+        self.control.mkdir(exist_ok=True)
+        self.plane = mvs.Plane(self.root / "mvs", created_by=f"minipeek {__version__}")
         events.bind(self.root)
         self._ns: dict[str, Namespace] = {}
         self._lock = threading.RLock()
@@ -347,13 +349,13 @@ class Store:
         return list(self._ns.values())
 
     def rescan(self) -> None:
-        for d in sorted(p for p in self.root.iterdir() if p.is_dir()):
-            f = d / ".minipeek" / "namespace.json"
+        for d in sorted(p for p in self.control.iterdir() if p.is_dir()):
+            f = d / "namespace.json"
             if f.exists():
                 rec = json.loads(f.read_text())
                 if rec["namespace_id"] not in self._ns:
-                    self._ns[rec["namespace_id"]] = Namespace(d, rec)
-        for nid in [k for k, n in self._ns.items() if not (n.state / "namespace.json").exists()]:
+                    self._ns[rec["namespace_id"]] = Namespace(d, rec, self.plane)
+        for nid in [k for k, n in self._ns.items() if not (n.dir / "namespace.json").exists()]:
             del self._ns[nid]
 
     def namespace(self, ident: str) -> Namespace:
@@ -376,11 +378,15 @@ class Store:
             name = record["namespace_name"]
             if self.find_namespace(name):
                 raise Conflict(f"a namespace named '{name}' already exists")
+            if "/" in name or name in (".", "..") or not name.strip():
+                raise Conflict(f"'{name}' can't name a namespace")
             record.setdefault("namespace_id", new_id("namespaces"))
-            d = self.root / name
-            (d / ".minipeek").mkdir(parents=True, exist_ok=True)
-            (d / ".minipeek" / "namespace.json").write_text(json.dumps(record, indent=1, default=str))
-            ns = Namespace(d, record)
+            d = self.control / name
+            d.mkdir(parents=True, exist_ok=True)
+            self.plane.drop(record["namespace_id"])
+            self.plane.create(record["namespace_id"])
+            (d / "namespace.json").write_text(json.dumps(record, indent=1, default=str))
+            ns = Namespace(d, record, self.plane)
             ns.save()
             self._ns[record["namespace_id"]] = ns
             return ns
@@ -388,14 +394,13 @@ class Store:
     def update_namespace(self, ns: Namespace, fields: dict) -> Namespace:
         with self._lock:
             ns.record.update({k: v for k, v in fields.items() if k not in ("namespace_id",)})
-            (ns.state / "namespace.json").write_text(json.dumps(ns.record, indent=1, default=str))
+            (ns.dir / "namespace.json").write_text(json.dumps(ns.record, indent=1, default=str))
             return ns
 
     def delete_namespace(self, ident: str) -> dict:
-        import shutil
-
         with self._lock:
             ns = self.namespace(ident)
             shutil.rmtree(ns.dir)
+            self.plane.drop(ns.id)
             del self._ns[ns.id]
             return ns.record

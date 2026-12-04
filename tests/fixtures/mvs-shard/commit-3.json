@@ -1,0 +1,14 @@
+{
+  "commit": 3,
+  "ops": [
+    {
+      "filter": {
+        "field": "n",
+        "match": {
+          "value": 3
+        }
+      },
+      "op": "delete_by_filter"
+    }
+  ]
+}

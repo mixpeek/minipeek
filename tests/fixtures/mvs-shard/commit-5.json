@@ -1,0 +1,8 @@
+{
+  "commit": 5,
+  "ops": [
+    {
+      "op": "delete_namespace"
+    }
+  ]
+}

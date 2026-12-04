@@ -8,9 +8,9 @@
     minipeek search NAMESPACE RETRIEVER "a query" [--input key=value ...] [--limit 10]
     minipeek ls [NAMESPACE]
     minipeek export NAMESPACE [-o manifest.yaml] [--no-seed]
-    minipeek export NAMESPACE --layer1 DIR        # a new MVS layer-1 version directory (Parquet + manifest.json)
+    minipeek export NAMESPACE --mvs DIR           # the namespace as .mvs (DIR/ns/<id>/) + its manifest
     minipeek push NAMESPACE --api https://api.mixpeek.com [--target NAME] [--documents] [--dry-run]
-    minipeek import-mvs DIR --api https://api.mixpeek.com [--target NS]   # a layer-1 dataset into Mixpeek
+    minipeek import-mvs DIR --api https://api.mixpeek.com [--target NS]   # a .mvs namespace into Mixpeek
     minipeek sql NAMESPACE "select ..."           # needs duckdb
     minipeek mcp                                 # MCP server over stdio
 
@@ -82,7 +82,7 @@ def main(argv=None) -> int:
     s.add_argument("namespace")
     s.add_argument("-o", "--out")
     s.add_argument("--no-seed", action="store_true")
-    s.add_argument("--layer1", metavar="DIR", help="write a new MVS layer-1 version directory under DIR instead of the manifest")
+    s.add_argument("--mvs", metavar="DIR", help="copy the namespace's .mvs files to DIR/ns/<id>/ and write its manifest beside them")
     s = sub.add_parser("push")
     s.add_argument("namespace")
     s.add_argument("--api", default="https://api.mixpeek.com")
@@ -91,8 +91,10 @@ def main(argv=None) -> int:
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--mode", default="create_missing")
     sub.add_parser("mcp", help="a local MCP server over stdio")
-    s = sub.add_parser("import-mvs", help="import an MVS layer-1 dataset directory into Mixpeek")
+    s = sub.add_parser("import-mvs", help="import a .mvs namespace (an export directory or a ns/<id> prefix) into Mixpeek")
     s.add_argument("dir")
+    s.add_argument("--manifest", help="the namespace manifest (default DIR/namespace.manifest.yaml)")
+    s.add_argument("--namespace", help="which ns/<id> under DIR, when it holds several")
     s.add_argument("--api", default="https://api.mixpeek.com")
     s.add_argument("--target")
     s = sub.add_parser("sql")
@@ -182,17 +184,13 @@ def main(argv=None) -> int:
                 for cl in ns.list("clusters"):
                     print(f"  cluster    {cl['cluster_name']}")
             return 0
-        if a.cmd == "export" and a.layer1:
-            from pathlib import Path
-
-            from .layer1 import export_version
+        if a.cmd == "export" and a.mvs:
+            from .mvs_import import export
 
             ns = svc.ns(a.namespace)
-            d = export_version(ns, Path(a.layer1), svc.export_manifest(ns, seed=False))
-            m = json.load(open(d / "manifest.json"))
-            print(d)
-            for k, v in m["tables"].items():
-                print(f"  {k}: {v.get('rows', '-')} rows, {v['bytes']} bytes")
+            d = export(ns, svc.export_manifest(ns, seed=False), a.mvs)
+            wal = sorted((d / "wal").iterdir())
+            print(f"{d}  ({len(wal)} commits, {sum(f.stat().st_size for f in wal)} bytes)")
             return 0
         if a.cmd == "export":
             text = svc.export_manifest(svc.ns(a.namespace), seed=not a.no_seed)
@@ -231,7 +229,7 @@ def main(argv=None) -> int:
         if a.cmd == "import-mvs":
             from .mvs_import import import_dataset
 
-            print(json.dumps(import_dataset(a.dir, a.api, target=a.target), indent=1))
+            print(json.dumps(import_dataset(a.dir, a.api, target=a.target, manifest=a.manifest, namespace=a.namespace), indent=1))
             return 0
         if a.cmd == "sql":
             from .sql import query

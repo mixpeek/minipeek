@@ -1,8 +1,8 @@
 {
- "api": "Mixpeek standalone image (local)",
+ "api": "http://localhost:8000",
  "manifest": "notes.manifest.yaml",
  "k": 5,
- "local_apply_s": 68.42,
+ "local_apply_s": 23.82,
  "embedder": "intfloat/multilingual-e5-large-instruct",
  "legs": {
   "manifest": {
@@ -14,11 +14,11 @@
    },
    "batches": [
     {
-     "batch_id": "btch_23ce535cc740",
+     "batch_id": "btch_652f8218a08b",
      "status": "COMPLETED"
     }
    ],
-   "seconds": 389.7,
+   "seconds": 288.6,
    "queries": {
     "a sleepy dog": {
      "local": [
@@ -182,9 +182,10 @@
     "errors": []
    },
    "pushed": {
+    "namespace_id": "ns_b758bce951",
     "collections": {
      "notes_e5": {
-      "collection_id": "col_97980efbf9",
+      "collection_id": "col_f1a65d3400",
       "documents": 12,
       "vector_names": {
        "multilingual_e5_large_instruct_v1": "multilingual_e5_large_instruct_v1"
@@ -192,7 +193,7 @@
      }
     }
    },
-   "seconds": 10.3,
+   "seconds": 11.8,
    "queries": {
     "a sleepy dog": {
      "local": [
@@ -356,12 +357,16 @@
    },
    "imported": {
     "notes_e5": {
-     "collection_id": "col_6d227409cb",
-     "documents": 12
+     "collection_id": "col_476ac6bee0",
+     "documents": 12,
+     "vector_names": {
+      "multilingual_e5_large_instruct_v1": "multilingual_e5_large_instruct_v1"
+     }
     }
    },
-   "dataset": "20261203T212349889815Z",
-   "seconds": 12.3,
+   "commits": 13,
+   "bytes": 61193,
+   "seconds": 7.2,
    "queries": {
     "a sleepy dog": {
      "local": [
@@ -682,6 +687,5 @@
    }
   }
  },
- "all_same_order": true,
- "run_at": "2026-12-03"
+ "all_same_order": true
 }

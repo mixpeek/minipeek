@@ -12,9 +12,8 @@ layers, search across them with multi-stage retrievers, cluster and classify, th
 your own labels. When it works, take the same manifest to Mixpeek and it builds the same thing.
 
 It speaks Mixpeek's API, reads and writes Mixpeek's namespace manifests, runs every one of Mixpeek's 38 retriever
-stages, and keeps your data as open [MVS datasets](https://github.com/mixpeek/mvs-format): Parquet files and a manifest that
-DuckDB, Polars, pandas or an Iceberg catalog read directly. There is no Ray, no database and no
-queue: one Python process, and ffmpeg for video.
+stages, and stores every namespace in [.mvs](https://github.com/mixpeek/mvs-format), the file format Mixpeek's
+vector store writes. There is no Ray, no database and no queue: one Python process, and ffmpeg for video.
 
 ```bash
 pip install "minipeek[server] @ git+https://github.com/mixpeek/minipeek"
@@ -59,7 +58,8 @@ minipeek tune notes-demo search examples/notes.labels.json --save-as search_tune
 minipeek export notes-demo -o tuned.manifest.yaml                     # a manifest Mixpeek applies unchanged
 minipeek push notes-demo --api https://api.mixpeek.com                # apply it to Mixpeek (MIXPEEK_API_KEY)
 minipeek push notes-demo --api https://api.mixpeek.com --documents    # or ship the documents, vectors included
-minipeek import-mvs ~/.minipeek/notes-demo/versions/<v> --api https://api.mixpeek.com   # or the MVS dataset itself
+minipeek export notes-demo --mvs ./share                              # or the .mvs files and the manifest
+minipeek import-mvs ./share --api https://api.mixpeek.com             # into Mixpeek, from the files alone
 ```
 
 `tune` searches variants of a retriever built from what the namespace has: each layer's vectors alone, every layer
@@ -116,7 +116,7 @@ compares the rankings. On Mixpeek's standalone image, with the e5 model both sid
 |---|---|---|---|
 | manifest | minipeek's exported manifest, applied to Mixpeek, which extracts the seed itself | 8 of 8 | 1.8e-7 |
 | documents | minipeek's documents, vectors and lineage, written with Mixpeek's BYO upsert | 8 of 8 | 1.8e-7 |
-| mvs | an MVS dataset minipeek wrote, imported into Mixpeek from its files alone (`minipeek import-mvs`) | 8 of 8 | 1.8e-7 |
+| mvs | the .mvs files minipeek wrote, imported into Mixpeek from the files alone (`minipeek import-mvs`) | 8 of 8 | 1.8e-7 |
 | back | Mixpeek's own export of the manifest leg's namespace, applied to minipeek | 8 of 8 | 0 |
 
 The score differences are float32 rounding. The run's record is [`docs/parity-2026-12-03.json`](docs/parity-2026-12-03.json). Mixpeek's CI also checks minipeek's routes against its OpenAPI spec, its
@@ -199,38 +199,33 @@ no guide to quality. Every document records which embedder made its vectors.
 Descriptions, `llm_enrich` and the other model stages call your own provider: set `GEMINI_API_KEY`,
 `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, or pass a stage's own `provider` and `api_key`.
 
-## The files are MVS
+## The files are .mvs
 
-Every namespace is stored as [MVS datasets](https://github.com/mixpeek/mvs-format), the open layer of
-[Mixpeek's storage format](https://docs.mixpeek.com/vector-store/storage-format): plain Parquet plus one
-`manifest.json`. Each checkpoint (a batch, a cluster run, an upsert, a manifest apply) writes a new version that is
-never changed afterwards, and `CURRENT` names the newest:
+Every namespace is stored in [.mvs](https://github.com/mixpeek/mvs-format), the format of
+[Mixpeek's vector store](https://docs.mixpeek.com/vector-store/storage-format), version 2: the same objects Mixpeek
+keeps in your bucket, written byte for byte to its spec. Each write is one commit object, created once and never
+changed:
 
 ```
-~/.minipeek/<namespace>/
-  CURRENT
-  versions/<version>/
-    manifest.json                 format mvs-dataset 0.1, each file's role, rows and SHA-256, the dataset digest,
-                                  the feature declarations, and the namespace's Mixpeek manifest
-    assets.parquet                one row per source object, its uri, media type and metadata
-    segments.parquet              one row per piece: its asset, layer (the collection), parent, time range, text
-    features/<name>.parquet       one file per embedding, vector as fixed_size_list<float32>[dim]
-    relations.parquet             derived_from, member_of_cluster, labeled_by
-    clusters.parquet  labels.parquet
-    collections/<name>.parquet    each collection as SQL rows: document_id, collection_id, fields, _internal, _vectors
-    mixpeek-manifest.yaml
+~/.minipeek/mvs/ns/<namespace_id>/
+  exists.json                     {"format": 1, "created_by": "minipeek 0.1.0"}
+  wal/<desc(n)>.wal               commit n: MVS2WAL1 header, the ops, an xxh3-64 footer
+~/.minipeek/namespaces/<name>/    the configuration Mixpeek keeps in its database: buckets, collections, retrievers
 ```
 
-Any engine that reads Parquet opens it, with nothing of ours installed. The tests read the same version with DuckDB,
-Polars and an Iceberg table registered over the files (pyiceberg `add_files`, no copy), and check it with the
-mvs-format validator:
+A document is one point, as on Mixpeek: its id is the `document_id`, its vectors are named by vector index, and its
+payload is the document (`document_id`, `collection_id`, your fields at your paths, `metadata`, `_internal`). A
+bucket's objects are points of its system collection, `mvs_bucket_<bucket_id>`. A write commits only what changed,
+and a second process (an MCP agent, the CLI) reads the commits it hasn't seen, so everything sees one namespace.
+
+minipeek's commits are checked against Mixpeek's own code: `tests/fixtures/mvs-shard/` holds commit objects the MVS
+shard's encoder wrote, and the tests require minipeek to decode each one to the same ops and to encode the same ops
+to the same bytes.
 
 ```bash
-minipeek sql notes-demo "select layer, count(*) from mvs.segments group by 1"
-duckdb -c "select s.layer, a.uri from 'segments.parquet' s join 'assets.parquet' a using (asset_id)"   # inside a version
-python -m mvs_format validate ~/.minipeek/notes-demo/versions/$(cat ~/.minipeek/notes-demo/CURRENT)
-minipeek export notes-demo --layer1 ./share                        # a version to hand to someone
-minipeek import-mvs ./share/<version> --api https://api.mixpeek.com  # and into Mixpeek, from the files alone
+minipeek sql notes-demo "select count(*) from notes"                # DuckDB over the documents, read from .mvs
+minipeek export notes-demo --mvs ./share                           # the .mvs files, plus the namespace manifest
+minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpeek, from the files alone
 ```
 
 ## The UI, the API, MCP

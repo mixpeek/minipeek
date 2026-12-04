@@ -1,69 +1,115 @@
-"""Import an MVS layer-1 dataset into Mixpeek, from its files alone.
+"""Export a namespace as .mvs, and import .mvs into Mixpeek.
 
+    minipeek export NAMESPACE --mvs DIR
     minipeek import-mvs DIR --api https://api.mixpeek.com [--target NAMESPACE]
 
-DIR is a layer-1 dataset (manifest.json beside the tables): one minipeek wrote, or one Mixpeek's exporter wrote.
-1. Every file is checked against its SHA-256 in manifest.json; a mismatch stops the import before anything is sent.
-2. mixpeek-manifest.yaml is applied (create_missing, no seed), which makes the namespace, buckets, collections and
-   retrievers.
-3. Each segment becomes a document in its collection (named by the docs/ table it came from) through
-   POST /v1/namespaces/{id}/documents/upsert: its fields, its vectors from features.parquet under the collection's
-   vector index names, and its lineage from relations.parquet (derived_from), with provenance kind imported.
+An export is the namespace's MVS v2 prefix, copied as it is, plus the namespace manifest beside it:
+
+    DIR/ns/<namespace_id>/exists.json
+    DIR/ns/<namespace_id>/wal/<desc(n)>.wal
+    DIR/namespace.manifest.yaml
+
+The import reads the .mvs files on their own:
+1. Every commit is decoded with the v2 reader's checks (magic, version, xxh3 digest, frame CRCs, dense numbering), so
+   a damaged or incomplete prefix stops the import before anything is sent.
+2. namespace.manifest.yaml (or --manifest) is applied with create_missing and no seed: the namespace, buckets,
+   collections, retrievers and taxonomies.
+3. Every document point becomes a document in its collection (named in the point's _internal.collection_name)
+   through POST /v1/namespaces/{id}/documents/upsert, with its vectors and lineage. Bucket objects (points of an
+   mvs_bucket_ system collection) stay behind: their blobs are local files.
 No extraction runs, so nothing is charged for indexing.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
+import shutil
+import uuid
 from pathlib import Path
-from typing import Any
 
-import pyarrow.parquet as pq
+from . import mvs
+from .push import PushError, _req, upsert_collections
 
-from .push import _req, PushError
-
-
-def verify(d: Path) -> dict:
-    m = json.loads((d / "manifest.json").read_text())
-    if m.get("format") != "mvs-dataset" or str(m.get("format_version", "")).split(".")[0] not in ("0",):
-        raise PushError(f"not an MVS dataset this importer reads: format {m.get('format')!r} {m.get('format_version')!r}")
-    if m.get("required_features"):
-        raise PushError(f"unsupported_feature: {', '.join(m['required_features'])}")
-    bad = []
-    for rel, f in (m.get("tables") or {}).items():
-        p = d / rel
-        if not p.exists():
-            bad.append(f"{rel}: missing")
-            continue
-        h = hashlib.sha256(p.read_bytes()).hexdigest()
-        if h != f.get("sha256"):
-            bad.append(f"{rel}: sha256 {h[:12]} != manifest {str(f.get('sha256'))[:12]}")
-    if bad:
-        raise PushError("the dataset doesn't match its manifest.json: " + "; ".join(bad))
-    return m
+MANIFEST = "namespace.manifest.yaml"
 
 
-def _rows(p: Path) -> list[dict]:
-    return pq.read_table(p).to_pylist() if p.exists() else []
+def export(ns, manifest_text: str, out: str | Path) -> Path:
+    """Copy the namespace's .mvs prefix to out/ns/<id>/ and write the manifest beside it."""
+    out = Path(out)
+    src = ns.plane.prefix(ns.id)
+    dst = out / "ns" / ns.id
+    if dst.exists():
+        raise FileExistsError(f"{dst} exists; .mvs objects are written once")
+    dst.mkdir(parents=True)
+    shutil.copy2(src / "exists.json", dst / "exists.json")
+    (dst / "wal").mkdir()
+    for f in sorted((src / "wal").iterdir()):
+        if mvs.undesc(f.name) is not None and f.name.endswith(".wal"):
+            shutil.copy2(f, dst / "wal" / f.name)
+    (out / MANIFEST).write_text(manifest_text)
+    return dst
 
 
-def import_dataset(d: str | Path, api: str, key: str | None = None, target: str | None = None, batch: int = 500) -> dict:
+def locate(d: str | Path, namespace: str | None = None) -> tuple[mvs.Plane, str]:
+    """The plane and namespace id for a directory: a plane root (holding ns/<id>/) or one namespace prefix."""
     d = Path(d)
+    if (d / "exists.json").exists() or (d / "wal").is_dir():
+        return mvs.Plane(d.parent.parent), d.name
+    plane = mvs.Plane(d)
+    ids = plane.namespaces()
+    if namespace:
+        if namespace not in ids:
+            raise PushError(f"no namespace {namespace} under {d}/ns/ (found: {', '.join(ids) or 'none'})")
+        return plane, namespace
+    if len(ids) != 1:
+        raise PushError(f"{d}/ns/ holds {len(ids)} namespaces ({', '.join(ids) or 'none'}); name one with --namespace")
+    return plane, ids[0]
+
+
+def read_points(plane: mvs.Plane, ns: str) -> dict[str, dict]:
+    if plane.head(ns) == 0 and not plane.exists(ns):
+        raise PushError(f"no .mvs namespace at {plane.prefix(ns)}")
+    points: dict[str, dict] = {}
+    try:
+        for c in plane.read(ns):
+            for op in c["ops"]:
+                mvs.apply(points, op)
+    except mvs.FormatError as e:
+        raise PushError(f"the .mvs namespace doesn't read: {e}") from None
+    return points
+
+
+def collections_of(points: dict[str, dict]) -> dict[str, list[dict]]:
+    groups: dict[str, list[dict]] = {}
+    for pid, p in points.items():
+        internal = p["payload"].get("_internal") or {}
+        name = internal.get("collection_name")
+        if not name or str(internal.get("collection_id", "")).startswith("mvs_bucket_"):
+            continue
+        row = dict(p["payload"])
+        row.setdefault("document_id", pid)
+        if p["vectors"]:
+            row["_vectors"] = p["vectors"]
+        groups.setdefault(name, []).append(row)
+    return groups
+
+
+def import_dataset(d: str | Path, api: str, key: str | None = None, target: str | None = None,
+                   manifest: str | Path | None = None, namespace: str | None = None, batch: int = 500) -> dict:
     key = key or os.environ["MIXPEEK_API_KEY"]
-    m = verify(d)
-    target = target or m.get("dataset_id")
-    text = (d / ((m.get("extra") or {}).get("mixpeek_manifest") or "mixpeek-manifest.yaml")).read_text()
+    plane, ns_id = locate(d, namespace)
+    groups = collections_of(read_points(plane, ns_id))  # read and check everything before sending anything
+    mpath = Path(manifest) if manifest else (plane.root / MANIFEST)
+    if not mpath.exists():
+        raise PushError(f"no namespace manifest at {mpath}; pass --manifest")
     import yaml
 
-    mf = yaml.safe_load(text)
+    mf = yaml.safe_load(mpath.read_text())
     for p in mf.get("parameters") or []:
         if p.get("name") == "namespace":
+            target = target or p.get("default")
             p["default"] = target
     mf.pop("seed", None)
-    import uuid
-
     boundary = uuid.uuid4().hex
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"manifest_file\"; filename=\"m.yaml\"\r\n"
             f"Content-Type: application/x-yaml\r\n\r\n").encode() + yaml.safe_dump(mf, sort_keys=False).encode() + f"\r\n--{boundary}--\r\n".encode()
@@ -71,42 +117,6 @@ def import_dataset(d: str | Path, api: str, key: str | None = None, target: str 
                    query="?mode=create_missing")
     tns = _req(api, key, None, "GET", f"/v1/namespaces/{target}")
     tid = tns.get("namespace_id")
-    segments = _rows(d / "segments.parquet")
-    feats: dict[str, dict[str, list[float]]] = {}
-    for decl in m.get("features") or []:
-        for f in _rows(d / decl["table"]):
-            feats.setdefault(f["segment_id"], {})[decl["feature_uri"]] = f["vector"]
-    parent = {r["src_id"]: r["dst_id"] for r in _rows(d / "relations.parquet") if r["type"] == "derived_from"}
-    seg_ids = {s["segment_id"] for s in segments}
-    # which docs/ table (collection name) each segment came from
-    # each segment's collection: its layer (minipeek writes the collection name there)
-    coll_of = {s["segment_id"]: s.get("layer") for s in segments if s.get("layer")}
-    out: dict[str, Any] = {"namespace_id": tid, "apply": {k: applied.get(k) for k in ("success", "created_count", "failed_count")}, "collections": {}}
-    by_coll: dict[str, list[dict]] = {}
-    for s in segments:
-        c = coll_of.get(s["segment_id"])
-        if c:
-            by_coll.setdefault(c, []).append(s)
-    for cname, segs in by_coll.items():
-        remote = _req(api, key, tid, "GET", f"/v1/collections/{cname}")
-        cid = remote.get("collection_id")
-        docs = []
-        for s in segs:
-            fields = json.loads(s["fields"]) if s.get("fields") else {}
-            if s.get("text") is not None:
-                fields.setdefault("text", s["text"])
-            if s.get("start_ms") is not None:
-                fields.update({"start_time": s["start_ms"] / 1000, "end_time": (s.get("end_ms") or s["start_ms"]) / 1000})
-            p = parent.get(s["segment_id"])
-            from_seg = p in seg_ids
-            docs.append({"document_id": s["segment_id"],
-                         "vectors": {uri.rsplit("/", 1)[-1]: v for uri, v in (feats.get(s["segment_id"]) or {}).items()},
-                         "payload": fields,
-                         "provenance": {"kind": "imported", "source": "mvs-layer1", "link": f"mvs://{m.get('dataset_id')}/{m.get('version')}"},
-                         "source_type": "collection" if from_seg else "bucket",
-                         "root_object_id": s.get("asset_id"),
-                         **({"source_document_id": p} if from_seg else {"source_object_id": p})})
-        for i in range(0, len(docs), batch):
-            _req(api, key, tid, "POST", f"/v1/namespaces/{tid}/documents/upsert", {"collection_id": cid, "documents": docs[i: i + batch]})
-        out["collections"][cname] = {"collection_id": cid, "documents": len(docs)}
-    return out
+    return {"namespace_id": tid, "commits": plane.head(ns_id),
+            "apply": {k: applied.get(k) for k in ("success", "created_count", "failed_count")},
+            "collections": upsert_collections(api, key, tid, groups, f"mvs://{ns_id}", batch=batch)}

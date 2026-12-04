@@ -1,4 +1,4 @@
-"""minipeek: a local, single-process Mixpeek. Same API, same manifests, Parquet on disk."""
+"""minipeek: a local, single-process Mixpeek. Same API, same manifests, .mvs on disk."""
 
 __version__ = "0.1.0"
 

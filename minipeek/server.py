@@ -20,7 +20,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     plugins.load()
     svc = Service(store)
     app = FastAPI(title="minipeek", version=__version__,
-                  description="A local, single-process Mixpeek: same API, same manifests, Parquet on disk.")
+                  description="A local, single-process Mixpeek: same API, same manifests, .mvs on disk.")
 
     @app.exception_handler(ApiError)
     async def _api_error(_req: Request, e: ApiError):

@@ -101,16 +101,19 @@ def main():
                                 "pushed": pushed, "seconds": round(time.time() - t, 1),
                                 "queries": {q: compare(local[q], mixpeek_top(a.api, key, d_ns, "search", q, a.field), a.k) for q in QUERIES}}
 
-    # MVS leg: minipeek's layer-1 dataset, exported as a version directory, imported into Mixpeek from its files
-    from minipeek.layer1 import export_version
-    from minipeek.mvs_import import import_dataset
+    # .mvs leg: the namespace's .mvs files and manifest, exported, then imported into Mixpeek from the files alone
+    import tempfile
+
+    from minipeek.mvs_import import export, import_dataset
 
     l_ns = a.prefix + "-mvs"
     t = time.time()
-    vdir = export_version(ns, Path(os.environ.get("MINIPEEK_HOME", ".")) / "_exports", svc.export_manifest(ns, seed=False))
-    imported = import_dataset(vdir, a.api, key, target=l_ns)
+    share = Path(tempfile.mkdtemp(prefix="minipeek-share-"))
+    vdir = export(ns, svc.export_manifest(ns, seed=False), share)
+    imported = import_dataset(share, a.api, key, target=l_ns)
     time.sleep(3)
-    rec["legs"]["mvs"] = {"apply": imported.get("apply"), "imported": imported.get("collections"), "dataset": vdir.name,
+    rec["legs"]["mvs"] = {"apply": imported.get("apply"), "imported": imported.get("collections"),
+                          "commits": imported.get("commits"), "bytes": sum(f.stat().st_size for f in (vdir / "wal").iterdir()),
                           "seconds": round(time.time() - t, 1),
                           "queries": {q: compare(local[q], mixpeek_top(a.api, key, l_ns, "search", q, a.field), a.k) for q in QUERIES}}
 

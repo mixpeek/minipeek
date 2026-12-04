@@ -39,17 +39,6 @@ class Service:
     def __init__(self, store: Store | None = None):
         self.store = store or Store()
 
-    def checkpoint(self, ns: Namespace) -> None:
-        """Bring the namespace's MVS layer-1 tables and manifest.json up to date with its documents (layer1.py).
-        MINIPEEK_LAYER1=0 turns it off for a large store; `minipeek export --layer1` writes one on demand."""
-        import os
-
-        if os.environ.get("MINIPEEK_LAYER1", "1") == "0" or getattr(self, "_applying", False):
-            return
-        from . import layer1
-
-        layer1.checkpoint(ns, self.export_manifest(ns, seed=False))
-
     # ---- namespaces -----------------------------------------------------------------------------------------
     def ns(self, ident: str | None) -> Namespace:
         if not ident:
@@ -194,7 +183,6 @@ class Service:
                 d["_vectors"] = d.pop("vectors")
             out.append(d)
         ns.upsert_rows("collections", c["collection_id"], out, "document_id")
-        self.checkpoint(ns)
         return {"upserted": len(out), "document_ids": [d["document_id"] for d in out]}
 
     # ---- batches: run extraction now, collection by collection, layer by layer ----------------------------------
@@ -253,7 +241,6 @@ class Service:
         bt["status"] = "COMPLETED" if not bt["errors"] else ("COMPLETED_WITH_ERRORS" if done else "FAILED")
         bt["completed_at"] = now()
         ns.save()
-        self.checkpoint(ns)
         events.emit("batch", ns.name, batch_id=bt["batch_id"], status=bt["status"], documents_written=bt["documents_written"],
                     errors=bt["errors"], seconds=round(bt["completed_at"] - bt["started_at"], 2))
         return bt
@@ -443,23 +430,15 @@ class Service:
                     if d["document_id"] in by:
                         d[f"cluster_{cl['cluster_name']}"] = by[d["document_id"]]
                 ns.write_rows("collections", cid, rows)
-        self.checkpoint(ns)
         return {k: v for k, v in run.items() if k != "centroids"}
 
     # ---- the manifest ----------------------------------------------------------------------------------------
     def apply_manifest(self, text: str, mode: str = "upsert", dry_run: bool = False, params: dict | None = None) -> dict:
         from .manifest import apply
 
-        self._applying = True  # one version per apply, written at its end, not one per seed batch inside it
-        try:
-            r = apply(self, text, mode=mode, dry_run=dry_run, params=params or {})
-        finally:
-            self._applying = False
+        r = apply(self, text, mode=mode, dry_run=dry_run, params=params or {})
         if not dry_run:
             nsr = next((x for x in r["resources"] if x["resource_type"] == "namespace"), {})
-            target = self.store.find_namespace(nsr.get("name") or "")
-            if target is not None:
-                self.checkpoint(target)
             events.emit("apply", nsr.get("name"), created=r["created_count"], updated=r["updated_count"], failed=r["failed_count"])
         return r
 

@@ -3,11 +3,10 @@ cluster, export the manifest, apply the export to a fresh namespace and get the 
 
 import json
 
-import pyarrow.parquet as pq
 import yaml
 
 import minipeek
-import minipeek.layer1
+import minipeek.mvs
 from conftest import EXAMPLES
 
 
@@ -96,22 +95,22 @@ def test_dry_run_and_create_missing_change_nothing(home, videos):
     assert all(x["status"] in ("exists", "updated") for x in r["resources"])
 
 
-def test_files_are_the_mvs_sql_row_contract(home, videos):
+def test_sql_sees_the_collection_row_contract(home, videos):
+    pytest_importorskip("duckdb")
     svc = minipeek.local()
     svc.apply_manifest(seeded(videos))
     ns = svc.ns("ads-demo")
-    t = pq.read_table(ns.dir / ".minipeek" / "collections" / "ad_segments.parquet")
-    cols = t.column_names
-    assert cols[:2] == ["document_id", "collection_id"]
-    assert cols[-4:] == ["metadata", "_internal", "_vectors", "_extra"]
-    assert "start_time" in cols and "asset_id" in cols
-    assert t.schema.field("_vectors").type.field(0).name == "vertex_multimodal_embedding"
     from minipeek.sql import query
 
+    cols = [c[0] for c in query(ns, "select * from ad_segments limit 1").description]
+    assert cols[:2] == ["document_id", "collection_id"]
+    assert cols[-2:] == ["_internal", "_vectors"]
+    assert "start_time" in cols and "asset_id" in cols
     rows = query(ns, "select asset_id, count(*) n from ad_segments group by 1 order by 1").fetchall()
     assert rows == [("A", 3), ("B", 5)]
     rows = query(ns, "select _internal.lineage.root_object_id is not null from ad_scenes limit 1").fetchall()
     assert rows == [(True,)]
+    assert query(ns, "select len(_vectors.vertex_multimodal_embedding) from ad_segments limit 1").fetchall() == [(256,)]
 
 
 def test_http_api_matches_mixpeek_paths(home, videos):
@@ -279,39 +278,60 @@ def test_a_misspelled_section_and_a_missing_stage_id_are_refused(home, videos):
                                                   "stages": [{"stage_name": "find", "parameters": {}}]})
 
 
-def test_a_namespace_is_an_mvs_dataset(home, videos, tmp_path):
-    import hashlib
-
-    duckdb = pytest_importorskip("duckdb")
+def test_a_namespace_is_an_mvs_v2_namespace(home, videos, tmp_path):
     svc = minipeek.local()
     svc.apply_manifest(seeded(videos))
     ns = svc.ns("ads-demo")
+    prefix = home / "store" / "mvs" / "ns" / ns.id
+    assert json.loads((prefix / "exists.json").read_text())["format"] == 1
+    wal = sorted((prefix / "wal").iterdir())
+    assert wal and all(f.name.endswith(".wal") and len(f.name) == 24 for f in wal)
+    # newest first in byte order, numbered densely from 1, each one a valid commit object
+    nums = [minipeek.mvs.undesc(f.name) for f in wal]
+    assert nums == sorted(nums, reverse=True) and sorted(nums) == list(range(1, len(nums) + 1))
+    points = {}
+    for f in reversed(wal):
+        c = minipeek.mvs.decode_commit(f.read_bytes(), expect=minipeek.mvs.undesc(f.name))
+        for op in c["ops"]:
+            minipeek.mvs.apply(points, op)
+    segs = [p for p in points.values() if (p["payload"].get("_internal") or {}).get("collection_name") == "ad_segments"]
+    assert len(segs) == 8
+    p = segs[0]
+    assert p["vectors"]["vertex_multimodal_embedding"].dtype.str == "<f4" and len(p["vectors"]["vertex_multimodal_embedding"]) == 256
+    assert p["payload"]["collection_id"] == svc.ns("ads-demo").get("collections", "ad_segments")["collection_id"]
+    objs = [p for p in points.values() if str((p["payload"].get("_internal") or {}).get("collection_id", "")).startswith("mvs_bucket_")]
+    assert len(objs) == 2
+    # a write commits only what changed, and objects already written never change
+    before = {f.name: f.read_bytes() for f in wal}
     svc.execute_cluster(ns, "segment_looks")
-    d = minipeek.layer1.current(ns)
-    m = json.loads((d / "manifest.json").read_text())
-    assert m["format"] == "mvs-dataset" and m["format_version"] == "0.1" and m["required_features"] == []
-    assert m["dataset_id"] == "ads-demo" and m["producer"]["name"] == "minipeek" and m["time_unit"] == "ms"
-    for rel, f in m["tables"].items():  # every file listed, with the digest of its bytes
-        assert hashlib.sha256((d / rel).read_bytes()).hexdigest() == f["sha256"], rel
-    assert m["dataset_digest"] == minipeek.layer1.dataset_digest(m["tables"])
-    assert {"assets.parquet", "segments.parquet", "relations.parquet", "clusters.parquet", "labels.parquet",
-            "collections/ad_segments.parquet"} <= set(m["tables"])
-    feat = next(f for f in m["features"] if f["feature_uri"].endswith("vertex_multimodal_embedding"))
-    assert feat["kind"] == "dense" and feat["dim"] == 256 and m["tables"][feat["table"]]["role"] == "features"
-    con = duckdb.connect()
-    n = con.sql(f"select count(*) from '{d}/segments.parquet' s join '{d}/assets.parquet' a using (asset_id)").fetchall()[0][0]
-    assert n == m["tables"]["segments.parquet"]["rows"] == 17
-    rel = dict(con.sql(f"select type, count(*) from '{d}/relations.parquet' group by 1").fetchall())
-    assert rel["derived_from"] == 17 and rel["member_of_cluster"] == 8 and rel["labeled_by"] == 2
-    assert con.sql(f"select value from '{d}/labels.parquet' order by value").fetchall() == [("offer",), ("story",)]
-    assert str(pq.read_schema(d / feat["table"]).field("vector").type).startswith("fixed_size_list<element: float>")
-    assert con.sql(f"select distinct media_type, uri like 'file://%' from '{d}/assets.parquet'").fetchall() == [("video", True)]
-    # each checkpoint is a new version, and an earlier one is never rewritten
-    first = minipeek.layer1.current(ns)
-    before = {p: p.read_bytes() for p in first.rglob("*.parquet")}
-    svc.execute_cluster(ns, "segment_looks")
-    assert minipeek.layer1.current(ns) != first
-    assert {p: p.read_bytes() for p in first.rglob("*.parquet")} == before
+    after = sorted((prefix / "wal").iterdir())
+    assert len(after) == len(wal) + 1
+    assert {f.name: f.read_bytes() for f in after if f.name in before} == before
+    last = minipeek.mvs.decode_commit(after[0].read_bytes())
+    assert {op[0] for op in last["ops"]} == {"upsert"} and len(last["ops"]) == 8
+    # a second process sees the writes, and the export reads back to the same documents
+    from minipeek.service import Service
+    from minipeek.store import Store
+
+    other = Service(Store(home / "store"))
+    assert sorted(d["document_id"] for d in other.ns("ads-demo").all_documents()) == sorted(d["document_id"] for d in ns.all_documents())
+    from minipeek.mvs_import import collections_of, export, locate, read_points
+
+    d = export(ns, svc.export_manifest(ns, seed=False), tmp_path / "out")
+    plane, nid = locate(tmp_path / "out")
+    assert nid == ns.id and (tmp_path / "out" / "namespace.manifest.yaml").exists()
+    groups = collections_of(read_points(plane, nid))
+    assert {k: len(v) for k, v in groups.items()} == {c["collection_name"]: len(ns.rows("collections", c["collection_id"]))
+                                                      for c in ns.list("collections")}
+    assert groups["ad_segments"][0]["_vectors"]["vertex_multimodal_embedding"].shape == (256,)
+    # a damaged commit is refused
+    bad = d / "wal" / after[0].name
+    b = bytearray(bad.read_bytes()); b[100] ^= 1
+    bad.write_bytes(bytes(b))
+    import pytest
+
+    with pytest.raises(Exception, match="digest"):
+        read_points(plane, nid)
 
 
 def pytest_importorskip(name):

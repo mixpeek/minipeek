@@ -77,28 +77,23 @@ def vector_names(api: str, key: str, ns: str, collection: str) -> dict[str, str]
     return out
 
 
-def push_documents(svc: Service, ns_name: str, api: str, key: str | None = None, target: str | None = None,
-                   names: dict[str, dict[str, str]] | None = None, batch: int = 500) -> dict:
-    """Upsert every document, vectors and lineage included, into the same-named collections of the target namespace.
+def upsert_collections(api: str, key: str, tid: str, groups: dict[str, list[dict]], link: str,
+                       names: dict[str, dict[str, str]] | None = None, batch: int = 500) -> dict:
+    """Upsert documents, vectors and lineage included, into the same-named collections of namespace `tid`.
     `names` overrides, per collection, the local vector name -> Mixpeek vector index name."""
-    key = key or os.environ["MIXPEEK_API_KEY"]
-    ns = svc.ns(ns_name)
-    tns = _req(api, key, None, "GET", f"/v1/namespaces/{target or ns.name}")
-    tid = tns.get("namespace_id") or tns.get("namespace", {}).get("namespace_id")
-    out: dict[str, Any] = {"namespace_id": tid, "collections": {}}
-    for c in ns.list("collections"):
-        cname = c["collection_name"]
+    out: dict[str, Any] = {}
+    for cname, rows in groups.items():
         remote = _req(api, key, tid, "GET", f"/v1/collections/{cname}")
         cid = remote.get("collection_id")
         vmap = (names or {}).get(cname) or vector_names(api, key, tid, cname)
         docs = []
-        for d in ns.rows("collections", c["collection_id"]):
+        for d in rows:
             lin = (d.get("_internal") or {}).get("lineage") or {}
             payload = {k: v for k, v in d.items() if not k.startswith("_") and k not in ("document_id", "collection_id", "score")}
             docs.append({"document_id": d["document_id"],
                          "vectors": {vmap.get(k, k): (v.tolist() if hasattr(v, "tolist") else v) for k, v in (d.get("_vectors") or {}).items()},
                          "payload": payload,
-                         "provenance": {"kind": "imported", "source": "minipeek", "link": f"minipeek://{ns.name}/{cname}/{d['document_id']}"},
+                         "provenance": {"kind": "imported", "source": "minipeek", "link": f"{link}/{cname}/{d['document_id']}"},
                          "metadata": {"minipeek_embedder": (d.get("_internal") or {}).get("embedder")},
                          "source_type": "collection" if lin.get("source_document_id") else "bucket",
                          "root_object_id": lin.get("root_object_id"), "source_object_id": lin.get("source_object_id"),
@@ -107,5 +102,16 @@ def push_documents(svc: Service, ns_name: str, api: str, key: str | None = None,
         for i in range(0, len(docs), batch):
             _req(api, key, tid, "POST", f"/v1/namespaces/{tid}/documents/upsert", {"collection_id": cid, "documents": docs[i: i + batch]})
             sent += len(docs[i: i + batch])
-        out["collections"][cname] = {"collection_id": cid, "documents": sent, "vector_names": vmap}
+        out[cname] = {"collection_id": cid, "documents": sent, "vector_names": vmap}
     return out
+
+
+def push_documents(svc: Service, ns_name: str, api: str, key: str | None = None, target: str | None = None,
+                   names: dict[str, dict[str, str]] | None = None, batch: int = 500) -> dict:
+    """Upsert every document, vectors and lineage included, into the same-named collections of the target namespace."""
+    key = key or os.environ["MIXPEEK_API_KEY"]
+    ns = svc.ns(ns_name)
+    tns = _req(api, key, None, "GET", f"/v1/namespaces/{target or ns.name}")
+    tid = tns.get("namespace_id") or tns.get("namespace", {}).get("namespace_id")
+    groups = {c["collection_name"]: ns.rows("collections", c["collection_id"]) for c in ns.list("collections")}
+    return {"namespace_id": tid, "collections": upsert_collections(api, key, tid, groups, f"minipeek://{ns.name}", names, batch)}
