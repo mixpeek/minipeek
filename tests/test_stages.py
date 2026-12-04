@@ -180,3 +180,12 @@ def test_multi_tier_decomposition_and_multi_stage_retrieval(home, videos):
     assert st["find"]["output_count"] == 15 and st["late_only"]["output_count"] == 9 and st["one_per_ad"]["output_count"] == 2
     assert out["documents"][0]["_evidence"][0]["relation"] == "lineage"
     assert shutil.which("ffmpeg")
+
+
+def test_grouped_multi_vector_search_is_refused_as_mixpeek_refuses_it():
+    two = [{"feature_uri": "mixpeek://x@v1/v", "query": {"input_mode": "vector", "value": [1.0, 0.0]}},
+           {"feature_uri": "mixpeek://x@v1/v", "query": {"input_mode": "vector", "value": [0.0, 1.0]}}]
+    with pytest.raises(StageError, match="Multi-vector .hybrid. grouped search is not yet supported"):
+        run("feature_search", {"searches": two, "group_by": {"field": "brand"}})
+    out, _ = run("feature_search", {"searches": two[:1], "group_by": {"field": "root_object_id"}})
+    assert ids(out) == ["d1", "d3"]

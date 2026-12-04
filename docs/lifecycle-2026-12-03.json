@@ -1,0 +1,638 @@
+{
+ "set": "public-abo-products",
+ "k": 5,
+ "embeddings": "auto",
+ "steps": {},
+ "inputs": {
+  "products": 38,
+  "images": 53,
+  "regions": 6,
+  "queries": 53,
+  "tuning": 35,
+  "heldout": [
+   "b02",
+   "bl01",
+   "bl04",
+   "bl05",
+   "bl08",
+   "bt03",
+   "bt04",
+   "d02",
+   "d03",
+   "d05",
+   "rq01",
+   "rq02",
+   "rq08",
+   "rq09",
+   "rq10",
+   "rq12",
+   "rq16",
+   "rq18"
+  ]
+ },
+ "variants": {
+  "v0-baseline": {
+   "why": "baseline: the product name, e5, one tier",
+   "applied": true,
+   "documents": {
+    "product_text": 38
+   },
+   "tuning": {
+    "precision": 0.32,
+    "recall": 0.6963,
+    "f1": 0.3977,
+    "f2": 0.5124,
+    "ndcg10": 0.6818,
+    "f2_se": 0.0556,
+    "p95_ms": 46.78
+   },
+   "families": {
+    "attribute_filter": 0.6703,
+    "join": 0.2778,
+    "meaning": 0.4429,
+    "no_answer": 0.0,
+    "piece_to_parent": 0.5556
+   }
+  },
+  "v1-listing": {
+   "why": "the whole listing (brand, type, color, style, material, category) as the text",
+   "applied": true,
+   "documents": {
+    "product_text": 38
+   },
+   "tuning": {
+    "precision": 0.3486,
+    "recall": 0.752,
+    "f1": 0.432,
+    "f2": 0.5544,
+    "ndcg10": 0.7426,
+    "f2_se": 0.0532,
+    "p95_ms": 1.14
+   },
+   "families": {
+    "attribute_filter": 0.724,
+    "join": 0.5556,
+    "meaning": 0.4429,
+    "no_answer": 0.0,
+    "piece_to_parent": 0.5556
+   }
+  },
+  "v2-minilm": {
+   "why": "the listing with MiniLM instead of e5",
+   "applied": true,
+   "documents": {
+    "product_text": 38
+   },
+   "tuning": {
+    "precision": 0.3371,
+    "recall": 0.6734,
+    "f1": 0.4098,
+    "f2": 0.5135,
+    "ndcg10": 0.6708,
+    "f2_se": 0.0605,
+    "p95_ms": 3.08
+   },
+   "families": {
+    "attribute_filter": 0.738,
+    "join": 0.0,
+    "meaning": 0.4429,
+    "no_answer": 0.0,
+    "piece_to_parent": 0.2778
+   }
+  },
+  "v3-images": {
+   "why": "second tier: product images (SigLIP), fused with the text by product",
+   "applied": true,
+   "documents": {
+    "product_text": 38,
+    "images_siglip": 53
+   },
+   "tuning": {
+    "precision": 0.3443,
+    "recall": 0.7538,
+    "f1": 0.4335,
+    "f2": 0.5594,
+    "ndcg10": 0.7368,
+    "f2_se": 0.0496,
+    "p95_ms": 44.09
+   },
+   "families": {
+    "attribute_filter": 0.6776,
+    "join": 0.5903,
+    "meaning": 0.5182,
+    "no_answer": 0.0,
+    "piece_to_parent": 0.5903
+   }
+  },
+  "v4-regions": {
+   "why": "third tier: regions cut from room images, all three fused by product",
+   "applied": true,
+   "documents": {
+    "product_text": 38,
+    "images_siglip": 53,
+    "regions_siglip": 6
+   },
+   "tuning": {
+    "precision": 0.3343,
+    "recall": 0.7512,
+    "f1": 0.4247,
+    "f2": 0.5529,
+    "ndcg10": 0.72,
+    "f2_se": 0.05,
+    "p95_ms": 4.1
+   },
+   "families": {
+    "attribute_filter": 0.6679,
+    "join": 0.5903,
+    "meaning": 0.5123,
+    "no_answer": 0.0,
+    "piece_to_parent": 0.5903
+   }
+  },
+  "v5-images-max": {
+   "why": "two tiers, fused by the best score instead of rank",
+   "applied": true,
+   "documents": {
+    "product_text": 38,
+    "images_siglip": 53
+   },
+   "tuning": {
+    "precision": 0.3486,
+    "recall": 0.752,
+    "f1": 0.432,
+    "f2": 0.5544,
+    "ndcg10": 0.7426,
+    "f2_se": 0.0532,
+    "p95_ms": 1.97
+   },
+   "families": {
+    "attribute_filter": 0.724,
+    "join": 0.5556,
+    "meaning": 0.4429,
+    "no_answer": 0.0,
+    "piece_to_parent": 0.5556
+   }
+  }
+ },
+ "select": {
+  "winner": "v3-images",
+  "retriever": "find_products",
+  "tune": {
+   "picked": "fused:all_layers+limit_3+cutoff_q50+layer:images_siglip",
+   "accepted": false,
+   "heldout": {
+    "baseline": {
+     "precision": 0.3389,
+     "recall": 0.8796,
+     "f1": 0.4458,
+     "f2": 0.6095,
+     "ndcg10": 0.8295,
+     "n": 18,
+     "f2_se": 0.0496,
+     "p95_ms": 245.54
+    },
+    "picked": {
+     "precision": 0.3546,
+     "recall": 0.8259,
+     "f1": 0.4671,
+     "f2": 0.6159,
+     "ndcg10": 0.8095,
+     "n": 18,
+     "f2_se": 0.0552,
+     "p95_ms": 2.58
+    }
+   },
+   "worse_families": [
+    "attribute_filter"
+   ]
+  },
+  "heldout": {
+   "baseline": {
+    "f1": 0.3849,
+    "f2": 0.5444,
+    "ndcg10": 0.7665
+   },
+   "winner": {
+    "f1": 0.4458,
+    "f2": 0.6095,
+    "ndcg10": 0.8295
+   }
+  },
+  "gate": true
+ },
+ "scale": {
+  "namespace": "lc-49843",
+  "import": {
+   "commits": 93,
+   "apply": {
+    "success": true,
+    "created_count": 6,
+    "failed_count": 0
+   },
+   "collections": {
+    "product_text": {
+     "collection_id": "col_44d3821404",
+     "documents": 38,
+     "vector_names": {
+      "multilingual_e5_large_instruct_v1": "multilingual_e5_large_instruct_v1"
+     }
+    },
+    "images_siglip": {
+     "collection_id": "col_7af329c439",
+     "documents": 53,
+     "vector_names": {
+      "google_siglip_base_v1": "google_siglip_base_v1"
+     }
+    }
+   }
+  },
+  "mvs_bytes": 383047,
+  "heldout_same_top": 18,
+  "heldout_queries": 18,
+  "errors": {},
+  "local": {
+   "rq01": [
+    "flat-knit-navy",
+    "flat-knit-mauve",
+    "stone-beam-stool-b075ymn1j8",
+    "ravenna-home-stool-b07db92hzb",
+    "rivet-ottoman-b07124wmzz"
+   ],
+   "rq02": [
+    "chair-glider-cream",
+    "chair-glider-grey",
+    null,
+    "chair-julie",
+    "ravenna-home-stool-b07db92hzb"
+   ],
+   "rq08": [
+    "flat-knit-navy",
+    "flat-knit-mauve",
+    "rivet-ottoman-b07124wmzz",
+    "ravenna-home-ottoman-b07db8xktc",
+    "ravenna-home-ottoman-b07db8v5pb"
+   ],
+   "rq09": [
+    "lamp-ravenna-globe",
+    "lamp-ravenna-mercury",
+    "lamp-rivet-scandi-blond",
+    "lamp-rivet-scandi-gray",
+    null
+   ],
+   "rq10": [
+    "chair-julie",
+    "lamp-rivet-scandi-gray",
+    "chair-glider-grey",
+    null,
+    "rivet-ottoman-b0719wqhlx"
+   ],
+   "rq12": [
+    "chair-glider-grey",
+    null,
+    "chair-julie",
+    "chair-glider-cream",
+    "ravenna-home-ottoman-b07db8xjzh"
+   ],
+   "rq16": [
+    "sofa-aiden-green",
+    "sofa-aiden-cognac",
+    "rug-shag-beige",
+    "rivet-ottoman-b0714qglvp",
+    "chair-julie"
+   ],
+   "rq18": [
+    "sofa-aiden-green",
+    "amazon-basics-ottoman-b07bldhk7w",
+    "sofa-aiden-cognac",
+    "stone-beam-pillow-b079v7m9k4",
+    "lamp-rivet-scandi-blond"
+   ],
+   "b02": [
+    "ravenna-home-ottoman-b07db8xktc",
+    "lamp-ravenna-mercury",
+    "ravenna-home-ottoman-b07db8v5pb",
+    "chair-glider-cream",
+    "lamp-ravenna-globe"
+   ],
+   "bt03": [
+    "lamp-ravenna-globe",
+    "lamp-ravenna-mercury",
+    "ravenna-home-ottoman-b07db8xktc",
+    "ravenna-home-ottoman-b07db8v5pb",
+    "chair-glider-cream"
+   ],
+   "bt04": [
+    "chair-julie",
+    "sofa-aiden-cognac",
+    null,
+    "sofa-aiden-green",
+    "lamp-rivet-scandi-gray"
+   ],
+   "d02": [
+    "lamp-rivet-scandi-blond",
+    "lamp-ravenna-mercury",
+    "lamp-rivet-scandi-gray",
+    null,
+    "lamp-ravenna-globe"
+   ],
+   "d03": [
+    "sofa-aiden-green",
+    "sofa-aiden-cognac",
+    "amazon-basics-mirror-b07rnmmypr",
+    null,
+    "amazon-basics-mirror-b07rnmmynr"
+   ],
+   "d05": [
+    "lamp-rivet-scandi-blond",
+    "lamp-rivet-scandi-gray",
+    "lamp-ravenna-mercury",
+    "lamp-ravenna-globe",
+    "ravenna-home-ottoman-b07db8v5pb"
+   ],
+   "bl01": [
+    "rivet-planter-b075hr7kvr",
+    "rivet-planter-b075hr7lff",
+    "rivet-planter-b075hr7kyq",
+    "rug-shag-beige",
+    "rivet-ottoman-b0714qglvp"
+   ],
+   "bl04": [
+    "stone-beam-pillow-b079v7m9k4",
+    "stone-beam-ottoman-b071j7q32v",
+    "lamp-rivet-scandi-gray",
+    "stone-beam-ottoman-b071slgz3x",
+    null
+   ],
+   "bl05": [
+    "ravenna-home-ottoman-b07db8xktc",
+    "rivet-ottoman-b0719wqhlx",
+    "ravenna-home-ottoman-b07db8xjzh",
+    "rivet-ottoman-b07124wmzz",
+    "ravenna-home-ottoman-b07db8v5pb"
+   ],
+   "bl08": [
+    "amazon-basics-ottoman-b07bldhk7w",
+    "rivet-ottoman-b0714qglvp",
+    "stone-beam-ottoman-b071j7q379",
+    "rivet-ottoman-b0719wqhlx",
+    "ravenna-home-ottoman-b07db8xjzh"
+   ]
+  },
+  "mixpeek": {
+   "rq01": [
+    "flat-knit-navy",
+    "flat-knit-mauve",
+    "stone-beam-stool-b075ymn1j8",
+    "ravenna-home-stool-b07db92hzb",
+    "rivet-ottoman-b07124wmzz"
+   ],
+   "rq02": [
+    "chair-glider-cream",
+    "chair-glider-grey",
+    null,
+    "chair-julie",
+    "ravenna-home-stool-b07db92hzb"
+   ],
+   "rq08": [
+    "flat-knit-navy",
+    "flat-knit-mauve",
+    "rivet-ottoman-b07124wmzz",
+    "ravenna-home-ottoman-b07db8xktc",
+    "ravenna-home-ottoman-b07db8v5pb"
+   ],
+   "rq09": [
+    "lamp-ravenna-globe",
+    "lamp-ravenna-mercury",
+    "lamp-rivet-scandi-blond",
+    "lamp-rivet-scandi-gray",
+    null
+   ],
+   "rq10": [
+    "chair-julie",
+    "lamp-rivet-scandi-gray",
+    "chair-glider-grey",
+    null,
+    "rivet-ottoman-b0719wqhlx"
+   ],
+   "rq12": [
+    "chair-glider-grey",
+    null,
+    "chair-julie",
+    "chair-glider-cream",
+    "ravenna-home-ottoman-b07db8xjzh"
+   ],
+   "rq16": [
+    "sofa-aiden-green",
+    "sofa-aiden-cognac",
+    "rug-shag-beige",
+    "rivet-ottoman-b0714qglvp",
+    "chair-julie"
+   ],
+   "rq18": [
+    "sofa-aiden-green",
+    "amazon-basics-ottoman-b07bldhk7w",
+    "sofa-aiden-cognac",
+    "stone-beam-pillow-b079v7m9k4",
+    "lamp-rivet-scandi-blond"
+   ],
+   "b02": [
+    "ravenna-home-ottoman-b07db8xktc",
+    "lamp-ravenna-mercury",
+    "ravenna-home-ottoman-b07db8v5pb",
+    "chair-glider-cream",
+    "lamp-ravenna-globe"
+   ],
+   "bt03": [
+    "lamp-ravenna-globe",
+    "lamp-ravenna-mercury",
+    "ravenna-home-ottoman-b07db8xktc",
+    "ravenna-home-ottoman-b07db8v5pb",
+    "chair-glider-cream"
+   ],
+   "bt04": [
+    "chair-julie",
+    "sofa-aiden-cognac",
+    null,
+    "sofa-aiden-green",
+    "lamp-rivet-scandi-gray"
+   ],
+   "d02": [
+    "lamp-rivet-scandi-blond",
+    "lamp-ravenna-mercury",
+    "lamp-rivet-scandi-gray",
+    null,
+    "lamp-ravenna-globe"
+   ],
+   "d03": [
+    "sofa-aiden-green",
+    "sofa-aiden-cognac",
+    "amazon-basics-mirror-b07rnmmypr",
+    null,
+    "amazon-basics-mirror-b07rnmmynr"
+   ],
+   "d05": [
+    "lamp-rivet-scandi-blond",
+    "lamp-rivet-scandi-gray",
+    "lamp-ravenna-mercury",
+    "lamp-ravenna-globe",
+    "ravenna-home-ottoman-b07db8v5pb"
+   ],
+   "bl01": [
+    "rivet-planter-b075hr7kvr",
+    "rivet-planter-b075hr7lff",
+    "rivet-planter-b075hr7kyq",
+    "rug-shag-beige",
+    "rivet-ottoman-b0714qglvp"
+   ],
+   "bl04": [
+    "stone-beam-pillow-b079v7m9k4",
+    "stone-beam-ottoman-b071j7q32v",
+    "lamp-rivet-scandi-gray",
+    "stone-beam-ottoman-b071slgz3x",
+    null
+   ],
+   "bl05": [
+    "ravenna-home-ottoman-b07db8xktc",
+    "rivet-ottoman-b0719wqhlx",
+    "ravenna-home-ottoman-b07db8xjzh",
+    "rivet-ottoman-b07124wmzz",
+    "ravenna-home-ottoman-b07db8v5pb"
+   ],
+   "bl08": [
+    "amazon-basics-ottoman-b07bldhk7w",
+    "rivet-ottoman-b0714qglvp",
+    "stone-beam-ottoman-b071j7q379",
+    "rivet-ottoman-b0719wqhlx",
+    "ravenna-home-ottoman-b07db8xjzh"
+   ]
+  }
+ },
+ "profile": [
+  {
+   "step": "A1 inputs",
+   "wall_s": 0.06,
+   "cpu_s": 0.02,
+   "peak_rss_mb": 27.3,
+   "store_mb": 0.0
+  },
+  {
+   "step": "v0-baseline apply",
+   "wall_s": 6.22,
+   "cpu_s": 10.74,
+   "peak_rss_mb": 1713.4,
+   "store_mb": 0.2
+  },
+  {
+   "step": "v0-baseline eval",
+   "wall_s": 1.16,
+   "cpu_s": 4.61,
+   "peak_rss_mb": 1715.3,
+   "store_mb": 0.21
+  },
+  {
+   "step": "v1-listing apply",
+   "wall_s": 5.83,
+   "cpu_s": 23.04,
+   "peak_rss_mb": 1847.8,
+   "store_mb": 0.41
+  },
+  {
+   "step": "v1-listing eval",
+   "wall_s": 0.03,
+   "cpu_s": 0.04,
+   "peak_rss_mb": 1847.8,
+   "store_mb": 0.42
+  },
+  {
+   "step": "v2-minilm apply",
+   "wall_s": 0.35,
+   "cpu_s": 0.97,
+   "peak_rss_mb": 2034.4,
+   "store_mb": 0.53
+  },
+  {
+   "step": "v2-minilm eval",
+   "wall_s": 0.08,
+   "cpu_s": 0.31,
+   "peak_rss_mb": 2034.5,
+   "store_mb": 0.53
+  },
+  {
+   "step": "v3-images apply",
+   "wall_s": 7.28,
+   "cpu_s": 23.21,
+   "peak_rss_mb": 2740.2,
+   "store_mb": 0.92
+  },
+  {
+   "step": "v3-images eval",
+   "wall_s": 1.6,
+   "cpu_s": 5.57,
+   "peak_rss_mb": 3268.3,
+   "store_mb": 0.93
+  },
+  {
+   "step": "v4-regions apply",
+   "wall_s": 0.8,
+   "cpu_s": 2.58,
+   "peak_rss_mb": 3283.0,
+   "store_mb": 1.35
+  },
+  {
+   "step": "v4-regions eval",
+   "wall_s": 0.08,
+   "cpu_s": 0.07,
+   "peak_rss_mb": 3283.0,
+   "store_mb": 1.35
+  },
+  {
+   "step": "v5-images-max apply",
+   "wall_s": 0.16,
+   "cpu_s": 0.15,
+   "peak_rss_mb": 3286.6,
+   "store_mb": 1.74
+  },
+  {
+   "step": "v5-images-max eval",
+   "wall_s": 0.06,
+   "cpu_s": 0.06,
+   "peak_rss_mb": 3286.6,
+   "store_mb": 1.75
+  },
+  {
+   "step": "A4 tune",
+   "wall_s": 3.11,
+   "cpu_s": 8.0,
+   "peak_rss_mb": 3287.5,
+   "store_mb": 1.79
+  },
+  {
+   "step": "A4 held-out",
+   "wall_s": 0.05,
+   "cpu_s": 0.05,
+   "peak_rss_mb": 3287.5,
+   "store_mb": 1.8
+  },
+  {
+   "step": "B1 export",
+   "wall_s": 0.05,
+   "cpu_s": 0.04,
+   "peak_rss_mb": 3287.5,
+   "store_mb": 1.8
+  },
+  {
+   "step": "B1 import",
+   "wall_s": 10.34,
+   "cpu_s": 0.05,
+   "peak_rss_mb": 3291.8,
+   "store_mb": 1.8
+  },
+  {
+   "step": "B1 held-out on Mixpeek",
+   "wall_s": 30.01,
+   "cpu_s": 0.05,
+   "peak_rss_mb": 3291.9,
+   "store_mb": 1.8
+  }
+ ]
+}

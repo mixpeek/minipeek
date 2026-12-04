@@ -1,0 +1,3755 @@
+{
+ "set_id": "public-abo-products",
+ "schema": "manifest-evolution/input-set@1",
+ "internal": false,
+ "source": "Amazon Berkeley Objects (ABO), listings + catalog images, CC BY 4.0, Amazon.com, https://amazon-berkeley-objects.s3.amazonaws.com/index.html; images, regions and queries chosen and labelled by Mixpeek",
+ "media_ref": "url (ABO original images; products are listings with no media of their own), or recipe+file cropped by build_products_media.py",
+ "roles": {
+  "product": null,
+  "image": "product",
+  "region": "image"
+ },
+ "objects": [
+  {
+   "object_id": "lamp-ravenna-mercury",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B0824FH9GS"
+   },
+   "label": "Ravenna Home Contemporary Metal Table Lamp with Mercury Glass Accent",
+   "attributes": {
+    "abo_item_id": "B0824FH9GS",
+    "product_type": "LAMP",
+    "brand": "Ravenna Home",
+    "color": "Dark Bronze",
+    "style": "Table",
+    "material": "Metal",
+    "taxonomy": [
+     "Categories",
+     "Lighting & Ceiling Fans",
+     "Lamps & Shades",
+     "Table Lamps"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "lamp-ravenna-globe",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B0824FN4MK"
+   },
+   "label": "Ravenna Home Contemporary Spherical Glass Table Lamp",
+   "attributes": {
+    "abo_item_id": "B0824FN4MK",
+    "product_type": "LAMP",
+    "brand": "Ravenna Home",
+    "color": "Sea Foam Green",
+    "style": "Round Table",
+    "material": "Glass",
+    "taxonomy": [
+     "Categories",
+     "Lighting & Ceiling Fans",
+     "Lamps & Shades",
+     "Table Lamps"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "lamp-rivet-scandi-blond",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B0825CP3NS"
+   },
+   "label": "Rivet Scandinavian Real Blond-Wood Table Lamp with Marble Bottom",
+   "attributes": {
+    "abo_item_id": "B0825CP3NS",
+    "product_type": "LAMP",
+    "brand": "Rivet",
+    "color": "Beige",
+    "style": "Stick",
+    "material": "Wood",
+    "taxonomy": [
+     "Categories",
+     "Lighting & Ceiling Fans",
+     "Lamps & Shades",
+     "Table Lamps"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "lamp-rivet-scandi-gray",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B0825F3GBJ"
+   },
+   "label": "Rivet Scandinavian Real Gray-Wood Table Lamp with Marble Bottom",
+   "attributes": {
+    "abo_item_id": "B0825F3GBJ",
+    "product_type": "LAMP",
+    "brand": "Rivet",
+    "color": "Grey",
+    "style": "Stick",
+    "material": "Wood",
+    "taxonomy": [
+     "Categories",
+     "Lighting & Ceiling Fans",
+     "Lamps & Shades",
+     "Table Lamps"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "chair-glider-grey",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B085FHBF21"
+   },
+   "label": "Ravenna Home Contemporary Swivel Glider Recliner Chair, Smoke Grey",
+   "attributes": {
+    "abo_item_id": "B085FHBF21",
+    "product_type": "CHAIR",
+    "brand": "Ravenna Home",
+    "color": "Grey",
+    "style": "Modern",
+    "material": "Textile",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Living Room Furniture",
+     "Chairs"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "chair-glider-cream",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B085FHGJT4"
+   },
+   "label": "Ravenna Home Contemporary Swivel Glider Recliner Chair, Cream",
+   "attributes": {
+    "abo_item_id": "B085FHGJT4",
+    "product_type": "CHAIR",
+    "brand": "Ravenna Home",
+    "color": "Cream",
+    "style": "Modern",
+    "material": "Textile",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Living Room Furniture",
+     "Chairs"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "chair-julie",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B08F2G7JMZ"
+   },
+   "label": "Rivet Julie Mid-Century Modern Dining Room Accent Chair with Arms",
+   "attributes": {
+    "abo_item_id": "B08F2G7JMZ",
+    "product_type": "CHAIR",
+    "brand": "Rivet",
+    "color": "Light Grey",
+    "style": "Mid-Century Modern",
+    "material": "Textile",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Kitchen & Dining Room Furniture",
+     "Chairs"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "sofa-aiden-cognac",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07BKKLFDK"
+   },
+   "label": "Rivet Aiden Tufted Mid-Century Modern Leather Bench Loveseat Couch Sofa",
+   "attributes": {
+    "abo_item_id": "B07BKKLFDK",
+    "product_type": "SOFA",
+    "brand": "Rivet",
+    "color": "Cognac",
+    "style": "Mid-Century modern",
+    "material": "Leather",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Living Room Furniture",
+     "Sofas & Couches"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "sofa-aiden-green",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07BKKXRVC"
+   },
+   "label": "Rivet Aiden Tufted Mid-Century Modern Velvet Bench Seat Sofa Couch",
+   "attributes": {
+    "abo_item_id": "B07BKKXRVC",
+    "product_type": "SOFA",
+    "brand": "Rivet",
+    "color": "Hunter Green",
+    "style": "Mid-Century modern",
+    "material": "Velvet",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Living Room Furniture",
+     "Sofas & Couches"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "flat-knit-mauve",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B082PMRGHY"
+   },
+   "label": "Amazon Essentials Women's Ballet Flat, Mauve Knit",
+   "attributes": {
+    "abo_item_id": "B082PMRGHY",
+    "product_type": "SHOES",
+    "brand": "Amazon Essentials",
+    "color": "Mauve Knit",
+    "style": "Knit Ballet Flat",
+    "material": null,
+    "taxonomy": [
+     "Departments",
+     "Women",
+     "Shoes",
+     "Flats"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "flat-knit-navy",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B082PMWV2S"
+   },
+   "label": "Amazon Essentials Women's Ballet Flat, Navy Knit",
+   "attributes": {
+    "abo_item_id": "B082PMWV2S",
+    "product_type": "SHOES",
+    "brand": "Amazon Essentials",
+    "color": "Navy Knit",
+    "style": "Knit Ballet Flat",
+    "material": null,
+    "taxonomy": [
+     "Departments",
+     "Women",
+     "Shoes",
+     "Flats"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "rug-shag-beige",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07TZMWH8M"
+   },
+   "label": "Amazon Basics 6'x9' Solid Color Shag Rug, Beige",
+   "attributes": {
+    "abo_item_id": "B07TZMWH8M",
+    "product_type": "RUG",
+    "brand": "Amazon Basics",
+    "color": "Beige",
+    "style": "Area Rug",
+    "material": "Polypropylene",
+    "taxonomy": null
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-mercury-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/06/06642c85.jpg",
+    "abo_image_id": "417UUlMThJL"
+   },
+   "label": "product shot: white shade, mercury-glass diamond body, bronze stem",
+   "parents": [
+    {
+     "object_id": "lamp-ravenna-mercury"
+    }
+   ]
+  },
+  {
+   "object_id": "img-mercury-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/31/31c0f69e.jpg",
+    "abo_image_id": "91mbU9c+I2L"
+   },
+   "label": "lifestyle: lamp on dark wood end table with white tulips and a teacup, grey sofa",
+   "parents": [
+    {
+     "object_id": "lamp-ravenna-mercury"
+    }
+   ]
+  },
+  {
+   "object_id": "img-globe-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/d4/d486da90.jpg",
+    "abo_image_id": "51CwlVm8P9L"
+   },
+   "label": "product shot: white shade, clear green glass sphere base",
+   "parents": [
+    {
+     "object_id": "lamp-ravenna-globe"
+    }
+   ]
+  },
+  {
+   "object_id": "img-globe-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/a2/a238b75a.jpg",
+    "abo_image_id": "91B-Romfk2L"
+   },
+   "label": "lifestyle: same end table, tulips, teacup and grey sofa as img-mercury-room, globe lamp",
+   "parents": [
+    {
+     "object_id": "lamp-ravenna-globe"
+    }
+   ]
+  },
+  {
+   "object_id": "img-blond-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/a3/a3b67955.jpg",
+    "abo_image_id": "41GKLMSqyIL"
+   },
+   "label": "product shot: white drum shade, blond wood stick and cylinder base on marble",
+   "parents": [
+    {
+     "object_id": "lamp-rivet-scandi-blond"
+    }
+   ]
+  },
+  {
+   "object_id": "img-blond-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/2f/2f783e1f.jpg",
+    "abo_image_id": "91hVRSitWtL"
+   },
+   "label": "lifestyle: grey armchair with geometric black pillow, lamp on a black side table, dark brick wall",
+   "parents": [
+    {
+     "object_id": "lamp-rivet-scandi-blond"
+    }
+   ]
+  },
+  {
+   "object_id": "img-gray-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/35/357703ec.jpg",
+    "abo_image_id": "510l+LGxYeL"
+   },
+   "label": "product shot: grey drum shade, black stem, grey wood cylinder base",
+   "parents": [
+    {
+     "object_id": "lamp-rivet-scandi-gray"
+    }
+   ]
+  },
+  {
+   "object_id": "img-gray-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/ce/ce5aa8e7.jpg",
+    "abo_image_id": "91zPxzoRukL"
+   },
+   "label": "lifestyle: same armchair and side table scene as img-blond-room, grey lamp",
+   "parents": [
+    {
+     "object_id": "lamp-rivet-scandi-gray"
+    }
+   ]
+  },
+  {
+   "object_id": "img-glider-grey-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/d8/d80842f5.jpg",
+    "abo_image_id": "91NLGqXfI5L"
+   },
+   "label": "product shot: grey tweed recliner, three-quarter view",
+   "parents": [
+    {
+     "object_id": "chair-glider-grey"
+    }
+   ]
+  },
+  {
+   "object_id": "img-glider-grey-reclined",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/78/78094e06.jpg",
+    "abo_image_id": "81hQM7VH5pL"
+   },
+   "label": "the grey recliner fully reclined with footrest out, side view",
+   "parents": [
+    {
+     "object_id": "chair-glider-grey"
+    }
+   ]
+  },
+  {
+   "object_id": "img-glider-grey-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/60/60aaeece.jpg",
+    "abo_image_id": "81ypOpKzsEL"
+   },
+   "label": "lifestyle: grey recliner by a fireplace, lamp on a side table",
+   "parents": [
+    {
+     "object_id": "chair-glider-grey"
+    }
+   ]
+  },
+  {
+   "object_id": "img-glider-cream-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/63/633bf588.jpg",
+    "abo_image_id": "818VKUITdwL"
+   },
+   "label": "product shot: cream recliner, three-quarter view",
+   "parents": [
+    {
+     "object_id": "chair-glider-cream"
+    }
+   ]
+  },
+  {
+   "object_id": "img-glider-cream-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/2a/2a6e63e8.jpg",
+    "abo_image_id": "81-DrT5-aqL"
+   },
+   "label": "lifestyle: cream recliner in the same fireplace room as img-glider-grey-room",
+   "parents": [
+    {
+     "object_id": "chair-glider-cream"
+    }
+   ]
+  },
+  {
+   "object_id": "img-julie-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/3d/3d0ecc94.jpg",
+    "abo_image_id": "91rpZe4W6+L"
+   },
+   "label": "product shot: light grey upholstered armchair on dark wooden legs",
+   "parents": [
+    {
+     "object_id": "chair-julie"
+    }
+   ]
+  },
+  {
+   "object_id": "img-julie-back",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/07/077beb99.jpg",
+    "abo_image_id": "91e6YxRvqQL"
+   },
+   "label": "back view of the same chair",
+   "parents": [
+    {
+     "object_id": "chair-julie"
+    }
+   ]
+  },
+  {
+   "object_id": "img-cognac-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/4b/4be69670.jpg",
+    "abo_image_id": "817QdCQ1QTL"
+   },
+   "label": "product shot: cognac leather sofa, bolster pillows, tapered legs",
+   "parents": [
+    {
+     "object_id": "sofa-aiden-cognac"
+    }
+   ]
+  },
+  {
+   "object_id": "img-cognac-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/92/92e40c40.jpg",
+    "abo_image_id": "A1WZm0FKuyL"
+   },
+   "label": "lifestyle: cognac sofa, open magazine on the seat, lamp on a round side table, abstract art, palm",
+   "parents": [
+    {
+     "object_id": "sofa-aiden-cognac"
+    }
+   ]
+  },
+  {
+   "object_id": "img-green-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/f9/f92d6940.jpg",
+    "abo_image_id": "81LPkVwJRGL"
+   },
+   "label": "product shot: hunter green velvet sofa",
+   "parents": [
+    {
+     "object_id": "sofa-aiden-green"
+    }
+   ]
+  },
+  {
+   "object_id": "img-green-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/74/74d74342.jpg",
+    "abo_image_id": "A1v0+Mi2SoL"
+   },
+   "label": "lifestyle: green sofa against a whitewashed brick wall, patterned throw over the right arm, floor lamp",
+   "parents": [
+    {
+     "object_id": "sofa-aiden-green"
+    }
+   ]
+  },
+  {
+   "object_id": "img-mauve-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/48/48d9d8ae.jpg",
+    "abo_image_id": "711pXDbEijL"
+   },
+   "label": "product shot: mauve knit ballet flat, side view",
+   "parents": [
+    {
+     "object_id": "flat-knit-mauve"
+    }
+   ]
+  },
+  {
+   "object_id": "img-mauve-sole",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/ef/efe239f8.jpg",
+    "abo_image_id": "61aWvDP408L"
+   },
+   "label": "the black rubber sole of the mauve flat",
+   "parents": [
+    {
+     "object_id": "flat-knit-mauve"
+    }
+   ]
+  },
+  {
+   "object_id": "img-navy-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/2b/2b769369.jpg",
+    "abo_image_id": "71DpcaHV8NL"
+   },
+   "label": "product shot: navy knit ballet flat, side view",
+   "parents": [
+    {
+     "object_id": "flat-knit-navy"
+    }
+   ]
+  },
+  {
+   "object_id": "img-navy-insole",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/ee/eee0de44.jpg",
+    "abo_image_id": "71QVO8hhskL"
+   },
+   "label": "top view showing the 'amazon essentials' insole print",
+   "parents": [
+    {
+     "object_id": "flat-knit-navy"
+    }
+   ]
+  },
+  {
+   "object_id": "img-rug-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/2e/2ef410af.jpg",
+    "abo_image_id": "91Kd+c1lk0L"
+   },
+   "label": "lifestyle: beige shag rug under a cognac leather sectional with an orange throw",
+   "parents": [
+    {
+     "object_id": "rug-shag-beige"
+    }
+   ]
+  },
+  {
+   "object_id": "img-rug-dims",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/c6/c6272e41.jpg",
+    "abo_image_id": "A1nFP8dQroL"
+   },
+   "label": "the rug from above with 6' x 9' dimension marks",
+   "parents": [
+    {
+     "object_id": "rug-shag-beige"
+    }
+   ]
+  },
+  {
+   "object_id": "orphan-globe-pendant-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/f7/f7995778.jpg",
+    "abo_image_id": "915k+Sm67BL"
+   },
+   "label": "lifestyle: the armchair and side-table scene of img-blond-room with a black lamp holding a white globe (Rivet modern lamp B0825F3GC7, not in the set)",
+   "parents": []
+  },
+  {
+   "object_id": "orphan-wingback-room",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/d3/d3fb3127.jpg",
+    "abo_image_id": "91JJXZWJPAL"
+   },
+   "label": "lifestyle: brown leather wingback push-back recliner with a sage pillow, framed billiard-rack print (Ravenna Home B07DBFFHYR, not in the set)",
+   "parents": []
+  },
+  {
+   "object_id": "reg-cognac-sofa",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_products_media.py",
+    "file": "reg-cognac-sofa.jpg"
+   },
+   "label": "the cognac leather sofa",
+   "parents": [
+    {
+     "object_id": "img-cognac-room",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.22,
+       0.5,
+       0.93,
+       0.84
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "reg-cognac-magazine",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_products_media.py",
+    "file": "reg-cognac-magazine.jpg"
+   },
+   "label": "an open magazine lying on the sofa seat",
+   "parents": [
+    {
+     "object_id": "img-cognac-room",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.59,
+       0.63,
+       0.73,
+       0.68
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "reg-cognac-lamp",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_products_media.py",
+    "file": "reg-cognac-lamp.jpg"
+   },
+   "label": "a small table lamp, white shade",
+   "parents": [
+    {
+     "object_id": "img-cognac-room",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.055,
+       0.46,
+       0.165,
+       0.65
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "reg-cognac-sidetable",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_products_media.py",
+    "file": "reg-cognac-sidetable.jpg"
+   },
+   "label": "a round dark side table",
+   "parents": [
+    {
+     "object_id": "img-cognac-room",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.02,
+       0.62,
+       0.21,
+       0.8
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "reg-green-sofa",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_products_media.py",
+    "file": "reg-green-sofa.jpg"
+   },
+   "label": "the hunter green velvet sofa",
+   "parents": [
+    {
+     "object_id": "img-green-room",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.1,
+       0.55,
+       0.94,
+       0.83
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "reg-green-throw",
+   "role": "region",
+   "pages": 1,
+   "media": {
+    "recipe": "build_products_media.py",
+    "file": "reg-green-throw.jpg"
+   },
+   "label": "a black-and-white patterned pillow and throw blanket draped over the sofa's right end",
+   "parents": [
+    {
+     "object_id": "img-green-room",
+     "region": {
+      "page": 1,
+      "bbox": [
+       0.65,
+       0.55,
+       0.83,
+       0.83
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "object_id": "rivet-ottoman-b07124wmzz",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07124WMZZ"
+   },
+   "label": "Amazon Brand \u2013 Rivet Sloane Mid-Century Modern Ottoman with Tapered Legs, 32\"W, Shell",
+   "attributes": {
+    "abo_item_id": "B07124WMZZ",
+    "product_type": "OTTOMAN",
+    "brand": "Rivet",
+    "color": "Shell",
+    "style": "Mid-Century modern",
+    "material": "Polyester; Hardwood frame and solid beech wood legs",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Accent Furniture",
+     "Ottomans"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-rivet-ottoman-b07124wmzz-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/fa/fa8f8cbb.jpg",
+    "abo_image_id": "91W0cEEajkL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: beige upholstered ottoman on tapered wood legs",
+   "parents": [
+    {
+     "object_id": "rivet-ottoman-b07124wmzz"
+    }
+   ]
+  },
+  {
+   "object_id": "rivet-ottoman-b0714qglvp",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B0714QGLVP"
+   },
+   "label": "Amazon Brand \u2013 Rivet Madison Modern Round Lift-Top Storage Tray Ottoman Pouf, 19.7\"W, Grey Storm",
+   "attributes": {
+    "abo_item_id": "B0714QGLVP",
+    "product_type": "OTTOMAN",
+    "brand": "Rivet",
+    "color": "Grey Storm",
+    "style": null,
+    "material": "Wood",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Accent Furniture",
+     "Ottomans"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-rivet-ottoman-b0714qglvp-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/fe/fe4e7776.jpg",
+    "abo_image_id": "B1-hAFSwCMS"
+   },
+   "label": "product shot, checked by eye 2026-12-03: round grey tweed storage pouf",
+   "parents": [
+    {
+     "object_id": "rivet-ottoman-b0714qglvp"
+    }
+   ]
+  },
+  {
+   "object_id": "rivet-ottoman-b0719wqhlx",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B0719WQHLX"
+   },
+   "label": "Amazon Brand \u2013 Rivet Ava Mid-Century Modern Upholstered Ottoman, 25.6\"W, Dark Grey",
+   "attributes": {
+    "abo_item_id": "B0719WQHLX",
+    "product_type": "OTTOMAN",
+    "brand": "Rivet",
+    "color": "Dark Grey",
+    "style": null,
+    "material": "fabric / wood",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Accent Furniture",
+     "Ottomans"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-rivet-ottoman-b0719wqhlx-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/c2/c247c641.jpg",
+    "abo_image_id": "A1UIhhD3hfL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: dark grey square upholstered ottoman on wood legs",
+   "parents": [
+    {
+     "object_id": "rivet-ottoman-b0719wqhlx"
+    }
+   ]
+  },
+  {
+   "object_id": "rivet-planter-b075hr7kvr",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B075HR7KVR"
+   },
+   "label": "Amazon Brand \u2013 Rivet Mid-Century Ceramic Planter with Iron Stand, 6.8\"H x 14.5\"W, Pale Green",
+   "attributes": {
+    "abo_item_id": "B075HR7KVR",
+    "product_type": "PLANTER",
+    "brand": "Rivet",
+    "color": "Green",
+    "style": null,
+    "material": "Ceramic",
+    "taxonomy": [
+     "Categories",
+     "Gardening & Lawn Care",
+     "Pots, Planters & Container Accessories",
+     "Planters"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-rivet-planter-b075hr7kvr-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/8c/8c00d3ed.jpg",
+    "abo_image_id": "813+zKracuL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: low round pale green ceramic planter on a black iron stand",
+   "parents": [
+    {
+     "object_id": "rivet-planter-b075hr7kvr"
+    }
+   ]
+  },
+  {
+   "object_id": "rivet-planter-b075hr7kyq",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B075HR7KYQ"
+   },
+   "label": "Amazon Brand \u2013 Rivet Cone-Shaped Wall Mount Vase, 7.5\"H, Modern Earthenware, White",
+   "attributes": {
+    "abo_item_id": "B075HR7KYQ",
+    "product_type": "PLANTER",
+    "brand": "Rivet",
+    "color": "White",
+    "style": null,
+    "material": "Ceramic",
+    "taxonomy": [
+     "Categories",
+     "Gardening & Lawn Care",
+     "Pots, Planters & Container Accessories",
+     "Vertical & Wall Planters"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-rivet-planter-b075hr7kyq-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/df/dfa2e72e.jpg",
+    "abo_image_id": "71Ptpn36yqL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: white cone-shaped wall vase",
+   "parents": [
+    {
+     "object_id": "rivet-planter-b075hr7kyq"
+    }
+   ]
+  },
+  {
+   "object_id": "rivet-planter-b075hr7lff",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B075HR7LFF"
+   },
+   "label": "Amazon Brand \u2013 Rivet Mid-Century Ceramic Planter with Iron Stand 9.1\"H, Pale Green",
+   "attributes": {
+    "abo_item_id": "B075HR7LFF",
+    "product_type": "PLANTER",
+    "brand": "Rivet",
+    "color": "Green",
+    "style": null,
+    "material": "Ceramic",
+    "taxonomy": [
+     "Categories",
+     "Gardening & Lawn Care",
+     "Pots, Planters & Container Accessories",
+     "Planters"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-rivet-planter-b075hr7lff-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/1d/1da40913.jpg",
+    "abo_image_id": "81LuzJvZviL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: tall pale green ceramic planter on a black iron stand",
+   "parents": [
+    {
+     "object_id": "rivet-planter-b075hr7lff"
+    }
+   ]
+  },
+  {
+   "object_id": "stone-beam-ottoman-b071j7q32v",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B071J7Q32V"
+   },
+   "label": "Amazon Brand \u2013 Stone & Beam Kristin Round Arm Ottoman, 33\"W, Stone",
+   "attributes": {
+    "abo_item_id": "B071J7Q32V",
+    "product_type": "OTTOMAN",
+    "brand": "Stone & Beam",
+    "color": "Stone",
+    "style": null,
+    "material": "stone",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Accent Furniture",
+     "Ottomans"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-stone-beam-ottoman-b071j7q32v-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/75/75058b4d.jpg",
+    "abo_image_id": "91Y5n78Yq6L"
+   },
+   "label": "product shot, checked by eye 2026-12-03: grey-beige upholstered ottoman",
+   "parents": [
+    {
+     "object_id": "stone-beam-ottoman-b071j7q32v"
+    }
+   ]
+  },
+  {
+   "object_id": "stone-beam-ottoman-b071j7q379",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B071J7Q379"
+   },
+   "label": "Amazon Brand \u2013 Stone & Beam Lauren Down Filled Oversized Ottoman with Hardwood Frame, 46.5\"W, Fawn",
+   "attributes": {
+    "abo_item_id": "B071J7Q379",
+    "product_type": "OTTOMAN",
+    "brand": "Stone & Beam",
+    "color": "Fawn",
+    "style": null,
+    "material": "Polyester/Nylon; Wood frame",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Accent Furniture",
+     "Ottomans"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-stone-beam-ottoman-b071j7q379-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/3b/3bc4d78f.jpg",
+    "abo_image_id": "81EOvyrbIUL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: oversized beige ottoman",
+   "parents": [
+    {
+     "object_id": "stone-beam-ottoman-b071j7q379"
+    }
+   ]
+  },
+  {
+   "object_id": "stone-beam-ottoman-b071slgz3x",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B071SLGZ3X"
+   },
+   "label": "Amazon Brand \u2013 Stone & Beam Dalton Performance Fabric Ottoman, 33\"W, Stone",
+   "attributes": {
+    "abo_item_id": "B071SLGZ3X",
+    "product_type": "OTTOMAN",
+    "brand": "Stone & Beam",
+    "color": "Stone",
+    "style": null,
+    "material": "fabric",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Accent Furniture",
+     "Ottomans"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-stone-beam-ottoman-b071slgz3x-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/ff/ff50e9a2.jpg",
+    "abo_image_id": "A1lRJwZrKqL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: light beige upholstered ottoman with welted seams",
+   "parents": [
+    {
+     "object_id": "stone-beam-ottoman-b071slgz3x"
+    }
+   ]
+  },
+  {
+   "object_id": "stone-beam-stool-b01n7n9xcy",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B01N7N9XCY"
+   },
+   "label": "Amazon Brand \u2013 Stone & Beam Barstool, 40\"H, Metal",
+   "attributes": {
+    "abo_item_id": "B01N7N9XCY",
+    "product_type": "STOOL_SEATING",
+    "brand": "Stone & Beam",
+    "color": "Nickel",
+    "style": "Vintage",
+    "material": "Metal",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Game & Recreation Room Furniture",
+     "Home Bar Furniture",
+     "Barstools"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-stone-beam-stool-b01n7n9xcy-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/eb/eb0a251f.jpg",
+    "abo_image_id": "71KyxrkGNpL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: black metal bar stool with a cross back",
+   "parents": [
+    {
+     "object_id": "stone-beam-stool-b01n7n9xcy"
+    }
+   ]
+  },
+  {
+   "object_id": "stone-beam-stool-b075ymn1j8",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B075YMN1J8"
+   },
+   "label": "Amazon Brand \u2013 Stone & Beam Sophia Modern Swivel Kitchen Counter Height Stool, 39.4\"H, Slate Grey",
+   "attributes": {
+    "abo_item_id": "B075YMN1J8",
+    "product_type": "STOOL_SEATING",
+    "brand": "Stone & Beam",
+    "color": "Slate",
+    "style": "Counter Stool",
+    "material": "stone",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Game & Recreation Room Furniture",
+     "Home Bar Furniture",
+     "Barstools"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-stone-beam-stool-b075ymn1j8-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/ea/ea8bb232.jpg",
+    "abo_image_id": "91t43eIRkKL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: grey upholstered swivel counter stool on light wood legs",
+   "parents": [
+    {
+     "object_id": "stone-beam-stool-b075ymn1j8"
+    }
+   ]
+  },
+  {
+   "object_id": "stone-beam-stool-b075ymn1vy",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B075YMN1VY"
+   },
+   "label": "Amazon Brand \u2013 Stone & Beam Burke Modern Wood Kitchen Counter-Height Bar Stool, 40\"H, Slate Grey",
+   "attributes": {
+    "abo_item_id": "B075YMN1VY",
+    "product_type": "STOOL_SEATING",
+    "brand": "Stone & Beam",
+    "color": "Slate",
+    "style": null,
+    "material": "Fabric",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Game & Recreation Room Furniture",
+     "Home Bar Furniture",
+     "Barstools"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-stone-beam-stool-b075ymn1vy-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/fc/fc115eb9.jpg",
+    "abo_image_id": "81gm0PRJhdL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: grey upholstered counter stool on dark wood legs with a dark top rail",
+   "parents": [
+    {
+     "object_id": "stone-beam-stool-b075ymn1vy"
+    }
+   ]
+  },
+  {
+   "object_id": "stone-beam-pillow-b079v7m9k4",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B079V7M9K4"
+   },
+   "label": "Amazon Brand \u2013 Stone & Beam Farmhouse Thin Stripe Cotton Pillow, 19\", Edgar Graphite",
+   "attributes": {
+    "abo_item_id": "B079V7M9K4",
+    "product_type": "PILLOW",
+    "brand": "Stone & Beam",
+    "color": "Edgar Graphite",
+    "style": null,
+    "material": null,
+    "taxonomy": null
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-stone-beam-pillow-b079v7m9k4-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/1b/1bd68c86.jpg",
+    "abo_image_id": "A1--Vuw1PlL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: grey and white thin-stripe square pillow",
+   "parents": [
+    {
+     "object_id": "stone-beam-pillow-b079v7m9k4"
+    }
+   ]
+  },
+  {
+   "object_id": "ravenna-home-ottoman-b07db8v5pb",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07DB8V5PB"
+   },
+   "label": "Amazon Brand \u2013 Ravenna Home Barrow Nailhead Storage Ottoman Bench, 35.5\"W, Light Grey",
+   "attributes": {
+    "abo_item_id": "B07DB8V5PB",
+    "product_type": "OTTOMAN",
+    "brand": "Ravenna Home",
+    "color": "Light Grey",
+    "style": null,
+    "material": null,
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Accent Furniture",
+     "Ottomans"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-ravenna-home-ottoman-b07db8v5pb-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/f7/f75dc613.jpg",
+    "abo_image_id": "61qK74pu7zL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: light grey nailhead storage ottoman bench on turned legs",
+   "parents": [
+    {
+     "object_id": "ravenna-home-ottoman-b07db8v5pb"
+    }
+   ]
+  },
+  {
+   "object_id": "ravenna-home-ottoman-b07db8xjzh",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07DB8XJZH"
+   },
+   "label": "Amazon Brand \u2013 Ravenna Home Justin Round Tufted Storage Pouf Ottoman Bench, 24\"W, Beige",
+   "attributes": {
+    "abo_item_id": "B07DB8XJZH",
+    "product_type": "OTTOMAN",
+    "brand": "Ravenna Home",
+    "color": "Grey",
+    "style": null,
+    "material": "Polyester; Sturdy wooden frame",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Accent Furniture",
+     "Ottomans"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-ravenna-home-ottoman-b07db8xjzh-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/08/087e5865.jpg",
+    "abo_image_id": "71LcwYk2rYL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: round light grey tufted storage pouf",
+   "parents": [
+    {
+     "object_id": "ravenna-home-ottoman-b07db8xjzh"
+    }
+   ]
+  },
+  {
+   "object_id": "ravenna-home-ottoman-b07db8xktc",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07DB8XKTC"
+   },
+   "label": "Ravenna Home Larry Contemporary Ottoman, 33.46\"W, Light Blue",
+   "attributes": {
+    "abo_item_id": "B07DB8XKTC",
+    "product_type": "OTTOMAN",
+    "brand": "Ravenna Home",
+    "color": "Light Blue",
+    "style": null,
+    "material": "Polyester",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Accent Furniture",
+     "Ottomans"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-ravenna-home-ottoman-b07db8xktc-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/d9/d9e7d76c.jpg",
+    "abo_image_id": "61jAJ4hQ2nL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: round pale blue tufted ottoman on turned legs",
+   "parents": [
+    {
+     "object_id": "ravenna-home-ottoman-b07db8xktc"
+    }
+   ]
+  },
+  {
+   "object_id": "ravenna-home-stool-b07db8xfgm",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07DB8XFGM"
+   },
+   "label": "Amazon Brand \u2013 Ravenna Home Decorah Stackable Metal Kitchen Counter Bar Stools, 24\"H, Matte Black, Set of 4",
+   "attributes": {
+    "abo_item_id": "B07DB8XFGM",
+    "product_type": "STOOL_SEATING",
+    "brand": "Ravenna Home",
+    "color": "Matte Black",
+    "style": null,
+    "material": "metal",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Game & Recreation Room Furniture",
+     "Home Bar Furniture",
+     "Barstools"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-ravenna-home-stool-b07db8xfgm-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/3a/3a9a2fdd.jpg",
+    "abo_image_id": "71o7CDgHzyL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: four stacked black metal backless stools",
+   "parents": [
+    {
+     "object_id": "ravenna-home-stool-b07db8xfgm"
+    }
+   ]
+  },
+  {
+   "object_id": "ravenna-home-stool-b07db92hyd",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07DB92HYD"
+   },
+   "label": "Amazon Brand \u2013 Ravenna Home Scott Tufted Back Counter Stool, 36\"H, Sand",
+   "attributes": {
+    "abo_item_id": "B07DB92HYD",
+    "product_type": "STOOL_SEATING",
+    "brand": "Ravenna Home",
+    "color": "Sand",
+    "style": "Counter Stool",
+    "material": null,
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Game & Recreation Room Furniture",
+     "Home Bar Furniture",
+     "Barstools"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-ravenna-home-stool-b07db92hyd-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/43/437a9bf7.jpg",
+    "abo_image_id": "8114+-M3+sL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: beige tufted-back counter stool on black legs",
+   "parents": [
+    {
+     "object_id": "ravenna-home-stool-b07db92hyd"
+    }
+   ]
+  },
+  {
+   "object_id": "ravenna-home-stool-b07db92hzb",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07DB92HZB"
+   },
+   "label": "Ravenna Home Faraday Saddle Nailhead Counter Stool, 26\"H, Sand",
+   "attributes": {
+    "abo_item_id": "B07DB92HZB",
+    "product_type": "STOOL_SEATING",
+    "brand": "Ravenna Home",
+    "color": "Sand",
+    "style": "Counter Stool",
+    "material": "Wood",
+    "taxonomy": [
+     "Categories",
+     "Furniture",
+     "Game & Recreation Room Furniture",
+     "Home Bar Furniture",
+     "Barstools"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-ravenna-home-stool-b07db92hzb-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/83/83a4e9b0.jpg",
+    "abo_image_id": "71-IF-usvSL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: beige saddle counter stool with nailheads on dark red wood legs",
+   "parents": [
+    {
+     "object_id": "ravenna-home-stool-b07db92hzb"
+    }
+   ]
+  },
+  {
+   "object_id": "amazon-basics-mirror-b07rnmmynr",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07RNMMYNR"
+   },
+   "label": "Amazon Basics Rectangular Wall Mirror 16\" x 20\" - Peaked Trim, White",
+   "attributes": {
+    "abo_item_id": "B07RNMMYNR",
+    "product_type": "HOME_MIRROR",
+    "brand": "Amazon Basics",
+    "color": "White",
+    "style": "Peaked",
+    "material": null,
+    "taxonomy": null
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-amazon-basics-mirror-b07rnmmynr-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/e0/e0dbe40a.jpg",
+    "abo_image_id": "61RL9INZypL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: rectangular wall mirror with a white frame",
+   "parents": [
+    {
+     "object_id": "amazon-basics-mirror-b07rnmmynr"
+    }
+   ]
+  },
+  {
+   "object_id": "amazon-basics-mirror-b07rnmmypr",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07RNMMYPR"
+   },
+   "label": "Amazon Basics Rectangular Wall Mirror 30\" x 40\" - Peaked Trim, White",
+   "attributes": {
+    "abo_item_id": "B07RNMMYPR",
+    "product_type": "HOME_MIRROR",
+    "brand": "Amazon Basics",
+    "color": "White",
+    "style": "Peaked",
+    "material": null,
+    "taxonomy": null
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-amazon-basics-mirror-b07rnmmypr-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/04/042e21d6.jpg",
+    "abo_image_id": "61JOmOJodiL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: larger rectangular wall mirror with a thin white frame",
+   "parents": [
+    {
+     "object_id": "amazon-basics-mirror-b07rnmmypr"
+    }
+   ]
+  },
+  {
+   "object_id": "amazon-basics-mirror-b07rnmnfq5",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07RNMNFQ5"
+   },
+   "label": "Amazon Basics Rectangular Wall Mirror 30\" x 40\" - Standard Trim, Walnut",
+   "attributes": {
+    "abo_item_id": "B07RNMNFQ5",
+    "product_type": "HOME_MIRROR",
+    "brand": "Amazon Basics",
+    "color": "Walnut",
+    "style": "Standard",
+    "material": null,
+    "taxonomy": null
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-amazon-basics-mirror-b07rnmnfq5-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/56/56cc1872.jpg",
+    "abo_image_id": "71JdUkFIrzL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: rectangular wall mirror with a walnut frame",
+   "parents": [
+    {
+     "object_id": "amazon-basics-mirror-b07rnmnfq5"
+    }
+   ]
+  },
+  {
+   "object_id": "amazon-basics-ottoman-b07bldhk7w",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B07BLDHK7W"
+   },
+   "label": "Amazon Basics Rectangular Storage Ottoman Bench with Fabric Upholstery, Large - Anchor Grey",
+   "attributes": {
+    "abo_item_id": "B07BLDHK7W",
+    "product_type": "OTTOMAN",
+    "brand": "Amazon Basics",
+    "color": "Slate Grey",
+    "style": "Contemporary",
+    "material": "Fabric",
+    "taxonomy": null
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-amazon-basics-ottoman-b07bldhk7w-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/44/4452c39a.jpg",
+    "abo_image_id": "91iQsLWaQqL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: dark grey tufted rectangular storage ottoman bench",
+   "parents": [
+    {
+     "object_id": "amazon-basics-ottoman-b07bldhk7w"
+    }
+   ]
+  },
+  {
+   "object_id": "amazon-essentials-earring-b0015mn91o",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B0015MN91O"
+   },
+   "label": "Amazon Essentials Platinum Plated Sterling Silver Round Cut Cubic Zirconia Stud Earrings (5mm)",
+   "attributes": {
+    "abo_item_id": "B0015MN91O",
+    "product_type": "FINEEARRING",
+    "brand": "Amazon Essentials",
+    "color": "Platinum Plated Sterling Silver",
+    "style": "Round Cut White",
+    "material": "metal",
+    "taxonomy": [
+     "Departments",
+     "Women",
+     "Jewelry",
+     "Earrings",
+     "Stud"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-amazon-essentials-earring-b0015mn91o-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/b2/b2077a9e.jpg",
+    "abo_image_id": "710OSAy3O8L"
+   },
+   "label": "product shot, checked by eye 2026-12-03: pair of round cubic zirconia stud earrings",
+   "parents": [
+    {
+     "object_id": "amazon-essentials-earring-b0015mn91o"
+    }
+   ]
+  },
+  {
+   "object_id": "amazon-essentials-earring-b0015mouoy",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B0015MOUOY"
+   },
+   "label": "Amazon Essentials Platinum Plated Sterling Silver Round Cut Cubic Zirconia Leverback Earrings (6.5mm)",
+   "attributes": {
+    "abo_item_id": "B0015MOUOY",
+    "product_type": "FINEEARRING",
+    "brand": "Amazon Essentials",
+    "color": "Platinum Plated Sterling Silver",
+    "style": "Round Cut",
+    "material": "metal",
+    "taxonomy": [
+     "Departments",
+     "Women",
+     "Jewelry",
+     "Earrings",
+     "Drop & Dangle"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-amazon-essentials-earring-b0015mouoy-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/69/691f088a.jpg",
+    "abo_image_id": "61nD214emzL"
+   },
+   "label": "product shot, checked by eye 2026-12-03: pair of cubic zirconia leverback drop earrings",
+   "parents": [
+    {
+     "object_id": "amazon-essentials-earring-b0015mouoy"
+    }
+   ]
+  },
+  {
+   "object_id": "amazon-essentials-earring-b0015msd2o",
+   "role": "product",
+   "media": {
+    "listing": "ABO item B0015MSD2O"
+   },
+   "label": "Amazon Essentials Platinum Plated Sterling Silver Round Cut Cubic Zirconia Stud Earrings (8mm)",
+   "attributes": {
+    "abo_item_id": "B0015MSD2O",
+    "product_type": "FINEEARRING",
+    "brand": "Amazon Essentials",
+    "color": "Platinum Plated Sterling Silver",
+    "style": "Round Cut White",
+    "material": "metal",
+    "taxonomy": [
+     "Departments",
+     "Women",
+     "Jewelry",
+     "Earrings",
+     "Stud"
+    ]
+   },
+   "parents": []
+  },
+  {
+   "object_id": "img-amazon-essentials-earring-b0015msd2o-main",
+   "role": "image",
+   "pages": 1,
+   "media": {
+    "url": "https://amazon-berkeley-objects.s3.amazonaws.com/images/original/b2/b2077a9e.jpg",
+    "abo_image_id": "710OSAy3O8L"
+   },
+   "label": "product shot, checked by eye 2026-12-03: pair of round cubic zirconia stud earrings, a different size",
+   "parents": [
+    {
+     "object_id": "amazon-essentials-earring-b0015msd2o"
+    }
+   ]
+  }
+ ],
+ "queries": [
+  {
+   "query_id": "rq01",
+   "kind": "piece_to_parent",
+   "text": "a shoe sole seen from below",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "flat-knit-mauve",
+     "pieces": [
+      {
+       "object_id": "img-mauve-sole",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "rq02",
+   "kind": "piece_to_parent",
+   "text": "a recliner chair with its footrest fully extended",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "chair-glider-grey",
+     "pieces": [
+      {
+       "object_id": "img-glider-grey-reclined",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "rq03",
+   "kind": "piece_to_parent",
+   "text": "the back of an upholstered armchair on dark wooden legs",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "chair-julie",
+     "pieces": [
+      {
+       "object_id": "img-julie-back",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "rq04",
+   "kind": "piece_to_parent",
+   "text": "a rug photographed from above with 6 by 9 foot dimension marks",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "rug-shag-beige",
+     "pieces": [
+      {
+       "object_id": "img-rug-dims",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "rq05",
+   "kind": "attribute_filter",
+   "text": "table lamps from the brand Rivet",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-rivet-scandi-blond",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "lamp-rivet-scandi-gray",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "orphan-globe-pendant-room shows a Rivet lamp too, but its listing is not a product in the set"
+  },
+  {
+   "query_id": "rq06",
+   "kind": "attribute_filter",
+   "text": "products in the taxonomy Furniture > Living Room Furniture",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "chair-glider-grey",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "chair-glider-cream",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "sofa-aiden-cognac",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "sofa-aiden-green",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "chair-julie is under Kitchen & Dining Room Furniture; the rug listing has no browse node"
+  },
+  {
+   "query_id": "rq07",
+   "kind": "attribute_filter",
+   "text": "leather sofas",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "sofa-aiden-cognac",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "the green Aiden is velvet"
+  },
+  {
+   "query_id": "rq08",
+   "kind": "attribute_filter",
+   "text": "women's flats in navy",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "flat-knit-navy",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "rq09",
+   "kind": "meaning",
+   "text": "a lamp with a clear glass ball as its base",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-ravenna-globe",
+     "pieces": [
+      {
+       "object_id": "img-globe-main",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "object_id": "img-globe-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "the orphan's white globe is the shade, not the base"
+  },
+  {
+   "query_id": "rq10",
+   "kind": "meaning",
+   "text": "a living room with a dark brick wall, a grey armchair and a black geometric cushion",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-rivet-scandi-blond",
+     "pieces": [
+      {
+       "object_id": "img-blond-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "lamp-rivet-scandi-gray",
+     "pieces": [
+      {
+       "object_id": "img-gray-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "orphan-globe-pendant-room",
+     "pieces": [
+      {
+       "object_id": "orphan-globe-pendant-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "near-duplicate scenes: one staged room shot with three different lamps; the orphan returns as itself"
+  },
+  {
+   "query_id": "rq11",
+   "kind": "meaning",
+   "text": "a table lamp next to a vase of white tulips and a cup of tea",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-ravenna-mercury",
+     "pieces": [
+      {
+       "object_id": "img-mercury-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "lamp-ravenna-globe",
+     "pieces": [
+      {
+       "object_id": "img-globe-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "near-duplicate scenes with different lamps"
+  },
+  {
+   "query_id": "rq12",
+   "kind": "meaning",
+   "text": "a reclining armchair in front of a fireplace",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "chair-glider-grey",
+     "pieces": [
+      {
+       "object_id": "img-glider-grey-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "chair-glider-cream",
+     "pieces": [
+      {
+       "object_id": "img-glider-cream-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "rq13",
+   "kind": "meaning",
+   "text": "a fluffy shaggy rug under a leather sectional",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "rug-shag-beige",
+     "pieces": [
+      {
+       "object_id": "img-rug-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "the sectional in this photo is not the Aiden sofa"
+  },
+  {
+   "query_id": "rq14",
+   "kind": "meaning",
+   "text": "a brown leather wingback recliner",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "orphan-wingback-room",
+     "pieces": [
+      {
+       "object_id": "orphan-wingback-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.0,
+         0.0,
+         1.0,
+         1.0
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "only the orphan image answers; its listing is not in the set"
+  },
+  {
+   "query_id": "rq15",
+   "kind": "join",
+   "text": "an open magazine lying on the seat of a leather sofa",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "sofa-aiden-cognac",
+     "pieces": [
+      {
+       "object_id": "img-cognac-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.22,
+         0.5,
+         0.93,
+         0.84
+        ]
+       }
+      },
+      {
+       "object_id": "img-cognac-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.59,
+         0.63,
+         0.73,
+         0.68
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "region join: the magazine box lies inside the sofa box"
+  },
+  {
+   "query_id": "rq16",
+   "kind": "join",
+   "text": "a patterned throw blanket draped over the end of a green sofa",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "sofa-aiden-green",
+     "pieces": [
+      {
+       "object_id": "img-green-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.1,
+         0.55,
+         0.94,
+         0.83
+        ]
+       }
+      },
+      {
+       "object_id": "img-green-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.65,
+         0.55,
+         0.83,
+         0.83
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "rq17",
+   "kind": "join",
+   "text": "a small lamp standing on a round side table beside a sofa",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "sofa-aiden-cognac",
+     "pieces": [
+      {
+       "object_id": "img-cognac-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.055,
+         0.46,
+         0.165,
+         0.65
+        ]
+       }
+      },
+      {
+       "object_id": "img-cognac-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.02,
+         0.62,
+         0.21,
+         0.8
+        ]
+       }
+      },
+      {
+       "object_id": "img-cognac-room",
+       "span": {
+        "page": 1,
+        "bbox": [
+         0.22,
+         0.5,
+         0.93,
+         0.84
+        ]
+       }
+      }
+     ],
+     "labels": [
+      {
+       "by": "Mixpeek, from ABO images and listing metadata, 2026-12-01",
+       "relevant": true
+      }
+     ]
+    }
+   ],
+   "note": "the lamp's base overlaps the side-table top; the lamp itself is unbranded staging"
+  },
+  {
+   "query_id": "rq18",
+   "kind": "no_answer",
+   "text": "a king-size bed with a tufted headboard",
+   "source": "mixpeek",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "rq19",
+   "kind": "no_answer",
+   "text": "a red high-heeled shoe",
+   "source": "mixpeek",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "rq20",
+   "kind": "no_answer",
+   "text": "an outdoor patio umbrella",
+   "source": "mixpeek",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "b00",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "everything from Amazon Basics",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "rug-shag-beige",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-basics-mirror-b07rnmmynr",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-basics-mirror-b07rnmmypr",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-basics-mirror-b07rnmnfq5",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-basics-ottoman-b07bldhk7w",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "b01",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "everything from Amazon Essentials",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "flat-knit-mauve",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "flat-knit-navy",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-essentials-earring-b0015mn91o",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-essentials-earring-b0015mouoy",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-essentials-earring-b0015msd2o",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "b02",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "everything from Ravenna Home",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-ravenna-mercury",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "lamp-ravenna-globe",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "chair-glider-grey",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "chair-glider-cream",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ravenna-home-ottoman-b07db8v5pb",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ravenna-home-ottoman-b07db8xjzh",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ravenna-home-ottoman-b07db8xktc",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ravenna-home-stool-b07db8xfgm",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ravenna-home-stool-b07db92hyd",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ravenna-home-stool-b07db92hzb",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "b03",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "everything from Rivet",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-rivet-scandi-blond",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "lamp-rivet-scandi-gray",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "chair-julie",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "sofa-aiden-cognac",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "sofa-aiden-green",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "rivet-ottoman-b07124wmzz",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "rivet-ottoman-b0714qglvp",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "rivet-ottoman-b0719wqhlx",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "rivet-planter-b075hr7kvr",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "rivet-planter-b075hr7kyq",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "rivet-planter-b075hr7lff",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bt02",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Ravenna Home chairs",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "chair-glider-grey",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-02 (drift)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "chair-glider-cream",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-02 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bt03",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Ravenna Home lamps",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-ravenna-mercury",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-02 (drift)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "lamp-ravenna-globe",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-02 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bt04",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Rivet chairs",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "chair-julie",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-02 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bt05",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Rivet lamps",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-rivet-scandi-blond",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-02 (drift)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "lamp-rivet-scandi-gray",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-02 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bt06",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Rivet sofas",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "sofa-aiden-cognac",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-02 (drift)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "sofa-aiden-green",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-02 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d01",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "a recliner next to a fireplace",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "chair-glider-grey",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "chair-glider-cream",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d02",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "a lamp in front of a dark brick wall",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-rivet-scandi-blond",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "lamp-rivet-scandi-gray",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d03",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "a sofa against a whitewashed brick wall",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "sofa-aiden-green",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d05",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "a lamp with a drum shade on a marble base",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-rivet-scandi-blond",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d06",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "a velvet sofa",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "sofa-aiden-green",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d07",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "a tweed recliner",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "chair-glider-grey",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d08",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "the printed insole of a shoe",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "flat-knit-navy",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d09",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "an orange throw on a leather sectional",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "rug-shag-beige",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d10",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "a lamp with a mercury glass body",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-ravenna-mercury",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d13",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "a lamp with a green glass globe base",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "lamp-ravenna-globe",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d14",
+   "kind": "meaning",
+   "family": "drift_visual",
+   "text": "a billiard rack print on the wall",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "orphan-wingback-room",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the A-1b set's image labels, 2026-12-01 (drift)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "d15",
+   "kind": "no_answer",
+   "family": "drift_visual",
+   "text": "a dining table set for dinner",
+   "source": "mixpeek",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "b04",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "everything from Stone & Beam",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "stone-beam-ottoman-b071j7q32v",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "stone-beam-ottoman-b071j7q379",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "stone-beam-ottoman-b071slgz3x",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "stone-beam-stool-b01n7n9xcy",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "stone-beam-stool-b075ymn1j8",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "stone-beam-stool-b075ymn1vy",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "stone-beam-pillow-b079v7m9k4",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "b05",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Ravenna Home planters",
+   "source": "mixpeek",
+   "no_answer": true,
+   "true_positives": []
+  },
+  {
+   "query_id": "bl00",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Rivet ottomans",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "rivet-ottoman-b07124wmzz",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "rivet-ottoman-b0714qglvp",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "rivet-ottoman-b0719wqhlx",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bl01",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Rivet planters",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "rivet-planter-b075hr7kvr",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "rivet-planter-b075hr7kyq",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "rivet-planter-b075hr7lff",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bl02",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Stone & Beam ottomans",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "stone-beam-ottoman-b071j7q32v",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "stone-beam-ottoman-b071j7q379",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "stone-beam-ottoman-b071slgz3x",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bl03",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Stone & Beam stools",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "stone-beam-stool-b01n7n9xcy",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "stone-beam-stool-b075ymn1j8",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "stone-beam-stool-b075ymn1vy",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bl04",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Stone & Beam pillows",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "stone-beam-pillow-b079v7m9k4",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bl05",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Ravenna Home ottomans",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ravenna-home-ottoman-b07db8v5pb",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ravenna-home-ottoman-b07db8xjzh",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ravenna-home-ottoman-b07db8xktc",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bl06",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Ravenna Home stools",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "ravenna-home-stool-b07db8xfgm",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ravenna-home-stool-b07db92hyd",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "ravenna-home-stool-b07db92hzb",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bl07",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Amazon Basics mirrors",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "amazon-basics-mirror-b07rnmmynr",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-basics-mirror-b07rnmmypr",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-basics-mirror-b07rnmnfq5",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bl08",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Amazon Basics ottomans",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "amazon-basics-ottoman-b07bldhk7w",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "query_id": "bl09",
+   "kind": "attribute_filter",
+   "family": "drift",
+   "text": "Amazon Essentials earrings",
+   "source": "mixpeek",
+   "no_answer": false,
+   "true_positives": [
+    {
+     "entity": "amazon-essentials-earring-b0015mn91o",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-essentials-earring-b0015mouoy",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    },
+    {
+     "entity": "amazon-essentials-earring-b0015msd2o",
+     "pieces": [],
+     "labels": [
+      {
+       "by": "Mixpeek, from the ABO listing metadata (attributes.brand, product_type), 2026-12-03 (drift, larger corpus)",
+       "relevant": true
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "hard_cases": {
+  "orphan_pieces": [
+   "orphan-globe-pendant-room",
+   "orphan-wingback-room"
+  ],
+  "no_answer_queries": [
+   "rq18",
+   "rq19",
+   "rq20",
+   "d15",
+   "b05"
+  ],
+  "near_duplicates": [
+   [
+    "img-blond-room",
+    "img-gray-room",
+    "orphan-globe-pendant-room"
+   ],
+   [
+    "img-mercury-room",
+    "img-globe-room"
+   ],
+   [
+    "img-glider-grey-room",
+    "img-glider-cream-room"
+   ],
+   [
+    "img-glider-grey-main",
+    "img-glider-cream-main"
+   ],
+   [
+    "img-mauve-main",
+    "img-navy-main"
+   ],
+   [
+    "img-cognac-main",
+    "img-green-main"
+   ],
+   [
+    "img-amazon-essentials-earring-b0015mn91o-main",
+    "img-amazon-essentials-earring-b0015msd2o-main"
+   ]
+  ],
+  "joins": [
+   "rq15",
+   "rq16",
+   "rq17"
+  ]
+ }
+}

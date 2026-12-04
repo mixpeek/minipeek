@@ -135,6 +135,10 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
     uris = feature_uris(fe)
     out_name = embed.parse_uri(uris[0])[2] if uris else None
     emb = embed.embedder(out_name) if out_name else None
+    if emb is not None and name in ("text_extractor", "image_extractor"):  # one batch for every row, then cache hits
+        vals = [v for v in (_input(r, fe, "text" if name == "text_extractor" else "image") for r in rows) if v]
+        if vals:
+            emb.text([str(v) for v in vals]) if name == "text_extractor" else emb.image([media.read_bytes(v) for v in vals])
     docs: list[dict] = []
     for row in rows:
         if name == "passthrough_extractor":

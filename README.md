@@ -129,23 +129,43 @@ example manifests against its manifest model, and its stage catalog against the 
 
 ## Fast and small
 
-`scripts/profile_lifecycle.py` times one pass of the loop: 4 generated videos decomposed into 5 layers (76
-documents, one layer cut from another), then 120 queries, an eval, a tune, an export and a re-apply. On a laptop,
-with the hash embedder:
+### On real data, with real models, end to end
+
+`scripts/lifecycle.py` runs the whole loop on [`examples/products`](examples/products): 38 products, 53 product
+images and 6 regions cut from room shots, from Amazon Berkeley Objects (CC BY 4.0), with 53 labelled queries. It
+ran on a MacBook (Apple Silicon, native) with the models Mixpeek runs, via ONNX:
+
+| step | what | result |
+|---|---|---|
+| inputs | three tiers (product text, images, regions) and the queries graded by product, a third held out | 35 tuning, 18 held-out |
+| baseline | product name, e5, one tier | tuning F2 0.512 |
+| iterate | the whole listing as text; MiniLM instead of e5; images (SigLIP) as a second tier; regions as a third; max fusion | best: listing + images, F2 0.559 |
+| select | `tune` on the winner, then held-out against the baseline | F2 0.544 → 0.610, F1 0.385 → 0.446: pass |
+| scale | the winner exported as .mvs + manifest, imported into Mixpeek from the files, held-out queries run there | 18 of 18 queries with the same top 5 |
+
+The whole run took 71 s: 27 s for every minipeek step on the laptop, and 41 s for the import and the 18 queries on Mixpeek. Repeating a variant is
+nearly free: every text and image is embedded once per process and cached by content, so a second variant's apply
+takes 0.2 to 0.9 s and a tune of about 30 candidates takes 3 s. Peak memory was 3.3 GB, nearly all of it the four
+models' weights (e5-large alone is 1.7 GB). The run's record is
+[`docs/lifecycle-2026-12-03.json`](docs/lifecycle-2026-12-03.json).
+
+### The loop itself
+
+`scripts/profile_lifecycle.py` times one pass on 4 generated videos decomposed into 5 layers (76 documents, one layer
+cut from another), then 120 queries, an eval, a tune, an export and a re-apply, with the hash embedder:
 
 | phase | wall | processes started |
 |---|---|---|
-| decompose, 5 layers | 2.5 s | 28 ffmpeg |
-| query | 0.7 ms each | 0 |
-| eval | 5 ms | 0 |
-| tune (two rounds of variants) | 0.12 s | 0 |
-| export | 9 ms | 0 |
-| re-apply into a new namespace | 1.8 s | 20 ffmpeg |
+| decompose, 5 layers | 1.0 s | 28 ffmpeg |
+| query | 0.22 ms each | 0 |
+| eval | 2 ms | 0 |
+| tune (two rounds of variants) | 24 ms | 0 |
+| export | 6 ms | 0 |
+| re-apply into a new namespace | 0.8 s | 20 ffmpeg |
 
-Peak memory was 73 MB. Each video's frames are read in one ffmpeg pass for every segment of every layer, a child
+Peak memory was 55 MB. Each video's frames are read in one ffmpeg pass for every segment of every layer, a child
 layer reads its parent's span from the source video with nothing re-encoded, and a clip is cut only when a model
-needs to watch it. A collection of 50,000 documents with 256-dimension vectors loads in 0.85 s and answers a search
-in about 20 ms.
+needs to watch it. 50,000 documents with 256-dimension vectors write in 1.0 s and reopen in 0.8 s.
 
 ## Every Mixpeek stage
 
@@ -196,9 +216,13 @@ Its vectors are searchable as `mixpeek://caption_stats@v1/len_vec`, and a manife
 | `google_siglip_base_v1` | `google/siglip-base-patch16-224` |
 | `vertex_multimodal_embedding` | a stand-in: SigLIP base (Vertex is hosted, so its scores differ) |
 
-Install them with the `models` extra (`pip install "minipeek[models] @ git+https://github.com/mixpeek/minipeek"`). With `MINIPEEK_EMBEDDINGS=hash`, or without the model
-libraries, minipeek uses a deterministic hashing embedder: fast and dependency free, good for wiring and tests, and
-no guide to quality. Every document records which embedder made its vectors.
+Install them with the `models` extra (`pip install "minipeek[models] @ git+https://github.com/mixpeek/minipeek"`):
+onnxruntime, tokenizers and Pillow, with no torch: about 110 MB of libraries, against about 1 GB for a torch install. The models' own ONNX exports are fetched
+once from Hugging Face. They match the PyTorch models to within 3e-7, so vectors made here line up with Mixpeek's.
+On Apple Silicon, use a native (arm64) Python: under Rosetta everything runs several times slower. With
+`MINIPEEK_EMBEDDINGS=hash`, or without the model libraries, minipeek uses a deterministic hashing embedder: fast and
+dependency free, good for wiring and tests, and no guide to quality. Every document records which embedder made its
+vectors.
 
 Descriptions, `llm_enrich` and the other model stages call your own provider: set `GEMINI_API_KEY`,
 `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, or pass a stage's own `provider` and `api_key`.

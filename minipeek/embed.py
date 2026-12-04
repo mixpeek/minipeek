@@ -1,6 +1,8 @@
 """Embedders, named by the output part of a Mixpeek feature URI (mixpeek://<extractor>@<version>/<output>).
 
-The open models Mixpeek serves run here unchanged when their libraries are installed (`pip install minipeek[models]`):
+The open models Mixpeek serves run here unchanged (`pip install minipeek[models]`): the models' own ONNX exports on
+onnxruntime, with no torch, natively on Apple Silicon and on x86. With torch and sentence-transformers installed
+instead, MINIPEEK_EMBEDDINGS=torch runs them through those:
 
     multilingual_e5_large_instruct_v1  intfloat/multilingual-e5-large-instruct   text, 1024
     all_minilm_l6_v2_v1                sentence-transformers/all-MiniLM-L6-v2     text, 384
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -23,6 +26,14 @@ from functools import lru_cache
 
 import numpy as np
 
+ONNX = {  # output -> (repo, model file(s), tokenizer file, max tokens)
+    "multilingual_e5_large_instruct_v1": ("intfloat/multilingual-e5-large-instruct", ("onnx/model.onnx", "onnx/model.onnx_data"),
+                                          "onnx/tokenizer.json", 512),
+    "all_minilm_l6_v2_v1": ("sentence-transformers/all-MiniLM-L6-v2", ("onnx/model.onnx",), "tokenizer.json", 256),
+    "google_siglip_base_v1": ("Xenova/siglip-base-patch16-224", ("onnx/text_model.onnx", "onnx/vision_model.onnx"),
+                              "tokenizer.json", 64),
+}
+ONNX["vertex_multimodal_embedding"] = ONNX["google_siglip_base_v1"]
 MODELS = {
     "multilingual_e5_large_instruct_v1": ("st", "intfloat/multilingual-e5-large-instruct"),
     "all_minilm_l6_v2_v1": ("st", "sentence-transformers/all-MiniLM-L6-v2"),
@@ -132,14 +143,164 @@ class SiglipEmbedder:
             return _unit(self.model.get_image_features(**x).numpy())
 
 
+def _hub(repo: str, f: str) -> str:
+    from huggingface_hub import hf_hub_download
+
+    try:
+        return hf_hub_download(repo, f, local_files_only=True)
+    except Exception:
+        return hf_hub_download(repo, f)
+
+
+@lru_cache(maxsize=None)
+def _session(path: str):
+    import onnxruntime as ort
+
+    o = ort.SessionOptions()
+    o.intra_op_num_threads = int(os.environ.get("MINIPEEK_THREADS") or min(4, os.cpu_count() or 1))
+    o.inter_op_num_threads = 1
+    o.enable_mem_pattern = False  # one input shape after another: no arena sized for the largest
+    return ort.InferenceSession(path, o, providers=["CPUExecutionProvider"])
+
+
+class OnnxEmbedder:
+    """A model's ONNX export on onnxruntime: tokenizers for text, Pillow for images, NumPy for the rest."""
+
+    def __init__(self, output: str):
+        from tokenizers import Tokenizer
+
+        self.repo, files, tok, self.max_len = ONNX[output]
+        self.name = f"{self.repo} (onnx)"
+        self.siglip = "siglip" in self.repo
+        self.files = [_hub(self.repo, f) for f in files]
+        spec = json.loads(open(_hub(self.repo, tok), encoding="utf-8").read())
+        if self.siglip and spec.get("model", {}).get("type") == "Unigram":
+            spec["model"]["byte_fallback"] = True  # as SigLIP's SentencePiece model does for characters outside its vocab
+        self.tok = Tokenizer.from_str(json.dumps(spec))
+        if self.siglip:  # SigLIP was trained on text padded to 64 tokens
+            self.tok.enable_padding(length=self.max_len, pad_id=self.tok.token_to_id("</s>") or 1, pad_token="</s>")
+        else:
+            self.tok.enable_padding(pad_id=self.tok.token_to_id("<pad>") or self.tok.token_to_id("[PAD]") or 0)
+        self.tok.enable_truncation(self.max_len)
+
+    def text(self, texts: list[str], role: str = "document", batch: int = 32) -> np.ndarray:
+        if "e5" in self.repo:
+            texts = [E5_PREFIX.get(role, "passage: ") + t for t in texts]
+        if self.siglip:  # what SiglipTokenizer does before tokenizing: lowercase, no punctuation, single spaces
+            import string
+
+            texts = [re.sub(r"\s+", " ", t.lower().translate(str.maketrans("", "", string.punctuation))).strip() for t in texts]
+        out = []
+        sess = _session(self.files[0])
+        names = {i.name for i in sess.get_inputs()}
+        for i in range(0, len(texts), batch):
+            enc = self.tok.encode_batch(list(texts[i: i + batch]))
+            ids = np.asarray([e.ids for e in enc], dtype=np.int64)
+            mask = np.asarray([e.attention_mask for e in enc], dtype=np.int64)
+            feed = {"input_ids": ids}
+            if "attention_mask" in names:
+                feed["attention_mask"] = mask
+            if "token_type_ids" in names:
+                feed["token_type_ids"] = np.zeros_like(ids)
+            res = dict(zip([o.name for o in sess.get_outputs()], sess.run(None, feed)))
+            if "sentence_embedding" in res:
+                v = res["sentence_embedding"]
+            elif "pooler_output" in res and self.siglip:
+                v = res["pooler_output"]
+            else:  # mean of the token states under the mask, as sentence-transformers pools
+                h, m = res["last_hidden_state"], mask[..., None].astype(np.float32)
+                v = (h * m).sum(1) / np.clip(m.sum(1), 1e-9, None)
+            out.append(np.asarray(v, dtype=np.float32))
+        return _unit(np.concatenate(out)) if out else np.zeros((0, 1), np.float32)
+
+    def image(self, images: list[bytes], batch: int = 16) -> np.ndarray:
+        if not self.siglip:
+            raise ValueError(f"{self.repo} embeds text only")
+        from PIL import Image
+
+        sess = _session(self.files[1])
+        out = []
+        for i in range(0, len(images), batch):
+            px = []
+            for b in images[i: i + batch]:
+                im = Image.open(io.BytesIO(b)).convert("RGB").resize((224, 224), Image.BICUBIC)
+                a = np.asarray(im, dtype=np.float32) / 255.0
+                px.append(((a - 0.5) / 0.5).transpose(2, 0, 1))
+            out.append(sess.run(["pooler_output"], {"pixel_values": np.stack(px).astype(np.float32)})[0])
+        return _unit(np.concatenate(out))
+
+
+def _onnx_ok() -> bool:
+    try:
+        import onnxruntime  # noqa: F401
+        import tokenizers  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+class Cached:
+    """Any embedder, with vectors kept by content: the same text (in the same role) or the same image bytes is
+    embedded once per process, however many namespaces, variants or tuning candidates ask for it. Misses in one call
+    are embedded as one batch. Bounded by MINIPEEK_EMBED_CACHE_MB (default 256), oldest out first."""
+
+    def __init__(self, inner):
+        from collections import OrderedDict
+
+        self.inner, self.name = inner, inner.name
+        self._c: OrderedDict = OrderedDict()
+        self._bytes = 0
+        self._cap = int(float(os.environ.get("MINIPEEK_EMBED_CACHE_MB") or 256) * (1 << 20))
+        self.hits = self.misses = 0
+
+    def _get(self, keys: list[bytes], compute) -> np.ndarray:
+        missing = [i for i, k in enumerate(keys) if k not in self._c]
+        self.hits += len(keys) - len(missing)
+        self.misses += len(missing)
+        if missing:
+            vecs = compute(missing)
+            for i, v in zip(missing, vecs):
+                v = np.array(v, dtype=np.float32)
+                v.flags.writeable = False
+                self._c[keys[i]] = v
+                self._bytes += v.nbytes
+            while self._bytes > self._cap and self._c:
+                _, old = self._c.popitem(last=False)
+                self._bytes -= old.nbytes
+        out = []
+        for k in keys:
+            v = self._c.get(k)
+            if v is None:  # evicted inside this call: recompute alone
+                v = np.asarray(compute([keys.index(k)]))[0]
+            else:
+                self._c.move_to_end(k)
+            out.append(v)
+        return np.stack(out) if out else np.zeros((0, 1), np.float32)
+
+    def text(self, texts: list[str], role: str = "document") -> np.ndarray:
+        texts = [str(t) for t in texts]
+        keys = [hashlib.sha1(f"t|{role}|{t}".encode()).digest() for t in texts]
+        return self._get(keys, lambda idx: self.inner.text([texts[i] for i in idx], role=role))
+
+    def image(self, images: list[bytes]) -> np.ndarray:
+        keys = [b"i" + hashlib.sha1(b).digest() for b in images]
+        return self._get(keys, lambda idx: self.inner.image([images[i] for i in idx]))
+
+
 @lru_cache(maxsize=None)
 def embedder(output: str):
-    """The embedder for a feature URI's output name (or a full URI)."""
+    """The embedder for a feature URI's output name (or a full URI), with its vectors cached by content."""
+    return Cached(_embedder(output))
+
+
+def _embedder(output: str):
     output = output.rsplit("/", 1)[-1]
     if mode() == "hash" or output not in MODELS:
         return HashEmbedder()
     kind, model = MODELS[output]
     try:
+        if mode() == "onnx" or (mode() == "auto" and _onnx_ok()):
+            return OnnxEmbedder(output)
         return STEmbedder(model) if kind == "st" else SiglipEmbedder(model)
     except Exception as e:  # a missing or broken model install (an old torch, a NumPy mismatch) must not stop a run
         if mode() == "auto":

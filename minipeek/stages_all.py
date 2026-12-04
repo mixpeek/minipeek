@@ -147,6 +147,9 @@ def _lower_doc(d):
 
 def feature_search(docs, p, ctx):
     """Several searches fused by rrf, dbsf, weighted or max, on documents or source objects."""
+    if p.get("group_by") and len(p.get("searches") or []) > 1:  # Mixpeek refuses this combination; so does minipeek
+        raise StageError("Multi-vector (hybrid) grouped search is not yet supported. Please use a single feature_filter "
+                         "when using group_by, or remove the group_by configuration for multi-vector search.")
     pool_all = ctx.pool() if ctx.first else docs
     if p.get("collection_identifiers") and ctx.first:
         ids = {ctx.collection_id(c) for c in p["collection_identifiers"]}
