@@ -1,0 +1,28 @@
+{
+ "about": "scripts/bench_fixed.py on the fixed set. CI checks `ci` (GitHub ubuntu-latest, run on 8588d17) within 50%. `laptop` is the same set on an Apple Silicon Mac, before (1adf7f2) and after (8588d17).",
+ "ci": {
+  "variants": 27,
+  "time_to_first_result_s": 0.823,
+  "time_per_iteration_s": 0.356,
+  "total_s": 14.01,
+  "cpu_s": 13.81,
+  "peak_rss_mb": 70.5
+ },
+ "laptop": {
+  "before": {
+   "variants": 23,
+   "total_s": 28.36,
+   "time_per_iteration_s": 1.233,
+   "cpu_s": 19.06,
+   "peak_rss_mb": 69.2
+  },
+  "after": {
+   "variants": 28,
+   "time_to_first_result_s": 0.806,
+   "total_s": 10.33,
+   "time_per_iteration_s": 0.237,
+   "cpu_s": 8.36,
+   "peak_rss_mb": 69.9
+  }
+ }
+}
