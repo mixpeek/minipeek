@@ -278,7 +278,11 @@ payload is the document (`document_id`, `collection_id`, your fields at your pat
 bucket's objects are points of its system collection, `mvs_bucket_<bucket_id>`. A write commits only what changed,
 and a second process (an MCP agent, the CLI) reads the commits it hasn't seen, so everything sees one namespace.
 
-minipeek's commits are checked against Mixpeek's own code: `tests/fixtures/mvs-shard/` holds commit objects the MVS
+Every push, minipeek's CI writes namespaces and checks each one twice with the open format's own tools from
+[mvs-format](https://github.com/mixpeek/mvs-format). Its Rust validator (`mvs v2-fsck --strict`) must find nothing
+wrong, and its Python reader must hold the same documents minipeek holds. That same Python reader puts any `.mvs`
+namespace in DuckDB, Polars, pandas, DataFusion or Ray (`pip install mvs-format`; `mvs.duckdb("./plane")`).
+minipeek's commits are also checked against Mixpeek's own code: `tests/fixtures/mvs-shard/` holds commit objects the MVS
 shard's encoder wrote, and the tests require minipeek to decode each one to the same ops and to encode the same ops
 to the same bytes.
 

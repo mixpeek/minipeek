@@ -19,6 +19,13 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
+def _strip(payload: dict) -> dict:
+    """A point's payload as minipeek's row: minus the collection markers the store adds when it writes."""
+    from minipeek.store import _to_row
+
+    return {k: v for k, v in _to_row(payload, {})[1].items() if k != "_vectors"}
+
+
 def main() -> int:
     reader = sys.argv[1]
     home = Path(tempfile.mkdtemp(prefix="minipeek-mvs-check-"))
@@ -45,7 +52,21 @@ def main() -> int:
     ns.write_rows("collections", gone["collection_id"], [{**x, "document_id": "g" + x["document_id"], "collection_id": gone["collection_id"]} for x in rows[:3]])
     ns.delete("collections", gone["collection_id"])
     bad = 0
+    try:  # the open format's own Python reader, when installed: the same documents, byte for byte in payload
+        import mvs as mvsf
+    except ImportError:
+        mvsf = None
     for nid in svc.store.plane.namespaces():
+        if mvsf is not None:
+            theirs = mvsf.open(home / "mvs").namespace(nid).documents()
+            mine = {pid: p for pid, (_, p) in next(n for n in svc.store.namespaces() if n.id == nid)._points.items()}
+            same = set(theirs) == set(mine) and all(
+                {k: v for k, v in mine[i].items() if k != "_vectors"} == _strip(theirs[i]["payload"])
+                and set((mine[i].get("_vectors") or {})) == set(theirs[i]["vectors"])
+                and all(np.allclose(np.asarray(mine[i]["_vectors"][k]), theirs[i]["vectors"][k]) for k in theirs[i]["vectors"])
+                for i in theirs)
+            print(f"== {nid}: mvs-format's Python reader holds {len(theirs)} documents, {'the same as' if same else 'DIFFERENT from'} minipeek's")
+            bad += not same
         p = subprocess.run([reader, "--root", str(home / "mvs"), "--namespace", nid, "v2-fsck", "--strict"],
                            capture_output=True, text=True)
         print(f"== {nid}: exit {p.returncode}\n{p.stdout.strip()}\n{p.stderr.strip()}".rstrip())

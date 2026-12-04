@@ -40,7 +40,7 @@ jobs:
         with: {workspaces: mvs-format/reader}
       - name: build the mvs-format reader
         run: cargo build --release --locked --manifest-path mvs-format/reader/Cargo.toml
-      - run: pip install -e .
-      - name: write namespaces with minipeek, check each with `mvs v2-fsck --strict`
+      - run: pip install -e . ./mvs-format/python
+      - name: write namespaces with minipeek; check each with `mvs v2-fsck --strict`, and read it back with mvs-format's Python reader
         run: python scripts/mvs_check.py mvs-format/reader/target/release/mvs
         env: {MINIPEEK_EMBEDDINGS: hash}
