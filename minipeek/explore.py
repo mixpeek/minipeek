@@ -392,6 +392,8 @@ def _text_field(cfg: dict, objs) -> str | None:
         return "text"
     if any(o.get("description") for o in objs.get("images", []) + objs.get("videos", []) + objs.get("audios", [])):
         return "description"
+    if _c(cfg)["ocr"]:  # the OCR tier is a text_extractor: its documents carry the text read as `text`
+        return "text"
     if "audios" in objs or _c(cfg)["speech"]:
         return "transcription"
     return None

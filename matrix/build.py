@@ -104,7 +104,7 @@ def products(out: Path) -> list[dict]:
     kids: dict[str, list[str]] = {}
     for o in st["objects"]:
         if o["role"] == "image" and o["media"].get("url"):
-            par = o["parents"][0]["object_id"]
+            par = o["parents"][0]["object_id"] if o.get("parents") else o["object_id"]  # an orphan photo is its own row
             src = _media(o["media"]["url"])
             dest = s / "img" / f"{o['object_id']}{src.suffix or '.jpg'}"
             if not dest.exists():
@@ -116,6 +116,9 @@ def products(out: Path) -> list[dict]:
             rows.append({"id": o["object_id"], "title": o.get("label") or o["object_id"],
                          **{k: v for k, v in a.items() if isinstance(v, (str, int, float)) and k != "abo_item_id"},
                          "images": kids.get(o["object_id"], [])})
+    for oid in set(kids) - {r["id"] for r in rows}:
+        o = next(x for x in st["objects"] if x["object_id"] == oid)
+        rows.append({"id": oid, "title": o.get("label") or oid, "images": kids[oid]})
     (s / "products.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     have = {r["id"] for r in rows}
     return _truth(st, lambda tp: [tp["entity"]] if tp["entity"] in have else [])

@@ -23,6 +23,13 @@ class Judge:
     def __init__(self, criteria: str, goal: str, objs: dict, cache_dir: Path, max_calls: int = 300):
         self.criteria, self.goal, self.max_calls = criteria, goal, max_calls
         self.docs = {o["source"]: o for v in objs.values() for o in v}
+        self.files: dict[str, list[tuple[str, str]]] = {}  # source -> [(kind, file)]: what the judge looks at or listens to
+        for kind, v in objs.items():
+            for o in v:
+                if o.get("file"):
+                    self.files.setdefault(o["source"], []).append((kind, o["file"]))
+                if o.get("text") and self.docs.get(o["source"]) is not o:  # a row's own words beside its files
+                    self.docs[o["source"]] = {**self.docs[o["source"]], "text": o["text"]}
         self.calls = 0
         self.unjudged = 0
         self.errors = 0
@@ -37,6 +44,25 @@ class Judge:
     def _text(self, source: str) -> str:
         o = self.docs.get(source) or {}
         return " | ".join(x for x in (o.get("title"), o.get("description") or o.get("text")) if x)[:900]
+
+    def _media(self, source: str) -> tuple[list[bytes], str]:
+        """Small pictures of an image or a video (three frames), and the words of an audio file, for one candidate."""
+        from . import media
+
+        pics, said = [], []
+        for kind, f in (self.files.get(source) or [])[:3]:
+            try:
+                path = str(media.local_path(f))
+                if kind == "images":
+                    pics += media.frames_at(path, [0.0], width=384)[:1]
+                elif kind == "videos":
+                    d = media.duration(path)
+                    pics += media.frames_at(path, [d * x for x in (0.2, 0.5, 0.8)], width=384)
+                elif kind == "audios":
+                    said.append(" ".join(x["text"] for x in media.transcript(path))[:1200])
+            except Exception:  # a file the judge can't read is judged on its words alone
+                continue
+        return pics[:3], " ".join(said)
 
     def write_queries(self, n: int = 12) -> list[str]:
         sample = list(self.docs.values())[:60]
@@ -53,12 +79,12 @@ class Judge:
             raise llm.LLMUnavailable("the model wrote no searches")
         return qs[:n]
 
-    def _ask(self, prompt: str, schema: dict):
+    def _ask(self, prompt: str, schema: dict, images: list[bytes] | None = None):
         import time
 
         for i in range(3):
             try:
-                _, parsed = llm.generate(prompt, schema=schema)
+                _, parsed = llm.generate(prompt, schema=schema, images=images or None)
                 return parsed if isinstance(parsed, dict) else None
             except llm.LLMUnavailable:
                 raise
@@ -74,18 +100,26 @@ class Judge:
                 todo.append(s)
             elif row[0]:
                 out.add(s)
-        for i in range(0, len(todo), 10):
-            batch = todo[i: i + 10]
+        step = 5 if any(self.files.get(s) for s in todo) else 10  # pictures make a call bigger: fewer per call
+        for i in range(0, len(todo), step):
+            batch = todo[i: i + step]
             if self.calls >= self.max_calls:
                 self.unjudged += len(batch)
                 continue
-            cands = "\n".join(f"[{j}] {self._text(s) or s}" for j, s in enumerate(batch))
+            lines, pics = [], []
+            for j, s in enumerate(batch):
+                ims, said = self._media(s)
+                tag = f" (pictures {len(pics) + 1}-{len(pics) + len(ims)} in order)" if ims else ""
+                pics += ims
+                lines.append(f"[{j}] {self._text(s) or s}{tag}" + (f" Spoken: {said}" if said else ""))
+            cands = "\n".join(lines)
             prompt = (f"You judge search results.\nThe user's goal: {self.goal}\nWhat counts as relevant: {self.criteria}\n"
                       f"Search: {query}\n\nCandidates:\n{cands}\n\nList the numbers of the candidates that are relevant to "
-                      "this search under that definition. An empty list is a fine answer.")
+                      "this search under that definition. Judge each by what its pictures show and its words say. An empty "
+                      "list is a fine answer.")
             self.calls += 1
             parsed = self._ask(prompt, {"type": "object", "properties": {"relevant": {"type": "array", "items": {"type": "integer"}}},
-                                        "required": ["relevant"]})
+                                        "required": ["relevant"]}, pics)
             if parsed is None:  # the provider failed three times: these stay unjudged (not relevant), and the record says so
                 self.unjudged += len(batch)
                 self.errors += 1
