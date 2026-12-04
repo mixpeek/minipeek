@@ -723,7 +723,16 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         except Exception as ex:  # say so, and fall back to the examples or the self-check
             crit["judge_error"] = f"{type(ex).__name__}: {str(ex)[:200]} (set GEMINI_API_KEY or OPENAI_API_KEY to judge by criteria)"
             judge = None
+    unanswered = None
+    if examples and judge is None and not any(parse_example(e)["expect"] for e in examples):
+        # questions with no answers and nothing to judge them: every decomposition would score zero, so rank by the
+        # samples' own words instead, and say so
+        unanswered = len(examples)
+        examples = None
     ds, warn, self_check = labels(objs, examples, name)
+    if unanswered:
+        warn.insert(0, f"the {unanswered} questions came with no answers and no judge could run "
+                       f"({crit.get('judge_error') or 'no criteria to judge by'}); ranked by each sample's own words instead")
     if judge is not None:
         self_check = False
     if not ds["queries"]:

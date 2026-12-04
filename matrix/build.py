@@ -228,7 +228,10 @@ def _page_of(st: dict, tp: dict) -> list[tuple[str, int]]:
                     out.append((o["object_id"], int(sp["page"])))
                 break
             if o["role"] == "page":
-                out.append((o["parents"][0]["object_id"], int((o.get("attributes") or {}).get("page_no") or 0)))
+                if o.get("parents"):
+                    out.append((o["parents"][0]["object_id"], int((o.get("attributes") or {}).get("page_no") or 0)))
+                else:  # an orphan page: its own answer
+                    out.append((o["object_id"], 0))
                 break
             par = (o.get("parents") or [{}])[0].get("object_id")
             o = objs.get(par)
@@ -245,11 +248,22 @@ def doc_pages(out: Path) -> list[dict]:
             pdf = _media(o["media"]["url"])
             if not list(s.glob(f"{o['object_id']}-p*.png")):
                 subprocess.run(["pdftoppm", "-r", "60", "-png", str(pdf), str(s / f"{o['object_id']}-p")], check=True, timeout=900)
+    for o in st["objects"]:  # orphan pages (no document): a sample of their own
+        if o["role"] == "page" and not o.get("parents") and o["media"].get("file"):
+            dest = s / f"{o['object_id']}.png"
+            try:
+                if not dest.exists():
+                    dest.write_bytes(_media(o["media"].get("url"), o["media"]["file"]).read_bytes())
+            except FileNotFoundError:  # cut by a recipe this checkout does not run: its questions are left out
+                pass
     names = {p.name for p in s.glob("*.png")}
 
     def entity_of(tp):
         hits = []
         for doc, page in _page_of(st, tp):
+            if page == 0 and f"{doc}.png" in names:
+                hits.append(f"{doc}.png")
+                continue
             for n in names:
                 if n.startswith(f"{doc}-p") and int(n.rsplit("-", 1)[1].split(".")[0]) == page:
                     hits.append(n)

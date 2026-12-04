@@ -89,12 +89,16 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
         "explore": (
             "START HERE whenever the user describes what they want to find in their files. Call it directly: it reads the "
             "files itself, so don't list or open them first. One call does the whole job: "
-            "it reads the samples, builds decompositions (layers, models, how videos are cut, how layers are fused), scores "
-            "each one, keeps changing one thing at a time until F1 and F2 stop improving, tunes the winner, checks it on "
-            "held-out examples, and saves it as a searchable namespace. The user watches every step live in the UI. "
-            "Pass the user's goal in their words and the path to their samples (a folder or files: text, images, videos, "
-            "or .jsonl/.json/.csv rows; a media file's same-name .txt or .json is read as its description). If the user "
-            "said what they would search for and which files should come back, pass those as examples; otherwise leave "
+            "it reads the samples, builds decompositions as trees of tiers (videos cut into scenes, scenes into frames, the "
+            "text read from frames and images, speech transcribed, documents split into passages or pages; models; how "
+            "tiers are fused and reranked), scores each one, keeps changing one thing at a time (two when one alone gains "
+            "nothing) until the metric stops improving, tunes the winner, checks it on held-out examples, and saves it "
+            "as a searchable namespace. The user watches every step live in the UI. "
+            "Pass the user's goal in their words and the path to their samples (a folder or files: text, PDFs, images, "
+            "videos, audio, or .jsonl/.json/.csv rows; a row may point at several files, such as a product's photos; a "
+            "media file's same-name .txt or .json is read as its description). If the user said what they would search "
+            "for and which files should come back, pass those as examples. If they gave searches without answers, pass "
+            "them with empty expect and put what makes a result right in criteria (an LLM judges). Otherwise leave "
             "examples out and minipeek checks each sample against its own words. Reply to the user with the summary it returns.",
             {"type": "object", "properties": {
                 "goal": {"type": "string", "description": "What the user wants to find, in their words"},
