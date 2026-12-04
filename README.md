@@ -7,9 +7,12 @@
   <img src="https://img.shields.io/badge/stages-38%2F38-22c55e" alt="38 of 38 Mixpeek retriever stages">
 </p>
 
+**Iterate fast with minipeek, then scale with Mixpeek.**
+
 **minipeek** is a single-process [Mixpeek](https://mixpeek.com) for your laptop. Break video, images and text into
 layers, search across them with multi-stage retrievers, cluster and classify, then measure and tune it all against
-your own labels. When it works, take the same manifest to Mixpeek and it builds the same thing.
+your own labels, in seconds per try. When it works, take the same manifest and the same .mvs files to Mixpeek, which
+runs them on your whole corpus: distributed extraction, hosted models, and serving at production scale.
 
 It speaks Mixpeek's API, reads and writes Mixpeek's namespace manifests, runs every one of Mixpeek's 38 retriever
 stages, and stores every namespace in [.mvs](https://github.com/mixpeek/mvs-format), the file format Mixpeek's
@@ -45,8 +48,9 @@ windows inside scenes? Which embedding? Does a filter on a field help, or a hop 
 Answering means trying many variants and scoring each one, which is slow and costly when every variant is a
 platform build.
 
-minipeek runs that loop on your machine in seconds. When the winner is clear, export it as a namespace manifest and
-apply it to Mixpeek, or push the documents you already built.
+minipeek runs that loop on your machine in seconds, on a sample. When the winner is clear, scale it with Mixpeek:
+export it as a namespace manifest and apply it there to build the full corpus, or push the documents you already
+built. minipeek is the place to find the right manifest. Mixpeek is where it runs on everything, for every user.
 
 ## The loop
 

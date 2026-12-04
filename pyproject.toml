@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "minipeek"
 version = "0.1.0"
-description = "A local, single-process Mixpeek: decompose, cluster, classify and search multimodal data on your laptop with the same API and manifests, stored as .mvs."
+description = "Iterate fast, then scale with Mixpeek: a local, single-process Mixpeek to decompose, cluster, classify and search multimodal data with the same API, manifests and .mvs files."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
