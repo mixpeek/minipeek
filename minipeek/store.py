@@ -292,6 +292,9 @@ class Namespace:
             self._sync()
             gid = r[ID_FIELD[kind]]
             rows = list(rows)
+            if any(row.get(GROUP_FIELD[kind]) not in (None, gid) for row in rows):
+                raise Conflict(f"rows for {kind[:-1]} {gid} name another one")
+            rows = [row if row.get(GROUP_FIELD[kind]) == gid else {**row, GROUP_FIELD[kind]: gid} for row in rows]
             keep = {str(x[POINT_ID[kind]]) for x in rows}
             ops: list[tuple] = []
             for pid, (g, old) in list(self._points.items()):

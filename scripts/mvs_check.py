@@ -1,0 +1,57 @@
+"""Write a few namespaces with minipeek, then check every one with mvs-format's reader (`mvs v2-fsck --strict`).
+
+    python scripts/mvs_check.py PATH/TO/mvs        # the reader binary built from github.com/mixpeek/mvs-format
+
+Exit 0 when the reader finds nothing wrong in any namespace. The namespaces cover upserts, unchanged rewrites, a
+changed row, a removed vector, a deleted collection (delete ops) and a body over 64 KiB (zstd).
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+def main() -> int:
+    reader = sys.argv[1]
+    home = Path(tempfile.mkdtemp(prefix="minipeek-mvs-check-"))
+    os.environ["MINIPEEK_HOME"] = str(home)
+    os.environ.setdefault("MINIPEEK_EMBEDDINGS", "hash")
+    import minipeek
+
+    svc = minipeek.local()
+    ex = Path(__file__).resolve().parents[1] / "examples"
+    svc.apply_manifest((ex / "notes.manifest.yaml").read_text())
+    ns = svc.store.create_namespace({"namespace_name": "edits"})
+    c = ns.put("collections", {"collection_name": "docs"})
+    gone = ns.put("collections", {"collection_name": "gone"})
+    rng = np.random.default_rng(0)
+    rows = [{"document_id": f"d{i}", "collection_id": c["collection_id"], "title": "t" * 400, "n": i,
+             "_vectors": {"a": rng.standard_normal(256).astype(np.float32), "b": rng.standard_normal(8).astype(np.float32)}}
+            for i in range(300)]
+    ns.write_rows("collections", c["collection_id"], rows)            # > 64 KiB: zstd
+    ns.write_rows("collections", c["collection_id"], ns.rows("collections", c["collection_id"]))  # no change: no commit
+    r = [dict(x) for x in ns.rows("collections", c["collection_id"])]
+    r[0]["n"] = -1
+    r[1]["_vectors"] = {"a": r[1]["_vectors"]["a"]}                      # a vector removed: delete, then upsert
+    ns.write_rows("collections", c["collection_id"], r[:-5])            # five rows gone: deletes
+    ns.write_rows("collections", gone["collection_id"], [{**x, "document_id": "g" + x["document_id"], "collection_id": gone["collection_id"]} for x in rows[:3]])
+    ns.delete("collections", gone["collection_id"])
+    bad = 0
+    for nid in svc.store.plane.namespaces():
+        p = subprocess.run([reader, "--root", str(home / "mvs"), "--namespace", nid, "v2-fsck", "--strict"],
+                           capture_output=True, text=True)
+        print(f"== {nid}: exit {p.returncode}\n{p.stdout.strip()}\n{p.stderr.strip()}".rstrip())
+        bad += p.returncode != 0
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

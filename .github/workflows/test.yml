@@ -25,3 +25,22 @@ jobs:
         env: {MINIPEEK_EMBEDDINGS: hash}
       - name: the contract matches the code
         run: python scripts/refresh_contract.py && git diff --exit-code minipeek/contract/contract.json
+  mvs-format:
+    # minipeek's .mvs files, checked by the open format's own reader: github.com/mixpeek/mvs-format, reader/
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: {repository: mixpeek/mvs-format, path: mvs-format}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: {workspaces: mvs-format/reader}
+      - name: build the mvs-format reader
+        run: cargo build --release --locked --manifest-path mvs-format/reader/Cargo.toml
+      - run: pip install -e .
+      - name: write namespaces with minipeek, check each with `mvs v2-fsck --strict`
+        run: python scripts/mvs_check.py mvs-format/reader/target/release/mvs
+        env: {MINIPEEK_EMBEDDINGS: hash}

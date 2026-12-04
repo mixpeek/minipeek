@@ -174,3 +174,21 @@ def test_writes_the_same_bytes_as_mixpeeks_shard():
         assert mine == shard, f.name
         same += 1
     assert same == 4
+
+
+def test_rows_for_one_collection_cannot_name_another(tmp_path):
+    from minipeek.store import Conflict, Store
+
+    s = Store(tmp_path)
+    ns = s.create_namespace({"namespace_name": "x"})
+    a, b = ns.put("collections", {"collection_name": "a"}), ns.put("collections", {"collection_name": "b"})
+    ns.write_rows("collections", a["collection_id"], [{"document_id": "d1", "collection_id": a["collection_id"]}])
+    with pytest.raises(Conflict):
+        ns.write_rows("collections", b["collection_id"], [{"document_id": "d1", "collection_id": a["collection_id"]}])
+    ns.write_rows("collections", b["collection_id"], [{"document_id": "d2"}])  # no collection_id: it is b's
+    assert [d["collection_id"] for d in ns.rows("collections", b["collection_id"])] == [b["collection_id"]]
+    assert [d["document_id"] for d in ns.rows("collections", a["collection_id"])] == ["d1"]
+    ns.delete("collections", b["collection_id"])
+    assert [d["document_id"] for d in ns.all_documents()] == ["d1"]
+    ops = [op[0] for c in s.plane.read(ns.id) for op in c["ops"]]
+    assert ops == ["upsert", "upsert", "delete"]
