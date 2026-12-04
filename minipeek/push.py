@@ -8,6 +8,8 @@ Two ways, and you can do both:
 - **The documents** (`push_documents`). Every local document is written with POST /v1/namespaces/{id}/documents/upsert,
   vectors, fields and lineage included, into the collection of the same name. No extraction runs, so it costs
   nothing to index; it is only meaningful when the local vectors come from the model the Mixpeek collection uses.
+  It refuses, before writing any document, a vector from a stand-in embedder or the hash embedder, or one whose
+  dimension differs from its Mixpeek index (contract/embeddings.json lists which embedders are compatible).
 
 The key is read from MIXPEEK_API_KEY. Nothing is sent anywhere but the API URL you name.
 """
@@ -26,6 +28,60 @@ from .service import Service
 
 class PushError(RuntimeError):
     pass
+
+
+def _embeddings() -> dict:
+    from pathlib import Path
+
+    return json.loads((Path(__file__).parent / "contract" / "embeddings.json").read_text())
+
+
+def _local_dims(rows: list[dict]) -> dict[str, int]:
+    """Each vector name's dimension, from the first document that carries it."""
+    dims: dict[str, int] = {}
+    for d in rows:
+        for name, v in (d.get("_vectors") or {}).items():
+            if name not in dims and v is not None and len(v):
+                dims[name] = len(v)
+    return dims
+
+
+def incompatible_vectors(groups: dict[str, list[dict]]) -> list[str]:
+    """Local vectors Mixpeek cannot take as they are, one line each, read from the documents alone.
+
+    A stand-in embedder (contract/embeddings.json, cloud_compatible false) writes vectors in another model's space,
+    and the hash embedder writes HASH_DIM-dimension vectors no Mixpeek index holds: SigLIP's 768 dimensions in place
+    of Vertex's 1408 made push --documents fail on the first image collection after the manifest half had applied.
+    """
+    contract = _embeddings()
+    outputs = contract.get("outputs") or {}
+    out = []
+    for cname, rows in groups.items():
+        hashed = any(((d.get("_internal") or {}).get("embedder") == "hash") for d in rows if d.get("_vectors"))
+        for name, dim in sorted(_local_dims(rows).items()):
+            entry = outputs.get(name.rsplit("/", 1)[-1])
+            if entry is not None and not entry.get("cloud_compatible", True):
+                out.append(f"collection {cname}: vector {name} ({dim} dimensions) comes from a stand-in, "
+                           f"{entry.get('model')}, for {entry.get('stand_in_for') or 'the model Mixpeek runs'}")
+            elif hashed:
+                out.append(f"collection {cname}: vector {name} ({dim} dimensions) comes from the hash embedder "
+                           "(MINIPEEK_EMBEDDINGS=hash, or no model libraries installed)")
+    return out
+
+
+def remote_dims(api: str, key: str, ns: str, collection: str) -> dict[str, int]:
+    """Mixpeek vector index name -> its dimension, as the collection reports it (empty when it does not say)."""
+    c = _req(api, key, ns, "GET", f"/v1/collections/{collection}")
+    out: dict[str, int] = {}
+    for f in c.get("vector_indexes") or []:
+        if not isinstance(f, dict):
+            continue
+        name = f.get("name") or f.get("vector_name") or f.get("index_name")
+        index = f.get("index") or f.get("vector_index") or {}
+        dim = f.get("dimensions") or (index.get("dimensions") if isinstance(index, dict) else None)
+        if name and dim:
+            out[name] = int(dim)
+    return out
 
 
 def _req(api: str, key: str, ns: str | None, method: str, path: str, body: Any = None, raw: bytes | None = None,
@@ -82,10 +138,26 @@ def upsert_collections(api: str, key: str, tid: str, groups: dict[str, list[dict
     """Upsert documents, vectors and lineage included, into the same-named collections of namespace `tid`.
     `names` overrides, per collection, the local vector name -> Mixpeek vector index name."""
     out: dict[str, Any] = {}
+    # Every collection is checked before any is written, so a refusal leaves nothing half pushed.
+    problems = incompatible_vectors(groups)
+    plans = {}
     for cname, rows in groups.items():
         remote = _req(api, key, tid, "GET", f"/v1/collections/{cname}")
-        cid = remote.get("collection_id")
         vmap = (names or {}).get(cname) or vector_names(api, key, tid, cname)
+        want = remote_dims(api, key, tid, cname)
+        for name, dim in sorted(_local_dims(rows).items()):
+            target = vmap.get(name, name)
+            if target in want and want[target] != dim:
+                problems.append(f"collection {cname}: vector {name} has {dim} dimensions, Mixpeek's index {target} "
+                                f"has {want[target]}")
+        plans[cname] = (remote, vmap)
+    if problems:
+        raise PushError("push --documents refused before writing any document: these vectors cannot go into the "
+                        "Mixpeek collections as they are.\n  " + "\n  ".join(sorted(set(problems))) +
+                        "\nPush the manifest without --documents and let Mixpeek extract those collections.")
+    for cname, rows in groups.items():
+        remote, vmap = plans[cname]
+        cid = remote.get("collection_id")
         docs = []
         for d in rows:
             lin = (d.get("_internal") or {}).get("lineage") or {}

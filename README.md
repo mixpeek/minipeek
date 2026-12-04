@@ -314,12 +314,19 @@ Its vectors are searchable as `mixpeek://caption_stats@v1/len_vec`, and a manife
 
 ## Models
 
-| feature URI output | local model |
-|---|---|
-| `multilingual_e5_large_instruct_v1` | `intfloat/multilingual-e5-large-instruct`, with Mixpeek's `query:` and `passage:` prefixes |
-| `all_minilm_l6_v2_v1` | `sentence-transformers/all-MiniLM-L6-v2` |
-| `google_siglip_base_v1` | `google/siglip-base-patch16-224` |
-| `vertex_multimodal_embedding` | a stand-in: SigLIP base (Vertex is hosted, so its scores differ) |
+| feature URI output | local model | dimensions | `push --documents` |
+|---|---|---|---|
+| `multilingual_e5_large_instruct_v1` | `intfloat/multilingual-e5-large-instruct`, with Mixpeek's `query:` and `passage:` prefixes | 1024 | yes |
+| `all_minilm_l6_v2_v1` | `sentence-transformers/all-MiniLM-L6-v2` | 384 | yes |
+| `google_siglip_base_v1` | `google/siglip-base-patch16-224` | 768 | yes |
+| `vertex_multimodal_embedding` | a stand-in: SigLIP base (Vertex is hosted, so its scores differ) | 768 here, 1408 in Mixpeek | no |
+
+`push --documents` sends your vectors as they are, so it takes only those made by the model Mixpeek runs for the
+same output. It refuses, before writing anything, vectors from the stand-in above (every `multimodal_extractor@v1`
+image and video layer), from the hashing embedder, or with a dimension the Mixpeek index does not have. Push those
+namespaces without `--documents` and Mixpeek extracts them with its own models. The table is
+[`minipeek/contract/embeddings.json`](minipeek/contract/embeddings.json), which Mixpeek's CI checks against its
+extractors.
 
 Install them with the `models` extra (`pip install "minipeek[models] @ git+https://github.com/mixpeek/minipeek"`):
 onnxruntime, tokenizers and Pillow, with no torch: about 110 MB of libraries, against about 1 GB for a torch install. The models' own ONNX exports are fetched

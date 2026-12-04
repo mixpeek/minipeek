@@ -1,0 +1,11 @@
+{
+  "about": "The embedders minipeek runs, by the output name of a Mixpeek feature URI, with the vector dimension each writes locally. cloud_compatible is false for a stand-in: its vectors do not live in the space of the model Mixpeek runs for that output, so push --documents refuses them. Mixpeek's server/scripts/ci/minipeek_compat.py compares each dimension with the extractor's declared one.",
+  "outputs": {
+    "multilingual_e5_large_instruct_v1": {"dimensions": 1024, "model": "intfloat/multilingual-e5-large-instruct", "cloud_compatible": true},
+    "all_minilm_l6_v2_v1": {"dimensions": 384, "model": "sentence-transformers/all-MiniLM-L6-v2", "cloud_compatible": true},
+    "google_siglip_base_v1": {"dimensions": 768, "model": "google/siglip-base-patch16-224", "cloud_compatible": true},
+    "vertex_multimodal_embedding": {"dimensions": 768, "model": "google/siglip-base-patch16-224", "cloud_compatible": false,
+                                    "stand_in_for": "Vertex multimodal embedding (1408 dimensions, a hosted model)"}
+  },
+  "hash_dimensions": 256
+}

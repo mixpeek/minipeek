@@ -216,8 +216,17 @@ def main(argv=None) -> int:
                 sys.stdout.write(text)
             return 0
         if a.cmd == "push":
-            from .push import push_documents, push_manifest
+            from .push import incompatible_vectors, push_documents, push_manifest
 
+            if a.documents and not a.dry_run:
+                ns = svc.ns(a.namespace)
+                groups = {c["collection_name"]: ns.rows("collections", c["collection_id"]) for c in ns.list("collections")}
+                problems = incompatible_vectors(groups)
+                if problems:
+                    print("push --documents refused; nothing was written. These vectors cannot go into Mixpeek as "
+                          "they are:\n  " + "\n  ".join(problems) +
+                          "\nPush without --documents and let Mixpeek extract those collections.", file=sys.stderr)
+                    return 2
             r = push_manifest(svc, a.namespace, a.api, target=a.target, dry_run=a.dry_run, mode=a.mode,
                               seed=not a.documents)
             print(json.dumps({k: r.get(k) for k in ("success", "created_count", "failed_count", "errors", "warnings")}, indent=1))
