@@ -6,8 +6,9 @@ rerank and classify use local models when installed; code_execution runs in a lo
 whole job is an outside service (api_call, web_scrape, external_web_search, external_reverse_image, sql_lookup) call
 that service directly from here. subscribed_listing runs a Mixpeek marketplace listing and is refused locally.
 
-The catalog this follows is generated from Mixpeek's stage registry (scripts/stage_catalog.json); Mixpeek's CI
-checks that every stage id and parameter name there is still in its registry.
+Each stage gets its parameters through catalog.resolve: Mixpeek's defaults, required parameters and enums, from
+contract/stage_catalog.json, which Mixpeek generates from its parameter models and its CI checks. So a stage here
+reads p["x"] or p.get("x") with no default of its own (tests/test_catalog.py holds it to that).
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from typing import Any
 
 import numpy as np
 
-from . import embed, llm
+from . import catalog, embed, llm
 from .filters import FilterError, get, matches, values_at
 from .stages import STAGES, StageError, render
 
@@ -349,7 +350,7 @@ def llm_filter(docs, p, ctx):
 
             ref = d.get("video_segment_url") or d.get("source_video_url")
             video = media.local_path(ref) if ref else None
-        raw, parsed = model_call(f"{render(p.get('criteria', ''), ctx.inputs)}\n\nDoes this document meet the criteria? "
+        raw, parsed = model_call(f"{render(p.get('criteria') or '', ctx.inputs)}\n\nDoes this document meet the criteria? "
                                  "Answer JSON {\"keep\": bool, \"reason\": str, \"probability\": number}.", p,
                                  schema={"type": "object", "properties": {"keep": {"type": "boolean"}, "reason": {"type": "string"},
                                                                           "probability": {"type": "number"}}, "required": ["keep"]},
@@ -574,7 +575,7 @@ def rerank(docs, p, ctx):
             if embed.mode() == "hash":  # the dependency-free mode never downloads a model
                 raise ImportError("hash mode")
             if iname in embed.RERANKERS and embed._onnx_ok() and embed.mode() in ("auto", "onnx"):
-                scores = embed.reranker(iname).score(q, texts, int(p.get("batch_size") or 16))
+                scores = embed.reranker(iname).score(q, texts, int(p.get("batch_size") or 32))
             else:
                 from sentence_transformers import CrossEncoder
 
@@ -863,7 +864,7 @@ def summarize(docs, p, ctx):
     for gk, ds in groups.items():
         parts, used = [], 0
         for i, d in enumerate(ds):
-            line = (p.get("document_template") or "[{{INDEX}}] {{DOC.content}}").replace("{{INDEX}}", str(i + 1)).replace("{{DOC.content}}", text_of(d, p.get("content_field") or "content"))
+            line = (p.get("document_template") or "[{{INDEX}}] {{DOC.content}}\n").replace("{{INDEX}}", str(i + 1)).replace("{{DOC.content}}", text_of(d, p.get("content_field") or "content"))
             line = re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), line)
             t = tokens(line)
             if used + t > int(p.get("max_input_tokens") or 8000):
@@ -871,8 +872,17 @@ def summarize(docs, p, ctx):
                     break
             parts.append(line)
             used += t
-        raw, parsed = model_call(render(p.get("prompt") or "Summarize the following documents.", ctx.inputs), {**p, "temperature": p.get("temperature", 0.3)},
-                                 schema=p.get("output_schema"), text="\n".join(parts))
+        # as Mixpeek builds it: counts and the group value filled in, the documents (joined as written, each template
+        # ends its line) put where {{DOCUMENTS}} stands, after the prompt's own templates are rendered
+        prompt = (p.get("prompt") or "").replace("{{ DOC_COUNT }}", "{{DOC_COUNT}}").replace("{{DOC_COUNT}}", str(len(ds)))
+        if gb:
+            prompt = prompt.replace("{{ GROUP_VALUE }}", "{{GROUP_VALUE}}").replace("{{GROUP_VALUE}}", str(json.loads(gk)))
+        prompt = render(prompt.replace("{{ DOCUMENTS }}", "{{DOCUMENTS}}").replace("{{DOCUMENTS}}", "\x00DOCS\x00"), ctx.inputs)
+        docs_text = "".join(parts)
+        if "\x00DOCS\x00" not in prompt:
+            raise StageError("summarize prompt needs a {{DOCUMENTS}} placeholder, where the documents go")
+        raw, parsed = model_call(prompt.replace("\x00DOCS\x00", docs_text), {**p, "temperature": p.get("temperature", 0.3)},
+                                 schema=p.get("output_schema"))
         r = {"document_id": "summary_" + hashlib.sha1(gk.encode()).hexdigest()[:10], (p.get("output_field") or "summary"): parsed if parsed is not None else raw}
         if p.get("include_sources", True):
             r["source_document_ids"] = [d["document_id"] for d in ds]
@@ -978,7 +988,7 @@ def json_transform(docs, p, ctx):
 
 
 def rag_prepare(docs, p, ctx):
-    tmpl = p.get("document_template") or "[{{CONTEXT.INDEX}}] {{DOC.content}}"
+    tmpl = p.get("document_template") or "[{{CONTEXT.INDEX}}] {{DOC.content}}\n\n"
     budget = int(p.get("max_tokens") or 8000)
     parts, cites, used = [], [], 0
     for i, d in enumerate(docs):
@@ -1186,7 +1196,7 @@ def llm_enrich(docs, p, ctx):
                 from . import media
 
                 images = [media.read_bytes(get(d, p["image_field"]))]
-            prompt = render(p.get("prompt", ""), ctx.inputs)
+            prompt = render(p.get("prompt") or "", ctx.inputs)
             if not p.get("prompt_as_written"):
                 prompt = re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), prompt)
             raw, parsed = model_call(prompt, {**p, "temperature": p.get("temperature", 0.2)}, schema=p.get("output_schema"),
@@ -1307,8 +1317,8 @@ def cross_compare(docs, p, ctx):
         refs = rows[: int(p.get("reference_limit") or 200)]
     rf, sf = p.get("reference_field") or "content", p.get("source_field") or "content"
     ref_texts = [text_of(r, rf) for r in refs]
-    tiers = p.get("match_tiers") or [{"type": "exact"}, {"type": "fuzzy", "threshold": 0.85}]
-    classes = sorted(p.get("classifications") or [{"min_score": 0.9, "label": "match"}], key=lambda c: -float(c.get("min_score", 0)))
+    tiers = p.get("match_tiers") or catalog.specs()["cross_compare"]["match_tiers"]["default"]
+    classes = sorted(p.get("classifications") or catalog.specs()["cross_compare"]["classifications"]["default"], key=lambda c: -float(c.get("min_score", 0)))
     out_docs, findings_docs = [], []
     for d in docs:
         src = text_of(d, sf)

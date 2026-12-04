@@ -175,9 +175,16 @@ compares the rankings. On Mixpeek's standalone image, with the e5 model both sid
 | mvs | the .mvs files minipeek wrote, imported into Mixpeek from the files alone (`minipeek import-mvs`) | 8 of 8 | 1.8e-7 |
 | back | Mixpeek's own export of the manifest leg's namespace, applied to minipeek | 8 of 8 | 0 |
 
-The score differences are float32 rounding. The run's record is [`docs/parity-2026-12-03.json`](docs/parity-2026-12-03.json). Mixpeek's CI also checks minipeek's routes against its OpenAPI spec, its
-example manifests against its manifest model, and its stage catalog against the stage registry
-([`minipeek/contract/`](minipeek/contract)).
+The score differences are float32 rounding. The run's record is [`docs/parity-2026-12-03.json`](docs/parity-2026-12-03.json).
+
+Stage parameters have one source: Mixpeek's own parameter models.
+[`minipeek/contract/stage_catalog.json`](minipeek/contract/stage_catalog.json) is generated from them in Mixpeek's
+repo, with every parameter's default, whether it is required, and the values an enum allows. minipeek fills each
+stage's parameters from that file before the stage runs, and refuses what Mixpeek refuses (a missing required
+parameter, a value outside an enum), so a default changed in Mixpeek changes here when the file is regenerated.
+`tests/test_catalog.py` fails if a stage's code names a default other than Mixpeek's. Mixpeek's CI checks the same
+file against its models, minipeek's routes against its OpenAPI spec, and minipeek's example manifests against its
+manifest model ([`minipeek/contract/`](minipeek/contract)).
 
 ## Fast and small
 

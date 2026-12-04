@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from . import embed, events, extract
+from . import catalog, embed, events, extract
 from .filters import get, matches
 from .stages import STAGES, Ctx, StageError, render
 from .store import Conflict, Namespace, NotFound, Store, new_id
@@ -329,7 +329,7 @@ class Service:
             n_in = len(docs)
             ctx.meta = {}
             try:
-                docs = fn(docs, render(s.get("parameters") or {}, inputs), ctx)
+                docs = fn(docs, render(catalog.resolve(s["stage_id"], s.get("parameters")), inputs), ctx)
             except StageError as e:
                 raise ApiError(422, f"stage {s.get('stage_name')}: {e}") from None
             ctx.first = False

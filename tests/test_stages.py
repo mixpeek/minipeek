@@ -8,7 +8,8 @@ import pytest
 import yaml
 
 import minipeek
-from minipeek.stages import STAGES, Ctx, StageError
+from minipeek import catalog
+from minipeek.stages import STAGES, Ctx, StageError, render
 from conftest import EXAMPLES
 
 DOCS = [
@@ -35,7 +36,9 @@ class FakeNs:
 def run(stage, params, docs=None, inputs=None):
     ctx = Ctx(FakeNs(), {}, inputs or {"query": "red fox"}, [])
     ctx.first = False
-    return STAGES[stage]([dict(d) for d in (DOCS if docs is None else docs)], params, ctx), ctx
+    # as the service runs a stage: Mixpeek's defaults filled in, then {{INPUT.x}} rendered
+    p = render(catalog.resolve(stage, params), ctx.inputs)
+    return STAGES[stage]([dict(d) for d in (DOCS if docs is None else docs)], p, ctx), ctx
 
 
 def ids(docs):
@@ -99,7 +102,7 @@ def test_applies():
     assert j[0] == {"document_id": "d1", "p2": 20}
     rag = run("rag_prepare", {"max_tokens": 10})[0]
     assert rag[0]["document_id"] == "rag_context" and rag[0]["citations"][0]["document_id"] == "d1"
-    cc = run("cross_compare", {"reference_texts": ["red fox jumps"], "output_mode": "enrich",
+    cc = run("cross_compare", {"reference_collection_id": "refs", "reference_texts": ["red fox jumps"], "output_mode": "enrich",
                                "match_tiers": [{"type": "exact"}, {"type": "fuzzy", "threshold": 0.6}]})[0]
     assert cc[0]["comparison_results"][0]["match_tier"] == "exact"
     assert cc[2]["comparison_results"][0]["label"] == "no_match"
