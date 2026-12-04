@@ -173,7 +173,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
     seed_batches = []
     for s in m.get("seed") or []:
         ns = svc.ns(s.get("namespace") or default_ns)
-        ids = []
+        bodies = []
         for o in s.get("objects") or []:
             b = ns.get("buckets", s["bucket"])
             types = svc._schema_types(b)
@@ -185,7 +185,8 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
             for k in list(flat):
                 if types.get(k) in ("video", "image", "audio", "pdf", "document") and isinstance(flat[k], str):
                     blobs.append({"property": k, "type": types[k], "data": flat.pop(k)})
-            ids.append(svc.create_object(ns, s["bucket"], {"blobs": blobs, **flat})["object_id"])
+            bodies.append({"blobs": blobs, **flat})
+        ids = [x["object_id"] for x in svc.create_objects(ns, s["bucket"], bodies)] if bodies else []
         if ids:
             bt = svc.create_batch(ns, s["bucket"], {"object_ids": ids, "batch_name": f"seed {s['bucket']}"})
             bt = svc.submit_batch(ns, s["bucket"], bt["batch_id"])

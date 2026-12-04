@@ -32,8 +32,8 @@ from typing import Any
 
 import yaml
 
-from . import events
-from .evaluate import evaluate, heldout_ids, tune
+from . import events, profile
+from .evaluate import _agg, evaluate, heldout_ids, score_query, tune
 
 TEXT_EXT = {".txt", ".md"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
@@ -149,7 +149,8 @@ def read_samples(samples: str | list[str]) -> dict[str, list[dict]]:
             except (ValueError, csv.Error):
                 continue
             for i, r in enumerate(rows):
-                rid = str(r.get("id") or r.get("source") or r.get("name") or r.get("sku") or f"{p.stem}-{i + 1}")
+                rid = str(r.get("id") or r.get("_id") or r.get("doc_id") or r.get("source") or r.get("sku")
+                          or r.get("name") or f"{p.stem}-{i + 1}")
                 ref = next((str(v) for v in r.values() if isinstance(v, str)
                             and Path(v.split("?")[0]).suffix.lower() in IMAGE_EXT | VIDEO_EXT), None)
                 if ref and not re.match(r"^https?://", ref) and not Path(ref).is_absolute():
@@ -168,7 +169,8 @@ def read_samples(samples: str | list[str]) -> dict[str, list[dict]]:
 
 def _layer(name, bucket, extractor, inputs, feature_uri, params=None, model=None):
     fe = {"feature_extractor_name": extractor, "version": "v1", "input_mappings": inputs,
-          "field_passthrough": [{"source_path": "source"}, {"source_path": "title"}]}
+          "field_passthrough": [{"source_path": "source"}, {"source_path": "title"}]
+                               + ([{"source_path": "description"}] if bucket in ("images", "videos") else [])}
     if params or model:
         fe["parameters"] = {**(params or {}), **({"model": model} if model else {})}
     return {"name": name, "bucket": bucket, "fe": fe, "uri": feature_uri}
@@ -180,7 +182,7 @@ SPLITS = {"whole": {"split_method": "whole"}, "2s": {"split_method": "time", "ti
 
 
 def baseline_config(objs) -> dict:
-    return {"text_model": "e5", "captions": False, "video": ("whole",), "fusion": "rrf"}
+    return {"text_model": "e5", "captions": False, "video": ("whole",), "fusion": "rrf", "hybrid": False, "rerank": False}
 
 
 STOP = set("a an the and or of for to in on by with my our their your i we me us it its is are be find search help "
@@ -203,6 +205,10 @@ def config_key(cfg: dict) -> str:
         parts.append("video-" + "+".join(cfg["video"]))
     if cfg["fusion"] != "rrf" and cfg.get("_layers", 2) > 1:
         parts.append(cfg["fusion"])
+    if cfg.get("hybrid"):
+        parts.append("bm25")
+    if cfg.get("rerank"):
+        parts.append("rerank")
     return "+".join(parts) or "baseline"
 
 
@@ -215,7 +221,12 @@ def describe(cfg: dict, objs) -> str:
     if "videos" in objs:
         bits.append("videos as " + " and ".join({"whole": "whole videos", "scenes": "scenes"}.get(v, v + " segments") for v in cfg["video"])
                     + (" plus their own words" if cfg["captions"] else ""))
-    return "; ".join(bits) + (f"; layers fused by {cfg['fusion']}" if cfg["fusion"] != "rrf" else "")
+    out = "; ".join(bits) + (f"; layers fused by {cfg['fusion']}" if cfg["fusion"] != "rrf" else "")
+    if cfg.get("hybrid"):
+        out += "; plus BM25 keyword search over the text"
+    if cfg.get("rerank"):
+        out += "; top results reranked by a cross-encoder (bge-reranker-v2-m3)"
+    return out
 
 
 def layers_for(cfg: dict, objs) -> list[dict]:
@@ -238,6 +249,15 @@ def layers_for(cfg: dict, objs) -> list[dict]:
     return out
 
 
+def _text_field(cfg: dict, objs) -> str | None:
+    """The document field a keyword search and a reranker read: the text itself, or a media file's own words."""
+    if "texts" in objs:
+        return "text"
+    if any(o.get("description") for o in objs.get("images", []) + objs.get("videos", [])):
+        return "description"
+    return None
+
+
 def neighbors(cfg: dict, objs) -> list[dict]:
     """Every config one change away: the text model, the samples' own words, the video cut, the fusion."""
     has_words = any(o.get("description") for o in objs.get("images", []) + objs.get("videos", []))
@@ -256,6 +276,9 @@ def neighbors(cfg: dict, objs) -> list[dict]:
         if len(cur) > 1:
             for v in cur:
                 out.append({**cfg, "video": tuple(x for x in cur if x != v)})
+    if _text_field(cfg, objs):
+        out.append({**cfg, "hybrid": not cfg.get("hybrid")})
+        out.append({**cfg, "rerank": not cfg.get("rerank")})
     if len(layers_for(cfg, objs)) > 1:
         for f in ("rrf", "max", "dbsf"):
             if f != cfg["fusion"]:
@@ -285,8 +308,16 @@ def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: 
             "stages": [{"stage_name": "find", "stage_id": "feature_search", "stage_type": "filter",
                         "parameters": {"searches": [{"feature_uri": l["uri"], "collection_identifiers": [l["name"]],
                                                      "query": {"input_mode": "text", "value": "{{INPUT.query}}"}, "top_k": 50}
-                                                    for l in variant["layers"]],
+                                                    for l in variant["layers"]]
+                                                   + ([{"feature_uri": variant["layers"][0]["uri"], "lexical": True,
+                                                        "collection_identifiers": [l["name"] for l in variant["layers"]],
+                                                        "query": {"input_mode": "text", "value": "{{INPUT.query}}"},
+                                                        "top_k": 50}] if variant.get("hybrid") else []),
                                        "fusion": variant.get("fusion", "rrf"), "final_top_k": 50}},
+                       *([{"stage_name": "rerank", "stage_id": "rerank", "stage_type": "sort",
+                           "parameters": {"inference_name": "BAAI__bge_reranker_v2_m3", "query": "{{INPUT.query}}",
+                                          "document_field": variant.get("text_field") or "text", "max_candidates": 30,
+                                          "score_field": "score"}}] if variant.get("rerank") else []),
                        {"stage_name": "each_sample_once", "stage_id": "group_by", "stage_type": "reduce",
                         "parameters": {"group_by_field": "source", "max_per_group": 1, "output_mode": "first"}},
                        {"stage_name": "top", "stage_id": "limit", "stage_type": "reduce", "parameters": {"limit": k}}]}],
@@ -352,6 +383,46 @@ def load_examples(examples, samples) -> list | None:
     return None
 
 
+METRICS = ("f2", "f1", "ndcg10", "recall", "precision", "mrr")
+
+
+def parse_criteria(criteria) -> dict:
+    """What "best" means: the metric to maximize, k, budgets, the gain that counts, and plain-language relevance.
+
+    criteria may be a dict {metric, k, max_query_ms, min_gain, judge}, a JSON string, or plain words such as
+    "favor recall, top 10, under 50 ms". Unknown keys are refused, so a typo can't silently change nothing."""
+    out = {"metric": "f2", "k": None, "max_query_ms": None, "min_gain": 0.005, "judge": None}
+    if not criteria:
+        return out
+    if isinstance(criteria, str):
+        t = criteria.strip()
+        if t.startswith("{"):
+            criteria = json.loads(t)
+        else:
+            low = t.lower()
+            for m, words in (("recall", ("recall", "find everything", "miss nothing")), ("precision", ("precision", "precise", "no wrong")),
+                             ("ndcg10", ("ndcg", "ranking", "order")), ("mrr", ("mrr", "first result", "top result")),
+                             ("f1", ("f1", "balanced"))):
+                if any(w in low for w in words):
+                    out["metric"] = m
+                    break
+            mk = re.search(r"top[ -]?(\d+)|k\s*=\s*(\d+)", low)
+            if mk:
+                out["k"] = int(mk.group(1) or mk.group(2))
+            mq = re.search(r"(\d+(?:\.\d+)?)\s*ms", low)
+            if mq:
+                out["max_query_ms"] = float(mq.group(1))
+            out["judge"] = t if not any(w in low for w in ("recall", "precision", "ndcg", "mrr", " ms")) else None
+            return out
+    bad = set(criteria) - set(out)
+    if bad:
+        raise ValueError(f"unknown criteria {sorted(bad)}: use {sorted(out)}")
+    out.update({k: v for k, v in criteria.items() if v is not None})
+    if out["metric"] not in METRICS:
+        raise ValueError(f"metric {out['metric']!r}: use one of {', '.join(METRICS)}")
+    return out
+
+
 def labels(objs, examples, name) -> tuple[dict, list[str], bool]:
     sources = [o["source"] for v in objs.values() for o in v]
     warn: list[str] = []
@@ -391,8 +462,33 @@ def _du(p: Path) -> int:
 
 
 def explore(svc, goal: str, samples: str | list[str], examples: list | None = None, name: str | None = None,
-            k: int = 5, min_gain: float = 0.005, max_rounds: int = 6) -> dict:
+            k: int | None = None, min_gain: float | None = None, max_rounds: int = 6, criteria=None) -> dict:
+    lock = _lock(svc.store.root)  # heavy runs go one at a time in a store; a second explore waits its turn
+    try:
+        return _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criteria)
+    finally:
+        lock.close()
+
+
+def _lock(root: Path):
+    import fcntl
+
+    f = open(Path(root) / ".explore.lock", "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        events.emit("explore", None, phase="waiting", message="another explore is running in this store; waiting for it")
+        fcntl.flock(f, fcntl.LOCK_EX)
+    return f
+
+
+def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criteria) -> dict:
     t0 = time.time()
+    run_snap = profile.snapshot()
+    crit = parse_criteria(criteria)
+    k = k or crit["k"] or 5
+    min_gain = crit["min_gain"] if min_gain is None else min_gain
+    metric = crit["metric"]
     name = slug(name) if name else short_name(goal)
     ex_source = examples if isinstance(examples, str) else ("given in the call" if examples else None)
     examples = load_examples(examples, samples)
@@ -400,12 +496,31 @@ def explore(svc, goal: str, samples: str | list[str], examples: list | None = No
         dirs = [Path(os.path.expanduser(str(s0))) for s0 in ([samples] if isinstance(samples, str) else samples)]
         dirs = [x if x.is_dir() else x.parent for x in dirs]
         ex_source = next((str(x / n0) for x in dirs for n0 in sorted(EXAMPLE_FILES) if (x / n0).exists()), "given in the call")
-    objs = read_samples(samples)
+    with profile.phase("load"):
+        objs = read_samples(samples)
     if not objs:
         raise ValueError(f"no usable samples in {samples}: give text files, images, videos, or rows (.jsonl, .json, .csv)")
     n_obj = sum(len(v) for v in objs.values())
     k = max(1, min(k, n_obj))
+    judge = None
+    if crit["judge"]:
+        from .judge import Judge
+
+        try:
+            from . import llm
+
+            if llm.provider() is None:
+                raise llm.LLMUnavailable("no model provider")
+            judge = Judge(crit["judge"], goal, objs, svc.store.root / ".cache")
+            if not examples:  # no labels: the model writes the searches, then judges what each decomposition returns
+                examples = [{"query": q, "expect": []} for q in judge.write_queries(12)]
+                ex_source = "written by the judge from the goal and the samples"
+        except Exception as ex:  # say so, and fall back to the examples or the self-check
+            crit["judge_error"] = f"{type(ex).__name__}: {str(ex)[:200]} (set GEMINI_API_KEY or OPENAI_API_KEY to judge by criteria)"
+            judge = None
     ds, warn, self_check = labels(objs, examples, name)
+    if judge is not None:
+        self_check = False
     if not ds["queries"]:
         raise ValueError("no queries to score with: give examples (a search and the files it should find)")
     by_src = {o["source"]: (o.get("description") or o.get("text") or o.get("title") or "") for v in objs.values() for o in v}
@@ -418,6 +533,7 @@ def explore(svc, goal: str, samples: str | list[str], examples: list | None = No
                 ov.append(len(qw & dw) / len(qw))
     exp_id = f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
     rec: dict[str, Any] = {"id": exp_id, "goal": goal, "name": name, "k": k, "created_at": time.time(),
+                           "criteria": {**crit, "k": k, "min_gain": min_gain},
                            "samples": {kk: len(v) for kk, v in objs.items()},
                            "sample_list": {kk: [o["source"] for o in v][:200] for kk, v in objs.items()},
                            "queries": len(ds["queries"]), "self_check": self_check, "warnings": warn,
@@ -429,7 +545,8 @@ def explore(svc, goal: str, samples: str | list[str], examples: list | None = No
     exp_dir.mkdir(exist_ok=True)
 
     def save():
-        (exp_dir / f"{exp_id}.json").write_text(json.dumps(rec, indent=1, default=str))
+        out = {**rec, "variants": [{kk: vv for kk, vv in v.items() if kk != "_ranks"} for v in rec["variants"]]}
+        (exp_dir / f"{exp_id}.json").write_text(json.dumps(out, indent=1, default=str))
 
     save()
     events.emit("explore", name, phase="start", experiment=exp_id, goal=goal, samples=rec["samples"], queries=len(ds["queries"]))
@@ -437,6 +554,41 @@ def explore(svc, goal: str, samples: str | list[str], examples: list | None = No
     tuning = {**ds, "queries": [q for q in ds["queries"] if q["query_id"] not in held]}
     texts: dict[str, str] = {}
     scored: dict[str, dict] = {}
+    work = f"{name}--work"
+    built: set[str] = set()
+    if svc.store.find_namespace(work):
+        svc.store.delete_namespace(work)
+    qrels = {q["query_id"]: set(q["relevant_documents"]) for q in ds["queries"]}
+    qtext = {q["query_id"]: q["query_input"]["query"] for q in ds["queries"]}
+
+    def rank(ns, retr: str, qs: list[dict]) -> dict:
+        """Each query's top-k sources and latency; with a judge, new results are judged and the labels grow."""
+        if qs:  # warm up: a model that loads on its first call must not count against the first query's latency
+            with profile.phase("warmup"):
+                svc.execute(ns, retr, {"inputs": qs[0]["query_input"]})
+        out = {}
+        for q in qs:
+            t = time.time()
+            with profile.phase("search"):
+                res = svc.execute(ns, retr, {"inputs": q["query_input"]})["documents"]
+            out[q["query_id"]] = ([d.get("source") for d in res][:k], (time.time() - t) * 1000)
+            if judge is not None:
+                with profile.phase("judge"):
+                    qrels[q["query_id"]] |= judge.relevant(qtext[q["query_id"]], out[q["query_id"]][0])
+        return out
+
+    def score(ranks: dict) -> dict:
+        rows = [{**score_query(r[0], qrels.get(qid, set()), k), "ms": r[1]} for qid, r in ranks.items()]
+        return _agg(rows)
+
+    def rescore_all() -> None:
+        """With a judge the labels grow as results are judged: every decomposition is scored again on the same labels."""
+        if judge is None:
+            return
+        for r in rec["variants"]:
+            if r.get("_ranks"):
+                o = score(r["_ranks"])
+                r["score"] = {m: round(o.get(m, 0.0), 4) for m in ("f1", "f2", "precision", "recall", "ndcg10", "mrr")}
 
     def run_variant(cfg: dict, rnd: int) -> dict:
         if len(layers_for(cfg, objs)) < 2:
@@ -444,57 +596,94 @@ def explore(svc, goal: str, samples: str | list[str], examples: list | None = No
         key = config_key(cfg)
         if key in scored:
             return scored[key]
-        variant = {"id": key, "layers": layers_for(cfg, objs), "fusion": cfg["fusion"]}
+        variant = {"id": key, "layers": layers_for(cfg, objs), "fusion": cfg["fusion"],
+                   "hybrid": cfg.get("hybrid"), "rerank": cfg.get("rerank"), "text_field": _text_field(cfg, objs)}
         vns = f"{name}--{slug(key, 30)}"
-        if svc.store.find_namespace(vns):
-            svc.store.delete_namespace(vns)
-        text = manifest(vns, objs, variant, k, goal)
-        texts[key] = text
+        texts[key] = manifest(vns, objs, variant, k, goal)  # the variant as its own manifest, for export and the winner
+        retr = f"r-{slug(key, 48)}"
         row: dict[str, Any] = {"id": key, "round": rnd, "why": describe(cfg, objs), "config": cfg,
-                               "layers": [l["name"] for l in variant["layers"]], "namespace": vns}
+                               "layers": [l["name"] for l in variant["layers"]], "namespace": vns, "work_retriever": retr}
         c0, w0 = time.process_time(), time.time()
+        snap = profile.snapshot()
         try:
-            r = svc.apply_manifest(text)
+            # one working namespace for the whole run: a layer is built once and every variant that uses it reuses it;
+            # a variant that changes only the retriever (fusion, BM25, rerank) builds nothing
+            m = yaml.safe_load(manifest(work, objs, variant, k, goal))
+            m["retrievers"][0]["name"] = retr
+            new = [l for l in variant["layers"] if l["name"] not in built]
+            first = not built
+            if not first:
+                m.pop("seed", None)
+            with profile.phase("apply"):
+                r = svc.apply_manifest(yaml.safe_dump(m, sort_keys=False, allow_unicode=True), mode="upsert" if first else "create_missing")
+                if r.get("failed_count"):
+                    raise RuntimeError("; ".join(str(x.get("error")) for x in r.get("resources", []) if x.get("status") == "failed")[:500])
+                wns = svc.ns(work)
+                if not first and new:  # extract only the new layers, from the objects already there
+                    for b in sorted({l["bucket"] for l in new}):
+                        bt = svc.create_batch(wns, b, {"collection_ids": [l["name"] for l in new if l["bucket"] == b],
+                                                       "batch_name": f"explore {key}"})
+                        svc.submit_batch(wns, b, bt["batch_id"])
+            built.update(l["name"] for l in variant["layers"])
+            row["built"] = [l["name"] for l in new]
             row["apply_s"] = round(time.time() - w0, 2)
             row["cpu_s"] = round(time.process_time() - c0, 2)
-            if r.get("failed_count"):
-                raise RuntimeError("; ".join(str(x.get("error")) for x in r.get("resources", []) if x.get("status") == "failed")[:500])
-            ns = svc.ns(vns)
-            row["documents"] = {c["collection_name"]: len(ns.rows("collections", c["collection_id"])) for c in ns.list("collections")}
-            docs = [d for c in ns.list("collections") for d in ns.rows("collections", c["collection_id"])]
+            ns = wns
+            mine = [c for c in ns.list("collections") if c["collection_name"] in row["layers"]]
+            row["documents"] = {c["collection_name"]: len(ns.rows("collections", c["collection_id"])) for c in mine}
+            docs = [d for c in mine for d in ns.rows("collections", c["collection_id"])]
             rec["embedder"] = rec["embedder"] or sorted({(d.get("_internal") or {}).get("embedder") for d in docs if (d.get("_internal") or {}).get("embedder")})
-            e = evaluate(svc, ns, "search", tuning, k, None)
-            row["score"] = {m: round(e["overall"].get(m, 0.0), 4) for m in ("f1", "f2", "precision", "recall", "ndcg10")}
-            row["query_ms"] = round(sum(q["ms"] for q in e["queries"]) / max(1, len(e["queries"])), 2)
+            ranks = rank(ns, retr, tuning["queries"])
+            o = score(ranks)
+            row["_ranks"] = ranks
+            row["score"] = {m: round(o.get(m, 0.0), 4) for m in ("f1", "f2", "precision", "recall", "ndcg10", "mrr")}
+            row["query_ms"] = round(sum(r[1] for r in ranks.values()) / max(1, len(ranks)), 2)
+            row["p95_ms"] = o.get("p95_ms")
+            if crit["max_query_ms"] is not None and (row["p95_ms"] or 0) > crit["max_query_ms"]:
+                row["over_budget"] = f"p95 {row['p95_ms']} ms is over the {crit['max_query_ms']} ms budget"
             row["store_bytes"] = _du(svc.store.plane.prefix(ns.id))
             row["peak_rss_mb"] = _rss_mb()
         except Exception as ex:  # a variant that fails is recorded, never dropped
             row["error"] = f"{type(ex).__name__}: {str(ex)[:400]}"
-        if svc.store.find_namespace(vns):  # scaffolding: the vectors stay cached, so the winner rebuilds in a moment
-            svc.store.delete_namespace(vns)
+        row["profile"] = profile.since(snap)
+        if "time_to_first_result_s" not in rec and "score" in row:
+            rec["time_to_first_result_s"] = round(time.time() - t0, 3)
         scored[key] = row
         rec["variants"].append(row)
         return row
 
+    second = "f1" if metric == "f2" else "f2"
+
+    def ok(r: dict | None) -> bool:
+        return r is not None and "score" in r and not r.get("over_budget")
+
     def better(a: dict, b: dict | None) -> bool:
-        if b is None or "score" not in b:
-            return "score" in a
-        if "score" not in a:
+        if not ok(b):
+            return ok(a)
+        if not ok(a):
             return False
-        return (a["score"]["f2"], a["score"]["f1"], a["score"]["ndcg10"], -len(a["layers"])) > \
-               (b["score"]["f2"], b["score"]["f1"], b["score"]["ndcg10"], -len(b["layers"]))
+        return (a["score"][metric], a["score"][second], a["score"]["ndcg10"], -len(a["layers"]), -a.get("query_ms", 0)) > \
+               (b["score"][metric], b["score"][second], b["score"]["ndcg10"], -len(b["layers"]), -b.get("query_ms", 0))
 
     cfg = baseline_config(objs)
     best = run_variant(cfg, 0)
     base = best
-    rec["rounds"] = [{"round": 0, "best": best["id"], "f2": (best.get("score") or {}).get("f2"), "f1": (best.get("score") or {}).get("f1")}]
+    rec["rounds"] = [{"round": 0, "best": best["id"], "f2": (best.get("score") or {}).get("f2"), "f1": (best.get("score") or {}).get("f1"),
+                      "value": (best.get("score") or {}).get(metric)}]
     events.emit("explore", name, phase="variant", experiment=exp_id, round=0, variant=best["id"], f2=(best.get("score") or {}).get("f2"), best=True)
     save()
     rnd = 0
     while rnd < max_rounds:
         rnd += 1
         round_best = None
-        for nb in neighbors(cfg, objs):
+        def cost(nb: dict) -> int:  # cheapest first: a retriever change, then a new layer, then the cross-encoder
+            if nb.get("rerank") and not cfg.get("rerank"):
+                return 2
+            return 0 if {l["name"] for l in layers_for(nb, objs)} <= built else 1
+
+        for nb in sorted(neighbors(cfg, objs), key=cost):
+            if nb.get("rerank") and not cfg.get("rerank") and crit["max_query_ms"] is not None and crit["max_query_ms"] < 300:
+                continue  # a cross-encoder on CPU won't meet a budget this tight; don't spend the time measuring it
             if len(layers_for(nb, objs)) < 2:
                 nb = {**nb, "fusion": "rrf"}
             if config_key(nb) in scored:
@@ -505,14 +694,17 @@ def explore(svc, goal: str, samples: str | list[str], examples: list | None = No
             save()
             if better(row, round_best):
                 round_best = row
-        gain = (round_best["score"]["f2"] - best["score"]["f2"]) if round_best and "score" in round_best and "score" in best else 0.0
-        gain_f1 = (round_best["score"]["f1"] - best["score"]["f1"]) if round_best and "score" in round_best and "score" in best else 0.0
-        improved = round_best is not None and (gain >= min_gain or (abs(gain) < 1e-9 and gain_f1 >= min_gain))
+        rescore_all()
+        both = ok(round_best) and ok(best)
+        gain = (round_best["score"][metric] - best["score"][metric]) if both else 0.0
+        gain_f1 = (round_best["score"][second] - best["score"][second]) if both else 0.0
+        improved = ok(round_best) and (not ok(best) or gain >= min_gain or (abs(gain) < 1e-9 and gain_f1 >= min_gain))
         rec["rounds"].append({"round": rnd, "best": round_best["id"] if round_best else None,
                               "f2": (round_best or {}).get("score", {}).get("f2"), "f1": (round_best or {}).get("score", {}).get("f1"),
+                              "value": (round_best or {}).get("score", {}).get(metric),
                               "gain_f2": round(gain, 4), "kept": improved})
         if not improved:
-            rec["stopped"] = (f"round {rnd}: the best change gained {gain:+.3f} F2 and {gain_f1:+.3f} F1, under {min_gain}"
+            rec["stopped"] = (f"round {rnd}: the best change gained {gain:+.3f} {metric} and {gain_f1:+.3f} {second}, under {min_gain}"
                               if round_best else f"round {rnd}: nothing left to try")
             break
         best, cfg = round_best, round_best["config"]
@@ -520,25 +712,45 @@ def explore(svc, goal: str, samples: str | list[str], examples: list | None = No
         save()
     else:
         rec["stopped"] = f"{max_rounds} rounds"
-    ok = [r for r in rec["variants"] if "score" in r]
-    if not ok:
+    rescore_all()
+    if judge is not None:  # on the final labels, the best of everything tried
+        cands = [r for r in rec["variants"] if ok(r)]
+        if cands:
+            top = cands[0]
+            for r in cands[1:]:
+                if better(r, top):
+                    top = r
+            # leave the climb's choice only for a real gain on the final labels, never for a tie broken by speed
+            if not ok(best) or top["score"][metric] - best["score"][metric] >= min_gain:
+                best = top
+    scored_ok = [r for r in rec["variants"] if ok(r)]
+    if not scored_ok:
         rec["status"] = "failed"
         save()
-        raise RuntimeError("every decomposition failed: " + "; ".join(r.get("error", "") for r in rec["variants"])[:800])
+        raise RuntimeError("no decomposition both scored and met the criteria: " + "; ".join(
+            r.get("error") or r.get("over_budget") or "" for r in rec["variants"])[:800])
     base = base if "score" in base else best
     rec["winner"] = best["id"]
+    for q in ds["queries"]:  # the labels the judge built (or the examples' own)
+        q["relevant_documents"] = sorted(qrels[q["query_id"]])
+    rec["no_answer_queries"] = sum(1 for q in ds["queries"] if not q["relevant_documents"])
+    tuning = {**ds, "queries": [q for q in ds["queries"] if q["query_id"] not in held]}
+    if judge is not None:
+        rec["judge"] = {"calls": judge.calls, "unjudged": judge.unjudged, "failed_calls": judge.errors, "criteria": crit["judge"],
+                        "relevant_found": sum(len(v) for v in qrels.values())}
     # the winner becomes the namespace `name`: vectors are cached, so this is quick
     if svc.store.find_namespace(name):
         svc.store.delete_namespace(name)
     final_text = texts[best["id"]].replace(f"default: {best['namespace']}", f"default: {name}", 1).replace(
         f"name: {best['namespace']}", f"name: {name}", 1)
-    svc.apply_manifest(final_text)
+    with profile.phase("save_winner"):
+        svc.apply_manifest(final_text)
     ns = svc.ns(name)
     retr = "search"
     if len(tuning["queries"]) >= 6:
         import contextlib
 
-        with contextlib.redirect_stdout(sys.stderr):
+        with contextlib.redirect_stdout(sys.stderr), profile.phase("tune"):
             t = tune(svc, ns, "search", ds, k, 2)
         rec["tune"] = {kk: t.get(kk) for kk in ("picked", "accepted", "heldout", "worse_families")}
         if t.get("accepted"):
@@ -547,17 +759,14 @@ def explore(svc, goal: str, samples: str | list[str], examples: list | None = No
             retr = "search_tuned"
     if held:
         hds = {**ds, "queries": [q for q in ds["queries"] if q["query_id"] in held]}
-        bns = f"{name}--baseline-check"
-        if svc.store.find_namespace(bns):
-            svc.store.delete_namespace(bns)
-        svc.apply_manifest(texts[base["id"]].replace(f"default: {base['namespace']}", f"default: {bns}", 1))
-        hb = evaluate(svc, svc.ns(bns), "search", hds, k, None)["overall"]
-        svc.store.delete_namespace(bns)
-        hw = evaluate(svc, ns, retr, hds, k, None)["overall"]
-        rec["heldout"] = {"queries": len(hds["queries"]), "baseline_f2": round(hb["f2"], 4), "winner_f2": round(hw["f2"], 4),
-                          "passed": hw["f2"] >= hb["f2"]}
+        with profile.phase("heldout"):
+            hb = score(rank(svc.ns(work), base["work_retriever"], hds["queries"]))
+        hw = score(rank(ns, retr, hds["queries"]))
+        rec["heldout"] = {"queries": len(hds["queries"]), "metric": metric, "baseline": round(hb[metric], 4),
+                          "winner": round(hw[metric], 4), "baseline_f2": round(hb["f2"], 4), "winner_f2": round(hw["f2"], 4),
+                          "passed": hw[metric] >= hb[metric]}
     # per-query view of the winner, for the UI
-    per = evaluate(svc, ns, retr, tuning, k, None)
+    per = {"overall": score(rank(ns, retr, tuning["queries"]))}
     tops = []
     for q in ds["queries"]:
         res = svc.execute(ns, retr, {"inputs": q["query_input"]})["documents"]
@@ -565,14 +774,17 @@ def explore(svc, goal: str, samples: str | list[str], examples: list | None = No
                      "got": [d.get("source") for d in res][:k],
                      "heldout": q["query_id"] in held})
     rec["winner_queries"] = tops
-    rec["winner_score"] = {m: round(per["overall"].get(m, 0.0), 4) for m in ("f1", "f2", "precision", "recall", "ndcg10")}
+    rec["winner_score"] = {m: round(per["overall"].get(m, 0.0), 4) for m in ("f1", "f2", "precision", "recall", "ndcg10", "mrr")}
     rec["retriever"] = retr
     rec["namespace"] = name
     rec["manifest"] = svc.export_manifest(ns, seed=False)
     mpath = exp_dir / f"{exp_id}.manifest.yaml"
     mpath.write_text(rec["manifest"])
     rec["manifest_path"] = str(mpath)
+    if svc.store.find_namespace(work):  # the working namespace was scaffolding; the winner is saved as `name`
+        svc.store.delete_namespace(work)
     rec["seconds"] = round(time.time() - t0, 1)
+    rec["profile"] = profile.since(run_snap)
     rec["peak_rss_mb"] = _rss_mb()
     rec["status"] = "done"
     save()
@@ -583,7 +795,11 @@ def explore(svc, goal: str, samples: str | list[str], examples: list | None = No
 
 def summary(rec: dict, url: str = "http://127.0.0.1:8088") -> str:
     """What an agent tells the user: the table, the winner, and where to look."""
+    c = rec.get("criteria") or {}
     lines = [f"Goal: {rec['goal']}",
+             f"Criteria: maximize {c.get('metric', 'f2')} at k={rec['k']}"
+             + (f", p95 under {c['max_query_ms']} ms" if c.get("max_query_ms") else "")
+             + f"; stop when a round gains under {c.get('min_gain', 0.005)}" + (f"; relevance judged by: {c['judge']}" if c.get("judge") else ""),
              f"Samples: " + ", ".join(f"{v} {k}" for k, v in rec["samples"].items()) + f"; {rec['queries']} "
              + ("self-check queries (no examples given: each sample's own words; add examples for a real measure)" if rec["self_check"] else "example queries"),
              (f"Examples from {rec.get('examples_from')}: {rec['queries']} searches, {rec.get('no_answer_queries', 0)} of them expect nothing"
@@ -599,14 +815,18 @@ def summary(rec: dict, url: str = "http://127.0.0.1:8088") -> str:
             lines.append(f"| {r['id']}{' (winner)' if r['id'] == rec.get('winner') else ''} | {r.get('why', '')} | {s['f2']:.3f} | "
                          f"{s['f1']:.3f} | {s['ndcg10']:.3f} | {r['apply_s']} | {r['query_ms']} | {sum(r['documents'].values())} |")
         else:
-            lines.append(f"| {r['id']} | {', '.join(r['layers'])} | failed: {r.get('error', '')[:80]} | | | | | |")
+            lines.append(f"| {r['id']} | {r.get('why', '')} | failed: {r.get('error', '')[:80]} | | | | | |")
+        if r.get("over_budget"):
+            lines.append(f"|  | (not eligible: {r['over_budget']}) | | | | | | |")
     if rec.get("rounds"):
-        curve = " -> ".join(f"r{r['round']} {r['f2']:.3f}" for r in rec["rounds"] if r.get("f2") is not None)
-        lines += ["", f"Rounds (best F2 per round): {curve}. Stopped: {rec.get('stopped', '')}."]
+        m = (rec.get("criteria") or {}).get("metric", "f2")
+        curve = " -> ".join(f"r{r['round']} {r.get('value', r.get('f2')):.3f}" for r in rec["rounds"] if r.get("value", r.get("f2")) is not None)
+        lines += ["", f"Rounds (best {m} per round): {curve}. Stopped: {rec.get('stopped', '')}."]
     if rec.get("heldout"):
         h = rec["heldout"]
-        lines += ["", f"Held-out ({h['queries']} queries): winner F2 {h['winner_f2']:.3f} vs baseline {h['baseline_f2']:.3f}: "
-                  + ("pass" if h["passed"] else "worse than baseline")]
+        m = h.get("metric", "f2")
+        lines += ["", f"Held-out ({h['queries']} queries): winner {m} {h.get('winner', h['winner_f2']):.3f} vs baseline "
+                  f"{h.get('baseline', h['baseline_f2']):.3f}: " + ("pass" if h["passed"] else "worse than baseline")]
     if rec.get("tune"):
         lines += [f"Tune: {rec['tune'].get('picked')} ({'saved as search_tuned' if rec['tune'].get('accepted') else 'kept the untuned retriever'})"]
     miss = [q for q in rec.get("winner_queries", []) if q["expect"] and not set(q["expect"]) & set(q["got"])]
@@ -616,8 +836,23 @@ def summary(rec: dict, url: str = "http://127.0.0.1:8088") -> str:
               f"a right file in the top {rec['k']}" + (f"; {len(nohit)} searches have no right answer and still return results (search has no cutoff)" if nohit else "") + "."]
     if miss:
         lines += ["Missed (top results shown): " + "; ".join(f"\"{q['query']}\" wanted {', '.join(q['expect'])}, got {', '.join(x or '?' for x in q['got'][:3])}" for q in miss[:5])]
+    if rec.get("judge"):
+        j = rec["judge"]
+        lines += ["", f"Relevance judged by an LLM against: \"{j['criteria']}\" ({j['calls']} calls, {j['relevant_found']} relevant "
+                  f"results found" + (f", {j['unjudged']} left unjudged" if j.get("unjudged") else "") + ")."]
+    if (rec.get("criteria") or {}).get("judge_error"):
+        lines += ["", f"Criteria not judged: {rec['criteria']['judge_error']}"]
     if rec.get("warnings"):
         lines += ["", "Warnings: " + "; ".join(rec["warnings"][:5])]
+    pf = rec.get("profile") or {}
+    if pf:
+        ph = ", ".join(f"{k2} {v:.1f} s" for k2, v in sorted((pf.get("phases_s") or {}).items(), key=lambda x: -x[1])[:6])
+        c = pf.get("counts") or {}
+        work = [f"{int(c[k2])} {lbl}" for k2, lbl in (("embeddings_computed", "embeddings computed"), ("embed_cache_hits", "from cache"),
+                                                      ("rerank_pairs", "rerank pairs"), ("llm_calls", "LLM calls")) if c.get(k2)]
+        lines += ["", f"Profile: {rec.get('seconds')} s in all, first result in {rec.get('time_to_first_result_s')} s, peak "
+                  f"{pf.get('peak_rss_mb')} MB, {pf.get('cpu_s')} CPU-s. Time: {ph}." + (f" Work: {', '.join(work)}." if work else "")
+                  + (f" Model cost about ${c['llm_usd']:.4f}." if c.get("llm_usd") else "")]
     lines += ["", "This result is complete and saved; nothing needs re-running to report it.",
               f"Manifest (applies to Mixpeek unchanged): {rec.get('manifest_path')}",
               f"Saved as namespace '{rec['namespace']}' (retriever '{rec['retriever']}'). "

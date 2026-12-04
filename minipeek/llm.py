@@ -83,6 +83,10 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
         r = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
                   {"contents": [{"role": "user", "parts": parts}], "generationConfig": cfg}, {})
         out = "".join(x.get("text", "") for x in r["candidates"][0]["content"]["parts"])
+        u = r.get("usageMetadata") or {}
+        from . import profile
+
+        profile.llm_usage(model, int(u.get("promptTokenCount") or 0), int(u.get("candidatesTokenCount") or 0))
     elif p == "openai":
         model = model if model and not model.startswith("gemini") else "gpt-4o-mini"
         if video is not None and not images:
@@ -99,6 +103,10 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": _clean_schema(schema)}}
         r = _post("https://api.openai.com/v1/chat/completions", body, {"Authorization": "Bearer " + (api_key or os.environ.get("OPENAI_API_KEY", ""))})
         out = r["choices"][0]["message"]["content"]
+        u = r.get("usage") or {}
+        from . import profile
+
+        profile.llm_usage(model, int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
     else:
         raise LLMUnavailable(f"unknown MINIPEEK_LLM {p!r}; use gemini or openai")
     parsed = None

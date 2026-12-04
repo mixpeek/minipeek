@@ -46,20 +46,21 @@ def score_query(ranked: list, relevant: set, k: int) -> dict:
     hit = len(set(top) & relevant)
     if not relevant:  # a no-answer query: right when nothing comes back
         ok = 1.0 if not top else 0.0
-        return {"precision": ok, "recall": ok, "f1": ok, "f2": ok, "ndcg10": ok, "returned": len(top), "relevant": 0}
+        return {"precision": ok, "recall": ok, "f1": ok, "f2": ok, "ndcg10": ok, "mrr": ok, "returned": len(top), "relevant": 0}
     p = hit / len(top) if top else 0.0
     r = hit / len(relevant)
     f = lambda b: (1 + b * b) * p * r / (b * b * p + r) if p + r else 0.0  # noqa: E731
     dcg = sum(1 / math.log2(i + 2) for i, x in enumerate(top[:10]) if x in relevant)
     idcg = sum(1 / math.log2(i + 2) for i in range(min(10, len(relevant))))
-    return {"precision": p, "recall": r, "f1": f(1), "f2": f(2), "ndcg10": dcg / idcg if idcg else 0.0,
+    rr = next((1.0 / (i + 1) for i, x in enumerate(top) if x in relevant), 0.0)
+    return {"precision": p, "recall": r, "f1": f(1), "f2": f(2), "ndcg10": dcg / idcg if idcg else 0.0, "mrr": rr,
             "returned": len(top), "relevant": len(relevant)}
 
 
 def _agg(rows: list[dict]) -> dict:
     if not rows:
         return {"n": 0}
-    out = {m: round(statistics.fmean(r[m] for r in rows), 4) for m in ("precision", "recall", "f1", "f2", "ndcg10")}
+    out = {m: round(statistics.fmean(r[m] for r in rows), 4) for m in ("precision", "recall", "f1", "f2", "ndcg10", "mrr")}
     out["n"] = len(rows)
     out["f2_se"] = round(statistics.stdev([r["f2"] for r in rows]) / math.sqrt(len(rows)), 4) if len(rows) > 1 else 0.0
     out["p95_ms"] = round(sorted(r["ms"] for r in rows)[max(0, math.ceil(0.95 * len(rows)) - 1)], 2)

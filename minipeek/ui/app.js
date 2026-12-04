@@ -287,7 +287,7 @@ async function showExperiment(id) {
     return `<tr class="${v.id === r.winner ? 'winner' : ''} ${v.error ? 'bad' : ''}"><td>r${v.round ?? 0}</td>
       <td><b>${esc(v.id)}</b>${v.id === r.winner ? ' <span class="chip win">winner</span>' : ''}<div class="muted">${esc(v.why || '')}</div></td>
       ${v.error ? `<td colspan="9" class="err">${esc(v.error)}</td>` : `<td>${f3(s.f2)}</td><td>${f3(s.f1)}</td><td>${f3(s.precision)}</td><td>${f3(s.recall)}</td><td>${f3(s.ndcg10)}</td>
-      <td>${v.apply_s ?? '–'} s</td><td>${v.query_ms ?? '–'} ms</td><td>${Object.values(v.documents || {}).reduce((a, b) => a + b, 0)}</td><td>${v.store_bytes != null ? (v.store_bytes / 1024).toFixed(0) + ' KB' : '–'}</td>`}</tr>`;
+      <td title="${esc(Object.entries((v.profile || {}).phases_s || {}).map(([k, x]) => k + ' ' + x + ' s').join(', '))}">${v.profile ? v.profile.wall_s.toFixed(2) + ' s' : (v.apply_s ?? '–') + ' s'}${v.built && v.built.length ? '<div class="muted">built ' + esc(v.built.join(', ')) + '</div>' : (v.profile ? '<div class="muted">reused layers</div>' : '')}</td><td>${v.query_ms ?? '–'} ms</td><td>${Object.values(v.documents || {}).reduce((a, b) => a + b, 0)}</td><td>${v.store_bytes != null ? (v.store_bytes / 1024).toFixed(0) + ' KB' : '–'}</td>`}</tr>`;
   }).join('');
   const qs = (r.winner_queries || []).map((q) => {
     const hit = q.expect.length ? q.expect.some((e) => q.got.includes(e)) : !q.got.length;
@@ -309,10 +309,14 @@ async function showExperiment(id) {
       <div><div class="muted">F2 / F1 / NDCG@10${r.retriever === 'search_tuned' ? ', after tuning' : ''}</div><div class="big">${f3(r.winner_score?.f2)} / ${f3(r.winner_score?.f1)} / ${f3(r.winner_score?.ndcg10)}</div>
         <div class="muted">${h ? `held-out F2 ${f3(h.winner_f2)} vs baseline ${f3(h.baseline_f2)}: ${h.passed ? 'pass' : 'worse'}` : 'too few examples to hold some out (need 9)'}</div></div>
       <div class="actions"><button class="primary" id="exp-open">Open in Designer</button><button id="exp-run">Search it</button></div></div>` : ''}
+    ${r.profile ? `<div class="chips">${['first result ' + (r.time_to_first_result_s ?? '–') + ' s', 'total ' + r.seconds + ' s', 'peak ' + Math.round(r.profile.peak_rss_mb) + ' MB', r.profile.cpu_s + ' CPU-s',
+      ...Object.entries(r.profile.phases_s || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, x]) => k + ' ' + x.toFixed(1) + ' s'),
+      ...Object.entries(r.profile.counts || {}).filter(([k]) => /computed|pairs|llm_calls|llm_usd/.test(k)).map(([k, x]) => k.replace(/_/g, ' ') + ' ' + (k === 'llm_usd' ? '$' + x.toFixed(4) : Math.round(x)))]
+      .map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}
     ${roundChart(r)}
     ${r.stopped ? `<p class="muted">Stopped: ${esc(r.stopped)}${r.tune ? ` · tune: ${esc(r.tune.picked)} ${r.tune.accepted ? '(saved as search_tuned)' : '(kept)'}` : ''}</p>` : ''}
     <h3>Every decomposition tried</h3>
-    <div class="table-wrap"><table class="exp-table"><thead><tr><th>round</th><th>decomposition</th><th>F2</th><th>F1</th><th>precision</th><th>recall</th><th>NDCG@10</th><th>apply</th><th>query</th><th>docs</th><th>on disk</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="table-wrap"><table class="exp-table"><thead><tr><th>round</th><th>decomposition</th><th>F2</th><th>F1</th><th>precision</th><th>recall</th><th>NDCG@10</th><th>round time</th><th>query</th><th>docs</th><th>on disk</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${qs ? `<h3>The winner, query by query</h3><div class="table-wrap"><table class="exp-table"><thead><tr><th></th><th>search</th><th>should find</th><th>found (top ${r.k})</th></tr></thead><tbody>${qs}</tbody></table></div>` : ''}
     ${r.namespace ? `<h3>Next</h3><pre class="cmd">minipeek search ${esc(r.namespace)} ${esc(r.retriever)} "..."
 minipeek export ${esc(r.namespace)} --mvs ./share        # .mvs + manifest

@@ -22,6 +22,13 @@ Every step records wall time, CPU time (this process and its children), peak mem
 
 from __future__ import annotations
 
+import os
+
+# a shared machine: every thread pool capped at 4 unless the caller says otherwise (a full-core run belongs on a box of its own)
+for _v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MINIPEEK_THREADS"):
+    os.environ.setdefault(_v, "4")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
 import argparse
 import copy
 import json

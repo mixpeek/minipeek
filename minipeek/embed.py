@@ -154,9 +154,17 @@ def _hub(repo: str, f: str) -> str:
 
 @lru_cache(maxsize=None)
 def _session(path: str):
+    from . import profile
+
+    with profile.phase("model_load"):
+        return _make_session(path)
+
+
+def _make_session(path: str):
     import onnxruntime as ort
 
     o = ort.SessionOptions()
+    # 4 by default: a laptop is shared with everything else on it; MINIPEEK_THREADS raises it for a machine of your own
     o.intra_op_num_threads = int(os.environ.get("MINIPEEK_THREADS") or min(4, os.cpu_count() or 1))
     o.inter_op_num_threads = 1
     o.enable_mem_pattern = False  # one input shape after another: no arena sized for the largest
@@ -193,6 +201,9 @@ class OnnxEmbedder:
         out = []
         sess = _session(self.files[0])
         names = {i.name for i in sess.get_inputs()}
+        # batch texts of similar length together, so a batch isn't padded to its longest member
+        order = sorted(range(len(texts)), key=lambda j: len(texts[j]))
+        texts = [texts[j] for j in order]
         for i in range(0, len(texts), batch):
             enc = self.tok.encode_batch(list(texts[i: i + batch]))
             ids = np.asarray([e.ids for e in enc], dtype=np.int64)
@@ -211,7 +222,12 @@ class OnnxEmbedder:
                 h, m = res["last_hidden_state"], mask[..., None].astype(np.float32)
                 v = (h * m).sum(1) / np.clip(m.sum(1), 1e-9, None)
             out.append(np.asarray(v, dtype=np.float32))
-        return _unit(np.concatenate(out)) if out else np.zeros((0, 1), np.float32)
+        if not out:
+            return np.zeros((0, 1), np.float32)
+        m = _unit(np.concatenate(out))
+        res = np.empty_like(m)
+        res[order] = m
+        return res
 
     def image(self, images: list[bytes], batch: int = 16) -> np.ndarray:
         if not self.siglip:
@@ -228,6 +244,54 @@ class OnnxEmbedder:
                 px.append(((a - 0.5) / 0.5).transpose(2, 0, 1))
             out.append(sess.run(["pooler_output"], {"pixel_values": np.stack(px).astype(np.float32)})[0])
         return _unit(np.concatenate(out))
+
+
+RERANKERS = {  # inference_name -> (repo, model files, tokenizer, max tokens)
+    "BAAI__bge_reranker_v2_m3": ("onnx-community/bge-reranker-v2-m3-ONNX", ("onnx/model.onnx", "onnx/model.onnx_data"),
+                                 "tokenizer.json", 512),
+}
+
+
+class OnnxReranker:
+    """A cross-encoder on onnxruntime: (query, document) pairs in, a relevance score in 0..1 out (the logit through a
+    sigmoid, as sentence-transformers' CrossEncoder.predict returns it for a one-label model). Scores are cached by
+    content, so a tuning run scores each pair once."""
+
+    def __init__(self, name: str):
+        from tokenizers import Tokenizer
+
+        if name not in RERANKERS:
+            raise ValueError(f"no local reranker {name!r}; known: {', '.join(RERANKERS)}")
+        self.repo, files, tok, self.max_len = RERANKERS[name]
+        self.name = f"{self.repo} (onnx)"
+        self.files = [_hub(self.repo, f) for f in files]
+        self.tok = Tokenizer.from_file(_hub(self.repo, tok))
+        self.tok.enable_truncation(self.max_len, strategy="only_second")
+        self.tok.enable_padding(pad_id=self.tok.token_to_id("<pad>") or 1)
+        self._cache: dict = {}
+
+    def score(self, query: str, docs: list[str], batch: int = 16) -> list[float]:
+        from . import profile
+
+        keys = [hashlib.sha1(f"{query}\x00{d}".encode()).digest() for d in docs]
+        todo = [i for i, k in enumerate(keys) if k not in self._cache]
+        profile.count("rerank_pairs", len(todo))
+        profile.count("rerank_cache_hits", len(keys) - len(todo))
+        sess = _session(self.files[0])
+        for i in range(0, len(todo), batch):
+            idx = todo[i: i + batch]
+            enc = self.tok.encode_batch([(query, docs[j]) for j in idx])
+            feed = {"input_ids": np.asarray([e.ids for e in enc], np.int64),
+                    "attention_mask": np.asarray([e.attention_mask for e in enc], np.int64)}
+            logits = sess.run(["logits"], feed)[0].reshape(-1)
+            for j, z in zip(idx, logits):
+                self._cache[keys[j]] = float(1.0 / (1.0 + np.exp(-z)))
+        return [self._cache[k] for k in keys]
+
+
+@lru_cache(maxsize=None)
+def reranker(name: str) -> OnnxReranker:
+    return OnnxReranker(name)
 
 
 def _onnx_ok() -> bool:
@@ -252,13 +316,65 @@ class Cached:
         self._bytes = 0
         self._cap = int(float(os.environ.get("MINIPEEK_EMBED_CACHE_MB") or 256) * (1 << 20))
         self.hits = self.misses = 0
+        self._db = None
+        if not isinstance(inner, HashEmbedder) and os.environ.get("MINIPEEK_EMBED_DISK", "1") != "0":
+            self._open_disk()
+
+    def _open_disk(self) -> None:
+        """Vectors persist by content in <cache>/embeddings.sqlite, so a corpus is embedded once, not once per run."""
+        import sqlite3
+        from pathlib import Path
+
+        d = Path(os.environ.get("MINIPEEK_CACHE") or Path(os.environ.get("MINIPEEK_HOME") or Path.home() / ".minipeek") / ".cache")
+        d.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(str(d / "embeddings.sqlite"), timeout=30, check_same_thread=False)
+        self._db.execute("CREATE TABLE IF NOT EXISTS v (model TEXT, k BLOB, vec BLOB, PRIMARY KEY (model, k))")
+        self._db.commit()
+
+    def _disk_get(self, keys: list[bytes]) -> dict:
+        if self._db is None or not keys:
+            return {}
+        out = {}
+        for i in range(0, len(keys), 500):
+            chunk = keys[i: i + 500]
+            q = f"SELECT k, vec FROM v WHERE model = ? AND k IN ({','.join('?' * len(chunk))})"
+            for k, vec in self._db.execute(q, [self.name, *chunk]):
+                out[bytes(k)] = np.frombuffer(vec, dtype=np.float32)
+        return out
+
+    def _disk_put(self, items: list[tuple[bytes, np.ndarray]]) -> None:
+        if self._db is None or not items:
+            return
+        self._db.executemany("INSERT OR IGNORE INTO v VALUES (?, ?, ?)",
+                             [(self.name, k, np.ascontiguousarray(v, np.float32).tobytes()) for k, v in items])
+        self._db.commit()
 
     def _get(self, keys: list[bytes], compute) -> np.ndarray:
         missing = [i for i, k in enumerate(keys) if k not in self._c]
+        if missing and self._db is not None:
+            found = self._disk_get([keys[i] for i in missing])
+            for i in missing:
+                if keys[i] in found:
+                    v = found[keys[i]].copy()
+                    v.flags.writeable = False
+                    self._c[keys[i]] = v
+                    self._bytes += v.nbytes
+            missing = [i for i in missing if keys[i] not in found]
         self.hits += len(keys) - len(missing)
         self.misses += len(missing)
+        from . import profile
+
+        profile.count("embed_cache_hits", len(keys) - len(missing))
         if missing:
-            vecs = compute(missing)
+            profile.count("embeddings_computed", len(missing))
+            vecs_all = []
+            for j in range(0, len(missing), 256):  # in chunks, each saved as it's done: a long corpus survives a stop
+                part = missing[j: j + 256]
+                with profile.phase("embed"):
+                    vecs = compute(part)
+                self._disk_put([(keys[i], v) for i, v in zip(part, vecs)])
+                vecs_all.extend(vecs)
+            vecs = vecs_all
             for i, v in zip(missing, vecs):
                 v = np.array(v, dtype=np.float32)
                 v.flags.writeable = False

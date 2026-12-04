@@ -159,6 +159,24 @@ def feature_search(docs, p, ctx):
     for s in p.get("searches") or []:
         out = embed.parse_uri(s["feature_uri"])[2]
         q = s.get("query") or {}
+        if s.get("lexical"):  # BM25 over the text fields, as Mixpeek's lexical search (feature_uri only scopes)
+            if s.get("lexical_field") is not None and not s.get("lexical"):
+                raise StageError("lexical_field names the BM25 text field of a lexical search; set lexical=true")
+            if (q.get("input_mode") or "text") != "text":
+                raise StageError("a lexical search needs a text query (input_mode='text')")
+            text = render(str(q.get("value") or ""), ctx.inputs)
+            pool = pool_all
+            if s.get("collection_identifiers"):
+                ids = {ctx.collection_id(c) for c in s["collection_identifiers"]}
+                pool = [d for d in pool if d.get("collection_id") in ids]
+            if s.get("filters"):
+                pool = [d for d in pool if matches(d, s["filters"])]
+            hits = _bm25(pool, text, s.get("lexical_field"))[: int(s.get("top_k") or 100)]
+            lists.append(hits)
+            weights.append(float(s.get("weight") or 1.0))
+            continue
+        if s.get("lexical_field"):
+            raise StageError("lexical_field names the BM25 text field of a lexical search; set lexical=true")
         from .stages import _query_vec
 
         qv = _query_vec(q, out, ctx)
@@ -240,6 +258,57 @@ def feature_search(docs, p, ctx):
 
 
 _MATS: dict[tuple, tuple[list, np.ndarray]] = {}
+_BM25: dict[tuple, Any] = {}
+_TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
+SKIP_TEXT = {"document_id", "collection_id", "root_object_id", "source_object_id", "source_document_id", "object_id",
+             "bucket_id", "image_url", "video_url", "url"}
+
+
+def _doc_text(d: dict, field: str | None) -> str:
+    """The text a lexical search reads: one field, or every top-level text value (Mixpeek's indexed text payload
+    fields), never ids or URLs."""
+    if field:
+        v = get(d, field)
+        return v if isinstance(v, str) else ""
+    return " ".join(v for k, v in d.items() if isinstance(v, str) and not k.startswith("_") and k not in SKIP_TEXT
+                    and not v.startswith(("http://", "https://", "/")))
+
+
+def _bm25(pool: list[dict], query: str, field: str | None, k1: float = 1.2, b: float = 0.75) -> list[tuple[str, float]]:
+    """Okapi BM25 with tantivy's defaults (k1 1.2, b 0.75; lowercased alphanumeric tokens), the index cached per
+    document set. Documents with no query term are left out, as a lexical search returns only matches."""
+    from collections import Counter
+
+    key = (id(pool[0]) if pool else 0, len(pool), field, tuple(d.get("document_id") for d in pool[:3]))
+    idx = _BM25.get(key)
+    if idx is None:
+        tfs, lens, df = [], [], Counter()
+        for d in pool:
+            toks = _TOKEN.findall(_doc_text(d, field).lower())
+            c = Counter(toks)
+            tfs.append(c)
+            lens.append(len(toks))
+            df.update(c.keys())
+        avg = (sum(lens) / len(lens)) if lens else 1.0
+        idx = (tfs, lens, df, avg)
+        if len(_BM25) > 64:
+            _BM25.clear()
+        _BM25[key] = idx
+    tfs, lens, df, avg = idx
+    n = len(pool)
+    terms = set(_TOKEN.findall(query.lower()))
+    idf = {t: math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5)) for t in terms if df.get(t)}
+    out = []
+    for d, tf, ln in zip(pool, tfs, lens):
+        sc = 0.0
+        for t, w in idf.items():
+            f = tf.get(t)
+            if f:
+                sc += w * f * (k1 + 1) / (f + k1 * (1 - b + b * ln / (avg or 1.0)))
+        if sc > 0:
+            out.append((d["document_id"], sc))
+    out.sort(key=lambda x: -x[1])
+    return out
 
 
 def _matrix(ctx, out: str):
@@ -500,14 +569,18 @@ def rerank(docs, p, ctx):
                                    {**p, "model_name": p.get("decision_model")}, schema={"type": "object", "properties": {"score": {"type": "number"}}}, text=t)
             scores.append(float((parsed or {}).get("score") or 0.0))
     else:
+        iname = p.get("inference_name") or "BAAI__bge_reranker_v2_m3"
         try:
             if embed.mode() == "hash":  # the dependency-free mode never downloads a model
                 raise ImportError("hash mode")
-            from sentence_transformers import CrossEncoder
+            if iname in embed.RERANKERS and embed._onnx_ok() and embed.mode() in ("auto", "onnx"):
+                scores = embed.reranker(iname).score(q, texts, int(p.get("batch_size") or 16))
+            else:
+                from sentence_transformers import CrossEncoder
 
-            if name not in _CE:
-                _CE[name] = CrossEncoder(name if "/" in name else "BAAI/bge-reranker-v2-m3")
-            scores = [float(x) for x in _CE[name].predict([(q, t) for t in texts], batch_size=int(p.get("batch_size") or 32))]
+                if name not in _CE:
+                    _CE[name] = CrossEncoder(name if "/" in name else "BAAI/bge-reranker-v2-m3")
+                scores = [float(x) for x in _CE[name].predict([(q, t) for t in texts], batch_size=int(p.get("batch_size") or 32))]
         except Exception:  # no cross-encoder, or one that won't load: say so and rank by word overlap
             qt = set(re.findall(r"\w+", q.lower()))
             scores = [len(qt & set(re.findall(r"\w+", t.lower()))) / (len(qt) or 1) for t in texts]

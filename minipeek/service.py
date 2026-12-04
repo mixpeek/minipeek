@@ -3,6 +3,8 @@ client both call this; nothing here knows about HTTP."""
 
 from __future__ import annotations
 
+import json
+
 import copy
 import time
 from typing import Any
@@ -78,8 +80,7 @@ class Service:
         props = (bucket.get("bucket_schema") or {}).get("properties") or {}
         return {k: (v.get("type") if isinstance(v, dict) else str(v)) for k, v in props.items()}
 
-    def create_object(self, ns: Namespace, bucket_ident: str, body: dict) -> dict:
-        b = self._get(ns, "buckets", bucket_ident)
+    def _object(self, b: dict, body: dict) -> dict:
         fields: dict[str, Any] = {}
         blobs = []
         for bl in body.get("blobs") or []:
@@ -93,22 +94,41 @@ class Service:
                          "edges", "idempotency_key", "metadata") and not isinstance(v, (type(None),)):
                 fields.setdefault(k, v)
         types = self._schema_types(b)
-        for prop, t in types.items():
-            props = (b.get("bucket_schema") or {}).get("properties") or {}
+        props = (b.get("bucket_schema") or {}).get("properties") or {}
+        for prop in types:
             if isinstance(props.get(prop), dict) and props[prop].get("required") and prop not in fields:
                 raise ApiError(422, f"object is missing required property '{prop}' of bucket {b['bucket_name']}")
-        obj = {"object_id": new_id("objects"), "bucket_id": b["bucket_id"], **fields, "blobs": blobs,
-               "edges": body.get("edges") or [], "metadata": body.get("metadata") or {}, "created_at": now()}
+        return {"object_id": new_id("objects"), "bucket_id": b["bucket_id"], **fields, "blobs": blobs,
+                "edges": body.get("edges") or [], "metadata": body.get("metadata") or {}, "created_at": now()}
+
+    def create_object(self, ns: Namespace, bucket_ident: str, body: dict) -> dict:
+        return self.create_objects(ns, bucket_ident, [body])[0]
+
+    def create_objects(self, ns: Namespace, bucket_ident: str, bodies: list[dict]) -> list[dict]:
+        """Many objects in one write: the unique key is indexed once, not scanned per object."""
+        b = self._get(ns, "buckets", bucket_ident)
         uk = (b.get("unique_key") or {}).get("fields")
-        rows = ns.rows("buckets", b["bucket_id"])
+        index = {}
         if uk:
-            same = next((r for r in rows if all(r.get(f) == obj.get(f) for f in uk)), None)
-            if same is not None:
-                if body.get("skip_duplicates"):
-                    return same
-                obj["object_id"] = same["object_id"]
-        ns.upsert_rows("buckets", b["bucket_id"], [obj], "object_id")
-        return obj
+            for r in ns.rows("buckets", b["bucket_id"]):
+                index[tuple(json.dumps(r.get(f), sort_keys=True, default=str) for f in uk)] = r
+        out, write = [], []
+        for body in bodies:
+            obj = self._object(b, body)
+            if uk:
+                key = tuple(json.dumps(obj.get(f), sort_keys=True, default=str) for f in uk)
+                same = index.get(key)
+                if same is not None:
+                    if body.get("skip_duplicates"):
+                        out.append(same)
+                        continue
+                    obj["object_id"] = same["object_id"]
+                index[key] = obj
+            out.append(obj)
+            write.append(obj)
+        if write:
+            ns.upsert_rows("buckets", b["bucket_id"], write, "object_id")
+        return out
 
     def list_objects(self, ns: Namespace, bucket_ident: str, body: dict | None = None) -> dict:
         b = self._get(ns, "buckets", bucket_ident)

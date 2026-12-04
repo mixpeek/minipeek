@@ -356,7 +356,10 @@ def test_explore_iterates_until_f2_stops_improving(home, tmp_path):
     rec = ex.explore(svc, "answer questions about my notes", str(d))
     assert rec["status"] == "done" and rec["namespace"] == "answer-questions-about-notes"
     assert rec["examples_from"].endswith("examples.json") and rec["samples"] == {"texts": 12}
-    assert [v["id"] for v in rec["variants"]][:2] == ["baseline", "minilm"] and rec["stopped"]
+    ids = [v["id"] for v in rec["variants"]]
+    assert ids[0] == "baseline" and "minilm" in ids and "bm25" in ids and rec["stopped"]
+    assert ids.index("bm25") < ids.index("minilm")  # cheapest first: a retriever change before a new layer
+    assert all(v.get("profile", {}).get("wall_s") is not None for v in rec["variants"]) and rec["time_to_first_result_s"]
     assert rec["rounds"][0]["round"] == 0 and all("score" in v for v in rec["variants"])
     assert svc.ns(rec["namespace"]).find("retrievers", rec["retriever"]) is not None
     assert [n.name for n in svc.store.namespaces()] == [rec["namespace"]]  # the variants' namespaces are gone

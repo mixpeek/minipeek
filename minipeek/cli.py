@@ -51,6 +51,8 @@ def main(argv=None) -> int:
     s.add_argument("--example", action="append", default=[], help='a search and the files it should find: "a red sofa => sofa1.jpg, sofa2.jpg"')
     s.add_argument("--examples", help="a JSON file: [{\"query\": ..., \"expect\": [files]}]")
     s.add_argument("--name", help="the namespace to save the winner as (made from the goal if left out)")
+    s.add_argument("--criteria", help='what "best" means: plain words ("favor recall, top 10, under 50 ms", or what counts as '
+                                      'relevant, judged by an LLM when there are no examples) or JSON {metric, k, max_query_ms, min_gain, judge}')
     s = sub.add_parser("up", help="start the API, the UI and print the MCP command (the default)")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8088)
@@ -242,7 +244,8 @@ def main(argv=None) -> int:
             from .explore import explore, summary
 
             ex = list(a.example) + (json.load(open(a.examples)) if a.examples else [])
-            print(summary(explore(svc, a.goal, a.samples if len(a.samples) > 1 else a.samples[0], ex or None, a.name)))
+            print(summary(explore(svc, a.goal, a.samples if len(a.samples) > 1 else a.samples[0], ex or None, a.name,
+                                  criteria=a.criteria)))
             return 0
         if a.cmd == "sql":
             from .sql import query

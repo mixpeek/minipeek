@@ -50,3 +50,25 @@ jobs:
       - name: write namespaces with minipeek; check each with `mvs v2-fsck --strict`, and read it back with mvs-format's Python reader
         run: python scripts/mvs_check.py mvs-format/reader/target/release/mvs
         env: {MINIPEEK_EMBEDDINGS: hash}
+  bench:
+    # the fixed benchmark (scripts/bench_fixed.py): time to first result, time per iteration and peak memory, held to
+    # docs/bench-baseline.json (measured on this runner type) within 50%
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - name: ffmpeg
+        uses: FedericoCarboni/setup-ffmpeg@v3
+      - run: pip install -e .
+      - name: the fixed set, end to end
+        run: |
+          if [ -f docs/bench-baseline.json ]; then
+            python scripts/bench_fixed.py --out bench.json --check docs/bench-baseline.json --margin 0.5
+          else
+            python scripts/bench_fixed.py --out bench.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: bench, path: bench.json}

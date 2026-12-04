@@ -41,6 +41,18 @@ claude mcp add minipeek -- minipeek mcp
 claude "Use minipeek to make the furniture photos in ./samples searchable by description."
 ```
 
+What it tries: another text model, each media file's own words as a second layer, how videos are cut (whole, 2 s,
+5 s, 10 s, scenes, or two of them together), how layers are fused, BM25 keyword search beside the vectors (Mixpeek's
+`lexical` search), and a cross-encoder reranker (`bge-reranker-v2-m3`, Mixpeek's default, on ONNX). It tries the
+cheapest changes first: a retriever change reuses the layers already built, and only a new layer is extracted.
+
+**Criteria** say what best means: `--criteria "favor recall, top 10, under 200 ms"`, or as JSON
+`{"metric": "ndcg10", "k": 10, "max_query_ms": 200}`. The metric is one of f2, f1, ndcg10, recall, precision or mrr.
+A decomposition over the latency budget isn't eligible. Plain words about what counts as relevant ("a note counts
+only if it gives advice someone could act on") turn on an LLM judge when there are no examples. It writes the
+searches from your goal and samples, judges what each decomposition returns, and every decomposition is scored on
+the same judgments (`GEMINI_API_KEY` or `OPENAI_API_KEY`; calls and cost are in the result).
+
 An `examples.json` in the folder (a search and the files it should find) is picked up on its own. Without one,
 each sample is checked against its own words and the result says so. On five kinds of samples, each agent run
 was one `explore` call and a finished answer
@@ -180,6 +192,33 @@ nearly free: every text and image is embedded once per process and cached by con
 takes 0.2 to 0.9 s and a tune of about 30 candidates takes 3 s. Peak memory was 3.3 GB, nearly all of it the four
 models' weights (e5-large alone is 1.7 GB). The run's record is
 [`docs/lifecycle-2026-12-03.json`](docs/lifecycle-2026-12-03.json).
+
+### Fast iteration, measured
+
+Every explore round records its wall time per phase, CPU time, peak memory, and model work: embeddings computed
+and served from cache, rerank pairs, LLM calls and their cost. The Experiments page shows them. Embeddings are cached
+on disk by content, so a corpus is embedded once across runs, and a second explore in the same store waits for the
+first.
+
+`scripts/bench_fixed.py` runs one fixed set end to end (300 notes, 30 images, 4 videos, 30 searches, hash embedder)
+and CI holds every change to it. Time to first result, time per iteration and peak memory can't get more than 50%
+worse than [`docs/bench-baseline.json`](docs/bench-baseline.json). On this repo's last two versions, on a laptop:
+
+| fixed set | before (1adf7f2) | now |
+|---|---|---|
+| decompositions tried | 23 | 28 |
+| total | 28.36 s | 10.33 s |
+| time per iteration | 1.233 s | 0.237 s |
+| time to first result | not measured | 0.806 s |
+| CPU | 19.06 s | 8.36 s |
+| peak memory | 69.2 MB | 69.9 MB |
+
+What made the difference:
+- **Layer reuse.** One working namespace per run: a retriever change builds nothing, and a new layer extracts only
+  itself.
+- **Bulk seeding.** Objects are written in one commit, with the unique key indexed once instead of scanned per object.
+- **Embeddings.** Texts are batched by length, models are warmed before latency is timed, and results are cached on
+  disk.
 
 ### The loop itself
 

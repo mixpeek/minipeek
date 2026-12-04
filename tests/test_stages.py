@@ -189,3 +189,19 @@ def test_grouped_multi_vector_search_is_refused_as_mixpeek_refuses_it():
         run("feature_search", {"searches": two, "group_by": {"field": "brand"}})
     out, _ = run("feature_search", {"searches": two[:1], "group_by": {"field": "root_object_id"}})
     assert ids(out) == ["d1", "d3"]
+
+
+def test_lexical_search_is_bm25_and_fuses_with_dense():
+    docs = [dict(d) for d in DOCS]
+    lex = {"feature_uri": "mixpeek://x@v1/v", "lexical": True, "query": {"input_mode": "text", "value": "whale"}}
+    out, _ = run("feature_search", {"searches": [lex]}, docs)
+    assert ids(out) == ["d3"]  # only documents holding a query term come back
+    out, _ = run("feature_search", {"searches": [{**lex, "query": {"input_mode": "text", "value": "red fox"}}]}, docs)
+    assert ids(out)[:2] in (["d1", "d2"], ["d2", "d1"]) and "d3" not in ids(out)
+    out, _ = run("feature_search", {"searches": [{**lex, "lexical_field": "brand", "query": {"input_mode": "text", "value": "beta"}}]}, docs)
+    assert ids(out) == ["d3"]
+    dense = {"feature_uri": "mixpeek://x@v1/v", "query": {"input_mode": "vector", "value": [0.0, 1.0]}}
+    out, _ = run("feature_search", {"searches": [dense, {**lex, "query": {"input_mode": "text", "value": "red fox"}}]}, docs)
+    assert set(ids(out)) == {"d1", "d2", "d3"}
+    with pytest.raises(StageError, match="lexical_field"):
+        run("feature_search", {"searches": [{**dense, "lexical_field": "brand"}]}, docs)

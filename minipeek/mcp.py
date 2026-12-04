@@ -49,7 +49,7 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
     def explore_tool(a):
         from .explore import explore, summary
 
-        rec = explore(svc, a["goal"], a["samples"], a.get("examples"), a.get("name"))
+        rec = explore(svc, a["goal"], a["samples"], a.get("examples"), a.get("name"), criteria=a.get("criteria"))
         return summary(rec, os.environ.get("MINIPEEK_UI_URL", "http://127.0.0.1:8088"))
 
     S = {"type": "string"}
@@ -73,7 +73,12 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
                              "anyOf": [{"type": "string"},
                                        {"type": "array", "items": {"type": "object", "properties": {"query": S, "expect": {"type": "array", "items": S}},
                                                                    "required": ["query", "expect"]}}]},
-                "name": {"type": "string", "description": "Optional namespace name; made from the goal if left out"}},
+                "name": {"type": "string", "description": "Optional namespace name; made from the goal if left out"},
+                "criteria": {"description": "Optional. What 'best' means, in the user's words or as JSON: the metric to "
+                             "maximize (f2, f1, ndcg10, recall, precision, mrr), k, a latency budget (max_query_ms), and what "
+                             "counts as relevant (judged by an LLM when there are no examples). Pass what the user said; "
+                             "leave it out if they said nothing.",
+                             "anyOf": [{"type": "string"}, {"type": "object"}]}},
              "required": ["goal", "samples"]}, explore_tool),
         "list_namespaces": ("List the local namespaces.", {"type": "object", "properties": {}},
                             lambda a: [n.record for n in svc.store.namespaces()]),
