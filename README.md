@@ -282,6 +282,10 @@ Every push, minipeek's CI writes namespaces and checks each one twice with the o
 [mvs-format](https://github.com/mixpeek/mvs-format). Its Rust validator (`mvs v2-fsck --strict`) must find nothing
 wrong, and its Python reader must hold the same documents minipeek holds. That same Python reader puts any `.mvs`
 namespace in DuckDB, Polars, pandas, DataFusion or Ray (`pip install mvs-format`; `mvs.duckdb("./plane")`).
+Mixpeek's MVS shard compacts minipeek's namespaces with its own compactor into a chain entry, a generation and
+its blobs. The shard's fsck is clean on the result, and mvs-format's validator finds nothing wrong
+([`conformance/compacted`](https://github.com/mixpeek/mvs-format/tree/main/conformance/compacted)). So what minipeek
+writes becomes the data Mixpeek serves, with nothing translated.
 minipeek's commits are also checked against Mixpeek's own code: `tests/fixtures/mvs-shard/` holds commit objects the MVS
 shard's encoder wrote, and the tests require minipeek to decode each one to the same ops and to encode the same ops
 to the same bytes.
