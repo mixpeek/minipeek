@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import yaml
-from fastapi import Body, FastAPI, Query, Request
+from fastapi import HTTPException, Body, FastAPI, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -93,6 +93,27 @@ def mount(app: FastAPI, svc: Service) -> None:
     @app.get("/ui/", include_in_schema=False)
     def page():
         return FileResponse(UI / "index.html")
+
+    @app.get("/ui/experiments", include_in_schema=False)
+    def experiments():
+        d = svc.store.root / "experiments"
+        out = []
+        for f in sorted(d.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True) if d.is_dir() else []:
+            try:
+                r = json.loads(f.read_text())
+            except ValueError:
+                continue
+            best = max((v["score"]["f2"] for v in r.get("variants", []) if "score" in v), default=None)
+            out.append({"id": r["id"], "goal": r.get("goal"), "status": r.get("status"), "winner": r.get("winner"),
+                        "f2": best, "samples": r.get("samples"), "created_at": r.get("created_at"), "variants": len(r.get("variants", []))})
+        return {"results": out}
+
+    @app.get("/ui/experiments/{eid}", include_in_schema=False)
+    def experiment(eid: str):
+        f = svc.store.root / "experiments" / f"{eid}.json"
+        if "/" in eid or ".." in eid or not f.exists():
+            raise HTTPException(404, f"no experiment {eid}")
+        return json.loads(f.read_text())
 
     @app.get("/ui/app.js", include_in_schema=False)
     def js():

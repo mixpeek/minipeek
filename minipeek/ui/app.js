@@ -245,6 +245,87 @@ async function showDocs(name) {
   } catch (e) { box.innerHTML = `<div class="err">${e.message}</div>`; }
 }
 
+
+// ---- experiments: explore() runs, shown live -----------------------------------------------------------------
+let EXP = null, EXP_TIMER = null;
+const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const f3 = (x) => (x == null ? '–' : Number(x).toFixed(3));
+async function loadExperiments(id) {
+  const { results } = await api('GET', '/ui/experiments');
+  const ul = $('#exp-list'); ul.innerHTML = '';
+  for (const r of results) {
+    const li = el('li', { class: r.id === (id || EXP) ? 'on' : '' },
+      el('div', {}, r.goal || r.id),
+      el('div', { class: 'muted' }, `${r.status === 'running' ? '● running' : r.status} · ${r.variants} tried · best F2 ${f3(r.f2)}`));
+    li.onclick = () => { location.hash = '#/explore/' + r.id; };
+    ul.append(li);
+  }
+  const pick = id || EXP || results[0]?.id;
+  if (pick) await showExperiment(pick); else $('#exp').innerHTML = '<div class="pad muted">No experiment yet. Ask your agent to explore your samples with minipeek.</div>';
+}
+function roundChart(r) {
+  const vs = (r.variants || []).filter((v) => v.score);
+  if (!vs.length) return '';
+  const W = 520, H = 150, P = 28, maxR = Math.max(1, ...vs.map((v) => v.round || 0));
+  const ys = vs.map((v) => v.score.f2), lo = Math.max(0, Math.min(...ys) - 0.05), hi = Math.min(1, Math.max(...ys) + 0.05);
+  const x = (i) => P + (W - 2 * P) * (i / maxR), y = (f) => H - P - (H - 2 * P) * ((f - lo) / (hi - lo || 1));
+  const dots = vs.map((v) => `<circle cx="${x(v.round || 0)}" cy="${y(v.score.f2)}" r="${v.id === r.winner ? 6 : 4}" class="${v.id === r.winner ? 'win' : 'try'}"><title>${esc(v.id)}: F2 ${f3(v.score.f2)}</title></circle>`).join('');
+  const best = (r.rounds || []).filter((x2) => x2.f2 != null && (x2.kept !== false));
+  const line = best.map((b, i) => `${i ? 'L' : 'M'}${x(b.round)},${y(b.f2)}`).join(' ');
+  const ticks = Array.from({ length: maxR + 1 }, (_, i) => `<text x="${x(i)}" y="${H - 8}" class="ax">r${i}</text>`).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}"><text x="4" y="14" class="ax">F2 by round (each dot a decomposition; the line is the best kept)</text>
+    <text x="4" y="${y(hi) + 4}" class="ax">${hi.toFixed(2)}</text><text x="4" y="${y(lo) + 4}" class="ax">${lo.toFixed(2)}</text>
+    <path d="${line}" class="best"/>${dots}${ticks}</svg>`;
+}
+async function showExperiment(id) {
+  EXP = id;
+  let r; try { r = await api('GET', '/ui/experiments/' + encodeURIComponent(id)); } catch (e) { $('#exp').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const run = r.status === 'running';
+  const samples = Object.entries(r.samples || {}).map(([k, v]) => `${v} ${k}`).join(', ');
+  const rows = (r.variants || []).map((v) => {
+    const s = v.score || {};
+    return `<tr class="${v.id === r.winner ? 'winner' : ''} ${v.error ? 'bad' : ''}"><td>r${v.round ?? 0}</td>
+      <td><b>${esc(v.id)}</b>${v.id === r.winner ? ' <span class="chip win">winner</span>' : ''}<div class="muted">${esc(v.why || '')}</div></td>
+      ${v.error ? `<td colspan="9" class="err">${esc(v.error)}</td>` : `<td>${f3(s.f2)}</td><td>${f3(s.f1)}</td><td>${f3(s.precision)}</td><td>${f3(s.recall)}</td><td>${f3(s.ndcg10)}</td>
+      <td>${v.apply_s ?? '–'} s</td><td>${v.query_ms ?? '–'} ms</td><td>${Object.values(v.documents || {}).reduce((a, b) => a + b, 0)}</td><td>${v.store_bytes != null ? (v.store_bytes / 1024).toFixed(0) + ' KB' : '–'}</td>`}</tr>`;
+  }).join('');
+  const qs = (r.winner_queries || []).map((q) => {
+    const hit = q.expect.length ? q.expect.some((e) => q.got.includes(e)) : !q.got.length;
+    return `<tr class="${hit ? '' : 'miss'}"><td>${hit ? '✓' : '✗'}</td><td>${esc(q.query)}${q.heldout ? ' <span class="chip">held out</span>' : ''}</td>
+      <td>${q.expect.map(esc).join(', ') || '<span class="muted">nothing</span>'}</td>
+      <td>${q.got.map((g) => (q.expect.includes(g) ? `<b class="ok">${esc(g)}</b>` : esc(g))).join(', ')}</td></tr>`;
+  }).join('');
+  const h = r.heldout;
+  $('#exp').innerHTML = `<div class="pad exp">
+    <h2>${esc(r.goal)}</h2>
+    <div class="chips"><span class="chip">${esc(samples)}</span><span class="chip">${r.queries} ${r.self_check ? 'self-check queries' : 'example queries'}</span>
+      <span class="chip ${run ? 'run' : ''}">${run ? '● running, round ' + ((r.rounds || []).length) : esc(r.status)}</span>
+      ${r.seconds ? `<span class="chip">${r.seconds} s</span>` : ''}${r.peak_rss_mb ? `<span class="chip">peak ${Math.round(r.peak_rss_mb)} MB</span>` : ''}
+      ${r.embedder ? `<span class="chip">${esc([].concat(r.embedder).join(', '))}</span>` : ''}</div>
+    ${r.self_check ? '<p class="note">No examples were given, so each sample was searched for with its own words. That ranks decompositions but flatters them: give a few real searches and the files they should find for a true measure.</p>' : ''}
+    ${(r.warnings || []).length ? `<p class="note">${r.warnings.map(esc).join('<br>')}</p>` : ''}
+    ${r.winner ? `<div class="verdict"><div><div class="muted">Best decomposition</div><div class="big">${esc(r.winner)}</div>
+        <div class="muted">${esc((r.variants.find((v) => v.id === r.winner) || {}).why || '')}</div></div>
+      <div><div class="muted">F2 / F1 / NDCG@10${r.retriever === 'search_tuned' ? ', after tuning' : ''}</div><div class="big">${f3(r.winner_score?.f2)} / ${f3(r.winner_score?.f1)} / ${f3(r.winner_score?.ndcg10)}</div>
+        <div class="muted">${h ? `held-out F2 ${f3(h.winner_f2)} vs baseline ${f3(h.baseline_f2)}: ${h.passed ? 'pass' : 'worse'}` : 'too few examples to hold some out (need 9)'}</div></div>
+      <div class="actions"><button class="primary" id="exp-open">Open in Designer</button><button id="exp-run">Search it</button></div></div>` : ''}
+    ${roundChart(r)}
+    ${r.stopped ? `<p class="muted">Stopped: ${esc(r.stopped)}${r.tune ? ` · tune: ${esc(r.tune.picked)} ${r.tune.accepted ? '(saved as search_tuned)' : '(kept)'}` : ''}</p>` : ''}
+    <h3>Every decomposition tried</h3>
+    <div class="table-wrap"><table class="exp-table"><thead><tr><th>round</th><th>decomposition</th><th>F2</th><th>F1</th><th>precision</th><th>recall</th><th>NDCG@10</th><th>apply</th><th>query</th><th>docs</th><th>on disk</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${qs ? `<h3>The winner, query by query</h3><div class="table-wrap"><table class="exp-table"><thead><tr><th></th><th>search</th><th>should find</th><th>found (top ${r.k})</th></tr></thead><tbody>${qs}</tbody></table></div>` : ''}
+    ${r.namespace ? `<h3>Next</h3><pre class="cmd">minipeek search ${esc(r.namespace)} ${esc(r.retriever)} "..."
+minipeek export ${esc(r.namespace)} --mvs ./share        # .mvs + manifest
+minipeek push ${esc(r.namespace)} --api https://api.mixpeek.com   # scale it with Mixpeek</pre>` : ''}
+  </div>`;
+  if (r.namespace) {
+    $('#exp-open').onclick = async () => { await loadNamespaces(r.namespace); location.hash = '#/designer'; yaml.value = await api('GET', '/v1/manifest/export?seed=false'); gutter(); drawGraph(); };
+    $('#exp-run').onclick = async () => { await loadNamespaces(r.namespace); location.hash = '#/run'; };
+  }
+  clearTimeout(EXP_TIMER);
+  if (run && location.hash.startsWith('#/explore')) EXP_TIMER = setTimeout(() => loadExperiments(EXP), 1000);
+}
+
 // ---- live: follow the namespace as anything changes it ---------------------------------------------------------
 let ES = null, REFRESH = null;
 function feedLine(e) {
@@ -256,6 +337,7 @@ function feedLine(e) {
     execute: () => `${e.retriever}(${JSON.stringify(e.inputs).slice(0, 60)}) → ${e.results} in ${e.ms} ms`,
     eval: () => `eval ${e.retriever} [${e.split}]: F2 ${e.f2} NDCG@10 ${e.ndcg10} (n=${e.n})`,
     candidate: () => `${e.retriever} r${e.round} ${e.candidate}: F2 ${e.f2}${e.f2_se != null ? ' ± ' + e.f2_se : ''}${e.best ? '  ← best so far' : ''}`,
+    explore: () => e.phase === 'variant' ? `explore ${e.namespace}: r${e.round} ${e.variant} F2 ${e.f2 ?? 'failed'}${e.best ? '  ← best so far' : ''}` : `explore ${e.namespace}: ${e.phase}${e.winner ? ' → ' + e.winner + ' (F2 ' + e.f2 + ')' : ''}`,
     decision: () => `${e.retriever}: picked ${e.picked} (held-out F2 ${e.heldout_picked} vs ${e.heldout_baseline}) ${e.accepted ? 'accepted' : 'kept baseline'}`,
   }[e.kind];
   const li = el('li', { class: 'k-' + e.kind + (e.best ? ' best' : '') }, el('span', { class: 't' }, t), el('span', { class: 'k' }, e.kind), s ? s() : JSON.stringify(e));
@@ -306,6 +388,7 @@ async function route() {
   document.querySelectorAll('.view').forEach((x) => x.classList.toggle('on', x.id === v));
   document.querySelectorAll('nav a').forEach((x) => x.classList.toggle('on', x.dataset.view === v));
   if (v === 'run') await loadRun();
+  if (v === 'explore') await loadExperiments((location.hash.match(/#\/explore\/(.+)/) || [])[1]);
   if (v === 'browse') await loadBrowse();
 }
 window.addEventListener('hashchange', route);

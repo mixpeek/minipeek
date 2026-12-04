@@ -1,6 +1,7 @@
 """minipeek's command line.
 
     minipeek                            # API + UI on http://127.0.0.1:8088, and the MCP command to add
+    minipeek explore "find X" ./samples [--example "query => file"]   # the best decomposition, measured
     minipeek eval NS RETRIEVER labels.json        # F1, F2, NDCG@10, per family
     minipeek tune NS RETRIEVER labels.json --save-as better   # search variants, confirm on held-out
     minipeek serve [--host 127.0.0.1] [--port 8088]
@@ -44,6 +45,12 @@ def main(argv=None) -> int:
     ap.add_argument("--home", help="store directory (MINIPEEK_HOME, default ~/.minipeek)")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd")
+    s = sub.add_parser("explore", help="goal + sample files -> the best decomposition, iterated until F1/F2 stop improving")
+    s.add_argument("goal", help="what you want to find, in your words")
+    s.add_argument("samples", nargs="+", help="a folder or files: text, images, videos, or .jsonl/.json/.csv rows")
+    s.add_argument("--example", action="append", default=[], help='a search and the files it should find: "a red sofa => sofa1.jpg, sofa2.jpg"')
+    s.add_argument("--examples", help="a JSON file: [{\"query\": ..., \"expect\": [files]}]")
+    s.add_argument("--name", help="the namespace to save the winner as (made from the goal if left out)")
     s = sub.add_parser("up", help="start the API, the UI and print the MCP command (the default)")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8088)
@@ -230,6 +237,12 @@ def main(argv=None) -> int:
             from .mvs_import import import_dataset
 
             print(json.dumps(import_dataset(a.dir, a.api, target=a.target, manifest=a.manifest, namespace=a.namespace), indent=1))
+            return 0
+        if a.cmd == "explore":
+            from .explore import explore, summary
+
+            ex = list(a.example) + (json.load(open(a.examples)) if a.examples else [])
+            print(summary(explore(svc, a.goal, a.samples if len(a.samples) > 1 else a.samples[0], ex or None, a.name)))
             return 0
         if a.cmd == "sql":
             from .sql import query

@@ -1,0 +1,122 @@
+{
+ "note": "scripts/agent_trial.py runs: claude -p with only minipeek's MCP tools. ToolSearch is Claude Code loading MCP tools, not a minipeek call.",
+ "trials": [
+  {
+   "trial": "trial1",
+   "scenario": "products, prompt names the examples file",
+   "model": "sonnet",
+   "prompt": "Use minipeek so shoppers can find our furniture and decor by describing it. Product photos (each with a .json listing) are in ./scn-products/samples; example searches and the photos they should find are in ./scn-products/examples.json.",
+   "calls": [
+    "Bash",
+    "ToolSearch",
+    "explore",
+    "export_manifest",
+    "execute_retriever"
+   ],
+   "one_shot": false,
+   "turns": 9,
+   "seconds": 42.1,
+   "cost_usd": 0.0954
+  },
+  {
+   "trial": "trial2",
+   "scenario": "products, examples in the folder",
+   "model": "sonnet",
+   "prompt": "Use minipeek to make the furniture photos in ./scn-products/samples searchable by description.",
+   "calls": [
+    "ToolSearch",
+    "explore",
+    "Bash",
+    "Bash"
+   ],
+   "one_shot": false,
+   "turns": 8,
+   "seconds": 41.3,
+   "cost_usd": 0.0694
+  },
+  {
+   "trial": "trial3",
+   "scenario": "products, after the summary fixes",
+   "model": "sonnet",
+   "prompt": "Use minipeek to make the furniture photos in ./scn-products/samples searchable by description.",
+   "calls": [
+    "ToolSearch",
+    "explore"
+   ],
+   "one_shot": true,
+   "turns": 4,
+   "seconds": 32.9,
+   "cost_usd": 0.0547
+  },
+  {
+   "trial": "trial-videos",
+   "scenario": "8 videos, colour scenes",
+   "model": "sonnet",
+   "prompt": "Use minipeek: find which of my clips in ./scn-videos/samples show a given colour.",
+   "calls": [
+    "ToolSearch",
+    "explore"
+   ],
+   "one_shot": true,
+   "turns": 6,
+   "seconds": 19.6,
+   "cost_usd": 0.0574
+  },
+  {
+   "trial": "trial-csv",
+   "scenario": "CSV rows pointing at images (before the examples-beside-a-file fix)",
+   "model": "sonnet",
+   "prompt": "With minipeek, make the products in ./scn-csv/samples/catalog.csv findable by description.",
+   "calls": [
+    "ToolSearch",
+    "explore"
+   ],
+   "one_shot": true,
+   "turns": 4,
+   "seconds": 39.7,
+   "cost_usd": 0.056
+  },
+  {
+   "trial": "trial-csv2",
+   "scenario": "CSV rows pointing at images",
+   "model": "sonnet",
+   "prompt": "With minipeek, make the products in ./scn-csv/samples/catalog.csv findable by description.",
+   "calls": [
+    "ToolSearch",
+    "explore"
+   ],
+   "one_shot": true,
+   "turns": 4,
+   "seconds": 42.9,
+   "cost_usd": 0.0571
+  },
+  {
+   "trial": "trial-noex",
+   "scenario": "12 notes, no examples",
+   "model": "sonnet",
+   "prompt": "Use minipeek to make my notes in ./scn-noex/samples searchable by meaning.",
+   "calls": [
+    "ToolSearch",
+    "explore"
+   ],
+   "one_shot": true,
+   "turns": 4,
+   "seconds": 14.3,
+   "cost_usd": 0.0521
+  },
+  {
+   "trial": "trial-products-haiku",
+   "scenario": "products, Haiku",
+   "model": "haiku",
+   "prompt": "Use minipeek to make the furniture photos in ./scn-products/samples searchable by description.",
+   "calls": [
+    "ToolSearch",
+    "explore"
+   ],
+   "one_shot": true,
+   "turns": 4,
+   "seconds": 26.7,
+   "cost_usd": 0.0029
+  }
+ ]
+}

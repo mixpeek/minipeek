@@ -23,6 +23,38 @@ pip install "minipeek[server] @ git+https://github.com/mixpeek/minipeek"
 minipeek --example          # API, UI and MCP on http://127.0.0.1:8088, with a small example namespace
 ```
 
+### Tell an agent what you want, get the best decomposition
+
+Point an agent at a folder of samples and say what you want to find. minipeek's `explore` tool does the rest in
+one call:
+1. It reads the samples: text, images, videos, or CSV and JSON rows, with each file's same-name `.json` or `.txt` as
+   its description.
+2. It builds decompositions and scores each one on your example searches.
+3. It keeps changing one thing at a time (the model, the layers, how videos are cut, how layers are fused) until F1
+   and F2 stop improving.
+4. It tunes the winner, checks it on held-out examples, and saves it.
+
+The Experiments page shows every step as it runs.
+
+```bash
+claude mcp add minipeek -- minipeek mcp
+claude "Use minipeek to make the furniture photos in ./samples searchable by description."
+```
+
+An `examples.json` in the folder (a search and the files it should find) is picked up on its own. Without one,
+each sample is checked against its own words and the result says so. On five kinds of samples, each agent run
+was one `explore` call and a finished answer
+([`docs/agent-trials-2026-12-03.json`](docs/agent-trials-2026-12-03.json)):
+
+| samples | what won | F2: baseline → winner | agent |
+|---|---|---|---|
+| 53 product photos with listings | photos (SigLIP) plus their listing text, dbsf fusion | 0.550 → 0.632 (held-out 0.527 → 0.644) | Sonnet 33 s, $0.05; Haiku 27 s, $0.003 |
+| 8 videos | 2 s segments instead of whole videos | 0.696 → 0.857 | Sonnet 20 s, $0.06 |
+| a CSV catalog pointing at images | images plus each row's text | 0.389 → 0.598 | Sonnet 43 s, $0.06 |
+| 12 text notes | MiniLM over e5 | 0.497 → 0.530 | Sonnet 14 s, $0.05 |
+
+<p align="center"><img src="docs/explore-dark.png" alt="The Experiments page: the best decomposition, F2 by round, and every decomposition tried with its scores, latency, documents and size" width="100%"></p>
+
 ### Watch an agent build one
 
 A Claude agent, given 12 notes and 14 labelled questions and minipeek's MCP tools, builds a namespace step by step:

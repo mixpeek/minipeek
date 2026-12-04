@@ -8,7 +8,9 @@ JSON-RPC 2.0, one message per line, standard library only. The tools call the sa
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import sys
 import traceback
 from typing import Any, Callable
@@ -18,6 +20,10 @@ from .service import ApiError, Service
 from .store import Store
 
 PROTOCOL = "2024-11-05"
+INSTRUCTIONS = ("minipeek is a local Mixpeek. When the user wants their files searchable, or asks what decomposition, model or "
+                "layers work best for finding something, call `explore` once with their goal and the path to their samples "
+                "(and their example searches, if any). It does the whole loop and returns a finished, measured result to "
+                "report. The other tools are for follow-up questions.")
 
 
 def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
@@ -40,8 +46,35 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
         r = query(ns(a), a["query"])
         return {"columns": r.columns, "rows": [list(x) for x in r.fetchmany(int(a.get("limit") or 200))]}
 
+    def explore_tool(a):
+        from .explore import explore, summary
+
+        rec = explore(svc, a["goal"], a["samples"], a.get("examples"), a.get("name"))
+        return summary(rec, os.environ.get("MINIPEEK_UI_URL", "http://127.0.0.1:8088"))
+
     S = {"type": "string"}
     return {
+        "explore": (
+            "START HERE whenever the user describes what they want to find in their files. Call it directly: it reads the "
+            "files itself, so don't list or open them first. One call does the whole job: "
+            "it reads the samples, builds decompositions (layers, models, how videos are cut, how layers are fused), scores "
+            "each one, keeps changing one thing at a time until F1 and F2 stop improving, tunes the winner, checks it on "
+            "held-out examples, and saves it as a searchable namespace. The user watches every step live in the UI. "
+            "Pass the user's goal in their words and the path to their samples (a folder or files: text, images, videos, "
+            "or .jsonl/.json/.csv rows; a media file's same-name .txt or .json is read as its description). If the user "
+            "said what they would search for and which files should come back, pass those as examples; otherwise leave "
+            "examples out and minipeek checks each sample against its own words. Reply to the user with the summary it returns.",
+            {"type": "object", "properties": {
+                "goal": {"type": "string", "description": "What the user wants to find, in their words"},
+                "samples": {"type": "string", "description": "Path to a folder (or one file) of sample data"},
+                "examples": {"description": "Optional. Searches with the files that should come back: a list of "
+                             "{query, expect: [file names]}, or the path to a JSON file of them. An examples.json in the "
+                             "samples folder is used on its own.",
+                             "anyOf": [{"type": "string"},
+                                       {"type": "array", "items": {"type": "object", "properties": {"query": S, "expect": {"type": "array", "items": S}},
+                                                                   "required": ["query", "expect"]}}]},
+                "name": {"type": "string", "description": "Optional namespace name; made from the goal if left out"}},
+             "required": ["goal", "samples"]}, explore_tool),
         "list_namespaces": ("List the local namespaces.", {"type": "object", "properties": {}},
                             lambda a: [n.record for n in svc.store.namespaces()]),
         "describe_namespace": ("Buckets, collections (with document counts and feature URIs), retrievers, taxonomies and clusters of one namespace.",
@@ -123,6 +156,7 @@ def serve(store: Store | None = None, stdin=None, stdout=None) -> None:
         if method == "initialize":
             send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": params.get("protocolVersion", PROTOCOL),
                                                           "capabilities": {"tools": {}},
+                                                          "instructions": INSTRUCTIONS,
                                                           "serverInfo": {"name": "minipeek", "version": __version__}}})
         elif method == "ping":
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
@@ -135,7 +169,8 @@ def serve(store: Store | None = None, stdin=None, stdout=None) -> None:
                 send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {name}"}})
                 continue
             try:
-                out = tools[name][2](params.get("arguments") or {})
+                with contextlib.redirect_stdout(sys.stderr):  # stdout carries the protocol: a tool's prints go to stderr
+                    out = tools[name][2](params.get("arguments") or {})
                 text = out if isinstance(out, str) else json.dumps(out, default=str, indent=1)
                 send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": text}], "isError": False}})
             except ApiError as e:

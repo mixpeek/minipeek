@@ -129,3 +129,23 @@ th { position: sticky; top: 0; background: var(--panel); color: var(--muted); fo
 .pane.editor { flex: 0 0 42%; }
 @media (max-width: 1100px) { .pane.editor { flex: 0 0 36%; } }
 @media (max-width: 640px) { .split { flex-direction: column-reverse; } .pane.editor { flex: 0 0 40%; } .pane { border-right: 0; border-bottom: 1px solid var(--line); } }
+
+/* experiments */
+.exp h2 { margin: 4px 0 10px; font-size: 20px; } .exp h3 { margin: 22px 0 8px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--muted); }
+.chip.run { color: var(--collection); border-color: var(--collection); } .chip.win { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.note { background: var(--ghost); border: 1px solid var(--line); padding: 8px 12px; border-radius: 8px; }
+.verdict { display: grid; grid-template-columns: 1.3fr 1fr auto; gap: 18px; align-items: center; background: var(--best);
+  border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin: 12px 0; }
+.verdict .big { font-size: 22px; font-weight: 700; margin: 2px 0; } .verdict .actions { display: flex; gap: 8px; }
+.chart { width: 100%; max-width: 640px; height: auto; margin: 8px 0; }
+.chart .ax { fill: var(--muted); font-size: 10px; } .chart .best { fill: none; stroke: var(--accent); stroke-width: 2; }
+.chart circle.try { fill: var(--faint); } .chart circle.win { fill: var(--collection); stroke: var(--text); }
+.exp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.exp-table th, .exp-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.exp-table tr.winner { background: var(--best); } .exp-table tr.miss td { color: var(--muted); } .exp-table .ok { color: var(--collection); }
+.exp-table tr.bad td { color: var(--retriever); }
+pre.cmd { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
+.small-help { font-size: 12px; line-height: 1.5; }
+#exp-list li { cursor: pointer; } #exp-list li.on { background: var(--hover); }

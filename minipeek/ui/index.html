@@ -12,6 +12,7 @@
 <header>
   <a class="brand" href="#/designer"><span class="dot b"></span><span class="dot c"></span><span class="dot r"></span>minipeek</a>
   <nav>
+    <a href="#/explore" data-view="explore">Experiments</a>
     <a href="#/designer" data-view="designer">Designer</a>
     <a href="#/run" data-view="run">Run</a>
     <a href="#/browse" data-view="browse">Browse</a>
@@ -69,6 +70,14 @@
       <div class="pane results">
         <div id="results"></div>
       </div>
+    </div>
+  </section>
+
+  <section id="explore" class="view">
+    <div class="split">
+      <div class="pane narrow"><div class="bar"><span class="title">Experiments</span></div><ul id="exp-list" class="list"></ul>
+        <div class="pad muted small-help">Ask your agent: <em>"Use minipeek to help me find &lt;what&gt; in ./my-samples"</em>. It calls <code>explore</code>, and the experiment appears here as it runs.</div></div>
+      <div class="pane" id="exp"><div class="pad muted">No experiment yet.</div></div>
     </div>
   </section>
 

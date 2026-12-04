@@ -338,3 +338,49 @@ def pytest_importorskip(name):
     import pytest
 
     return pytest.importorskip(name)
+
+
+def test_explore_iterates_until_f2_stops_improving(home, tmp_path):
+    """explore() on text samples with examples: rounds until no change gains, a saved winner, a record the UI reads."""
+    import minipeek.explore as ex
+
+    d = tmp_path / "notes"
+    d.mkdir()
+    m = yaml.safe_load((EXAMPLES / "notes.manifest.yaml").read_text())
+    for o in m["seed"][0]["objects"]:
+        (d / f"{o['note_id']}.txt").write_text(o["texts"]["body"])
+    lab = json.loads((EXAMPLES / "notes.labels.json").read_text())
+    (d / "examples.json").write_text(json.dumps([{"query": q["query_input"]["query"], "expect": [f"{x}.txt" for x in q["relevant_documents"]]}
+                                                 for q in lab["queries"]]))
+    svc = minipeek.local()
+    rec = ex.explore(svc, "answer questions about my notes", str(d))
+    assert rec["status"] == "done" and rec["namespace"] == "answer-questions-about-notes"
+    assert rec["examples_from"].endswith("examples.json") and rec["samples"] == {"texts": 12}
+    assert [v["id"] for v in rec["variants"]][:2] == ["baseline", "minilm"] and rec["stopped"]
+    assert rec["rounds"][0]["round"] == 0 and all("score" in v for v in rec["variants"])
+    assert svc.ns(rec["namespace"]).find("retrievers", rec["retriever"]) is not None
+    assert [n.name for n in svc.store.namespaces()] == [rec["namespace"]]  # the variants' namespaces are gone
+    saved = json.loads((home / "store" / "experiments" / f"{rec['id']}.json").read_text())
+    assert saved["winner"] == rec["winner"] and (home / "store" / "experiments" / f"{rec['id']}.manifest.yaml").exists()
+    text = ex.summary(rec)
+    assert "| baseline" in text and "#/explore/" + rec["id"] in text and "complete and saved" in text
+
+
+def test_explore_over_mcp_is_one_call(home, tmp_path):
+    import io
+
+    from minipeek import mcp
+
+    d = tmp_path / "s"
+    d.mkdir()
+    for i, t in enumerate(["The dog sleeps on the kitchen floor.", "Sourdough needs a lively starter.", "Pack a rain jacket for Scotland."]):
+        (d / f"n{i}.txt").write_text(t)
+    reqs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "explore", "arguments": {
+                "goal": "find notes", "samples": str(d), "examples": [{"query": "bread", "expect": ["n1.txt"]}]}}}]
+    out = io.StringIO()
+    mcp.serve(stdin=io.StringIO("\n".join(json.dumps(r) for r in reqs) + "\n"), stdout=out)
+    msgs = [json.loads(x) for x in out.getvalue().splitlines()]  # every stdout line is protocol: nothing else printed there
+    assert "explore" in msgs[0]["result"]["instructions"]
+    res = msgs[1]["result"]
+    assert not res["isError"] and "| baseline" in res["content"][0]["text"]
