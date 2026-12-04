@@ -55,7 +55,7 @@ def _clean_schema(s: Any) -> Any:
 
 def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | None = None, text: str | None = None,
              schema: dict | None = None, model: str | None = None, temperature: float = 0.0, provider_name: str | None = None,
-             api_key: str | None = None, max_tokens: int | None = None) -> tuple[str, Any]:
+             api_key: str | None = None, max_tokens: int | None = None, image_detail: str | None = None) -> tuple[str, Any]:
     """(raw text, parsed JSON or None) for a prompt over one video, a few images or a text. provider_name and api_key
     are a stage's own (Mixpeek's BYOK fields): `google` means Gemini."""
     p = {"google": "gemini"}.get(provider_name or "", provider_name) or provider()
@@ -96,7 +96,8 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
             images = [media.frame_at(str(video), d * (i + 0.5) / 8) for i in range(8)]
         content: list[dict] = [{"type": "text", "text": prompt + (("\n\n" + text) if text else "")}]
         for im in images or []:
-            content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(im).decode()}})
+            content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(im).decode(),
+                                                               **({"detail": image_detail} if image_detail else {})}})
         body: dict[str, Any] = {"model": model, "temperature": temperature, "messages": [{"role": "user", "content": content}],
                                 **({"max_tokens": max_tokens} if max_tokens else {})}
         if schema:

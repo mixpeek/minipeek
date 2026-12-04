@@ -21,7 +21,10 @@ from . import llm
 
 class Judge:
     def __init__(self, criteria: str, goal: str, objs: dict, cache_dir: Path, max_calls: int = 300):
-        self.criteria, self.goal, self.max_calls = criteria, goal, max_calls
+        import os
+
+        self.criteria, self.goal = criteria, goal
+        self.max_calls = int(os.environ.get("MINIPEEK_JUDGE_MAX_CALLS") or max_calls)
         self.docs = {o["source"]: o for v in objs.values() for o in v}
         self.files: dict[str, list[tuple[str, str]]] = {}  # source -> [(kind, file)]: what the judge looks at or listens to
         for kind, v in objs.items():
@@ -46,7 +49,7 @@ class Judge:
         return " | ".join(x for x in (o.get("title"), o.get("description") or o.get("text")) if x)[:900]
 
     def _media(self, source: str) -> tuple[list[bytes], str]:
-        """Small pictures of an image or a video (three frames), and the words of an audio file, for one candidate."""
+        """A small picture of an image or a video (its middle frame), and the words of an audio file, for one candidate."""
         from . import media
 
         pics, said = [], []
@@ -56,13 +59,12 @@ class Judge:
                 if kind == "images":
                     pics += media.frames_at(path, [0.0], width=384)[:1]
                 elif kind == "videos":
-                    d = media.duration(path)
-                    pics += media.frames_at(path, [d * x for x in (0.2, 0.5, 0.8)], width=384)
+                    pics += media.frames_at(path, [media.duration(path) / 2], width=384)
                 elif kind == "audios":
                     said.append(" ".join(x["text"] for x in media.transcript(path))[:1200])
             except Exception:  # a file the judge can't read is judged on its words alone
                 continue
-        return pics[:3], " ".join(said)
+        return pics[:1], " ".join(said)  # one low-detail picture a candidate keeps a judged run near cents
 
     def write_queries(self, n: int = 12) -> list[str]:
         sample = list(self.docs.values())[:60]
@@ -84,7 +86,7 @@ class Judge:
 
         for i in range(3):
             try:
-                _, parsed = llm.generate(prompt, schema=schema, images=images or None)
+                _, parsed = llm.generate(prompt, schema=schema, images=images or None, image_detail="low")
                 return parsed if isinstance(parsed, dict) else None
             except llm.LLMUnavailable:
                 raise
