@@ -1152,7 +1152,8 @@ def llm_enrich(docs, p, ctx):
                                        video=video, images=images, media=shared or None, schema=p.get("output_schema") or p.get("schema"),
                                        model=p.get("model_name") or p.get("model"), temperature=float(p.get("temperature", 0.2) or 0.0),
                                        provider_name=p.get("provider"), api_key=p.get("api_key"),
-                                       max_tokens=p.get("max_tokens") or p.get("max_output_tokens"))
+                                       max_tokens=p.get("max_tokens") or p.get("max_output_tokens"),
+                                       thinking_level=p.get("thinking_level"))
         except llm.LLMUnavailable as e:
             raise StageError(str(e)) from None
         put(r, p.get("output_field") or "summary", parsed if parsed is not None else raw)

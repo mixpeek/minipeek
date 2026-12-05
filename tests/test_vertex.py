@@ -153,3 +153,10 @@ def test_an_mp4_declared_video_goes_as_video(vertex, tmp_path):
     ctx.first = False
     STAGES["llm_enrich"]([{"document_id": "d"}], {"provider": "google", "multimodal_inputs": {"audio": "video"}, "prompt": "x"}, ctx)
     assert vertex[0][1]["contents"][0]["parts"][0]["inline_data"]["mime_type"] == "video/mp4"
+
+
+def test_a_thinking_level_reaches_gemini_and_unset_sends_none(vertex):
+    llm.generate("rank these", text="x", model="gemini-3.8-flash", thinking_level="low")
+    llm.generate("rank these", text="x", model="gemini-3.8-flash")
+    assert vertex[0][1]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert "thinkingConfig" not in vertex[1][1]["generationConfig"]

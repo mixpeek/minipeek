@@ -129,10 +129,11 @@ def _clean_schema(s: Any) -> Any:
 def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | None = None, text: str | None = None,
              schema: dict | None = None, model: str | None = None, temperature: float = 0.0, provider_name: str | None = None,
              api_key: str | None = None, max_tokens: int | None = None,
-             media: list[tuple[bytes, str]] | None = None) -> tuple[str, Any]:
+             media: list[tuple[bytes, str]] | None = None, thinking_level: str | None = None) -> tuple[str, Any]:
     """(raw text, parsed JSON or None) for a prompt over one video, a few images, any media given as (bytes, mime
     type) pairs, or a text. provider_name and api_key are a stage's own (Mixpeek's BYOK fields): `google` means
-    Gemini, on Vertex AI when MINIPEEK_LLM=vertex and no key is given."""
+    Gemini, on Vertex AI when MINIPEEK_LLM=vertex and no key is given. thinking_level (Gemini 3: low, medium, high)
+    is sent as the model's thinkingConfig; unset leaves the model's default."""
     p = {"google": "gemini"}.get(provider_name or "", provider_name) or provider()
     if p == "gemini" and not api_key and provider() == "vertex":
         p = "vertex"
@@ -161,6 +162,8 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
         cfg: dict[str, Any] = {"temperature": temperature, **({"maxOutputTokens": max_tokens} if max_tokens else {})}
         if schema:
             cfg.update({"response_mime_type": "application/json", "response_schema": _clean_schema(schema)})
+        if thinking_level:
+            cfg["thinkingConfig"] = {"thinkingLevel": thinking_level}
         body = {"contents": [{"role": "user", "parts": parts}], "generationConfig": cfg}
         if p == "vertex":
             r = _post(vertex_url(model, "generateContent"), body, {"Authorization": "Bearer " + vertex_token()})
