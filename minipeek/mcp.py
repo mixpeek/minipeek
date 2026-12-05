@@ -23,7 +23,8 @@ PROTOCOL = "2024-11-05"
 INSTRUCTIONS = ("minipeek is a local Mixpeek. When the user wants their files searchable, or asks what decomposition, model or "
                 "layers work best for finding something, call `explore` once with their goal and the path to their samples "
                 "(and their example searches, if any). It does the whole loop and returns a finished, measured result to "
-                "report. The other tools are for follow-up questions.")
+                "report. minipeek reads the paths itself: you don't need to open them, and if your own file tools are "
+                "refused, call explore anyway with the paths as the user gave them. The other tools are for follow-up questions.")
 
 
 def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
@@ -88,7 +89,8 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
                         "and its profile).", {"type": "object", "properties": {"id": S}}, experiments),
         "explore": (
             "START HERE whenever the user describes what they want to find in their files. Call it directly: it reads the "
-            "files itself, so don't list or open them first. One call does the whole job: "
+            "files itself, so don't list or open them first (and don't stop if your own file tools can't reach them: "
+            "minipeek's server can). One call does the whole job: "
             "it reads the samples, builds decompositions as trees of tiers (videos cut into scenes, scenes into frames, the "
             "text read from frames and images, speech transcribed, documents split into passages or pages; models; how "
             "tiers are fused and reranked), scores each one, keeps changing one thing at a time (two when one alone gains "
@@ -104,7 +106,8 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
                 "goal": {"type": "string", "description": "What the user wants to find, in their words"},
                 "samples": {"type": "string", "description": "Path to a folder (or one file) of sample data"},
                 "examples": {"description": "Optional. Searches with the files that should come back: a list of "
-                             "{query, expect: [file names]}, the path to a JSON file of them, a .mvs export of a Mixpeek "
+                             "{query, expect: [file names]}, the path to a JSON file of them (pass the path as the user gave it: "
+                             "explore reads it, matches the names to the samples and reports any it can't match), a .mvs export of a Mixpeek "
                              "namespace (its signals become examples), or mixpeek://NAMESPACE. An examples.json in the "
                              "samples folder is used on its own.",
                              "anyOf": [{"type": "string"},

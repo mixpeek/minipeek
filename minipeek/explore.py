@@ -50,6 +50,46 @@ EXAMPLE_FILES = {"examples.json", "queries.json", "labels.json", "examples.jsonl
 TEXT_FIELDS = ("text", "body", "content", "description", "caption", "summary", "title", "name", "label")
 
 
+def _near(a: str, b: str) -> int:
+    """Edit distance, stopping early past 2 (all a path typo needs)."""
+    if abs(len(a) - len(b)) > 2:
+        return 3
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        if min(cur) > 2:
+            return 3
+        prev = cur
+    return prev[-1]
+
+
+TYPO_FIXES: list[str] = []  # paths corrected in this run, reported in the experiment's warnings
+
+
+def resolve_path(path: str) -> Path:
+    """The path, or the one existing path a character or two away in each part (an agent retyping a long temp path
+    drops or swaps one); with none or several, FileNotFoundError naming the closest."""
+    p = Path(os.path.expanduser(str(path)))
+    if p.exists():
+        return p
+    cur = Path(p.anchor or ".")
+    for part in p.parts[1:] if p.anchor else p.parts:
+        nxt = cur / part
+        if not nxt.exists():
+            try:
+                close = [c for c in cur.iterdir() if _near(c.name, part) <= 2]
+            except OSError:
+                close = []
+            if len(close) != 1:
+                raise FileNotFoundError(f"no file or folder at {p}" + (f" (closest: {', '.join(str(c) for c in close[:3])})" if close else ""))
+            nxt = close[0]
+        cur = nxt
+    TYPO_FIXES.append(f"{p} does not exist; used {cur}, a character or two away")
+    return cur
+
+
 def slug(s: str, n: int = 40) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:n].strip("-") or "explore"
 
@@ -105,7 +145,7 @@ def read_samples(samples: str | list[str]) -> dict[str, list[dict]]:
     source, so a hit on any of them returns the row."""
     paths: list[Path] = []
     for s in [samples] if isinstance(samples, str) else samples:
-        p = Path(os.path.expanduser(str(s))).resolve()
+        p = resolve_path(str(s)).resolve()
         if p.is_dir():
             paths += sorted(x for x in p.rglob("*") if x.is_file() and not x.name.startswith("."))
         elif p.exists():
@@ -562,9 +602,7 @@ def load_examples(examples, samples) -> list | None:
 
         return signals.from_mvs(os.path.expanduser(examples))[0]
     if isinstance(examples, str):
-        p = Path(os.path.expanduser(examples))
-        if not p.exists():
-            raise FileNotFoundError(f"no examples file at {p}")
+        p = resolve_path(examples)
         examples = [json.loads(x) for x in p.read_text().splitlines() if x.strip()] if p.suffix == ".jsonl" else json.loads(p.read_text())
         if isinstance(examples, dict):  # a Mixpeek evaluation dataset
             examples = [{"query": (q.get("query_input") or {}).get("query") or q.get("query"),
@@ -745,6 +783,8 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         unanswered = len(examples)
         examples = None
     ds, warn, self_check = labels(objs, examples, name)
+    warn[:0] = TYPO_FIXES
+    TYPO_FIXES.clear()
     if unanswered:
         warn.insert(0, f"the {unanswered} questions came with no answers and no judge could run "
                        f"({crit.get('judge_error') or 'no criteria to judge by'}); ranked by each sample's own words instead")
@@ -1059,7 +1099,13 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         with contextlib.redirect_stdout(sys.stderr), profile.phase("tune"):
             t = tune(svc, ns, "search", ds, k, 2)
         rec["tune"] = {kk: t.get(kk) for kk in ("picked", "accepted", "heldout", "worse_families")}
-        if t.get("accepted"):
+        hb_t, hp_t = (t.get("heldout") or {}).get("baseline") or {}, (t.get("heldout") or {}).get("picked") or {}
+        if t.get("accepted") and metric not in ("f2", "f1") and (hp_t.get(metric) or 0) + 1e-9 < (hb_t.get(metric) or 0):
+            # tune keeps a cutoff for held-out F2; a cutoff can cost a ranking metric, which is what was asked for
+            rec["tune"]["accepted"] = False
+            rec["tune"]["refused"] = (f"{t['picked']} raised held-out F2 but lowered {metric} "
+                                      f"({hp_t.get(metric)} vs {hb_t.get(metric)}); the untuned retriever is kept")
+        if rec["tune"]["accepted"]:
             svc.create_retriever(ns, {**t["body"], "retriever_name": "search_tuned",
                                       "description": f"search, tuned by minipeek explore ({t['picked']})"})
             retr = "search_tuned"

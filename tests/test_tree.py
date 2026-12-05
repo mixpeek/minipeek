@@ -83,3 +83,14 @@ def test_a_spent_time_budget_keeps_the_best_measured(tmp_path, monkeypatch):
                      [{"query": "apples", "expect": ["n0.txt"]}], criteria={"max_minutes": 0.0})
     assert rec["status"] == "done" and "budget" in rec["stopped"]
     assert [v["id"] for v in rec["variants"]] == ["baseline"]
+
+
+def test_a_path_one_character_off_is_used_and_reported(tmp_path):
+    d = tmp_path / "trial_ex_abc"
+    d.mkdir()
+    (d / "q.json").write_text("[]")
+    assert ex.resolve_path(str(tmp_path / "trial-ex_abc" / "q.json")) == d / "q.json"
+    assert "used" in ex.TYPO_FIXES.pop()
+    import pytest as _pt
+    with _pt.raises(FileNotFoundError):
+        ex.resolve_path(str(tmp_path / "nothing-like-it" / "q.json"))
