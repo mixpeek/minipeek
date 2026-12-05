@@ -1,0 +1,21 @@
+name: publish
+# Publishes minipeek to PyPI with trusted publishing: no token is stored anywhere. PyPI must list this repository and
+# this workflow file as the project's (pending) trusted publisher, environment "pypi".
+on:
+  release: {types: [published]}
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions: {id-token: write, contents: read}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install build twine && python -m build --outdir dist && twine check --strict dist/*
+      - name: the wheel installs alone and runs
+        run: python -m venv /tmp/w && /tmp/w/bin/pip install dist/*.whl && /tmp/w/bin/minipeek --help >/dev/null
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with: {packages-dir: dist}
