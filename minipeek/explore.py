@@ -978,8 +978,8 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         if audit["suspect"]:
             drop = {x["query_id"] for x in audit["suspect"]}
             ds = {**ds, "queries": [q for q in ds["queries"] if q["query_id"] not in drop]}
-            warn.append(f"{len(drop)} of {audit['checked']} labelled searches look mislabelled (their answer reads as a worse "
-                        f"match than half the samples) and were set aside: " + "; ".join(
+            warn.append(f"{len(drop)} of {audit['checked']} labelled searches look mislabelled (an embedding screen and a "
+                        f"cross-encoder both rank their answer low among the other samples) and were set aside: " + "; ".join(
                             f"\"{x['query']}\" -> {', '.join(x['expect'])}" for x in audit["suspect"][:5])
                         + ". Fix those labels, or pass criteria audit_labels=false to use them as given")
     all_objs = objs

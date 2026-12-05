@@ -227,8 +227,9 @@ def run_one(sc: dict, data: Path) -> dict:
         reasons.append(f"winner {win.get(metric)} < naive {naive.get(metric)} {metric} on the truth")
     if budget and (winner_row.get("p95_ms") or 0) > budget:
         reasons.append(f"p95 {winner_row.get('p95_ms')} ms over the {budget} ms budget")
-    if rec.get("warnings"):
-        reasons.append(f"{len(rec['warnings'])} example(s) did not match a sample")
+    unmatched = [w for w in rec.get("warnings") or [] if w.startswith("example ") and "no sample matches" in w]
+    if unmatched:  # the label audit's own report is a warning too, and isn't one of these
+        reasons.append(f"{len(unmatched)} example(s) did not match a sample")
     if rec["criteria"].get("judge_error"):
         reasons.append("the judge could not run: " + rec["criteria"]["judge_error"][:120])
     if api and (rec.get("mixpeek") or {}).get("error"):
