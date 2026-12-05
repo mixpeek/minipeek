@@ -379,12 +379,15 @@ after the collection, and its columns are `document_id`, `collection_id`, your f
 `metadata`, `_internal` and the vectors. A field the API exposes at `x.y` is the column `x.y`.
 
 minipeek follows that mapping. `minipeek sql` hands each collection to DuckDB as that table, straight from the
-`.mvs` files. The mvs-format roadmap adds a reader from `.mvs` to Arrow, so DuckDB, Polars and pandas can query a
-bucket directly, then a DuckDB extension with vector search. mvs-format's validator also checks minipeek's
-namespaces: `mvs v2-fsck` finds no failures.
+`.mvs` files. `minipeek sql --postgres` starts a PostgreSQL that reads every namespace in place; Trino, ClickHouse,
+DuckDB and postgres_fdw (so RDS, Cloud SQL, Supabase and Neon) connect the same way, through the mvs-postgres image
+([mvs-format `docs/sql/`](https://github.com/mixpeek/mvs-format/tree/main/docs/sql)). Each of those engines matched
+the Python reader on a live `~/.minipeek` plane and on a `minipeek export --mvs` share. mvs-format's validator also
+checks minipeek's namespaces: `mvs v2-fsck` finds no failures.
 
 ```bash
 minipeek sql notes-demo "select topic, count(*) from notes_e5 group by 1"   # each collection is a table
+minipeek sql --postgres                                            # a read-only PostgreSQL over every namespace
 minipeek export notes-demo --mvs ./share                           # the .mvs files, plus the namespace manifest
 minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpeek, from the files alone
 ```
