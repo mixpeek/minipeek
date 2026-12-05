@@ -50,7 +50,8 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
     def explore_tool(a):
         from .explore import explore, summary
 
-        rec = explore(svc, a["goal"], a["samples"], a.get("examples"), a.get("name"), criteria=a.get("criteria"))
+        rec = explore(svc, a["goal"], a["samples"], a.get("examples"), a.get("name"), criteria=a.get("criteria"),
+                      mixpeek_api=a.get("mixpeek_api"))
         return summary(rec, os.environ.get("MINIPEEK_UI_URL", "http://127.0.0.1:8088"))
 
     def import_signals(a):
@@ -118,7 +119,10 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
                              "maximize (f2, f1, ndcg10, recall, precision, mrr), k, a latency budget (max_query_ms), and what "
                              "counts as relevant (judged by an LLM when there are no examples). Pass what the user said; "
                              "leave it out if they said nothing.",
-                             "anyOf": [{"type": "string"}, {"type": "object"}]}},
+                             "anyOf": [{"type": "string"}, {"type": "object"}]},
+                "mixpeek_api": {"type": "string", "description": "Optional. A Mixpeek API URL to confirm the finalists on "
+                                "(needs MIXPEEK_API_KEY where minipeek runs): the winner is picked on Mixpeek's own scores and "
+                                "left there as a namespace. Pass it when the user wants the result in Mixpeek."}},
              "required": ["goal", "samples"]}, explore_tool),
         "list_namespaces": ("List the local namespaces.", {"type": "object", "properties": {}},
                             lambda a: [n.record for n in svc.store.namespaces()]),

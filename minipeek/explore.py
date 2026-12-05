@@ -22,7 +22,9 @@ from __future__ import annotations
 import copy
 import csv
 import json
+import math
 import os
+import random
 import re
 import resource
 import sys
@@ -627,7 +629,8 @@ def parse_criteria(criteria) -> dict:
 
     criteria may be a dict {metric, k, max_query_ms, min_gain, judge}, a JSON string, or plain words such as
     "favor recall, top 10, under 50 ms". Unknown keys are refused, so a typo can't silently change nothing."""
-    out = {"metric": "f2", "k": None, "max_query_ms": None, "min_gain": 0.005, "judge": None, "max_minutes": None}
+    out = {"metric": "f2", "k": None, "max_query_ms": None, "min_gain": 0.005, "judge": None, "max_minutes": None,
+           "audit_labels": True}
     if not criteria:
         return out
     if isinstance(criteria, str):
@@ -707,10 +710,13 @@ def _du(p: Path) -> int:
 
 
 def explore(svc, goal: str, samples: str | list[str], examples: list | None = None, name: str | None = None,
-            k: int | None = None, min_gain: float | None = None, max_rounds: int = 6, criteria=None) -> dict:
+            k: int | None = None, min_gain: float | None = None, max_rounds: int = 6, criteria=None,
+            mixpeek_api: str | None = None) -> dict:
+    """mixpeek_api: a Mixpeek API (MIXPEEK_API_KEY in the environment) to confirm the finalists on; the winner is then
+    picked on Mixpeek's scores and left there as a namespace."""
     lock = _lock(svc.store.root)  # heavy runs go one at a time in a store; a second explore waits its turn
     try:
-        return _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criteria)
+        return _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criteria, mixpeek_api)
     finally:
         lock.close()
 
@@ -731,7 +737,154 @@ class _Budget(Exception):
     """The time budget is spent: no new decomposition is started; the best measured so far is kept."""
 
 
-def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criteria) -> dict:
+def _sign_p(better: int, worse: int) -> float:
+    """One-sided sign test: the chance of `better` or more wins in better+worse fair coin flips."""
+    n = better + worse
+    if n == 0:
+        return 1.0
+    return sum(math.comb(n, i) for i in range(better, n + 1)) / 2 ** n
+
+
+def _evidence(best: dict, base: dict, held: set, ds: dict, metric: str, k: int, rank, qscore) -> dict:
+    """How many questions separate the winner from round 0, per question, on the held-out third when there is one."""
+    on_held = bool(held)
+    qs = [q for q in ds["queries"] if (q["query_id"] in held) == on_held]
+    out = {"on": "held-out" if on_held else "every question (too few to hold any back)", "questions": len(qs),
+           "metric": metric}
+    if best is base or best["id"] == base["id"]:
+        return {**out, "strength": "none", "note": "the winner is round 0: no decomposition beat it"}
+    a = rank(best["work_retriever"], qs)
+    b = rank(base["work_retriever"], qs)
+    up = down = 0
+    for q in qs:
+        d = qscore(q["query_id"], a[q["query_id"]][0]) - qscore(q["query_id"], b[q["query_id"]][0])
+        up += d > 1e-9
+        down += d < -1e-9
+    p = _sign_p(up, down)
+    strength = "strong" if p < 0.05 and up - down >= 3 else "weak" if up > down else "none"
+    note = (f"on {len(qs)} {'held-out ' if on_held else ''}questions the winner is better on {up}, worse on {down} and the "
+            f"same on {len(qs) - up - down} (sign test p={p:.2f})")
+    if strength != "strong":
+        note += ("; that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+                 if strength == "weak" else "; nothing shows the winner is better than round 0")
+    return {**out, "better": up, "worse": down, "same": len(qs) - up - down, "p": round(p, 4), "strength": strength,
+            "note": note}
+
+
+AUDIT_RERANKER = "BAAI__bge_reranker_v2_m3"
+
+
+def _passages(text: str, size: int = 500, most: int = 12) -> list[str]:
+    """A document as overlapping windows of about `size` characters, so a long one is read where its answer is."""
+    t = " ".join(text.split())
+    if len(t) <= size:
+        return [t]
+    step = size * 3 // 4
+    return [t[i: i + size] for i in range(0, len(t) - size // 4, step)][:most]
+
+
+def audit_labels(queries: list[dict], texts: dict[str, str], embed=None, score=None, sample: int = 30) -> dict:
+    """Labels that look wrong. Two readers that are not the climb's own: an embedding screen, then a cross-encoder.
+
+    Each search is set beside its answer and a fixed random draw of `sample` other samples, read passage by passage.
+    The screen keeps the searches whose answer falls below the 80th percentile of the draw; the cross-encoder rereads
+    those, and a search whose two percentiles average under 0.6 is set aside. Without this a climb on noisy labels keeps whatever fits the
+    noise, and the held-out check cannot catch it, because the held-out labels carry the same noise."""
+    import numpy as np
+
+    pool = {s: t for s, t in texts.items() if len(t.split()) >= 3}
+    if len(pool) < 8:
+        return {"checked": 0, "suspect": [], "why": "too few samples with words of their own to read labels against"}
+    if embed is None or score is None:
+        from .embed import embedder, mode, reranker
+
+        if mode() == "hash":
+            return {"checked": 0, "suspect": [], "why": "no cross-encoder with hash embeddings"}
+        e5 = embedder("multilingual_e5_large_instruct_v1")
+        embed = embed or (lambda xs, role: np.asarray(e5.text(xs, role=role)))
+        score = score or reranker(AUDIT_RERANKER).score
+    qs = [q for q in queries if any(r in pool for r in q["relevant_documents"])]
+    want_all = sorted({r for q in qs for r in q["relevant_documents"] if r in pool})
+    rest_pool = sorted(set(pool) - set(want_all)) or sorted(pool)
+    others = random.Random(0).sample(rest_pool, min(sample, len(rest_pool)))
+    docs = sorted(set(want_all) | set(others))
+    psg = {d: _passages(pool[d]) for d in docs}
+    flat = [(d, p) for d in docs for p in psg[d]]
+    pv = embed([p for _d, p in flat], "document")
+    qv = embed([q["query_input"]["query"] for q in qs], "query")
+    sims = qv @ pv.T
+    suspect, screened = [], 0
+    for i, q in enumerate(qs):
+        want = [r for r in q["relevant_documents"] if r in pool]
+        best: dict[str, tuple[float, str]] = {}
+        for j, (d, p) in enumerate(flat):
+            if d not in best or sims[i, j] > best[d][0]:
+                best[d] = (float(sims[i, j]), p)
+        rest = [d for d in others if d not in want]
+        top = max(best[r][0] for r in want)
+        pct1 = sum(1 for d in rest if best[d][0] < top) / max(1, len(rest))
+        if pct1 >= 0.8:  # measured on products with a quarter of the answers swapped: right answers sit above 0.8
+            continue
+        screened += 1  # the screen doubts it: the cross-encoder reads the best passage of each
+        cand = want + rest
+        sc = dict(zip(cand, score(q["query_input"]["query"], [best[d][1] for d in cand])))
+        top2 = max(sc[r] for r in want)
+        pct = (pct1 + sum(1 for d in rest if sc[d] < top2) / max(1, len(rest))) / 2
+        if pct < 0.6:  # both readers, averaged: below 0.6 caught 8 of 13 swapped answers there and 1 of 35 right ones
+            suspect.append({"query_id": q["query_id"], "query": q["query_input"]["query"], "expect": want,
+                            "percentile": round(pct, 2), "reads_as": max(rest, key=sc.get)})
+    return {"checked": len(qs), "screened": screened, "suspect": suspect}
+
+
+def _confirm_on_mixpeek(svc, rec, api, best, base, all_objs, variants, ds, held, qrels, k, goal, metric, min_gain, ok,
+                        better, name) -> dict:
+    """The winner, the runner-up and round 0 each go to Mixpeek with their documents; the same searches run there and the
+    winner is picked on Mixpeek's scores (a different pick only for a real gain). Recorded in rec["mixpeek"]."""
+    from .confirm import confirm, drop
+
+    runner = None
+    for r in rec["variants"]:
+        if ok(r) and r["id"] not in (best["id"], base["id"]) and (runner is None or better(r, runner)):
+            runner = r
+    fin = [("winner", best), ("round0", base)] + ([("runner-up", runner)] if runner else [])
+    fin = [(lbl, r) for i, (lbl, r) in enumerate(fin) if r["id"] not in [x[1]["id"] for x in fin[:i]]]
+    local = []
+    for lbl, r in fin:
+        nsn = f"{name}--fin-{lbl}"
+        if svc.store.find_namespace(nsn):
+            svc.store.delete_namespace(nsn)
+        svc.apply_manifest(manifest(nsn, all_objs, variants[r["id"]], k, goal))
+        local.append({"label": lbl, "id": r["id"], "namespace": nsn})
+    on = [q for q in ds["queries"] if q["query_id"] in held] or ds["queries"]
+
+    def local_rank(f, q):
+        return [d.get("source") for d in svc.execute(svc.ns(f["namespace"]), "search", {"inputs": q["query_input"]})["documents"]]
+
+    try:
+        res = confirm(svc, local, on, qrels, k, api, prefix=f"{name}-mp", local_rank=local_rank)
+    except Exception as ex:  # say so; the local winner stands
+        rec["mixpeek"] = {"api": api, "error": f"{type(ex).__name__}: {str(ex)[:400]}"}
+        return best
+    finally:
+        for f in local:
+            if svc.store.find_namespace(f["namespace"]):
+                svc.store.delete_namespace(f["namespace"])
+    sc = {lbl: v["score"].get(metric) or 0.0 for lbl, v in res["finalists"].items()}
+    pick = max(sc, key=lambda lbl: (sc[lbl], lbl == "winner"))
+    if sc[pick] - sc["winner"] < min_gain:
+        pick = "winner"
+    chosen = dict(fin)[pick]
+    res["on"] = "held-out" if held else "every question"
+    res["picked"] = pick
+    res["note"] = (f"on Mixpeek ({len(on)} {res['on']} searches) {metric}: " + ", ".join(f"{lbl} {v:.3f}" for lbl, v in sc.items())
+                   + (f"; {pick} kept" if pick == "winner" else f"; {pick} ({chosen['id']}) beat the local winner there and is kept"))
+    res["kept_namespace"] = res["finalists"][pick]["namespace"]
+    drop(api, [v["namespace"] for lbl, v in res["finalists"].items() if lbl != pick])
+    rec["mixpeek"] = res
+    return chosen
+
+
+def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criteria, mixpeek_api=None) -> dict:
     t0 = time.time()
     run_snap = profile.snapshot()
     crit = parse_criteria(criteria)
@@ -776,6 +929,18 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         except Exception as ex:  # say so, and fall back to the examples or the self-check
             crit["judge_error"] = f"{type(ex).__name__}: {str(ex)[:200]} (set GEMINI_API_KEY or OPENAI_API_KEY to judge by criteria)"
             judge = None
+    if wordless and not examples and judge is None:
+        # no words, no examples and no model: read each file here (what a frame shows, what is written on it, what is
+        # said) and search for it by that
+        from .looks import local_queries
+
+        with profile.phase("local_queries"):
+            examples = local_queries(objs, seed=len(goal))
+        if examples:
+            ex_source = "written on this machine from what each file shows, has written on it and says (no model key)"
+            if crit.pop("judge_default", None):
+                crit["judge"] = None
+                crit["judge_note"] = crit.pop("judge_error", None)
     unanswered = None
     if examples and judge is None and not any(parse_example(e)["expect"] for e in examples):
         # questions with no answers and nothing to judge them: every decomposition would score zero, so rank by the
@@ -795,6 +960,32 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                          "and the files it should find), or set OPENAI_API_KEY or GEMINI_API_KEY so a model can write searches "
                          "and judge the results" + (f" ({crit['judge_error']})" if crit.get("judge_error") else ""))
     by_src = {o["source"]: (o.get("description") or o.get("text") or o.get("title") or "") for v in objs.values() for o in v}
+    audit = None
+    ids0 = [q["query_id"] for q in ds["queries"]]  # the held-out third is drawn before any label is set aside
+    labelled = [q for q in ds["queries"] if q["relevant_documents"]]
+    if crit.get("audit_labels") and not self_check and judge is None and len(labelled) >= 6:
+        with profile.phase("audit"):
+            try:
+                audit = audit_labels(labelled, by_src)
+            except Exception as ex:  # the audit is a check; a model that won't load must not stop the run
+                audit = {"checked": 0, "suspect": [], "why": f"{type(ex).__name__}: {str(ex)[:160]}"}
+        if audit["suspect"]:
+            drop = {x["query_id"] for x in audit["suspect"]}
+            ds = {**ds, "queries": [q for q in ds["queries"] if q["query_id"] not in drop]}
+            warn.append(f"{len(drop)} of {audit['checked']} labelled searches look mislabelled (their answer reads as a worse "
+                        f"match than half the samples) and were set aside: " + "; ".join(
+                            f"\"{x['query']}\" -> {', '.join(x['expect'])}" for x in audit["suspect"][:5])
+                        + ". Fix those labels, or pass criteria audit_labels=false to use them as given")
+    all_objs = objs
+    cap = int(os.environ.get("MINIPEEK_EXPLORE_SAMPLE") or 600)
+    if n_obj > cap:
+        # a large corpus: climb on a sample that keeps every labelled answer, with random others as distractors; the
+        # winner and round 0 are then built on everything and the held-out check runs there
+        want = {r for q in ds["queries"] for r in q["relevant_documents"]}
+        rest = sorted({o["source"] for v in objs.values() for o in v} - want)
+        keep = want | set(random.Random(name).sample(rest, max(0, min(len(rest), cap - len(want)))))
+        objs = {kk: [o for o in v if o["source"] in keep] for kk, v in objs.items()}
+        objs = {kk: v for kk, v in objs.items() if v}
     ov = []
     for q in ds["queries"]:
         if q["relevant_documents"] and not self_check:
@@ -805,13 +996,14 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     exp_id = f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"
     rec: dict[str, Any] = {"id": exp_id, "goal": goal, "name": name, "k": k, "created_at": time.time(),
                            "criteria": {**crit, "k": k, "min_gain": min_gain},
-                           "samples": {kk: len(v) for kk, v in objs.items()},
-                           "sample_list": {kk: [o["source"] for o in v][:200] for kk, v in objs.items()},
+                           "samples": {kk: len(v) for kk, v in all_objs.items()},
+                           "climbed_on": ({kk: len(v) for kk, v in objs.items()} if objs is not all_objs else None),
+                           "sample_list": {kk: [o["source"] for o in v][:200] for kk, v in all_objs.items()},
                            "queries": len(ds["queries"]), "self_check": self_check, "warnings": warn,
                            "examples_from": ex_source, "no_answer_queries": sum(1 for q in ds["queries"] if not q["relevant_documents"]),
                            "word_overlap": round(sum(ov) / len(ov), 3) if ov else None,
-                           "described": {kk: sum(1 for o in v if o.get("description") or o.get("text")) for kk, v in objs.items()},
-                           "embedder": None, "variants": [], "status": "running"}
+                           "described": {kk: sum(1 for o in v if o.get("description") or o.get("text")) for kk, v in all_objs.items()},
+                           "embedder": None, "variants": [], "status": "running", "label_audit": audit}
     exp_dir = svc.store.root / "experiments"
     exp_dir.mkdir(exist_ok=True)
 
@@ -821,9 +1013,10 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
 
     save()
     events.emit("explore", name, phase="start", experiment=exp_id, goal=goal, samples=rec["samples"], queries=len(ds["queries"]))
-    held = heldout_ids(name, [q["query_id"] for q in ds["queries"]]) if len(ds["queries"]) >= 9 else set()
+    held = (heldout_ids(name, ids0) & {q["query_id"] for q in ds["queries"]}) if len(ids0) >= 9 else set()
     tuning = {**ds, "queries": [q for q in ds["queries"] if q["query_id"] not in held]}
     texts: dict[str, str] = {}
+    variants: dict[str, dict] = {}
     scored: dict[str, dict] = {}
     work = f"{name}--work"
     built: set[str] = set()
@@ -843,9 +1036,12 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             with profile.phase("search"):
                 res = svc.execute(ns, retr, {"inputs": q["query_input"]})["documents"]
             out[q["query_id"]] = ([d.get("source") for d in res][:k], (time.time() - t) * 1000)
-            if judge is not None:
-                with profile.phase("judge"):
-                    qrels[q["query_id"]] |= judge.relevant(qtext[q["query_id"]], out[q["query_id"]][0])
+        if judge is not None and out:  # every search's new results in one go, a few calls at a time
+            ids = list(out)
+            with profile.phase("judge"):
+                got = judge.relevant_many([(qtext[i], out[i][0]) for i in ids])
+            for i, rel in zip(ids, got):
+                qrels[i] |= rel
         return out
 
     def score(ranks: dict) -> dict:
@@ -873,6 +1069,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                    "hybrid": cfg.get("hybrid"), "rerank": cfg.get("rerank"), "text_field": _text_field(cfg, objs)}
         vns = f"{name}--{slug(key, 30)}"
         texts[key] = manifest(vns, objs, variant, k, goal)  # the variant as its own manifest, for export and the winner
+        variants[key] = variant
         retr = f"r-{slug(key, 48)}"
         row: dict[str, Any] = {"id": key, "round": rnd, "why": describe(cfg, objs), "config": cfg,
                                "layers": [l["name"] for l in variant["layers"]], "tree": tree(variant["layers"]),
@@ -1075,6 +1272,13 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             rec["reverted"] = (f"{best['id']} scored {hw0[metric]:.3f} {metric} on the {len(hds0)} held-out questions against "
                                f"{hb0[metric]:.3f} for {base['id']}; its gain on the tuning questions did not hold, so {base['id']} is kept")
             best = base
+    with profile.phase("evidence"):
+        rec["evidence"] = _evidence(best, base, held, ds, metric, k, lambda r, qs: rank(svc.ns(work), r, qs),
+                                    lambda q, got: score_query(got, qrels.get(q, set()), k)[metric])
+    if mixpeek_api:
+        with profile.phase("mixpeek"):
+            best = _confirm_on_mixpeek(svc, rec, mixpeek_api, best, base, all_objs, variants, ds, held, qrels, k, goal,
+                                       metric, min_gain, ok, better, name)
     rec["winner"] = best["id"]
     rec["tree"], rec["tree_text"], rec["depth"] = best.get("tree"), best.get("tree_text"), best.get("depth")
     for q in ds["queries"]:  # the labels the judge built (or the examples' own)
@@ -1087,8 +1291,12 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     # the winner becomes the namespace `name`: vectors are cached, so this is quick
     if svc.store.find_namespace(name):
         svc.store.delete_namespace(name)
-    final_text = texts[best["id"]].replace(f"default: {best['namespace']}", f"default: {name}", 1).replace(
-        f"name: {best['namespace']}", f"name: {name}", 1)
+    sampled = objs is not all_objs
+    if sampled:  # the climb ran on a sample: the winner is built on everything
+        final_text = manifest(name, all_objs, variants[best["id"]], k, goal)
+    else:
+        final_text = texts[best["id"]].replace(f"default: {best['namespace']}", f"default: {name}", 1).replace(
+            f"name: {best['namespace']}", f"name: {name}", 1)
     with profile.phase("save_winner"):
         svc.apply_manifest(final_text)
     ns = svc.ns(name)
@@ -1112,7 +1320,16 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     if held:
         hds = {**ds, "queries": [q for q in ds["queries"] if q["query_id"] in held]}
         with profile.phase("heldout"):
-            hb = score(rank(svc.ns(work), base["work_retriever"], hds["queries"]))
+            if sampled:  # round 0 on everything too, so both sides of the held-out check search the same corpus
+                bname = f"{name}--round0"
+                if svc.store.find_namespace(bname):
+                    svc.store.delete_namespace(bname)
+                svc.apply_manifest(manifest(bname, all_objs, variants[base["id"]], k, goal))
+                hb = score(rank(svc.ns(bname), "search", hds["queries"]))
+                rec["heldout_on"] = "every sample"
+                svc.store.delete_namespace(bname)
+            else:
+                hb = score(rank(svc.ns(work), base["work_retriever"], hds["queries"]))
         hw = score(rank(ns, retr, hds["queries"]))
         rec["heldout"] = {"queries": len(hds["queries"]), "metric": metric, "baseline": round(hb[metric], 4),
                           "winner": round(hw[metric], 4), "baseline_f2": round(hb["f2"], 4), "winner_f2": round(hw["f2"], 4),
@@ -1170,6 +1387,13 @@ def summary(rec: dict, url: str = "http://127.0.0.1:8088") -> str:
             lines.append(f"| {r['id']} | {r.get('why', '')} | failed: {r.get('error', '')[:80]} | | | | | |")
         if r.get("over_budget"):
             lines.append(f"|  | (not eligible: {r['over_budget']}) | | | | | | |")
+    if rec.get("climbed_on"):
+        lines += ["", "The climb ran on a sample (" + ", ".join(f"{v} of {rec['samples'][kk]} {kk}" for kk, v in rec["climbed_on"].items())
+                  + ", every labelled answer kept); the winner and round 0 were then built on every sample, and the held-out "
+                  "check ran there."]
+    if (rec.get("label_audit") or {}).get("suspect"):
+        a = rec["label_audit"]
+        lines += ["", f"Label audit: {len(a['suspect'])} of {a['checked']} labelled searches set aside as likely mislabelled."]
     if rec.get("tree_text"):
         lines += ["", f"The winner's tree ({rec.get('depth')} tier{'s' if rec.get('depth') != 1 else ''} deep): {rec['tree_text']}"]
     if rec.get("rounds"):
@@ -1181,6 +1405,13 @@ def summary(rec: dict, url: str = "http://127.0.0.1:8088") -> str:
         m = h.get("metric", "f2")
         lines += ["", f"Held-out ({h['queries']} queries): winner {m} {h.get('winner', h['winner_f2']):.3f} vs baseline "
                   f"{h.get('baseline', h['baseline_f2']):.3f}: " + ("pass" if h["passed"] else "worse than baseline")]
+    if rec.get("mixpeek"):
+        mp = rec["mixpeek"]
+        lines += ["", f"Mixpeek ({mp['api']}): " + (mp.get("note") or f"not confirmed: {mp.get('error')}")
+                  + (f". Namespace there: {mp['kept_namespace']}" if mp.get("kept_namespace") else "")]
+    if rec.get("evidence"):
+        e = rec["evidence"]
+        lines += [f"Evidence ({e['strength']}): {e['note']}."]
     if rec.get("tune"):
         lines += [f"Tune: {rec['tune'].get('picked')} ({'saved as search_tuned' if rec['tune'].get('accepted') else 'kept the untuned retriever'})"]
     miss = [q for q in rec.get("winner_queries", []) if q["expect"] and not set(q["expect"]) & set(q["got"])]

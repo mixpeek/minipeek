@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 from pathlib import Path
 
@@ -106,34 +107,50 @@ class Judge:
                 time.sleep(2 * (i + 1))
         return None
 
+    SCHEMA = {"type": "object", "properties": {"relevant": {"type": "array", "items": {"type": "integer"}}},
+              "required": ["relevant"]}
+
     def relevant(self, query: str, sources: list[str]) -> set[str]:
-        out, todo = set(), []
-        for s in dict.fromkeys(x for x in sources if x):
-            row = self.db.execute("SELECT rel FROM j WHERE k = ?", (self._key(query, s),)).fetchone()
-            if row is None:
-                todo.append(s)
-            elif row[0]:
-                out.add(s)
-        step = 5 if any(self.files.get(s) for s in todo) else 10  # pictures make a call bigger: fewer per call
-        for i in range(0, len(todo), step):
-            batch = todo[i: i + step]
-            if self.calls >= self.max_calls:
-                self.unjudged += len(batch)
-                continue
-            lines, pics = [], []
-            for j, s in enumerate(batch):
-                ims, said = self._media(s)
-                tag = f" (pictures {len(pics) + 1}-{len(pics) + len(ims)} in order)" if ims else ""
-                pics += ims
-                lines.append(f"[{j}] {self._text(s) or s}{tag}" + (f" Spoken: {said}" if said else ""))
-            cands = "\n".join(lines)
-            prompt = (f"You judge search results.\nThe user's goal: {self.goal}\nWhat counts as relevant: {self.criteria}\n"
-                      f"Search: {query}\n\nCandidates:\n{cands}\n\nList the numbers of the candidates that are relevant to "
-                      "this search under that definition. Judge each by what its pictures show and its words say. An empty "
-                      "list is a fine answer.")
-            self.calls += 1
-            parsed = self._ask(prompt, {"type": "object", "properties": {"relevant": {"type": "array", "items": {"type": "integer"}}},
-                                        "required": ["relevant"]}, pics)
+        return self.relevant_many([(query, sources)])[0]
+
+    def relevant_many(self, items: list[tuple[str, list[str]]], workers: int | None = None) -> list[set[str]]:
+        """The relevant sources for each (search, results) pair. Cached pairs are read first; the calls left run a few
+        at a time, since a call spends most of its time waiting on the provider."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        outs: list[set[str]] = [set() for _ in items]
+        plans = []
+        for idx, (query, sources) in enumerate(items):
+            todo = []
+            for s in dict.fromkeys(x for x in sources if x):
+                row = self.db.execute("SELECT rel FROM j WHERE k = ?", (self._key(query, s),)).fetchone()
+                if row is None:
+                    todo.append(s)
+                elif row[0]:
+                    outs[idx].add(s)
+            step = 5 if any(self.files.get(s) for s in todo) else 10  # pictures make a call bigger: fewer per call
+            for i in range(0, len(todo), step):
+                batch = todo[i: i + step]
+                if self.calls >= self.max_calls:
+                    self.unjudged += len(batch)
+                    continue
+                lines, pics = [], []
+                for j, s in enumerate(batch):
+                    ims, said = self._media(s)
+                    tag = f" (pictures {len(pics) + 1}-{len(pics) + len(ims)} in order)" if ims else ""
+                    pics += ims
+                    lines.append(f"[{j}] {self._text(s) or s}{tag}" + (f" Spoken: {said}" if said else ""))
+                cands = "\n".join(lines)
+                prompt = (f"You judge search results.\nThe user's goal: {self.goal}\nWhat counts as relevant: {self.criteria}\n"
+                          f"Search: {query}\n\nCandidates:\n{cands}\n\nList the numbers of the candidates that are relevant to "
+                          "this search under that definition. Judge each by what its pictures show and its words say. An empty "
+                          "list is a fine answer.")
+                self.calls += 1
+                plans.append((idx, query, batch, prompt, pics))
+        n = workers or int(os.environ.get("MINIPEEK_JUDGE_WORKERS") or 4)
+        with ThreadPoolExecutor(max(1, n)) as pool:
+            answers = list(pool.map(lambda p: self._ask(p[3], self.SCHEMA, p[4]), plans))
+        for (idx, query, batch, _prompt, _pics), parsed in zip(plans, answers):
             if parsed is None:  # the provider failed three times: these stay unjudged (not relevant), and the record says so
                 self.unjudged += len(batch)
                 self.errors += 1
@@ -141,6 +158,6 @@ class Judge:
             yes = {int(x) for x in (parsed or {}).get("relevant") or [] if str(x).lstrip("-").isdigit()}
             self.db.executemany("INSERT OR REPLACE INTO j VALUES (?, ?)",
                                 [(self._key(query, s), int(j in yes)) for j, s in enumerate(batch)])
-            self.db.commit()
-            out |= {s for j, s in enumerate(batch) if j in yes}
-        return out
+            outs[idx] |= {s for j, s in enumerate(batch) if j in yes}
+        self.db.commit()
+        return outs

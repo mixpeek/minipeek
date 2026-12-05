@@ -300,7 +300,7 @@ def _native(app: FastAPI, svc: Service) -> None:
         def go():
             try:
                 rec = explore(svc, body["goal"], body["samples"], body.get("examples"), body.get("name"),
-                              criteria=body.get("criteria"))
+                              criteria=body.get("criteria"), mixpeek_api=body.get("mixpeek_api"))
                 runs[rid].update(status="done", experiment_id=rec["id"], summary=summary(rec), namespace=rec["namespace"],
                                  winner=rec["winner"], winner_score=rec.get("winner_score"))
             except Exception as e:  # reported on the run, never swallowed

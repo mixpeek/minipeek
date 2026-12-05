@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import resource
 import sys
+import threading
 import time
 from contextlib import contextmanager
 
@@ -28,8 +29,12 @@ def phase(name: str):
         PHASES[name] = PHASES.get(name, 0.0) + time.perf_counter() - t
 
 
+_LOCK = threading.Lock()
+
+
 def count(name: str, n: float = 1) -> None:
-    COUNTS[name] = COUNTS.get(name, 0) + n
+    with _LOCK:  # judge calls run on a few threads
+        COUNTS[name] = COUNTS.get(name, 0) + n
 
 
 def llm_usage(model: str, tokens_in: int, tokens_out: int) -> None:

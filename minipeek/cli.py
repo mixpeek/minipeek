@@ -53,6 +53,8 @@ def main(argv=None) -> int:
     s.add_argument("--name", help="the namespace to save the winner as (made from the goal if left out)")
     s.add_argument("--criteria", help='what "best" means: plain words ("favor recall, top 10, under 50 ms", or what counts as '
                                       'relevant, judged by an LLM when there are no examples) or JSON {metric, k, max_query_ms, min_gain, judge}')
+    s.add_argument("--confirm-on", metavar="API", help="a Mixpeek API (MIXPEEK_API_KEY) to confirm the finalists on: the "
+                                                      "winner is picked on Mixpeek's scores and left there as a namespace")
     s = sub.add_parser("import-signals", help="Mixpeek interactions and annotations (a .mvs export, or mixpeek://NS) as examples.json")
     s.add_argument("source", help="a .mvs export directory, or mixpeek://NAMESPACE (with --api and MIXPEEK_API_KEY)")
     s.add_argument("--api", default="https://api.mixpeek.com")
@@ -274,7 +276,7 @@ def main(argv=None) -> int:
 
             ex = list(a.example) + (load_examples(a.examples, a.samples) or [] if a.examples else [])
             print(summary(explore(svc, a.goal, a.samples if len(a.samples) > 1 else a.samples[0], ex or None, a.name,
-                                  criteria=a.criteria)))
+                                  criteria=a.criteria, mixpeek_api=a.confirm_on)))
             return 0
         if a.cmd == "sql":
             from .sql import query
