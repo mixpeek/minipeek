@@ -807,34 +807,37 @@ def audit_labels(queries: list[dict], texts: dict[str, str], embed=None, score=N
         score = score or reranker(AUDIT_RERANKER).score
     qs = [q for q in queries if any(r in pool for r in q["relevant_documents"])]
     want_all = sorted({r for q in qs for r in q["relevant_documents"] if r in pool})
-    rest_pool = sorted(set(pool) - set(want_all)) or sorted(pool)
-    others = random.Random(0).sample(rest_pool, min(sample, len(rest_pool)))
+    rest_pool = sorted(pool)  # every sample, answers to other searches included: each search leaves out only its own
+    # the screen reads each document whole (the same text the climb embeds, so mostly cached) against up to 200 others;
+    # the cross-encoder reads every passage of 30 of them and keeps each one's best
+    others = random.Random(0).sample(rest_pool, min(max(sample, 200), len(rest_pool)))
+    ce_others = set(others[:sample + 5])  # a few spare, as a search's own answers drop out of its draw
     docs = sorted(set(want_all) | set(others))
-    psg = {d: _passages(pool[d]) for d in docs}
-    flat = [(d, p) for d in docs for p in psg[d]]
-    pv = embed([p for _d, p in flat], "document")
+    dv = embed([pool[d] for d in docs], "document")
     qv = embed([q["query_input"]["query"] for q in qs], "query")
-    sims = qv @ pv.T
+    sims = qv @ dv.T
+    col = {d: j for j, d in enumerate(docs)}
     suspect, screened = [], 0
     for i, q in enumerate(qs):
         want = [r for r in q["relevant_documents"] if r in pool]
-        best: dict[str, tuple[float, str]] = {}
-        for j, (d, p) in enumerate(flat):
-            if d not in best or sims[i, j] > best[d][0]:
-                best[d] = (float(sims[i, j]), p)
         rest = [d for d in others if d not in want]
-        top = max(best[r][0] for r in want)
-        pct1 = sum(1 for d in rest if best[d][0] < top) / max(1, len(rest))
+        top = max(sims[i, col[r]] for r in want)
+        pct1 = sum(1 for d in rest if sims[i, col[d]] < top) / max(1, len(rest))
         if pct1 >= 0.8:  # measured on products with a quarter of the answers swapped: right answers sit above 0.8
             continue
-        screened += 1  # the screen doubts it: the cross-encoder reads the best passage of each
-        cand = want + rest
-        sc = dict(zip(cand, score(q["query_input"]["query"], [best[d][1] for d in cand])))
+        screened += 1  # the screen doubts it: the cross-encoder reads each candidate passage by passage
+        ce_rest = [d for d in rest if d in ce_others]
+        cand = want + ce_rest
+        flat = [(d, p) for d in cand for p in _passages(pool[d])]
+        raw = score(q["query_input"]["query"], [p for _d, p in flat])
+        sc: dict[str, float] = {}
+        for (d, _p), v in zip(flat, raw):
+            sc[d] = max(sc.get(d, v), v)
         top2 = max(sc[r] for r in want)
-        pct = (pct1 + sum(1 for d in rest if sc[d] < top2) / max(1, len(rest))) / 2
+        pct = (pct1 + sum(1 for d in ce_rest if sc[d] < top2) / max(1, len(ce_rest))) / 2
         if pct < 0.6:  # both readers, averaged: below 0.6 caught 8 of 13 swapped answers there and 1 of 35 right ones
             suspect.append({"query_id": q["query_id"], "query": q["query_input"]["query"], "expect": want,
-                            "percentile": round(pct, 2), "reads_as": max(rest, key=sc.get)})
+                            "percentile": round(pct, 2), "reads_as": max(ce_rest, key=sc.get)})
     return {"checked": len(qs), "screened": screened, "suspect": suspect}
 
 
@@ -1278,6 +1281,12 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     with profile.phase("evidence"):
         rec["evidence"] = _evidence(best, base, held, ds, metric, k, lambda r, qs: rank(svc.ns(work), r, qs),
                                     lambda q, got: score_query(got, qrels.get(q, set()), k)[metric])
+    flagged = len((audit or {}).get("suspect") or []) / max(1, (audit or {}).get("checked") or 0)
+    if flagged >= 0.1 and best is not base and rec["evidence"].get("strength") != "strong":
+        # the audit found noisy labels, and the held-out labels carry the same noise: only strong evidence moves off round 0
+        rec["reverted"] = (f"{flagged:.0%} of the labels looked wrong, so the held-out check is noisy too, and {best['id']} "
+                           f"won on {rec['evidence'].get('note', 'weak evidence')}; {base['id']} is kept")
+        best = base
     if mixpeek_api:
         with profile.phase("mixpeek"):
             best = _confirm_on_mixpeek(svc, rec, mixpeek_api, best, base, all_objs, variants, ds, held, qrels, k, goal,
@@ -1412,6 +1421,8 @@ def summary(rec: dict, url: str = "http://127.0.0.1:8088") -> str:
         mp = rec["mixpeek"]
         lines += ["", f"Mixpeek ({mp['api']}): " + (mp.get("note") or f"not confirmed: {mp.get('error')}")
                   + (f". Namespace there: {mp['kept_namespace']}" if mp.get("kept_namespace") else "")]
+    if rec.get("reverted"):
+        lines += [f"Kept round 0: {rec['reverted']}."]
     if rec.get("evidence"):
         e = rec["evidence"]
         lines += [f"Evidence ({e['strength']}): {e['note']}."]
