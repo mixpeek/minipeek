@@ -527,7 +527,11 @@ def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: 
         "version": "1.0", "metadata": {"name": ns, "description": goal[:200]},
         "parameters": [{"name": "namespace", "type": "string", "default": ns}],
         "namespaces": [{"name": "${{ params.namespace }}", "description": goal[:200],
-                        "feature_extractors": [{"name": n, "version": "v1"} for n in sorted({l["fe"]["feature_extractor_name"] for l in variant["layers"]})]}],
+                        "feature_extractors": [{"name": n, "version": "v1"} for n in sorted({l["fe"]["feature_extractor_name"] for l in variant["layers"]})],
+                        # BM25 reads a text index: Mixpeek indexes a payload string as a keyword unless one is declared,
+                        # and a lexical search over a keyword index matches only the whole value
+                        **({"payload_indexes": [{"field_name": variant.get("text_field") or "text", "type": "text"}]}
+                           if variant.get("hybrid") else {})}],
         "buckets": [{"name": b, "namespace": "${{ params.namespace }}",
                      "schema": {"properties": {**props[b], "source": {"type": "string", "required": True}, "key": {"type": "string"},
                                                "title": {"type": "string"}}},

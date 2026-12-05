@@ -219,7 +219,7 @@ def feature_search(docs, p, ctx):
             mu, sd = (statistics.fmean(vals), statistics.pstdev(vals) or 1.0) if vals else (0.0, 1.0)
             for r, (did, s) in enumerate(lst):
                 if fusion == "rrf":
-                    c = w / (60 + r + 1)
+                    c = w / (60 + r)  # Mixpeek ranks from 0: its top result scores 1/60 (measured on the standalone image)
                 elif fusion == "dbsf":
                     c = w * (s - (mu - 3 * sd)) / (6 * sd)
                 elif fusion == "weighted":

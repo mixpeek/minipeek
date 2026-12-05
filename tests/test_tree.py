@@ -193,3 +193,15 @@ def test_a_chosen_text_model_is_written_where_mixpeek_reads_it():
     cfg = {**ex.baseline_config(objs), "text_model": "minilm"}
     (layer,) = [l for l in ex.layers_for(cfg, objs) if l["bucket"] == "texts"]
     assert layer["fe"]["parameters"] == {"embedding_model": "all_minilm_l6_v2_v1"}
+
+
+def test_a_bm25_decomposition_declares_the_text_index_mixpeek_searches():
+    import yaml
+
+    objs = {"texts": [{"source": "t", "key": "t", "title": "t", "text": "x y z"}]}
+    cfg = {**ex.baseline_config(objs), "hybrid": "bm25"}
+    v = {"layers": ex.layers_for(cfg, objs), "fusion": "rrf", "hybrid": "bm25", "text_field": ex._text_field(cfg, objs)}
+    (ns,) = yaml.safe_load(ex.manifest("n", objs, v, 5, "g"))["namespaces"]
+    assert ns["payload_indexes"] == [{"field_name": "text", "type": "text"}]
+    v0 = {**v, "hybrid": None}
+    assert "payload_indexes" not in yaml.safe_load(ex.manifest("n", objs, v0, 5, "g"))["namespaces"][0]
