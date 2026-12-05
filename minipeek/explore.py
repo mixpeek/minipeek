@@ -879,7 +879,11 @@ def _confirm_on_mixpeek(svc, rec, api, best, base, all_objs, variants, ds, held,
         for f in local:
             if svc.store.find_namespace(f["namespace"]):
                 svc.store.delete_namespace(f["namespace"])
-    sc = {lbl: v["score"].get(metric) or 0.0 for lbl, v in res["finalists"].items()}
+    sc = {lbl: v["score"].get(metric) or 0.0 for lbl, v in res["finalists"].items() if "score" in v}
+    if "winner" not in sc:  # the winner itself couldn't be built there: nothing to confirm it against
+        rec["mixpeek"] = {**res, "error": f"the winner could not run on this Mixpeek: {res['finalists']['winner'].get('error')}"}
+        drop(api, [v["namespace"] for v in res["finalists"].values()])
+        return best
     pick = max(sc, key=lambda lbl: (sc[lbl], lbl == "winner"))
     if sc[pick] - sc["winner"] < min_gain:
         pick = "winner"
@@ -887,7 +891,8 @@ def _confirm_on_mixpeek(svc, rec, api, best, base, all_objs, variants, ds, held,
     res["on"] = "held-out" if held else "every question"
     res["picked"] = pick
     res["note"] = (f"on Mixpeek ({len(on)} {res['on']} searches) {metric}: " + ", ".join(f"{lbl} {v:.3f}" for lbl, v in sc.items())
-                   + (f"; {pick} kept" if pick == "winner" else f"; {pick} ({chosen['id']}) beat the local winner there and is kept"))
+                   + (f"; {pick} kept" if pick == "winner" else f"; {pick} ({chosen['id']}) beat the local winner there and is kept")
+                   + "".join(f"; {lbl} not run there ({v['error'][:120]})" for lbl, v in res["finalists"].items() if "error" in v))
     res["kept_namespace"] = res["finalists"][pick]["namespace"]
     drop(api, [v["namespace"] for lbl, v in res["finalists"].items() if lbl != pick])
     rec["mixpeek"] = res

@@ -205,3 +205,20 @@ def test_a_bm25_decomposition_declares_the_text_index_mixpeek_searches():
     assert ns["payload_indexes"] == [{"field_name": "text", "type": "text"}]
     v0 = {**v, "hybrid": None}
     assert "payload_indexes" not in yaml.safe_load(ex.manifest("n", objs, v0, 5, "g"))["namespaces"][0]
+
+
+def test_a_finalist_mixpeek_cannot_build_is_skipped_and_named(monkeypatch):
+    from minipeek import confirm as cf
+
+    def req(api, key, ns, method, path, body=None, **_):
+        return {"documents": [{"source": "a"}]} if path.endswith("/execute") else {}
+
+    monkeypatch.setattr(cf, "_req", req)
+    monkeypatch.setattr(cf, "push_manifest", lambda svc, ns, *a, **k: {"success": ns != "l2", "failed_count": int(ns == "l2"),
+                                                                       "errors": ["needs Vertex credentials"]})
+    monkeypatch.setattr(cf, "push_documents", lambda *a, **k: {"collections": {"c": {"documents": 1}}})
+    monkeypatch.setattr(cf.time, "sleep", lambda s: None)
+    res = cf.confirm(None, [{"label": "winner", "id": "W", "namespace": "l1"}, {"label": "runner-up", "id": "R", "namespace": "l2"}],
+                     [{"query_id": "q1", "query_input": {"query": "x"}}], {"q1": {"a"}}, 5, "http://mp", key="k", prefix="mp")
+    assert res["finalists"]["winner"]["score"]["f2"] == 1.0
+    assert "Vertex" in res["finalists"]["runner-up"]["error"] and "score" not in res["finalists"]["runner-up"]

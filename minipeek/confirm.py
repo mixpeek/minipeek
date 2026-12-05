@@ -43,7 +43,11 @@ def confirm(svc, finalists: list[dict], queries: list[dict], qrels: dict[str, se
         remote = f"{prefix}-{f['label']}"
         applied = push_manifest(svc, f["namespace"], api, key, target=remote, mode="create_missing", seed=False)
         if applied.get("failed_count") or applied.get("success") is False:
-            raise PushError(f"{remote}: manifest refused: {applied.get('errors')}")
+            # this Mixpeek can't build that decomposition (an extractor it has no credentials for, say): the others
+            # are still confirmed, and the record says why this one wasn't
+            out["finalists"][f["label"]] = {"id": f["id"], "namespace": remote,
+                                            "error": f"manifest refused: {str(applied.get('errors'))[:400]}"}
+            continue
         pushed = push_documents(svc, f["namespace"], api, key, target=remote)
         # documents written by upsert get no BM25 entries until a forced ensure-indexes backfills the text index
         _req(api, key, None, "POST", f"/v1/namespaces/{remote}/ensure-indexes", {}, query="?force_rebuild=true")
