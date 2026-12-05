@@ -68,3 +68,18 @@ def test_explore_builds_a_tier_under_one_built_earlier(tmp_path, monkeypatch):
     assert framed and all("error" not in v for v in framed), [v.get("error") for v in framed]
     assert all(sum(v["documents"].values()) > 0 for v in framed)
     assert framed[0]["depth"] == 2
+
+
+def test_a_spent_time_budget_keeps_the_best_measured(tmp_path, monkeypatch):
+    monkeypatch.setenv("MINIPEEK_EMBEDDINGS", "hash")
+    from minipeek.service import Service
+    from minipeek.store import Store
+
+    s = tmp_path / "s"
+    s.mkdir()
+    for i, t in enumerate(("red apples in a bowl", "a blue car on a road", "green trees by a lake")):
+        (s / f"n{i}.txt").write_text(t)
+    rec = ex.explore(Service(Store(str(tmp_path / "home"))), "find notes", str(s),
+                     [{"query": "apples", "expect": ["n0.txt"]}], criteria={"max_minutes": 0.0})
+    assert rec["status"] == "done" and "budget" in rec["stopped"]
+    assert [v["id"] for v in rec["variants"]] == ["baseline"]

@@ -68,14 +68,26 @@ class Judge:
 
     def write_queries(self, n: int = 12) -> list[str]:
         sample = list(self.docs.values())[:60]
-        listing = "\n".join(f"- {self._text(o['source'])[:200] or o['source']}" for o in sample)
+        pics: list[bytes] = []
+        lines = []
+        for o in sample:
+            line = f"- {self._text(o['source'])[:200] or o['source']}"
+            if len(pics) < 12 and not (o.get("description") or o.get("text")):  # wordless media: show it instead
+                ims, said = self._media(o["source"])
+                if ims:
+                    line += f" (picture {len(pics) + 1})"
+                    pics += ims
+                if said:
+                    line += f" Spoken: {said[:300]}"
+            lines.append(line)
+        listing = "\n".join(lines)
         prompt = (f"Someone has this goal: {self.goal}\nWhat they count as a good result: {self.criteria}\n\n"
                   f"Here are samples of their data:\n{listing}\n\nWrite {n} different searches they would actually type "
                   "into a search box to find items in this data. Vary them: specific and broad, some naming attributes, "
                   "some describing what they see. Don't copy titles word for word.")
         self.calls += 1
         _, parsed = llm.generate(prompt, schema={"type": "object", "properties": {"queries": {"type": "array", "items": {"type": "string"}}},
-                                                 "required": ["queries"]}, temperature=0.4)
+                                                 "required": ["queries"]}, temperature=0.4, images=pics or None, image_detail="low")
         qs = [q.strip() for q in (parsed or {}).get("queries") or [] if isinstance(q, str) and q.strip()]
         if not qs:
             raise llm.LLMUnavailable("the model wrote no searches")

@@ -589,7 +589,7 @@ def parse_criteria(criteria) -> dict:
 
     criteria may be a dict {metric, k, max_query_ms, min_gain, judge}, a JSON string, or plain words such as
     "favor recall, top 10, under 50 ms". Unknown keys are refused, so a typo can't silently change nothing."""
-    out = {"metric": "f2", "k": None, "max_query_ms": None, "min_gain": 0.005, "judge": None}
+    out = {"metric": "f2", "k": None, "max_query_ms": None, "min_gain": 0.005, "judge": None, "max_minutes": None}
     if not criteria:
         return out
     if isinstance(criteria, str):
@@ -689,10 +689,17 @@ def _lock(root: Path):
     return f
 
 
+class _Budget(Exception):
+    """The time budget is spent: no new decomposition is started; the best measured so far is kept."""
+
+
 def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criteria) -> dict:
     t0 = time.time()
     run_snap = profile.snapshot()
     crit = parse_criteria(criteria)
+
+    def over_budget() -> bool:
+        return crit.get("max_minutes") is not None and time.time() - t0 > 60 * float(crit["max_minutes"])
     k = k or crit["k"] or 5
     min_gain = crit["min_gain"] if min_gain is None else min_gain
     metric = crit["metric"]
@@ -710,6 +717,12 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     n_obj = sum(len(v) for v in objs.values())
     k = max(1, min(k, n_obj))
     judge = None
+    wordless = not examples and not any(len((o.get("description") or o.get("text") or o.get("title") or "").split()) >= 3
+                                        and (o.get("description") or o.get("text")) for v in objs.values() for o in v)
+    if wordless and not crit["judge"]:
+        # nothing to check samples against: let a model write searches from the goal and look at the results
+        crit["judge"] = f"a result is right when it is what the search asks for (the goal: {goal})"
+        crit["judge_default"] = True
     if crit["judge"]:
         from .judge import Judge
 
@@ -738,7 +751,9 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     if judge is not None:
         self_check = False
     if not ds["queries"]:
-        raise ValueError("no queries to score with: give examples (a search and the files it should find)")
+        raise ValueError("no queries to score with: these samples carry no words of their own, so give examples (a search "
+                         "and the files it should find), or set OPENAI_API_KEY or GEMINI_API_KEY so a model can write searches "
+                         "and judge the results" + (f" ({crit['judge_error']})" if crit.get("judge_error") else ""))
     by_src = {o["source"]: (o.get("description") or o.get("text") or o.get("title") or "") for v in objs.values() for o in v}
     ov = []
     for q in ds["queries"]:
@@ -812,6 +827,8 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         key = config_key(cfg)
         if key in scored:
             return scored[key]
+        if scored and over_budget():  # the baseline always runs
+            raise _Budget()
         variant = {"id": key, "layers": layers_for(cfg, objs), "fusion": cfg["fusion"],
                    "hybrid": cfg.get("hybrid"), "rerank": cfg.get("rerank"), "text_field": _text_field(cfg, objs)}
         vns = f"{name}--{slug(key, 30)}"
@@ -905,67 +922,90 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     save()
     rnd = 0
     looked = False
-    while rnd < max_rounds:
-        rnd += 1
-        round_best = None
-        def cost(nb: dict) -> int:  # cheapest first: a retriever change, then a new layer, then the cross-encoder
-            if nb.get("rerank") and not cfg.get("rerank"):
-                return 2
-            return 0 if {l["name"] for l in layers_for(nb, objs)} <= built else 1
+    try:
+        while rnd < max_rounds:
+            rnd += 1
+            round_best = None
+            def cost(nb: dict) -> int:  # cheapest first: a retriever change, then a new layer, then the cross-encoder
+                if nb.get("rerank") and not cfg.get("rerank"):
+                    return 2
+                return 0 if {l["name"] for l in layers_for(nb, objs)} <= built else 1
 
-        round_rows = []
-        for nb in sorted(neighbors(cfg, objs), key=cost):
-            if nb.get("rerank") and not cfg.get("rerank") and crit["max_query_ms"] is not None and crit["max_query_ms"] < 300:
-                continue  # a cross-encoder on CPU won't meet a budget this tight; don't spend the time measuring it
-            if len(layers_for(nb, objs)) < 2:
-                nb = {**nb, "fusion": "rrf"}
-            if config_key(nb) in scored:
-                continue
-            row = run_variant(nb, rnd)
-            events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=row["id"],
-                        f2=(row.get("score") or {}).get("f2"), error=row.get("error"))
-            save()
-            round_rows.append((nb, row))
-            if better(row, round_best):
-                round_best = row
-        rescore_all()
-        both = ok(round_best) and ok(best)
-        if both and not looked and round_best["score"][metric] - best["score"][metric] < min_gain:
-            # one change gained nothing: try two at once (a tier and the cut under it, say) before stopping
-            looked = True
-            top = sorted([(nb, r) for nb, r in round_rows if ok(r)], key=lambda x: -x[1]["score"][metric])[:4]
-            for i in range(len(top)):
-                for j in range(i + 1, len(top)):
-                    a, b = top[i][0], top[j][0]
-                    both_cfg = {**cfg, **{kk: v for kk, v in a.items() if v != cfg.get(kk)},
-                                **{kk: v for kk, v in b.items() if v != cfg.get(kk)}}
-                    if config_key(both_cfg) in scored:
+            round_rows = []
+            for nb in sorted(neighbors(cfg, objs), key=cost):
+                if nb.get("rerank") and not cfg.get("rerank") and crit["max_query_ms"] is not None and crit["max_query_ms"] < 300:
+                    continue  # a cross-encoder on CPU won't meet a budget this tight; don't spend the time measuring it
+                if len(layers_for(nb, objs)) < 2:
+                    nb = {**nb, "fusion": "rrf"}
+                if config_key(nb) in scored:
+                    continue
+                row = run_variant(nb, rnd)
+                events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=row["id"],
+                            f2=(row.get("score") or {}).get("f2"), error=row.get("error"))
+                save()
+                round_rows.append((nb, row))
+                if better(row, round_best):
+                    round_best = row
+            rescore_all()
+            both = ok(round_best) and ok(best)
+            if both and not looked and round_best["score"][metric] - best["score"][metric] < min_gain:
+                # one change gained nothing: try two at once (a tier and the cut under it, say) before stopping
+                looked = True
+                top = sorted([(nb, r) for nb, r in round_rows if ok(r)], key=lambda x: -x[1]["score"][metric])[:4]
+                # a change can open others (OCR opens keyword search and a reranker over the text it reads): try what the
+                # best two near misses open, one level deeper in the tree
+                opened = []
+                for nb, _r in top[:2]:
+                    have = {config_key(x) for x in neighbors(cfg, objs)}
+                    opened += [x for x in neighbors(nb, objs) if config_key(x) not in have and config_key(x) not in scored
+                               and _c(x) != _c(cfg)][:6]
+                for nb2 in sorted(opened, key=cost):
+                    if len(layers_for(nb2, objs)) < 2:
+                        nb2 = {**nb2, "fusion": "rrf"}
+                    if config_key(nb2) in scored:
                         continue
-                    row = run_variant(both_cfg, rnd)
+                    row = run_variant(nb2, rnd)
                     row["lookahead"] = True
                     events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=row["id"],
                                 f2=(row.get("score") or {}).get("f2"), error=row.get("error"))
                     save()
                     if better(row, round_best):
                         round_best = row
-            rescore_all()
-        both = ok(round_best) and ok(best)
-        gain = (round_best["score"][metric] - best["score"][metric]) if both else 0.0
-        gain_f1 = (round_best["score"][second] - best["score"][second]) if both else 0.0
-        improved = ok(round_best) and (not ok(best) or gain >= min_gain or (abs(gain) < 1e-9 and gain_f1 >= min_gain))
-        rec["rounds"].append({"round": rnd, "best": round_best["id"] if round_best else None,
-                              "f2": (round_best or {}).get("score", {}).get("f2"), "f1": (round_best or {}).get("score", {}).get("f1"),
-                              "value": (round_best or {}).get("score", {}).get(metric),
-                              "gain_f2": round(gain, 4), "kept": improved})
-        if not improved:
-            rec["stopped"] = (f"round {rnd}: the best change gained {gain:+.3f} {metric} and {gain_f1:+.3f} {second}, under {min_gain}"
-                              if round_best else f"round {rnd}: nothing left to try")
-            break
-        best, cfg = round_best, round_best["config"]
-        events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=best["id"], f2=best["score"]["f2"], best=True)
-        save()
-    else:
-        rec["stopped"] = f"{max_rounds} rounds"
+                for i in range(len(top)):
+                    for j in range(i + 1, len(top)):
+                        a, b = top[i][0], top[j][0]
+                        both_cfg = {**cfg, **{kk: v for kk, v in a.items() if v != cfg.get(kk)},
+                                    **{kk: v for kk, v in b.items() if v != cfg.get(kk)}}
+                        if config_key(both_cfg) in scored:
+                            continue
+                        row = run_variant(both_cfg, rnd)
+                        row["lookahead"] = True
+                        events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=row["id"],
+                                    f2=(row.get("score") or {}).get("f2"), error=row.get("error"))
+                        save()
+                        if better(row, round_best):
+                            round_best = row
+                rescore_all()
+            both = ok(round_best) and ok(best)
+            gain = (round_best["score"][metric] - best["score"][metric]) if both else 0.0
+            gain_f1 = (round_best["score"][second] - best["score"][second]) if both else 0.0
+            improved = ok(round_best) and (not ok(best) or gain >= min_gain or (abs(gain) < 1e-9 and gain_f1 >= min_gain))
+            rec["rounds"].append({"round": rnd, "best": round_best["id"] if round_best else None,
+                                  "f2": (round_best or {}).get("score", {}).get("f2"), "f1": (round_best or {}).get("score", {}).get("f1"),
+                                  "value": (round_best or {}).get("score", {}).get(metric),
+                                  "gain_f2": round(gain, 4), "kept": improved})
+            if not improved:
+                rec["stopped"] = (f"round {rnd}: the best change gained {gain:+.3f} {metric} and {gain_f1:+.3f} {second}, under {min_gain}"
+                                  if round_best else f"round {rnd}: nothing left to try")
+                break
+            best, cfg = round_best, round_best["config"]
+            events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=best["id"], f2=best["score"]["f2"], best=True)
+            save()
+        else:
+            rec["stopped"] = f"{max_rounds} rounds"
+    except _Budget:
+        rec["stopped"] = (f"the {crit['max_minutes']}-minute budget was spent in round {rnd}; the best decomposition "
+                          "measured so far is kept")
     rescore_all()
     if judge is not None:  # on the final labels, the best of everything tried
         cands = [r for r in rec["variants"] if ok(r)]
@@ -984,6 +1024,17 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         raise RuntimeError("no decomposition both scored and met the criteria: " + "; ".join(
             r.get("error") or r.get("over_budget") or "" for r in rec["variants"])[:800])
     base = base if "score" in base else best
+    if held and best is not base and "score" in base:
+        # the climb's gains are measured on the tuning questions; on small or noisy sets they can be noise. Check the
+        # winner against round 0 on the held-out third before keeping it, and keep round 0 when it does worse.
+        hds0 = [q for q in ds["queries"] if q["query_id"] in held]
+        with profile.phase("heldout"):
+            hw0 = score(rank(svc.ns(work), best["work_retriever"], hds0))
+            hb0 = score(rank(svc.ns(work), base["work_retriever"], hds0))
+        if hw0[metric] + 1e-9 < hb0[metric]:
+            rec["reverted"] = (f"{best['id']} scored {hw0[metric]:.3f} {metric} on the {len(hds0)} held-out questions against "
+                               f"{hb0[metric]:.3f} for {base['id']}; its gain on the tuning questions did not hold, so {base['id']} is kept")
+            best = base
     rec["winner"] = best["id"]
     rec["tree"], rec["tree_text"], rec["depth"] = best.get("tree"), best.get("tree_text"), best.get("depth")
     for q in ds["queries"]:  # the labels the judge built (or the examples' own)

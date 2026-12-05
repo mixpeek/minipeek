@@ -150,6 +150,9 @@ def run_one(sc: dict, data: Path) -> dict:
     svc = Service(Store(str(work / "home")))
     crit = sc.get("criteria")
     k = sc.get("k") or (crit.get("k") if isinstance(crit, dict) else None)
+    # every row gets a time budget inside the runner's per-row limit, so explore finishes with its best rather than
+    # being killed (plain-words criteria are the judge's)
+    crit = {**({"judge": crit} if isinstance(crit, str) else (crit or {})), "max_minutes": sc.get("max_minutes", 75)}
     out: dict = {"id": sc["id"], "dataset": sc["dataset"], "examples": sc["examples"], "criteria": crit, "goal": sc["goal"],
                  "questions": len(truth), "build_s": build_s}
     t1 = time.time()
