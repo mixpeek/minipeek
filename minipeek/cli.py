@@ -115,9 +115,13 @@ def main(argv=None) -> int:
     s.add_argument("--namespace", help="which ns/<id> under DIR, when it holds several")
     s.add_argument("--api", default="https://api.mixpeek.com")
     s.add_argument("--target")
-    s = sub.add_parser("sql")
-    s.add_argument("namespace")
-    s.add_argument("query")
+    s = sub.add_parser("sql", help="DuckDB over a namespace, or --postgres: a PostgreSQL that reads every namespace in place")
+    s.add_argument("namespace", nargs="?")
+    s.add_argument("query", nargs="?")
+    s.add_argument("--postgres", action="store_true",
+                   help="start mvs-format's mvs-postgres on this store (Docker) and print its connection string")
+    s.add_argument("--port", type=int, default=5433)
+    s.add_argument("--rebuild", action="store_true", help="rebuild the mvs-postgres image from mvs-format main")
     a = ap.parse_args(argv)
     if a.cmd is None:
         a = ap.parse_args(["up"] + (argv or sys.argv[1:]))
@@ -279,6 +283,19 @@ def main(argv=None) -> int:
                                   criteria=a.criteria, mixpeek_api=a.confirm_on)))
             return 0
         if a.cmd == "sql":
+            if a.postgres:
+                from .sql import postgres
+
+                info = postgres(svc.store, port=a.port, rebuild=a.rebuild)
+                print(f"  PostgreSQL   {info['dsn']}   (read only; container {info['container']})")
+                for name, schema in sorted(info["schemas"].items()):
+                    print(f"  {name:<28} schema {schema}")
+                print("  Every collection is a view in its namespace's schema; SELECT * FROM mvs.columns describes them.")
+                print("  Trino, ClickHouse, DuckDB and postgres_fdw connect the same way: mvs-format docs/sql/.")
+                return 0
+            if not (a.namespace and a.query):
+                print("minipeek sql NAMESPACE QUERY, or minipeek sql --postgres", file=sys.stderr)
+                return 2
             from .sql import query
 
             print(query(svc.ns(a.namespace), a.query))

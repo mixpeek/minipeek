@@ -78,3 +78,64 @@ def query(ns, sql: str):
     """The query's relation. Its connection stays open until the next query (a relation dies with its connection)."""
     _open[:] = [connect(ns)]
     return _open[0].sql(sql)
+
+
+# --- minipeek sql --postgres ---------------------------------------------------------------------------------
+#
+# A real PostgreSQL that reads this store's .mvs files in place: mvs-format's mvs-postgres image (stock Postgres with
+# PL/Python and pgvector, one view per collection, no copy; github.com/mixpeek/mvs-format docs/sql/). Every engine
+# that speaks to Postgres reaches the namespaces through it: psql, drivers and BI tools, postgres_fdw, Trino,
+# ClickHouse and DuckDB. The store is mounted read only and the port is bound to 127.0.0.1.
+
+POSTGRES_IMAGE = "mvs-postgres:latest"
+POSTGRES_SOURCE = "https://github.com/mixpeek/mvs-format.git#main"  # built from here when the image is missing
+POSTGRES_LABEL = "dev.minipeek.postgres=1"
+
+
+def _docker(*args: str, check: bool = True) -> str:
+    import subprocess
+
+    try:
+        r = subprocess.run(["docker", *args], capture_output=True, text=True)
+    except FileNotFoundError:
+        raise SystemExit("minipeek sql --postgres needs Docker") from None
+    if check and r.returncode:
+        raise SystemExit(f"docker {args[0]} failed: {r.stderr.strip()[-600:]}")
+    return r.stdout.strip()
+
+
+def postgres(store, port: int = 5433, name: str = "minipeek-postgres", image: str = POSTGRES_IMAGE,
+             rebuild: bool = False, timeout: float = 240) -> dict:
+    """Start (or restart) the container and wait until every namespace is attached. Returns the connection string
+    for the read-only role and {namespace name: schema}. Run it again after adding a namespace: the views are made
+    when the container starts."""
+    import secrets
+    import time
+
+    if rebuild or not _docker("image", "inspect", "-f", "{{.Id}}", image, check=False):
+        print(f"  building {image} from {POSTGRES_SOURCE} (once)", flush=True)
+        _docker("build", "-t", image, "-f", "sql/postgres/Dockerfile", POSTGRES_SOURCE)
+    old = _docker("ps", "-a", "-q", "--filter", f"name=^{name}$")
+    if old:
+        if not _docker("ps", "-a", "-q", "--filter", f"name=^{name}$", "--filter", f"label={POSTGRES_LABEL}"):
+            raise SystemExit(f"a container named {name} exists and minipeek did not start it; pick another --name")
+        _docker("rm", "-f", name)
+    reader = secrets.token_urlsafe(18)
+    mvs_dir = store.root / "mvs"
+    mvs_dir.mkdir(parents=True, exist_ok=True)
+    _docker("run", "-d", "--name", name, "--label", POSTGRES_LABEL, "-p", f"127.0.0.1:{port}:5432",
+            "-e", f"POSTGRES_PASSWORD={secrets.token_urlsafe(18)}", "-e", f"MVS_READER_PASSWORD={reader}",
+            "-e", "MVS_ROOT=/data", "-v", f"{mvs_dir}:/data:ro", image)
+    namespaces = {n.name: n.id for n in store.namespaces()}
+    t0 = time.monotonic()
+    while True:  # ready once the init script has made the reader role, which it does after attaching
+        got = _docker("exec", "-e", f"PGPASSWORD={reader}", name, "psql", "-h", "127.0.0.1", "-U", "mvs_reader",
+                      "-d", "postgres", "-Atc", "SELECT count(DISTINCT table_schema) FROM mvs.columns", check=False)
+        if got.isdigit():
+            break
+        if time.monotonic() - t0 > timeout:
+            logs = _docker("logs", "--tail", "20", name, check=False)
+            raise SystemExit(f"{name} did not become ready in {timeout:.0f} s:\n{logs}")
+        time.sleep(1)
+    return {"dsn": f"postgresql://mvs_reader:{reader}@127.0.0.1:{port}/postgres", "container": name,
+            "schemas": namespaces}
