@@ -49,6 +49,9 @@ a black and white photo|a cartoon|an animation|a drawing|a painting|text on a pl
 an aerial view|an underwater scene|an indoor scene|an outdoor scene|a night scene|a crowd in the street|an empty street|
 """
 CONCEPTS = [c.strip() for c in CONCEPTS.replace("\n", "").split("|") if c.strip()]
+# colours, for pictures where colour is what sets one apart
+CONCEPTS += [f"something {c}" for c in ("red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "black",
+                                        "white", "grey")]
 
 WORD = re.compile(r"[A-Za-z]{3,}")
 

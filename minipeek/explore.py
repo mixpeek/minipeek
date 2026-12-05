@@ -262,7 +262,9 @@ def _layer(name, bucket, extractor, inputs, uris, params=None, model=None, paren
           "field_passthrough": [{"source_path": "source"}, {"source_path": "title"}]
                                + ([{"source_path": "description"}] if bucket in ("images", "videos", "audios") and not parent else [])}
     if params or model:
-        fe["parameters"] = {**(params or {}), **({"model": model} if model else {})}
+        # embedding_model is the field Mixpeek's extractors read; an unknown "model" is dropped there and the
+        # collection silently embeds with the default instead
+        fe["parameters"] = {**(params or {}), **({"embedding_model": model} if model else {})}
     return {"name": name, "bucket": bucket, "fe": fe, "uris": [u for u in (uris if isinstance(uris, list) else [uris]) if u],
             "parent": parent, "label": label}
 
@@ -861,7 +863,8 @@ def _confirm_on_mixpeek(svc, rec, api, best, base, all_objs, variants, ds, held,
         return [d.get("source") for d in svc.execute(svc.ns(f["namespace"]), "search", {"inputs": q["query_input"]})["documents"]]
 
     try:
-        res = confirm(svc, local, on, qrels, k, api, prefix=f"{name}-mp", local_rank=local_rank)
+        # names of this run's own: Mixpeek deletes a namespace in the background, so a reused name can be refused
+        res = confirm(svc, local, on, qrels, k, api, prefix=f"{name}-{rec['id'][-6:]}", local_rank=local_rank)
     except Exception as ex:  # say so; the local winner stands
         rec["mixpeek"] = {"api": api, "error": f"{type(ex).__name__}: {str(ex)[:400]}"}
         return best

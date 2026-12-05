@@ -41,29 +41,42 @@ def confirm(svc, finalists: list[dict], queries: list[dict], qrels: dict[str, se
     out: dict[str, Any] = {"api": api, "finalists": {}, "queries": len(queries)}
     for f in finalists:
         remote = f"{prefix}-{f['label']}"
-        try:
-            _req(api, key, None, "DELETE", f"/v1/namespaces/{remote}")
-        except PushError:
-            pass  # not there yet
         applied = push_manifest(svc, f["namespace"], api, key, target=remote, mode="create_missing", seed=False)
         if applied.get("failed_count") or applied.get("success") is False:
             raise PushError(f"{remote}: manifest refused: {applied.get('errors')}")
         pushed = push_documents(svc, f["namespace"], api, key, target=remote)
-        time.sleep(2)  # the upserts become searchable
-        rows, agree = [], 0
-        for q in queries:
-            t = time.time()
-            got = _sources(_req(api, key, remote, "POST", "/v1/retrievers/search/execute",
-                                {"inputs": q["query_input"]}))[:k]
-            rows.append({**score_query(got, qrels.get(q["query_id"], set()), k), "ms": (time.time() - t) * 1000})
-            if local_rank is not None:
-                agree += list(local_rank(f, q))[:k] == got
+        # documents written by upsert get no BM25 entries until a forced ensure-indexes backfills the text index
+        _req(api, key, None, "POST", f"/v1/namespaces/{remote}/ensure-indexes", {}, query="?force_rebuild=true")
+        # a forced rebuild runs in the background: search until two passes in a row return the same results
+        settle = float(os.environ.get("MINIPEEK_CONFIRM_SETTLE_S") or 3)
+        prev, passes = None, 0
+        while True:
+            got, ms = [], []
+            for q in queries:
+                t = time.time()
+                got.append(_sources(_req(api, key, remote, "POST", "/v1/retrievers/search/execute",
+                                         {"inputs": q["query_input"]}))[:k])
+                ms.append((time.time() - t) * 1000)
+            passes += 1
+            if got == prev or passes >= 6:
+                break
+            prev = got
+            time.sleep(settle)
+        rows = [{**score_query(g, qrels.get(q["query_id"], set()), k), "ms": m} for q, g, m in zip(queries, got, ms)]
+        same_set = same_order = 0
+        if local_rank is not None:
+            for q, g in zip(queries, got):
+                mine = list(local_rank(f, q))[:k]
+                same_set += set(mine) == set(g)
+                same_order += mine == g
         s = _agg(rows)
         out["finalists"][f["label"]] = {"id": f["id"], "namespace": remote,
                                         "documents": sum(c["documents"] for c in pushed["collections"].values()),
                                         "score": {m: s.get(m) for m in ("f1", "f2", "precision", "recall", "ndcg10", "mrr")},
                                         "p95_ms": s.get("p95_ms"),
-                                        **({"same_top_k_as_local": f"{agree} of {len(queries)}"} if local_rank else {})}
+                                        "passes": passes,
+                                        **({"same_top_k_as_local": f"{same_set} of {len(queries)}",
+                                            "same_order_as_local": f"{same_order} of {len(queries)}"} if local_rank else {})}
     out["seconds"] = round(time.time() - t0, 1)
     return out
 

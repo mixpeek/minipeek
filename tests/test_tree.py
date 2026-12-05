@@ -178,7 +178,7 @@ def test_finalists_are_scored_on_mixpeek_and_the_pick_is_mixpeeks(monkeypatch):
                      local_rank=lambda f, q: ["b"] if f["label"] == "winner" else ["a"])
     assert res["finalists"]["winner"]["score"]["f2"] == 0.0 and res["finalists"]["round0"]["score"]["f2"] == 1.0
     assert res["finalists"]["winner"]["same_top_k_as_local"] == "1 of 1"
-    assert ("DELETE", "/v1/namespaces/mp-winner", None) in calls  # a stale namespace from an earlier run goes first
+    assert not [c for c in calls if c[0] == "DELETE"]  # this run's own names: nothing to clear first
 
 
 def test_words_keeps_title_cards_and_drops_ocr_noise():
@@ -186,3 +186,10 @@ def test_words_keeps_title_cards_and_drops_ocr_noise():
 
     assert _words("War Hazard Eliminated") == ["War", "Hazard", "Eliminated"]
     assert _words("xkcd ttq zzv") == [] and _words("a b") == []
+
+
+def test_a_chosen_text_model_is_written_where_mixpeek_reads_it():
+    objs = {"texts": [{"source": "t", "text": "x " * 20}]}
+    cfg = {**ex.baseline_config(objs), "text_model": "minilm"}
+    (layer,) = [l for l in ex.layers_for(cfg, objs) if l["bucket"] == "texts"]
+    assert layer["fe"]["parameters"] == {"embedding_model": "all_minilm_l6_v2_v1"}

@@ -9,6 +9,8 @@
 #             tiny       labelled, cut to the five most-asked-about files
 # criteria  as explore takes it: a metric (f2, f1, ndcg10, mrr), a latency budget, or plain words for an LLM judge
 # ci        runs in CI (synthetic data, hash embedder, small budgets)
+# no_key    the row runs with no model key in the environment (explore writes its own searches)
+# confirm   with MATRIX_MIXPEEK_API (and MIXPEEK_API_KEY) set, explore confirms its finalists on that Mixpeek
 #
 # Every row is scored on the truth after explore is done: the winner against the naive decomposition (round 0: one
 # layer per modality, nothing cut) on questions explore never tuned on. One shot means explore finished in one call,
@@ -16,7 +18,7 @@
 
 scenarios:
   # products: a listing's words and every photo of it (product > images)
-  - {id: products-f2, dataset: products, goal: "find products from a shopper's description", examples: labelled, criteria: {metric: f2}}
+  - {id: products-f2, confirm: true, dataset: products, goal: "find products from a shopper's description", examples: labelled, criteria: {metric: f2}}
   - {id: products-ndcg, dataset: products, goal: "rank products by how well they match a shopper's description", examples: labelled, criteria: {metric: ndcg10, k: 10}}
   - {id: products-judge, dataset: products, goal: "find products from a shopper's description", examples: questions, criteria: "a result is right when it is the product the shopper describes"}
   - {id: products-none, dataset: products, goal: "find products from a shopper's description", examples: none}
@@ -33,6 +35,7 @@ scenarios:
   - {id: news-f2, dataset: newsreel_stories, goal: "find the newsreel story that shows something", examples: labelled, criteria: {metric: f2, k: 3}}
   - {id: news-latency, dataset: newsreel_stories, goal: "find the newsreel story that shows something", examples: labelled, criteria: {metric: f2, k: 3, max_query_ms: 40}}
   - {id: news-none, dataset: newsreel_stories, goal: "find the newsreel story that shows something", examples: none, k: 3}
+  - {id: news-nokey, dataset: newsreel_stories, goal: "find the newsreel story that shows something", examples: none, k: 3, no_key: true}
   - {id: news-tiny, dataset: newsreel_stories, goal: "find the newsreel story that shows something", examples: tiny}
 
   # audio: meeting topics and whole meetings (speech only)
@@ -46,20 +49,21 @@ scenarios:
   - {id: pages-ndcg, dataset: doc_pages, goal: "find the page of a report or tax table that answers a question", examples: labelled, criteria: {metric: ndcg10, k: 10}}
   - {id: pages-judge, dataset: doc_pages, goal: "find the page of a report or tax table that answers a question", examples: questions, criteria: "a page is right when it holds the answer to the question", k: 3}
   - {id: pages-none, dataset: doc_pages, goal: "find the page of a report or tax table that answers a question", examples: none, k: 3}
-  - {id: pdfs-mrr, dataset: doc_pdfs, goal: "find the document that answers a question", examples: labelled, criteria: {metric: mrr, k: 1}}
+  - {id: pdfs-mrr, confirm: true, dataset: doc_pdfs, goal: "find the document that answers a question", examples: labelled, criteria: {metric: mrr, k: 1}}
 
   # long-form text with outside numbers
   - {id: scifact-ndcg, dataset: scifact, goal: "find the abstracts that support or refute a scientific claim", examples: labelled, criteria: {metric: ndcg10, k: 10}}
   - {id: scifact-latency, dataset: scifact, goal: "find the abstracts that support or refute a scientific claim", examples: labelled, criteria: {metric: ndcg10, k: 10, max_query_ms: 25}}
 
   # synthetic: the same bytes every run, held in CI
-  - {id: notes-f2, dataset: synth_notes, goal: "find notes about a topic", examples: labelled, ci: true}
+  - {id: notes-f2, confirm: true, dataset: synth_notes, goal: "find notes about a topic", examples: labelled, ci: true}
   - {id: notes-none, dataset: synth_notes, goal: "find notes about a topic", examples: none, ci: true}
   - {id: notes-latency, dataset: synth_notes, goal: "find notes about a topic", examples: labelled, criteria: {metric: f1, max_query_ms: 20}, ci: true}
-  - {id: reports-f2, dataset: synth_long, goal: "find the report that mentions a survey", examples: labelled, criteria: {metric: f2, k: 1}, ci: true}
+  - {id: reports-f2, confirm: true, dataset: synth_long, goal: "find the report that mentions a survey", examples: labelled, criteria: {metric: f2, k: 1}, ci: true}
   - {id: reports-mrr, dataset: synth_long, goal: "find the report that mentions a survey", examples: labelled, criteria: {metric: mrr, k: 3}, ci: true}
   - {id: clips-f2, dataset: synth_videos, goal: "find clips by the colours in them", examples: labelled, ci: true}
   - {id: clips-tiny, dataset: synth_videos, goal: "find clips by the colours in them", examples: tiny, ci: true}
+  - {id: clips-nokey, dataset: synth_videos, goal: "find clips by the colours in them", examples: none, no_key: true, ci: true}
   - {id: clips-noisy, dataset: synth_videos, goal: "find clips by the colours in them", examples: noisy, ci: true}
   - {id: cards-f1, dataset: synth_images, goal: "find cards by colour", examples: labelled, criteria: {metric: f1}, ci: true}
   - {id: cards-none, dataset: synth_images, goal: "find cards by colour", examples: none, ci: true}

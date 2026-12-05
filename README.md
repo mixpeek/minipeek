@@ -41,6 +41,29 @@ claude mcp add minipeek -- minipeek mcp
 claude "Use minipeek to make the furniture photos in ./samples searchable by description."
 ```
 
+Any coding agent that speaks MCP works the same way: Claude Code, Gemini CLI (`mcpServers.minipeek` in
+`.gemini/settings.json`) and Codex (`[mcp_servers.minipeek]` in `~/.codex/config.toml`, with a `tool_timeout_sec`
+long enough for a run). `scripts/agent_trial.py --agent claude|gemini|codex` runs the same prompt through each and
+records whether `explore` was the first call and finished.
+
+**What it reports besides the winner.**
+- *Evidence*: on the held-out third, how many questions the winner is better, worse and the same on against round
+  0, with a sign test. Few questions (a set of 15 files, say) usually read "weak", and the result says to add
+  labels or keep the simpler round 0.
+- *A label audit*: before the climb, an e5 screen and the cross-encoder read each labelled search beside its answer
+  and 30 other samples, passage by passage. A search both rank low is set aside as likely mislabelled and named
+  (`criteria {"audit_labels": false}` keeps every label).
+- *A sample*: past 600 samples (`MINIPEEK_EXPLORE_SAMPLE`) the climb runs on a sample that keeps every labelled
+  answer; the winner and round 0 are then built on everything, and the held-out check runs there.
+
+**No words, no examples, no model key.** For video and pictures with nothing written about them, explore writes
+its own searches on this machine: what a frame shows (SigLIP against a list of everyday things and colours), what
+is written on it (Tesseract) and what is said (Whisper). With a model key it asks the model instead.
+
+**Confirm on Mixpeek.** `minipeek explore GOAL ./samples --confirm-on https://api.mixpeek.com` (or `mixpeek_api`
+over MCP) sends the winner, the runner-up and round 0 to Mixpeek as namespaces with the documents and vectors
+minipeek built, runs the same searches there, picks the winner on Mixpeek's scores, and leaves its namespace.
+
 What it tries: another text model, each media file's own words as a second layer, how videos are cut (whole, 2 s,
 5 s, 10 s, scenes, or two of them together), how layers are fused, BM25 keyword search beside the vectors (Mixpeek's
 `lexical` search), and a cross-encoder reranker (`bge-reranker-v2-m3`, Mixpeek's default, on ONNX). It tries the

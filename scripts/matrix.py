@@ -156,9 +156,14 @@ def run_one(sc: dict, data: Path) -> dict:
     out: dict = {"id": sc["id"], "dataset": sc["dataset"], "examples": sc["examples"], "criteria": crit, "goal": sc["goal"],
                  "questions": len(truth), "build_s": build_s}
     t1 = time.time()
+    if sc.get("no_key"):  # the row is about running with no model key at all
+        for v in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "MINIPEEK_LLM"):
+            os.environ.pop(v, None)
+    api = os.environ.get("MATRIX_MIXPEEK_API") if sc.get("confirm") else None
+    out["confirm_on"] = api
     try:
         rec = ex.explore(svc, sc["goal"], str(samples), examples, name=sc["id"], k=k, criteria=crit,
-                         max_rounds=int(sc.get("max_rounds") or 6))
+                         max_rounds=int(sc.get("max_rounds") or 6), mixpeek_api=api)
     except Exception as e:  # a row that fails is recorded, never dropped
         out.update({"status": "failed", "error": f"{type(e).__name__}: {str(e)[:600]}", "explore_s": round(time.time() - t1, 1),
                     "one_shot": False})
@@ -207,6 +212,13 @@ def run_one(sc: dict, data: Path) -> dict:
         "variant_errors": [f"{v['id']}: {v['error'][:160]}" for v in rec["variants"] if v.get("error")][:5],
         "llm_usd": round(((rec.get("profile") or {}).get("counts") or {}).get("llm_usd") or 0.0, 4),
         "experiment": rec["id"],
+        "evidence": rec.get("evidence"), "climbed_on": rec.get("climbed_on"),
+        "label_audit": {kk: (len(v) if kk == "suspect" else v) for kk, v in (rec.get("label_audit") or {}).items()},
+        "examples_from": rec.get("examples_from"),
+        "mixpeek": ({kk: v for kk, v in rec["mixpeek"].items() if kk in ("picked", "note", "error", "kept_namespace", "seconds")}
+                    | {"finalists": {lbl: {kk: f.get(kk) for kk in ("id", "score", "same_top_k_as_local", "same_order_as_local")}
+                                     for lbl, f in (rec["mixpeek"].get("finalists") or {}).items()}}
+                    if rec.get("mixpeek") else None),
     })
     reasons = []
     if not on:
@@ -219,6 +231,8 @@ def run_one(sc: dict, data: Path) -> dict:
         reasons.append(f"{len(rec['warnings'])} example(s) did not match a sample")
     if rec["criteria"].get("judge_error"):
         reasons.append("the judge could not run: " + rec["criteria"]["judge_error"][:120])
+    if api and (rec.get("mixpeek") or {}).get("error"):
+        reasons.append("not confirmed on Mixpeek: " + rec["mixpeek"]["error"][:120])
     out["one_shot"] = not reasons
     out["not_one_shot_because"] = reasons
     shutil.rmtree(work, ignore_errors=True)
@@ -255,20 +269,29 @@ def child(sc: dict, data: Path, timeout: int) -> dict:
     return out
 
 
+def _ev(r: dict) -> str:
+    e = r.get("evidence") or {}
+    if not e:
+        return ""
+    if e.get("strength") == "none" and "better" not in e:
+        return "round 0 kept"
+    return f"{e.get('strength')}: +{e.get('better')}/-{e.get('worse')} of {e.get('questions')}, p={e.get('p')}"
+
+
 def table(rows: list[dict]) -> str:
     one = sum(1 for r in rows if r.get("one_shot"))
     lines = [f"{one} of {len(rows)} rows one shot.", "",
-             "| row | data | sees | metric | rounds | tree (winner) | depth | truth: winner vs naive | wall s | peak MB | USD | one shot |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+             "| row | data | sees | metric | rounds | tree (winner) | depth | truth: winner vs naive | evidence | wall s | peak MB | USD | one shot |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         if r.get("status") not in ("done",):
-            lines.append(f"| {r['id']} | {r.get('dataset', '')} | {r.get('examples', '')} | | | {r.get('status')}: {str(r.get('error', ''))[:90]} | | | "
+            lines.append(f"| {r['id']} | {r.get('dataset', '')} | {r.get('examples', '')} | | | {r.get('status')}: {str(r.get('error', ''))[:90]} | | | | "
                          f"{r.get('wall_s', '')} | {r.get('peak_rss_mb', '')} | | no |")
             continue
         wt, nt = r.get("winner_truth"), r.get("naive_truth")
         lines.append(f"| {r['id']} | {r['dataset']} | {r['examples']} | {r['metric']}@{r['k']} | {r['rounds_to_plateau']}/{r['rounds_run']} | "
                      f"{r.get('tree') or ''} ({r['winner']}) | {r.get('depth')} | "
-                     f"{'' if wt is None else f'{wt:.3f}'} vs {'' if nt is None else f'{nt:.3f}'} | {r.get('wall_s')} | {r.get('peak_rss_mb')} | "
+                     f"{'' if wt is None else f'{wt:.3f}'} vs {'' if nt is None else f'{nt:.3f}'} | {_ev(r)} | {r.get('wall_s')} | {r.get('peak_rss_mb')} | "
                      f"{r.get('llm_usd') or 0:.3f} | {'yes' if r.get('one_shot') else 'no: ' + '; '.join(r.get('not_one_shot_because') or [])[:120]} |")
     return "\n".join(lines)
 

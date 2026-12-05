@@ -5,16 +5,19 @@
    "id": "notes-f2",
    "dataset": "synth_notes",
    "examples": "labelled",
-   "criteria": null,
+   "criteria": {
+    "max_minutes": 75
+   },
    "goal": "find notes about a topic",
    "questions": 16,
-   "build_s": 0.0,
-   "explore_s": 0.8,
+   "build_s": 0.1,
+   "confirm_on": null,
+   "explore_s": 2.9,
    "status": "done",
    "metric": "f2",
    "k": 5,
    "self_check": false,
-   "winner": "bm25",
+   "winner": "rerank",
    "tree": "texts > text_e5",
    "depth": 1,
    "tree_json": [
@@ -42,7 +45,7 @@
    "naive_truth": 0.9667,
    "winner_truth_f2": 1.0,
    "naive_truth_f2": 0.9667,
-   "winner_p95_ms": 1.03,
+   "winner_p95_ms": 17.07,
    "explore_heldout": {
     "queries": 6,
     "metric": "f2",
@@ -57,20 +60,42 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "notes-f2-20261204-163021",
+   "experiment": "notes-f2-20261205-141020",
+   "evidence": {
+    "on": "held-out",
+    "questions": 6,
+    "metric": "f2",
+    "better": 1,
+    "worse": 0,
+    "same": 5,
+    "p": 0.5,
+    "strength": "weak",
+    "note": "on 6 held-out questions the winner is better on 1, worse on 0 and the same on 5 (sign test p=0.50); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "no cross-encoder with hash embeddings"
+   },
+   "examples_from": "given in the call",
+   "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 1.2,
-   "peak_rss_mb": 54.8
+   "wall_s": 5.2,
+   "peak_rss_mb": 56.1
   },
   {
    "id": "notes-none",
    "dataset": "synth_notes",
    "examples": "none",
-   "criteria": null,
+   "criteria": {
+    "max_minutes": 75
+   },
    "goal": "find notes about a topic",
    "questions": 16,
    "build_s": 0.0,
+   "confirm_on": null,
    "explore_s": 0.9,
    "status": "done",
    "metric": "f2",
@@ -104,7 +129,7 @@
    "naive_truth": 0.95,
    "winner_truth_f2": 0.95,
    "naive_truth_f2": 0.95,
-   "winner_p95_ms": 0.86,
+   "winner_p95_ms": 3.37,
    "explore_heldout": {
     "queries": 14,
     "metric": "f2",
@@ -119,11 +144,22 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "notes-none-20261204-163022",
+   "experiment": "notes-none-20261205-141023",
+   "evidence": {
+    "on": "held-out",
+    "questions": 14,
+    "metric": "f2",
+    "strength": "none",
+    "note": "the winner is round 0: no decomposition beat it"
+   },
+   "climbed_on": null,
+   "label_audit": {},
+   "examples_from": null,
+   "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
    "wall_s": 1.3,
-   "peak_rss_mb": 53.9
+   "peak_rss_mb": 53.1
   },
   {
    "id": "notes-latency",
@@ -131,12 +167,14 @@
    "examples": "labelled",
    "criteria": {
     "metric": "f1",
-    "max_query_ms": 20
+    "max_query_ms": 20,
+    "max_minutes": 75
    },
    "goal": "find notes about a topic",
    "questions": 16,
    "build_s": 0.0,
-   "explore_s": 0.5,
+   "confirm_on": null,
+   "explore_s": 0.8,
    "status": "done",
    "metric": "f1",
    "k": 5,
@@ -161,7 +199,7 @@
    ],
    "rounds_run": 2,
    "rounds_to_plateau": 1,
-   "decompositions_tried": 4,
+   "decompositions_tried": 5,
    "stopped": "round 2: the best change gained +0.000 f1 and +0.000 f2, under 0.005",
    "truth_on": "held-out",
    "truth_queries": 6,
@@ -169,7 +207,7 @@
    "naive_truth": 0.9667,
    "winner_truth_f2": 1.0,
    "naive_truth_f2": 0.9667,
-   "winner_p95_ms": 1.07,
+   "winner_p95_ms": 0.99,
    "explore_heldout": {
     "queries": 6,
     "metric": "f1",
@@ -184,11 +222,30 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "notes-latency-20261204-163024",
+   "experiment": "notes-latency-20261205-141025",
+   "evidence": {
+    "on": "held-out",
+    "questions": 6,
+    "metric": "f1",
+    "better": 1,
+    "worse": 0,
+    "same": 5,
+    "p": 0.5,
+    "strength": "weak",
+    "note": "on 6 held-out questions the winner is better on 1, worse on 0 and the same on 5 (sign test p=0.50); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "no cross-encoder with hash embeddings"
+   },
+   "examples_from": "given in the call",
+   "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 0.8,
-   "peak_rss_mb": 52.9
+   "wall_s": 1.3,
+   "peak_rss_mb": 54.7
   },
   {
    "id": "reports-f2",
@@ -196,12 +253,14 @@
    "examples": "labelled",
    "criteria": {
     "metric": "f2",
-    "k": 1
+    "k": 1,
+    "max_minutes": 75
    },
    "goal": "find the report that mentions a survey",
    "questions": 12,
    "build_s": 0.0,
-   "explore_s": 1.6,
+   "confirm_on": null,
+   "explore_s": 2.4,
    "status": "done",
    "metric": "f2",
    "k": 1,
@@ -226,7 +285,7 @@
    ],
    "rounds_run": 2,
    "rounds_to_plateau": 1,
-   "decompositions_tried": 15,
+   "decompositions_tried": 20,
    "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
    "truth_on": "held-out",
    "truth_queries": 4,
@@ -234,7 +293,7 @@
    "naive_truth": 0.25,
    "winner_truth_f2": 1.0,
    "naive_truth_f2": 0.25,
-   "winner_p95_ms": 1.89,
+   "winner_p95_ms": 1.38,
    "explore_heldout": {
     "queries": 4,
     "metric": "f2",
@@ -249,11 +308,30 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "reports-f2-20261204-163024",
+   "experiment": "reports-f2-20261205-141026",
+   "evidence": {
+    "on": "held-out",
+    "questions": 4,
+    "metric": "f2",
+    "better": 3,
+    "worse": 0,
+    "same": 1,
+    "p": 0.125,
+    "strength": "weak",
+    "note": "on 4 held-out questions the winner is better on 3, worse on 0 and the same on 1 (sign test p=0.12); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "no cross-encoder with hash embeddings"
+   },
+   "examples_from": "given in the call",
+   "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 2.0,
-   "peak_rss_mb": 61.1
+   "wall_s": 2.8,
+   "peak_rss_mb": 63.4
   },
   {
    "id": "reports-mrr",
@@ -261,12 +339,14 @@
    "examples": "labelled",
    "criteria": {
     "metric": "mrr",
-    "k": 3
+    "k": 3,
+    "max_minutes": 75
    },
    "goal": "find the report that mentions a survey",
    "questions": 12,
    "build_s": 0.0,
-   "explore_s": 1.8,
+   "confirm_on": null,
+   "explore_s": 2.7,
    "status": "done",
    "metric": "mrr",
    "k": 3,
@@ -291,7 +371,7 @@
    ],
    "rounds_run": 2,
    "rounds_to_plateau": 1,
-   "decompositions_tried": 15,
+   "decompositions_tried": 20,
    "stopped": "round 2: the best change gained +0.000 mrr and +0.000 f2, under 0.005",
    "truth_on": "held-out",
    "truth_queries": 4,
@@ -299,7 +379,7 @@
    "naive_truth": 0.5,
    "winner_truth_f2": 1.0,
    "naive_truth_f2": 0.3571,
-   "winner_p95_ms": 2.09,
+   "winner_p95_ms": 3.73,
    "explore_heldout": {
     "queries": 4,
     "metric": "mrr",
@@ -314,28 +394,50 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "reports-mrr-20261204-163026",
+   "experiment": "reports-mrr-20261205-141028",
+   "evidence": {
+    "on": "held-out",
+    "questions": 4,
+    "metric": "mrr",
+    "better": 2,
+    "worse": 0,
+    "same": 2,
+    "p": 0.25,
+    "strength": "weak",
+    "note": "on 4 held-out questions the winner is better on 2, worse on 0 and the same on 2 (sign test p=0.25); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "no cross-encoder with hash embeddings"
+   },
+   "examples_from": "given in the call",
+   "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 2.2,
-   "peak_rss_mb": 62.0
+   "wall_s": 3.0,
+   "peak_rss_mb": 65.0
   },
   {
    "id": "clips-f2",
    "dataset": "synth_videos",
    "examples": "labelled",
-   "criteria": null,
+   "criteria": {
+    "max_minutes": 75
+   },
    "goal": "find clips by the colours in them",
    "questions": 8,
-   "build_s": 1.1,
-   "explore_s": 3.3,
+   "build_s": 2.0,
+   "confirm_on": null,
+   "explore_s": 7.2,
    "status": "done",
    "metric": "f2",
    "k": 5,
    "self_check": false,
-   "winner": "video-whole+2s",
-   "tree": "videos > video_whole; videos > video_2s",
-   "depth": 1,
+   "winner": "frames",
+   "tree": "videos > video_whole > video_whole_frames",
+   "depth": 2,
    "tree_json": [
     {
      "bucket": "videos",
@@ -349,26 +451,27 @@
         "run_multimodal_embedding": true
        },
        "searched": true,
-       "children": []
-      },
-      {
-       "tier": "video_2s",
-       "what": "2s",
-       "extractor": "multimodal_extractor",
-       "parameters": {
-        "split_method": "time",
-        "time_split_interval": 2,
-        "run_multimodal_embedding": true
-       },
-       "searched": true,
-       "children": []
+       "children": [
+        {
+         "tier": "video_whole_frames",
+         "what": "2 s frames",
+         "extractor": "multimodal_extractor",
+         "parameters": {
+          "split_method": "time",
+          "time_split_interval": 2,
+          "run_multimodal_embedding": true
+         },
+         "searched": true,
+         "children": []
+        }
+       ]
       }
      ]
     }
    ],
    "rounds_run": 2,
    "rounds_to_plateau": 1,
-   "decompositions_tried": 20,
+   "decompositions_tried": 29,
    "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
    "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
    "truth_queries": 8,
@@ -376,28 +479,50 @@
    "naive_truth": 0.4189,
    "winner_truth_f2": 0.5056,
    "naive_truth_f2": 0.4189,
-   "winner_p95_ms": 0.71,
+   "winner_p95_ms": 0.53,
    "explore_heldout": null,
    "warnings": [],
    "judge": null,
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "clips-f2-20261204-163030",
+   "experiment": "clips-f2-20261205-141034",
+   "evidence": {
+    "on": "every question (too few to hold any back)",
+    "questions": 8,
+    "metric": "f2",
+    "better": 4,
+    "worse": 2,
+    "same": 2,
+    "p": 0.3438,
+    "strength": "weak",
+    "note": "on 8 questions the winner is better on 4, worse on 2 and the same on 2 (sign test p=0.34); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "too few samples with words of their own to read labels against"
+   },
+   "examples_from": "given in the call",
+   "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 5.0,
-   "peak_rss_mb": 53.6
+   "wall_s": 10.5,
+   "peak_rss_mb": 62.2
   },
   {
    "id": "clips-tiny",
    "dataset": "synth_videos",
    "examples": "tiny",
-   "criteria": null,
+   "criteria": {
+    "max_minutes": 75
+   },
    "goal": "find clips by the colours in them",
    "questions": 8,
    "build_s": 0.0,
-   "explore_s": 2.0,
+   "confirm_on": null,
+   "explore_s": 4.9,
    "status": "done",
    "metric": "f2",
    "k": 5,
@@ -425,7 +550,7 @@
    ],
    "rounds_run": 1,
    "rounds_to_plateau": 0,
-   "decompositions_tried": 14,
+   "decompositions_tried": 22,
    "stopped": "round 1: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
    "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
    "truth_queries": 8,
@@ -433,28 +558,134 @@
    "naive_truth": 0.7174,
    "winner_truth_f2": 0.7174,
    "naive_truth_f2": 0.7174,
-   "winner_p95_ms": 0.45,
+   "winner_p95_ms": 0.58,
    "explore_heldout": null,
    "warnings": [],
    "judge": null,
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "clips-tiny-20261204-163034",
+   "experiment": "clips-tiny-20261205-141042",
+   "evidence": {
+    "on": "every question (too few to hold any back)",
+    "questions": 8,
+    "metric": "f2",
+    "strength": "none",
+    "note": "the winner is round 0: no decomposition beat it"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "too few samples with words of their own to read labels against"
+   },
+   "examples_from": "given in the call",
+   "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 2.5,
-   "peak_rss_mb": 51.2
+   "wall_s": 5.8,
+   "peak_rss_mb": 55.0
+  },
+  {
+   "id": "clips-nokey",
+   "dataset": "synth_videos",
+   "examples": "none",
+   "criteria": {
+    "max_minutes": 75
+   },
+   "goal": "find clips by the colours in them",
+   "questions": 8,
+   "build_s": 0.0,
+   "confirm_on": null,
+   "explore_s": 15.9,
+   "status": "done",
+   "metric": "f2",
+   "k": 5,
+   "self_check": false,
+   "winner": "video-scenes",
+   "tree": "videos > video_scenes",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "videos",
+     "children": [
+      {
+       "tier": "video_scenes",
+       "what": "scenes",
+       "extractor": "multimodal_extractor",
+       "parameters": {
+        "split_method": "scene",
+        "scene_detection_threshold": 0.3,
+        "run_multimodal_embedding": true
+       },
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 26,
+   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "truth_on": "every question (explore saw none of the answers)",
+   "truth_queries": 8,
+   "winner_truth": 0.4293,
+   "naive_truth": 0.4189,
+   "winner_truth_f2": 0.4293,
+   "naive_truth_f2": 0.4189,
+   "winner_p95_ms": 0.32,
+   "explore_heldout": {
+    "queries": 4,
+    "metric": "f2",
+    "baseline": 0.5556,
+    "winner": 0.5556,
+    "baseline_f2": 0.5556,
+    "winner_f2": 0.5556,
+    "passed": true
+   },
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "clips-nokey-20261205-141054",
+   "evidence": {
+    "on": "held-out",
+    "questions": 4,
+    "metric": "f2",
+    "better": 0,
+    "worse": 0,
+    "same": 4,
+    "p": 1.0,
+    "strength": "none",
+    "note": "on 4 held-out questions the winner is better on 0, worse on 0 and the same on 4 (sign test p=1.00); nothing shows the winner is better than round 0"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "too few samples with words of their own to read labels against"
+   },
+   "examples_from": "written on this machine from what each file shows, has written on it and says (no model key)",
+   "mixpeek": null,
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "wall_s": 16.7,
+   "peak_rss_mb": 60.1
   },
   {
    "id": "clips-noisy",
    "dataset": "synth_videos",
    "examples": "noisy",
-   "criteria": null,
+   "criteria": {
+    "max_minutes": 75
+   },
    "goal": "find clips by the colours in them",
    "questions": 8,
    "build_s": 0.0,
-   "explore_s": 4.4,
+   "confirm_on": null,
+   "explore_s": 7.5,
    "status": "done",
    "metric": "f2",
    "k": 5,
@@ -483,7 +714,7 @@
    ],
    "rounds_run": 2,
    "rounds_to_plateau": 1,
-   "decompositions_tried": 22,
+   "decompositions_tried": 31,
    "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
    "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
    "truth_queries": 8,
@@ -491,30 +722,51 @@
    "naive_truth": 0.2909,
    "winner_truth_f2": 0.3608,
    "naive_truth_f2": 0.2909,
-   "winner_p95_ms": 0.66,
+   "winner_p95_ms": 0.87,
    "explore_heldout": null,
    "warnings": [],
    "judge": null,
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "clips-noisy-20261204-163036",
+   "experiment": "clips-noisy-20261205-141105",
+   "evidence": {
+    "on": "every question (too few to hold any back)",
+    "questions": 8,
+    "metric": "f2",
+    "better": 3,
+    "worse": 2,
+    "same": 3,
+    "p": 0.5,
+    "strength": "weak",
+    "note": "on 8 questions the winner is better on 3, worse on 2 and the same on 3 (sign test p=0.50); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "too few samples with words of their own to read labels against"
+   },
+   "examples_from": "given in the call",
+   "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 5.4,
-   "peak_rss_mb": 55.3
+   "wall_s": 9.2,
+   "peak_rss_mb": 60.4
   },
   {
    "id": "cards-f1",
    "dataset": "synth_images",
    "examples": "labelled",
    "criteria": {
-    "metric": "f1"
+    "metric": "f1",
+    "max_minutes": 75
    },
    "goal": "find cards by colour",
    "questions": 8,
-   "build_s": 2.7,
-   "explore_s": 1.2,
+   "build_s": 4.7,
+   "confirm_on": null,
+   "explore_s": 2.6,
    "status": "done",
    "metric": "f1",
    "k": 5,
@@ -539,7 +791,7 @@
    ],
    "rounds_run": 2,
    "rounds_to_plateau": 1,
-   "decompositions_tried": 11,
+   "decompositions_tried": 15,
    "stopped": "round 2: the best change gained +0.000 f1 and +0.000 f2, under 0.005",
    "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
    "truth_queries": 8,
@@ -547,28 +799,50 @@
    "naive_truth": 0.2188,
    "winner_truth_f2": 1.0,
    "naive_truth_f2": 0.2574,
-   "winner_p95_ms": 2.32,
+   "winner_p95_ms": 13.41,
    "explore_heldout": null,
    "warnings": [],
    "judge": null,
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "cards-f1-20261204-163044",
+   "experiment": "cards-f1-20261205-141119",
+   "evidence": {
+    "on": "every question (too few to hold any back)",
+    "questions": 8,
+    "metric": "f1",
+    "better": 8,
+    "worse": 0,
+    "same": 0,
+    "p": 0.0039,
+    "strength": "strong",
+    "note": "on 8 questions the winner is better on 8, worse on 0 and the same on 0 (sign test p=0.00)"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "no cross-encoder with hash embeddings"
+   },
+   "examples_from": "given in the call",
+   "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 4.3,
-   "peak_rss_mb": 52.5
+   "wall_s": 7.8,
+   "peak_rss_mb": 55.2
   },
   {
    "id": "cards-none",
    "dataset": "synth_images",
    "examples": "none",
-   "criteria": null,
+   "criteria": {
+    "max_minutes": 75
+   },
    "goal": "find cards by colour",
    "questions": 8,
    "build_s": 0.0,
-   "explore_s": 1.1,
+   "confirm_on": null,
+   "explore_s": 2.4,
    "status": "done",
    "metric": "f2",
    "k": 5,
@@ -593,7 +867,7 @@
    ],
    "rounds_run": 2,
    "rounds_to_plateau": 1,
-   "decompositions_tried": 11,
+   "decompositions_tried": 15,
    "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
    "truth_on": "every question (explore saw none of the answers)",
    "truth_queries": 8,
@@ -601,7 +875,7 @@
    "naive_truth": 0.2574,
    "winner_truth_f2": 0.8824,
    "naive_truth_f2": 0.2574,
-   "winner_p95_ms": 2.39,
+   "winner_p95_ms": 2.02,
    "explore_heldout": {
     "queries": 8,
     "metric": "f2",
@@ -616,11 +890,26 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "cards-none-20261204-163046",
+   "experiment": "cards-none-20261205-141122",
+   "evidence": {
+    "on": "held-out",
+    "questions": 8,
+    "metric": "f2",
+    "better": 6,
+    "worse": 0,
+    "same": 2,
+    "p": 0.0156,
+    "strength": "strong",
+    "note": "on 8 held-out questions the winner is better on 6, worse on 0 and the same on 2 (sign test p=0.02)"
+   },
+   "climbed_on": null,
+   "label_audit": {},
+   "examples_from": null,
+   "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 1.5,
-   "peak_rss_mb": 52.5
+   "wall_s": 3.5,
+   "peak_rss_mb": 55.2
   }
  ]
 }
