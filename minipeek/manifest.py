@@ -217,6 +217,33 @@ def _summary(results, warnings, dry_run, seed_batches) -> dict:
             "seed_batches": seed_batches}
 
 
+TEXT_PREFIX = "mixpeek://text_extractor@v1/"
+
+
+def _text_by_short_form(m: dict) -> None:
+    """Name text_extractor's index by its short form, mixpeek://text_extractor@v1, unless a text collection pins its
+    model. The long form names one platform's text model, so on a platform with another model Mixpeek's validate
+    refuses the manifest and apply skips every resource (mixpeek's test_templates_name_text_by_short_form.py)."""
+    for c in m.get("collections") or []:
+        fe = c.get("feature_extractor") or {}
+        p = fe.get("parameters") or {}
+        if (fe.get("feature_extractor_name") or fe.get("name")) == "text_extractor" and (p.get("embedding_model") or p.get("model")):
+            return
+
+    def walk(v):
+        if isinstance(v, str):
+            return TEXT_PREFIX[:-1] if v.startswith(TEXT_PREFIX) else v
+        if isinstance(v, dict):
+            return {k: walk(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        return v
+
+    for k in ("taxonomies", "retrievers", "clusters"):
+        if m.get(k):
+            m[k] = walk(m[k])
+
+
 def export(svc, ns, seed: bool = True) -> str:
     """The namespace as a Mixpeek manifest. Blob references that are local files can't travel: they are listed in
     the header comment, and the seed keeps only objects whose blobs are URLs."""
@@ -268,6 +295,7 @@ def export(svc, ns, seed: bool = True) -> str:
                                     "parameters": cl["vector_config"].get("kmeans_parameters") or {}},
                       **({"enrich_source_collection": True} if cl.get("enrich_source_collection") else {})}
                      for cl in ns.list("clusters")]
+    _text_by_short_form(m)
     local = []
     if seed:
         m["seed"] = []

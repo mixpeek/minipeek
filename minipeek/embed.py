@@ -429,7 +429,18 @@ def _embedder(output: str):
 
 
 def parse_uri(uri: str) -> tuple[str, str, str]:
-    """mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1 -> (text_extractor, v1, multilingual_...)."""
+    """mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1 -> (text_extractor, v1, multilingual_...).
+
+    The short form mixpeek://text_extractor@v1 names the extractor's own output, as Mixpeek resolves it to whatever
+    model the collection embeds with; here that is the extractor's default output."""
+    short = re.match(r"^mixpeek://([^@/]+)@([^/]+)$", uri or "")
+    if short:
+        from minipeek.extract import DEFAULT_OUTPUT
+
+        out = DEFAULT_OUTPUT.get(short.group(1))
+        if not out:
+            raise ValueError(f"{uri!r} names no output, and {short.group(1)} has no single default one")
+        return short.group(1), short.group(2), out
     m = re.match(r"^mixpeek://([^@/]+)@([^/]+)/(.+)$", uri or "")
     if not m:
         raise ValueError(f"not a feature URI: {uri!r} (want mixpeek://<extractor>@<version>/<output>)")
