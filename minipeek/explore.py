@@ -981,7 +981,9 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     if crit.get("audit_labels") and not self_check and judge is None and len(labelled) >= 6:
         with profile.phase("audit"):
             try:
-                audit = audit_labels(labelled, by_src)
+                # a sample's own words only: a title is often its file name, which says nothing about what it holds
+                own = {o["source"]: (o.get("description") or o.get("text") or "") for v in objs.values() for o in v}
+                audit = audit_labels(labelled, own)
             except Exception as ex:  # the audit is a check; a model that won't load must not stop the run
                 audit = {"checked": 0, "suspect": [], "why": f"{type(ex).__name__}: {str(ex)[:160]}"}
         if audit["suspect"]:
