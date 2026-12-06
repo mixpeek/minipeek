@@ -209,6 +209,21 @@ def feature_search(docs, p, ctx):
     if not lists:
         return []
     fusion = p.get("fusion") or "rrf"
+    if fusion in ("max", "weighted"):
+        # as Mixpeek refuses it: max and weighted compare raw scores, which mean nothing across embedding models
+        from .embed import parse_uri
+
+        spaces = set()
+        for s in p.get("searches") or []:
+            if s.get("lexical") or not s.get("feature_uri") or "{{" in str(s["feature_uri"]):
+                continue
+            try:
+                spaces.add(parse_uri(s["feature_uri"])[2])  # the short form names its extractor's default model
+            except ValueError:
+                continue
+        if len(spaces) > 1:
+            raise StageError(f"fusion '{fusion}' compares raw scores, and these searches are in different embedding spaces "
+                             f"({', '.join(sorted(spaces))}). Use fusion rrf, dbsf or learned, or search one model.")
     agg: dict[str, float] = {}
     attribution: dict[str, dict] = {}
     if len(lists) == 1:
@@ -216,12 +231,15 @@ def feature_search(docs, p, ctx):
     else:
         for li, (lst, w) in enumerate(zip(lists, weights)):
             vals = [s for _, s in lst]
-            mu, sd = (statistics.fmean(vals), statistics.pstdev(vals) or 1.0) if vals else (0.0, 1.0)
             for r, (did, s) in enumerate(lst):
                 if fusion == "rrf":
                     c = w / (60 + r)  # Mixpeek ranks from 0: its top result scores 1/60 (measured on the standalone image)
                 elif fusion == "dbsf":
-                    c = w * (s - (mu - 3 * sd)) / (6 * sd)
+                    # as Mixpeek fuses: each list min-max scaled to [0, 1] (all equal scales to 1), weighted, summed.
+                    # Measured on its standalone image: the same top 10 in the same order on 19 of 19 searches (the
+                    # 3-sigma form this replaced matched 0 of 19)
+                    lo, hi = min(vals), max(vals)
+                    c = w * ((s - lo) / (hi - lo) if hi > lo else 1.0)
                 elif fusion == "weighted":
                     c = w * s
                 elif fusion == "max":

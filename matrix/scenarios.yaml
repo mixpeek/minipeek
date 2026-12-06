@@ -45,8 +45,8 @@ scenarios:
   - {id: meetings-mrr, dataset: audio_meetings, goal: "find the meeting where something was said", examples: labelled, criteria: {metric: mrr, k: 2}}
 
   # documents: page images (the words are only in the picture) and whole PDFs (long-form text)
-  - {id: pages-f2, dataset: doc_pages, goal: "find the page of a report or tax table that answers a question", examples: labelled, criteria: {metric: f2, k: 3}}
-  - {id: pages-ndcg, dataset: doc_pages, goal: "find the page of a report or tax table that answers a question", examples: labelled, criteria: {metric: ndcg10, k: 10}}
+  - {id: pages-f2, confirm: true, dataset: doc_pages, goal: "find the page of a report or tax table that answers a question", examples: labelled, criteria: {metric: f2, k: 3}}
+  - {id: pages-ndcg, confirm: true, dataset: doc_pages, goal: "find the page of a report or tax table that answers a question", examples: labelled, criteria: {metric: ndcg10, k: 10}}
   - {id: pages-judge, dataset: doc_pages, goal: "find the page of a report or tax table that answers a question", examples: questions, criteria: "a page is right when it holds the answer to the question", k: 3}
   - {id: pages-none, dataset: doc_pages, goal: "find the page of a report or tax table that answers a question", examples: none, k: 3}
   - {id: pdfs-mrr, confirm: true, dataset: doc_pdfs, goal: "find the document that answers a question", examples: labelled, criteria: {metric: mrr, k: 1}}

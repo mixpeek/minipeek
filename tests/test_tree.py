@@ -240,7 +240,7 @@ def test_a_rerank_that_cannot_fit_the_budget_is_skipped_and_says_why(tmp_path, m
     s = tmp_path / "s"
     s.mkdir()
     for i in range(30):
-        (s / f"n{i:02d}.txt").write_text(f"note {i} about {['apples', 'cars', 'lakes'][i % 3]} and colour {i}")
+        (s / f"n{i:02d}.txt").write_text(f"budget note {i} on {['pears', 'boats', 'hills'][i % 3]} and shade {i}")
     monkeypatch.setattr(ex, "_ce_rate", lambda memo, *a: memo.append(600.0) or 600.0)  # ten minutes a pair
     rec = ex.explore(Service(Store(str(tmp_path / "home"))), "find notes", str(s),
                      [{"query": f"colour {i}", "expect": [f"n{i:02d}.txt"]} for i in range(9)],
@@ -248,3 +248,28 @@ def test_a_rerank_that_cannot_fit_the_budget_is_skipped_and_says_why(tmp_path, m
     skipped = [v for v in rec["variants"] if "rerank" in v["id"] and (v.get("error") or "").startswith("skipped")]
     assert skipped and "pairs to rerank" in skipped[0]["error"], [(v["id"], v.get("error")) for v in rec["variants"]]
     assert rec["status"] == "done"
+
+
+def test_max_fusion_across_models_is_refused_as_mixpeek_refuses_it(tmp_path, monkeypatch):
+    import yaml
+
+    monkeypatch.setenv("MINIPEEK_EMBEDDINGS", "hash")
+    from PIL import Image
+
+    from minipeek.service import Service
+    from minipeek.store import Store
+
+    s = tmp_path / "s"
+    s.mkdir()
+    Image.new("RGB", (8, 8), "red").save(s / "a.png")
+    (s / "a.txt").write_text("a red square on white")
+    objs = ex.read_samples(str(s))
+    cfg = {**ex.baseline_config(objs), "captions": True}  # the picture (SigLIP) and its own words (e5)
+    assert len(ex.layers_for(cfg, objs)) == 2
+    assert all(n.get("fusion") != "max" for n in ex.neighbors(cfg, objs))  # never proposed across models
+    v = {"layers": ex.layers_for(cfg, objs), "fusion": "max", "hybrid": None, "rerank": None,
+         "text_field": ex._text_field(cfg, objs)}
+    svc = Service(Store(str(tmp_path / "home")))
+    svc.apply_manifest(ex.manifest("m", objs, v, 5, "g"))
+    with pytest.raises(Exception, match="compares raw scores, and these searches are in different embedding spaces"):
+        svc.execute(svc.ns("m"), "search", {"inputs": {"query": "red"}})

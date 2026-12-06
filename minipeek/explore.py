@@ -507,7 +507,9 @@ def neighbors(cfg: dict, objs) -> list[dict]:
         out.append({**cfg, "hybrid": not cfg.get("hybrid")})
         out.append({**cfg, "rerank": not cfg.get("rerank")})
     if len(layers_for(cfg, objs)) > 1:
-        for f in ("rrf", "max", "dbsf"):
+        # max compares raw scores, which Mixpeek refuses across embedding models: offer it only within one model
+        models = {u.rsplit("/", 1)[-1] for l in layers_for(cfg, objs) for u in l["uris"]}
+        for f in ("rrf", "dbsf") + (("max",) if len(models) == 1 else ()):
             if f != cfg["fusion"]:
                 out.append({**cfg, "fusion": f})
     return out
