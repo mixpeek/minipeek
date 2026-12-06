@@ -1142,8 +1142,12 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             what = f"{units} texts to embed at {emb_rate[0]:.2f} s each, measured in round 0"
             if variant.get("rerank"):  # a cross-encoder reads every candidate of every search: estimate it the same way
                 pairs = len(tuning["queries"]) * max(10, 3 * k)
-                need += pairs * _ce_rate(ce_rate, tuning["queries"], variant["text_field"], objs)
-                what += f"; {pairs} pairs to rerank at {ce_rate[0]:.2f} s each, measured"
+                # and if it wins, what comes after the climb reranks again: the held-out check, then every search on
+                # the whole corpus (the per-question view)
+                after = (len(held) + len(ds["queries"])) * max(10, 3 * k)
+                need += (pairs + after) * _ce_rate(ce_rate, tuning["queries"], variant["text_field"], objs)
+                what += (f"; {pairs} pairs to rerank now and {after} after the climb if it wins, at {ce_rate[0]:.2f} s "
+                         "each, measured")
             if need > left:
                 row = {"id": key, "round": rnd, "why": describe(cfg, objs), "config": cfg,
                        "layers": [l["name"] for l in variant["layers"]],
@@ -1403,7 +1407,15 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         svc.apply_manifest(final_text)
     ns = svc.ns(name)
     retr = "search"
-    if len(tuning["queries"]) >= 6 and not self_check:  # a cutoff fitted to stand-in queries cuts real answers
+    tune_cost = 0.0
+    if best.get("config", {}).get("rerank") and ce_rate and crit.get("max_minutes") is not None:
+        # a tune reruns the retriever's variants (each layer alone, the fused one, cutoffs), and each reranks again
+        tune_cost = (len(best.get("layers") or []) + 1) * len(tuning["queries"]) * max(10, 3 * k) * ce_rate[0]
+    tune_left = (60 * float(crit["max_minutes"]) - (time.time() - t0)) if crit.get("max_minutes") is not None else None
+    if tune_cost and tune_left is not None and tune_cost > tune_left:
+        rec["tune"] = {"skipped": f"the winner reranks, and a tune would rerank about {tune_cost / 60:.0f} min more; "
+                                  f"{max(0.0, tune_left) / 60:.0f} min of the budget are left"}
+    elif len(tuning["queries"]) >= 6 and not self_check:  # a cutoff fitted to stand-in queries cuts real answers
         import contextlib
 
         with contextlib.redirect_stdout(sys.stderr), profile.phase("tune"):
@@ -1437,6 +1449,8 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                           "winner": round(hw[metric], 4), "baseline_f2": round(hb["f2"], 4), "winner_f2": round(hw["f2"], 4),
                           "passed": hw[metric] >= hb[metric]}
     # per-query view of the winner, for the UI
+    view = profile.phase("view")
+    view.__enter__()
     per = {"overall": score(rank(ns, retr, tuning["queries"]))}
     tops = []
     for q in ds["queries"]:
@@ -1444,6 +1458,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         tops.append({"query": q["query_input"]["query"], "expect": q["relevant_documents"],
                      "got": [d.get("source") for d in res][:k],
                      "heldout": q["query_id"] in held})
+    view.__exit__(None, None, None)
     rec["winner_queries"] = tops
     rec["winner_score"] = {m: round(per["overall"].get(m, 0.0), 4) for m in ("f1", "f2", "precision", "recall", "ndcg10", "mrr")}
     rec["retriever"] = retr
@@ -1516,7 +1531,9 @@ def summary(rec: dict, url: str = "http://127.0.0.1:8088") -> str:
     if rec.get("evidence"):
         e = rec["evidence"]
         lines += [f"Evidence ({e['strength']}): {e['note']}."]
-    if rec.get("tune"):
+    if (rec.get("tune") or {}).get("skipped"):
+        lines += [f"Tune skipped: {rec['tune']['skipped']}."]
+    elif rec.get("tune"):
         lines += [f"Tune: {rec['tune'].get('picked')} ({'saved as search_tuned' if rec['tune'].get('accepted') else 'kept the untuned retriever'})"]
     miss = [q for q in rec.get("winner_queries", []) if q["expect"] and not set(q["expect"]) & set(q["got"])]
     hits = [q for q in rec.get("winner_queries", []) if q["expect"] and set(q["expect"]) & set(q["got"])]
