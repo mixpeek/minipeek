@@ -104,11 +104,50 @@ def _req(api: str, key: str, ns: str | None, method: str, path: str, body: Any =
         raise PushError(f"{method} {path} -> {e.code}: {e.read().decode()[:1500]}") from None
 
 
+PREEXTRACTED = ("ocr_text", "transcription")  # what a multimodal tier writes for the tiers under it to read
+
+
+def preextracted(text: str) -> str:
+    """A manifest whose multimodal tiers only feed the tiers under them (OCR, speech), rewritten to carry the text
+    minipeek already extracted: the tier becomes a no-op (passthrough_extractor) and the bucket declares the fields
+    it passes on. Mixpeek then builds it without a model key, from the documents pushed with it. A multimodal tier
+    that is searched itself keeps its extractor: its vectors come from the model."""
+    import yaml
+
+    d = yaml.safe_load(text)
+    searched = {c for r in d.get("retrievers") or [] for st in r.get("stages") or []
+                for s in (st.get("parameters") or {}).get("searches") or [] for c in s.get("collection_identifiers") or []}
+    changed = False
+    for c in d.get("collections") or []:
+        fe = c.get("feature_extractor") or {}
+        if fe.get("feature_extractor_name") == "multimodal_extractor" and c["name"] not in searched:
+            c["feature_extractor"] = {"feature_extractor_name": "passthrough_extractor", "version": "v1"}
+            changed = True
+    if not changed:
+        return text
+    for b in d.get("buckets") or []:
+        props = b.setdefault("schema", {}).setdefault("properties", {})
+        for f in PREEXTRACTED:
+            props.setdefault(f, {"type": "text"})
+    still = any((c.get("feature_extractor") or {}).get("feature_extractor_name") == "multimodal_extractor"
+                for c in d.get("collections") or [])
+    for n in d.get("namespaces") or []:
+        fx = [x for x in n.get("feature_extractors") or [] if still or x.get("name") != "multimodal_extractor"]
+        if not any(x.get("name") == "passthrough_extractor" for x in fx):
+            fx.append({"name": "passthrough_extractor", "version": "v1"})
+        n["feature_extractors"] = fx
+    return yaml.safe_dump(d, sort_keys=False)
+
+
 def push_manifest(svc: Service, ns_name: str, api: str, key: str | None = None, target: str | None = None,
-                  dry_run: bool = False, mode: str = "create_missing", seed: bool = True) -> dict:
+                  dry_run: bool = False, mode: str = "create_missing", seed: bool = True, carry: bool = False) -> dict:
+    """carry: the documents are pushed after, so a tier that only extracts text for the tiers under it becomes a
+    no-op carrying that text (see preextracted)."""
     key = key or os.environ["MIXPEEK_API_KEY"]
     ns = svc.ns(ns_name)
     text = svc.export_manifest(ns, seed=seed)
+    if carry:
+        text = preextracted(text)
     if target and target != ns.name:
         text = text.replace(f"default: {ns.name}\n", f"default: {target}\n", 1)
     boundary = uuid.uuid4().hex

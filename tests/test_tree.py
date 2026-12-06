@@ -316,3 +316,29 @@ def test_a_finalist_whose_search_mixpeek_refuses_is_named_and_the_rest_confirmed
                      [{"query_id": "q1", "query_input": {"query": "x"}}], {"q1": {"a"}}, 5, "http://mp", key="k", prefix="mp")
     assert res["finalists"]["winner"]["score"]["f2"] == 1.0
     assert "search refused" in res["finalists"]["runner-up"]["error"] and "score" not in res["finalists"]["runner-up"]
+
+
+def test_confirm_carries_extracted_text_through_a_no_op_tier():
+    import yaml
+
+    from minipeek.push import preextracted
+
+    man = {"namespaces": [{"name": "n", "feature_extractors": [{"name": "image_extractor", "version": "v1"},
+                                                               {"name": "multimodal_extractor", "version": "v1"},
+                                                               {"name": "text_extractor", "version": "v1"}]}],
+           "buckets": [{"name": "images", "schema": {"properties": {"image": {"type": "image"}}}}],
+           "collections": [{"name": "image_siglip", "feature_extractor": {"feature_extractor_name": "image_extractor"}},
+                           {"name": "image_ocr", "feature_extractor": {"feature_extractor_name": "multimodal_extractor",
+                                                                       "parameters": {"run_ocr": True}}},
+                           {"name": "image_ocr_text", "feature_extractor": {"feature_extractor_name": "text_extractor",
+                                                                            "input_mappings": {"text": "ocr_text"}}}],
+           "retrievers": [{"stages": [{"parameters": {"searches": [{"collection_identifiers": ["image_siglip"]},
+                                                                   {"collection_identifiers": ["image_ocr_text"]}]}}]}]}
+    out = yaml.safe_load(preextracted(yaml.safe_dump(man)))
+    tiers = {c["name"]: c["feature_extractor"]["feature_extractor_name"] for c in out["collections"]}
+    assert tiers == {"image_siglip": "image_extractor", "image_ocr": "passthrough_extractor", "image_ocr_text": "text_extractor"}
+    assert out["buckets"][0]["schema"]["properties"]["ocr_text"] == {"type": "text"}
+    assert {x["name"] for x in out["namespaces"][0]["feature_extractors"]} == {"image_extractor", "text_extractor", "passthrough_extractor"}
+    # a multimodal tier that is searched itself keeps its extractor
+    man["retrievers"][0]["stages"][0]["parameters"]["searches"].append({"collection_identifiers": ["image_ocr"]})
+    assert yaml.safe_load(preextracted(yaml.safe_dump(man)))["collections"][1]["feature_extractor"]["feature_extractor_name"] == "multimodal_extractor"

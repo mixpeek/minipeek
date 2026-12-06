@@ -41,7 +41,7 @@ def confirm(svc, finalists: list[dict], queries: list[dict], qrels: dict[str, se
     out: dict[str, Any] = {"api": api, "finalists": {}, "queries": len(queries)}
     for f in finalists:
         remote = f"{prefix}-{f['label']}"
-        applied = push_manifest(svc, f["namespace"], api, key, target=remote, mode="create_missing", seed=False)
+        applied = push_manifest(svc, f["namespace"], api, key, target=remote, mode="create_missing", seed=False, carry=True)
         if applied.get("failed_count") or applied.get("success") is False:
             # this Mixpeek can't build that decomposition (an extractor it has no credentials for, say): the others
             # are still confirmed, and the record says why this one wasn't
