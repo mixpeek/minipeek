@@ -88,8 +88,13 @@ round 0 (held-out ndcg10 0.763 vs 0.763). Every reranking variant was skipped wi
 A full run on a 300-abstract slice, every phase included, measured where the time goes. The climb now reranks
 only a round's two finalists, picked by how many answers their 3k candidates hold. That cut the climb's
 reranking from 3749 pairs to 1711 and the run from 6344 s to 3495 s, with the same held-out score (0.917 vs
-0.863 for round 0). At full size, reranking SciFact inside 75 minutes on CPU still does not fit, because checking
-a reranking winner afterwards costs about 48 minutes by itself.
+0.863 for round 0). A reranking variant may now start when its own reranking fits the climb's share and the whole run fits the
+budget, the reranking after the climb included, and while it leads the climb holds that cost in reserve. Run 7
+(75 minutes) finished in 2241 s with round 0: the guard skipped the reranker because it, the reranking after the
+climb and embedding the rest of the corpus for the final build came to about 90 minutes. Run 8, with a 105-minute
+budget, finished in 5981 s with the reranker as winner: e5 + bge-reranker, held-out ndcg10 0.816 vs 0.763 on the
+whole corpus. The guard skipped two more reranking variants and the tune. Question by question on the climb's
+sample the evidence is none (+1/-2 of 20).
 
 ## Coding agents over MCP
 
