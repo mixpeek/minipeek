@@ -384,18 +384,24 @@ def layers_for(cfg: dict, objs) -> list[dict]:
                               label="OCR text"))
     if "videos" in objs:
         speech = {"run_transcription": True, "run_transcription_embedding": True} if cfg["speech"] else {}
-        top = f"video_{cfg['video'][0]}"
+        # a tier's name says what it extracts: the climb builds a tier once by name and reuses it, so the same cut
+        # with OCR or speech turned on is a different tier (reusing it read no text, and its OCR tier came up empty)
+        said = "_said" if speech else ""
+
+        def cut_name(v):
+            return f"video_{v}{said}" + ("_read" if cfg["ocr"] and not cfg["frames"] and v == cfg["video"][0] else "")
+        top = cut_name(cfg["video"][0])
         for v in cfg["video"]:
-            ocr_here = cfg["ocr"] and not cfg["frames"] and f"video_{v}" == top
-            out.append(_layer(f"video_{v}", "videos", "multimodal_extractor", {"video": "video"}, [MM] + ([TE5] if speech else []),
+            ocr_here = cfg["ocr"] and not cfg["frames"] and cut_name(v) == top
+            out.append(_layer(cut_name(v), "videos", "multimodal_extractor", {"video": "video"}, [MM] + ([TE5] if speech else []),
                               {**SPLITS[v], "run_multimodal_embedding": True, **speech, **({"run_ocr": True} if ocr_here else {})},
                               label=v))
         if cfg["frames"]:
-            out.append(_layer(f"{top}_frames", "videos", "multimodal_extractor", {"video": "video"}, MM,
+            out.append(_layer(f"{top}_frames" + ("_read" if cfg["ocr"] else ""), "videos", "multimodal_extractor", {"video": "video"}, MM,
                               {**FRAMES, "run_multimodal_embedding": True, **({"run_ocr": True} if cfg["ocr"] else {})},
                               parent=top, label="2 s frames"))
         if cfg["ocr"]:
-            read = f"{top}_frames" if cfg["frames"] else top
+            read = f"{top}_frames_read" if cfg["frames"] else top
             out.append(_layer(f"{read}_ocr", "videos", "text_extractor", {"text": "ocr_text"}, E5, parent=read, label="OCR text"))
         if cfg["captions"]:
             out.append(_layer("video_words", "videos", "text_extractor", {"text": "description"}, E5, label="its words"))

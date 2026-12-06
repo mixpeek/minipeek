@@ -410,9 +410,60 @@ def synth_images(out: Path, n: int = 24) -> list[dict]:
     return [{"query": f"{c} card", "expect": v, "kind": "meaning"} for c, v in sorted(by.items())]
 
 
+SIGN_WORDS = ("BAKER", "CEDAR", "DELTA", "EMBER", "FALCON", "GARNET", "HARBOR", "IVORY", "JUNIPER", "KESTREL",
+              "LANTERN", "MAPLE", "NORTH", "OPAL", "PILOT", "QUARRY", "RAVEN", "SUMMIT", "TIMBER", "UNION")
+
+
+def _scene(path: Path, colour: str, text: str | None = None) -> None:
+    """A still of one colour; with text, a small caption in a corner, as a plate or a label sits in a real frame:
+    an image model sees the colour and not the digits, OCR reads them."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    im = Image.new("RGB", (640, 360), colour)
+    if text:
+        d = ImageDraw.Draw(im)
+        d.rectangle((424, 300, 632, 344), fill="white")
+        d.text((432, 306), text, fill="black", font=ImageFont.load_default(size=26))
+    im.save(path)
+
+
+def synth_deep_videos(out: Path, n: int = 150) -> list[dict]:
+    """Videos of three coloured scenes; one scene carries a small label in a corner. A colour is found from the
+    scenes; what a label says is found only by reading the scene's text (videos > segments > OCR text), so a
+    question set of both wants two branches of one tree, fused."""
+    rng = random.Random(23)
+    s = out / "samples"
+    s.mkdir(parents=True, exist_ok=True)
+    # mostly digits on a few words: an image model may read a big word, not which of many small numbers is shown
+    codes = rng.sample([f"{w} {d}" for w in SIGN_WORDS[:4] for d in range(1000, 10000)], n)
+    by: dict[str, list[str]] = {}
+    qs = []
+    tmp = out / "stills"
+    tmp.mkdir(exist_ok=True)
+    for i in range(n):
+        cs = rng.sample([c for c in COLOURS if c != "white"], 3)  # the label is white
+        name = f"deep{i + 1:03d}.mp4"
+        at = rng.randrange(3)
+        if not (s / name).exists():
+            inputs, filt = [], ""
+            for j, c in enumerate(cs):
+                still = tmp / f"s{i + 1:03d}_{j}.png"
+                _scene(still, c, codes[i] if j == at else None)
+                inputs += ["-loop", "1", "-t", "6", "-r", "5", "-i", str(still)]
+                filt += f"[{j}:v]format=yuv420p,setsar=1[v{j}];"
+            filt += "".join(f"[v{j}]" for j in range(3)) + "concat=n=3:v=1:a=0"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", filt, "-pix_fmt", "yuv420p", str(s / name)],
+                           check=True, timeout=120)
+        qs.append({"query": f"the clip labelled {codes[i]}", "expect": [name], "kind": "deep"})
+        for c in cs:
+            by.setdefault(c, []).append(name)
+    return qs + [{"query": f"a {c} scene", "expect": v, "kind": "piece_to_parent"} for c, v in sorted(by.items())]
+
+
 BUILDERS = {"products": products, "space": space, "newsreel_stories": newsreel_stories, "audio_topics": audio_topics,
             "audio_meetings": audio_meetings, "doc_pages": doc_pages, "doc_pdfs": doc_pdfs, "scifact": scifact,
-            "synth_notes": synth_notes, "synth_long": synth_long, "synth_videos": synth_videos, "synth_images": synth_images}
+            "synth_notes": synth_notes, "synth_long": synth_long, "synth_videos": synth_videos, "synth_images": synth_images,
+            "synth_deep_videos": synth_deep_videos, "synth_deep_videos_ci": lambda out: synth_deep_videos(out, 24)}
 
 
 def build(dataset: str, out: Path) -> list[dict]:

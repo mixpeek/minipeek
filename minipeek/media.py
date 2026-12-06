@@ -205,10 +205,17 @@ def words_between(segs: list[dict], a: float, b: float) -> str:
 def ocr(image: bytes) -> str:
     """Text in a picture, from Tesseract, once per image."""
     key = hashlib.sha256(image).hexdigest()[:24]
-    dest = cache_dir() / f"ocr-{key}.txt"
+    dest = cache_dir() / f"ocr2-{key}.txt"  # ocr2: read in grey (Tesseract read nothing off a coloured frame's label)
     if not dest.exists():
-        with tempfile.NamedTemporaryFile(suffix=".jpg") as f:
-            f.write(image)
+        with tempfile.NamedTemporaryFile(suffix=".png") as f:
+            try:  # Tesseract binarises a colour picture badly: dark text on a white label over yellow came back empty
+                import io
+
+                from PIL import Image
+
+                Image.open(io.BytesIO(image)).convert("L").save(f, format="PNG")
+            except Exception:
+                f.write(image)
             f.flush()
             p = subprocess.run([_tool("tesseract"), f.name, "-", "--psm", "3"], capture_output=True, text=True, timeout=120,
                                env={**os.environ, "OMP_THREAD_LIMIT": "1"})

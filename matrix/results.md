@@ -100,8 +100,8 @@ sample the evidence is none (+1/-2 of 20).
 
 The same six prompts through Claude Code (Sonnet), Gemini CLI (gemini-3.1-pro-preview on Vertex) and Codex
 (gpt-6-luna, ChatGPT sign-in), each with minipeek's MCP server and nothing else configured. Strict one shot means
-the agent's first call is `explore` and it finishes, and the agent makes no other call. Grok was not tested: xAI
-is switched off on this account.
+the agent's first call is `explore` and it finishes, and the agent makes no other call. Grok is untested: the
+coding-agent check covers Claude Code, Gemini CLI and Codex.
 
 | prompt | Claude Code | Gemini CLI | Codex |
 |---|---|---|---|

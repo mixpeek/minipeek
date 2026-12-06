@@ -44,7 +44,7 @@ claude "Use minipeek to make the furniture photos in ./samples searchable by des
 Any coding agent that speaks MCP works the same way: Claude Code, Gemini CLI (`mcpServers.minipeek` in
 `.gemini/settings.json`) and Codex (`[mcp_servers.minipeek]` in `~/.codex/config.toml`, with a `tool_timeout_sec`
 long enough for a run). `scripts/agent_trial.py --agent claude|gemini|codex` runs the same prompt through each and
-records whether `explore` was the first call and finished.
+records whether `explore` was the first call and finished. Those three are tested; Grok is untested.
 
 **What it reports besides the winner.**
 - *Evidence*: on the held-out third, how many questions the winner is better, worse and the same on against round

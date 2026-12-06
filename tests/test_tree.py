@@ -34,17 +34,22 @@ def test_layers_form_a_tree_and_every_tier_passes_the_source_down():
     cfg = {**ex.baseline_config(objs), "video": ("scenes",), "frames": True, "ocr": True, "text_split": "paragraphs"}
     layers = ex.layers_for(cfg, objs)
     by = {l["name"]: l for l in layers}
-    assert by["video_scenes_frames"]["parent"] == "video_scenes"
-    assert by["video_scenes_frames_ocr"]["parent"] == "video_scenes_frames"
+    assert by["video_scenes_frames_read"]["parent"] == "video_scenes"
+    assert by["video_scenes_frames_read_ocr"]["parent"] == "video_scenes_frames_read"
     assert by["text_e5_paragraphs"]["fe"]["parameters"]["split_by"] == "paragraphs"
     assert ex._depth(layers) == 3
-    assert "videos > video_scenes > video_scenes_frames > video_scenes_frames_ocr" in ex.tree_text(layers)
+    assert "videos > video_scenes > video_scenes_frames_read > video_scenes_frames_read_ocr" in ex.tree_text(layers)
+    # a tier that reads text is a different tier from the same cut without it: the climb reuses a tier by name
+    plain = {l["name"] for l in ex.layers_for({**cfg, "ocr": False}, objs)}
+    assert "video_scenes_frames" in plain and "video_scenes_frames_read" not in plain
+    no_frames = {l["name"] for l in ex.layers_for({**cfg, "frames": False}, objs)}
+    assert "video_scenes_read" in no_frames and "video_scenes_read_ocr" in no_frames
     for l in layers:
         assert {"source_path": "source"} in l["fe"]["field_passthrough"]
     m = ex.manifest("t", {**objs, "videos": [{"source": "v.mp4", "key": "v.mp4", "title": "v", "file": "v.mp4"}],
                           "texts": [{"source": "t", "key": "t", "title": "t", "text": "x"}]},
                     {"layers": layers, "fusion": "rrf"}, 5, "goal")
-    assert "type: collection" in m and "collection: video_scenes_frames" in m
+    assert "type: collection" in m and "collection: video_scenes_frames_read" in m
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg")

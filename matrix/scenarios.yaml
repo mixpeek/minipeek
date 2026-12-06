@@ -61,6 +61,8 @@ scenarios:
   - {id: notes-latency, dataset: synth_notes, goal: "find notes about a topic", examples: labelled, criteria: {metric: f1, max_query_ms: 20}, ci: true}
   - {id: reports-f2, confirm: true, dataset: synth_long, goal: "find the report that mentions a survey", examples: labelled, criteria: {metric: f2, k: 1}, ci: true}
   - {id: reports-mrr, dataset: synth_long, goal: "find the report that mentions a survey", examples: labelled, criteria: {metric: mrr, k: 3}, ci: true}
+  - {id: deep-clips-ci, dataset: synth_deep_videos_ci, goal: "find clips by their colours or by what a sign in them says", examples: labelled, criteria: {metric: ndcg10, k: 10}, ci: true}
+  - {id: deep-clips, dataset: synth_deep_videos, goal: "find clips by their colours or by what a sign in them says", examples: labelled, criteria: {metric: ndcg10, k: 10}}
   - {id: clips-f2, dataset: synth_videos, goal: "find clips by the colours in them", examples: labelled, ci: true}
   - {id: clips-tiny, dataset: synth_videos, goal: "find clips by the colours in them", examples: tiny, ci: true}
   - {id: clips-nokey, dataset: synth_videos, goal: "find clips by the colours in them", examples: none, no_key: true, ci: true}
