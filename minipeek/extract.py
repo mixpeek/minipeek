@@ -348,7 +348,10 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
             if key in frames:  # as Mixpeek writes it: a chained image tier maps image: thumbnail_url
                 d["thumbnail_url"] = str(media.keep_bytes(frames[key], ".jpg"))
             if p.get("run_ocr") and key in frames:
-                d["ocr_text"] = media.ocr(frames[key])
+                try:
+                    d["ocr_text"] = media.ocr(frames[key])
+                except ValueError as ex:
+                    _warn(d, f"OCR could not read this frame: {str(ex)[:160]}")
             if needs_clip:
                 _describe(d, p, video=seg)
             out.append(d)
@@ -365,7 +368,10 @@ def _multimodal_still(row, coll, fe, p, from_collection, out_name, emb) -> list[
         if emb:
             d["_vectors"] = {out_name: emb.image([media.read_bytes(image)])[0].tolist()}
         if p.get("run_ocr"):
-            d["ocr_text"] = media.ocr(media.read_bytes(image))
+            try:  # one picture OCR can't read leaves its document without text, not the whole batch failed
+                d["ocr_text"] = media.ocr(media.read_bytes(image))
+            except ValueError as ex:
+                _warn(d, f"OCR could not read this picture: {str(ex)[:160]}")
     elif text:
         d["text"] = text
         if emb:

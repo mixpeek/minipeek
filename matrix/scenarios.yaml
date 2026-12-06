@@ -61,6 +61,11 @@ scenarios:
   - {id: notes-latency, dataset: synth_notes, goal: "find notes about a topic", examples: labelled, criteria: {metric: f1, max_query_ms: 20}, ci: true}
   - {id: reports-f2, confirm: true, dataset: synth_long, goal: "find the report that mentions a survey", examples: labelled, criteria: {metric: f2, k: 1}, ci: true}
   - {id: reports-mrr, dataset: synth_long, goal: "find the report that mentions a survey", examples: labelled, criteria: {metric: mrr, k: 3}, ci: true}
+  # evidence rows: 150 or more questions each, so the held-out third (50 or more) can separate a winner from round 0
+  - {id: scifact-evidence, dataset: scifact_evidence, max_minutes: 105, goal: "find the abstracts that support or refute a scientific claim", examples: labelled, criteria: {metric: ndcg10, k: 10}}
+  - {id: products-evidence, dataset: products_qa, goal: "rank products by how well they match a shopper's description", examples: labelled, criteria: {metric: ndcg10, k: 10}}
+  - {id: pages-evidence, dataset: pages_qa, goal: "find the page of a report or tax table that answers a question", examples: labelled, criteria: {metric: ndcg10, k: 10}}
+  - {id: topics-evidence, dataset: topics_qa, goal: "find the part of a meeting where something was discussed", examples: labelled, criteria: {metric: ndcg10, k: 10}}
   - {id: deep-clips-ci, dataset: synth_deep_videos_ci, goal: "find clips by their colours or by what a sign in them says", examples: labelled, criteria: {metric: ndcg10, k: 10}, ci: true}
   - {id: deep-clips, dataset: synth_deep_videos, goal: "find clips by their colours or by what a sign in them says", examples: labelled, criteria: {metric: ndcg10, k: 10}}
   - {id: clips-f2, dataset: synth_videos, goal: "find clips by the colours in them", examples: labelled, ci: true}

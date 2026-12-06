@@ -256,7 +256,12 @@ def doc_pages(out: Path) -> list[dict]:
             dest = s / f"{o['object_id']}.png"
             try:
                 if not dest.exists():
-                    dest.write_bytes(_media(o["media"].get("url"), o["media"]["file"]).read_bytes())
+                    src = _media(o["media"].get("url"), o["media"]["file"])
+                    if src.read_bytes()[:5] == b"%PDF-":  # a page kept as a one-page PDF: its picture, as the others
+                        subprocess.run(["pdftoppm", "-r", "60", "-png", "-singlefile", str(src), str(dest.with_suffix(""))],
+                                       check=True, timeout=300)
+                    else:
+                        dest.write_bytes(src.read_bytes())
             except FileNotFoundError:  # cut by a recipe this checkout does not run: its questions are left out
                 pass
     names = {p.name for p in s.glob("*.png")}
@@ -460,10 +465,67 @@ def synth_deep_videos(out: Path, n: int = 150, words: int = 4) -> list[dict]:
     return qs + [{"query": f"a {c} scene", "expect": v, "kind": "piece_to_parent"} for c, v in sorted(by.items())]
 
 
+def _questions(out: Path, items: list[tuple[str, str, str | None, bytes | None]], per: int, what: str) -> list[dict]:
+    """Questions written by a model from each item's own content and labelled to that item, so a row has enough of
+    them for the held-out third to separate a winner from round 0. items: (sample name, text, kind, image). Cached
+    beside the samples; explore's label audit reads them like any other labels."""
+    from minipeek import llm
+
+    # kept in the repository, so a row's questions are the same on every machine and no model is called again
+    cache = Path(__file__).parent / "sets" / "questions" / f"{out.name}.json"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    have = json.loads(cache.read_text()) if cache.exists() else {}
+    schema = {"type": "object", "properties": {"questions": {"type": "array", "items": {"type": "string"}}}, "required": ["questions"]}
+    for name, text, _kind, image in items:
+        if name in have:
+            continue
+        prompt = (f"Write {per} different search queries a person would type to find this {what} in a large collection of "
+                  f"similar ones. Each must be answered by this {what} alone: name a detail found here and in few others (a number, "
+                  "a name, a heading, a particular claim or phrase), never only the general subject, which many share. Use "
+                  "plain words, as a searcher would; do not copy a whole sentence or title. Return JSON {\"questions\": [...]}.")
+        try:
+            _raw, parsed = llm.generate(prompt, text=text or None, images=[image] if image else None, schema=schema)
+            have[name] = [q.strip() for q in (parsed or {}).get("questions", []) if isinstance(q, str) and q.strip()][:per]
+        except Exception as ex:  # an item the model can't read gives no questions; the rest still do
+            have[name] = []
+            print(f"questions for {name}: {type(ex).__name__}: {str(ex)[:160]}")
+        cache.write_text(json.dumps(have, indent=1))
+    return [{"query": q, "expect": [name], "kind": "generated"} for name, qs in sorted(have.items()) for q in qs]
+
+
+def products_qa(out: Path) -> list[dict]:
+    """The products set with three written questions per product: enough for a held-out third of 50 or more."""
+    base = products(out)
+    rows = [json.loads(line) for line in (out / "samples" / "products.jsonl").read_text().splitlines() if line.strip()]
+    items = [(r["id"], json.dumps({k: v for k, v in r.items() if k != "images"}), "product", None) for r in rows]
+    return base + _questions(out, items, 3, "product")
+
+
+def pages_qa(out: Path) -> list[dict]:
+    """Every page image of the documents set with two written questions per page, from the picture itself."""
+    base = doc_pages(out)
+    items = [(p.name, "", "page", p.read_bytes()) for p in sorted((out / "samples").glob("*.png"))]
+    return base + _questions(out, items, 2, "page of a document")
+
+
+def topics_qa(out: Path) -> list[dict]:
+    """The meeting topics with seven written questions per topic, from its own transcript (local Whisper)."""
+    from minipeek import media
+
+    base = audio_topics(out)
+    items = []
+    for w in sorted((out / "samples").glob("*.wav")):
+        said = " ".join(x.get("text", "") for x in media.transcript(str(w)) or [])
+        items.append((w.name, said[:6000], "recording", None))
+    return base + _questions(out, [i for i in items if len(i[1]) > 200], 7, "part of a meeting recording")
+
+
 BUILDERS = {"products": products, "space": space, "newsreel_stories": newsreel_stories, "audio_topics": audio_topics,
             "audio_meetings": audio_meetings, "doc_pages": doc_pages, "doc_pdfs": doc_pdfs, "scifact": scifact,
             "synth_notes": synth_notes, "synth_long": synth_long, "synth_videos": synth_videos, "synth_images": synth_images,
-            "synth_deep_videos": synth_deep_videos, "synth_deep_videos_ci": lambda out: synth_deep_videos(out, 36, words=1)}
+            "synth_deep_videos": synth_deep_videos, "synth_deep_videos_ci": lambda out: synth_deep_videos(out, 36, words=1),
+            "products_qa": products_qa, "pages_qa": pages_qa, "topics_qa": topics_qa,
+            "scifact_evidence": lambda out: scifact(out, 150, 600)}
 
 
 def build(dataset: str, out: Path) -> list[dict]:

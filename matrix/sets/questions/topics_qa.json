@@ -1,0 +1,200 @@
+{
+ "ami-t-a-animals.wav": [
+  "favorite animal beagle",
+  "high priority physical affection",
+  "Blue Beagle",
+  "favorite animal monkey",
+  "allergic to most animals",
+  "chasing his tail",
+  "mixture of various things"
+ ],
+ "ami-t-a-budget.wav": [
+  "25 \u20ac selling price",
+  "50 million \u20ac target",
+  "12.50 euros production cost",
+  "international scale sales",
+  "50% of selling price",
+  "wholesale or retail pricing",
+  "production cost discussion"
+ ],
+ "ami-t-a-closing.wav": [
+  "next meeting in 30 minutes",
+  "10 to 12 by my watch",
+  "functional design stage",
+  "coffee machine example",
+  "television remote control features",
+  "production cost factor",
+  "unique selling point"
+ ],
+ "ami-t-a-goals.wav": [
+  "David",
+  "three different stages",
+  "project announcement",
+  "remote control",
+  "user friendly",
+  "individual work",
+  "meeting about it"
+ ],
+ "ami-t-a-ideas.wav": [
+  "five different remote controls",
+  "palm pilots",
+  "combine as many uses",
+  "first remote control my family had",
+  "whistle or make a really high-pitched noise",
+  "touch screen",
+  "streamline remote control"
+ ],
+ "ami-t-a-intro.wav": [
+  "kickoff meeting",
+  "Laura project manager",
+  "David industrial designer",
+  "Andrew marketing expert",
+  "Greg user interface",
+  "25 minutes",
+  "project team introductions"
+ ],
+ "ami-t-a-issues.wav": [
+  "25-year-old remote control",
+  "18 pounds",
+  "16, 17, 18 pounds",
+  "DVD players",
+  "different keypad styles",
+  "premium product",
+  "wealth in the country"
+ ],
+ "ami-t-b-energy.wav": [
+  "charging unit vs regular batteries",
+  "docking cradle",
+  "consume a lot of batteries",
+  "run through batteries a month",
+  "added complexity",
+  "cost to it",
+  "users are already used to buying batteries"
+ ],
+ "ami-t-b-existing.wav": [
+  "slow motion button",
+  "Craig's just gone over",
+  "clunky one",
+  "advanced functions",
+  "two extremes",
+  "very complicated one",
+  "basic functions"
+ ],
+ "ami-t-b-newreq.wav": [
+  "three new requirements",
+  "teletext is outdated",
+  "only control the TV",
+  "corporate color might be yellow",
+  "slogan is putting the fashion in electronics",
+  "keep it simple",
+  "not to worry about teletext"
+ ],
+ "ami-t-b-opening.wav": [
+  "half an hour",
+  "project folder",
+  "last meeting",
+  "discuss the functional design",
+  "how much money we had to spend",
+  "got familiar with all the equipment",
+  "recap on what we did last time"
+ ],
+ "ami-t-b-speech.wav": [
+  "speech recognition",
+  "physical disability",
+  "hybrid meeting",
+  "features of speech recognition",
+  "technology not amazing",
+  "further advances needed",
+  "expansive to incorporate"
+ ],
+ "ami-t-b-target.wav": [
+  "25 euro selling price",
+  "16, 17 pounds opening cost",
+  "10 quid for a remote",
+  "25 age group",
+  "15 to 35 age range",
+  "young professionals",
+  "high response to speech recognition"
+ ],
+ "ami-t-b-transmission.wav": [
+  "infrared",
+  "traditional technologies",
+  "persona TV",
+  "voice recognition",
+  "transmission between remote control and TV",
+  "standard frequency",
+  "user interface"
+ ],
+ "ami-t-d-chitchat.wav": [
+  "Ninja Homer",
+  "five minutes to go",
+  "Play-Doh",
+  "tangible",
+  "Play-Doh smells",
+  "Play-Doh is useful",
+  "final report"
+ ],
+ "ami-t-d-costing.wav": [
+  "how many colors for the case",
+  "what does single and double mean",
+  "how many buttons do we have",
+  "what is the special color for the case",
+  "how many colors for the buttons",
+  "what is the number four referring to",
+  "do we have rubber in the buttons"
+ ],
+ "ami-t-d-evaluation.wav": [
+  "evaluation criteria",
+  "design goals",
+  "market research",
+  "stylish look and feel",
+  "one to seven",
+  "about 70%",
+  "hundred pound pen"
+ ],
+ "ami-t-d-opening.wav": [
+  "snooman-shaped remote control",
+  "no LCD display",
+  "kinetic power and battery",
+  "rubber buttons",
+  "internal LEDs",
+  "job dial",
+  "Pruchy type"
+ ],
+ "ami-t-d-overbudget.wav": [
+  "16.8",
+  "2.3 euro",
+  "4.3",
+  "12 buttons",
+  ".3 to get rid of",
+  "2 centimeters",
+  "3 centimeters"
+ ],
+ "ami-t-d-prototype.wav": [
+  "ProJu type",
+  "Ninja Homo",
+  "ten centimeters",
+  "three and a half",
+  "LCD panel",
+  "brightness",
+  "contrast"
+ ],
+ "ami-t-d-teamwork.wav": [
+  "common share folder",
+  "team work issue",
+  "tasks were divided",
+  "design concept",
+  "tools that they were given",
+  "principle of teamwork",
+  "quick questions"
+ ],
+ "ami-t-d-tools.wav": [
+  "whiteboard",
+  "PowerPoint",
+  "digital pens",
+  "Craig's paper",
+  "fiberglass prototype",
+  "too many computers",
+  "15 minutes"
+ ]
+}
