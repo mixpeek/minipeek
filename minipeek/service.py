@@ -246,10 +246,15 @@ class Service:
             nxt = []
             for coll, src_rows, from_coll in frontier:
                 try:
-                    new_docs = self._extract_into(ns, coll, src_rows, from_coll, bt["dedup_strategy"])
+                    new_docs, failed = self._extract_into(ns, coll, src_rows, from_coll, bt["dedup_strategy"])
                 except (extract.ExtractError, ValueError, OSError) as e:
                     bt["errors"].append({"collection_id": coll["collection_id"], "tier": tier, "error": f"{type(e).__name__}: {e}"})
                     continue
+                # One bad object no longer discards the collection: it is recorded on its own, as the cloud records a
+                # per-object failure, and the rest are written (MF-5200).
+                for source_id, err in failed:
+                    bt["errors"].append({"collection_id": coll["collection_id"], "tier": tier,
+                                         ("source_document_id" if from_coll else "object_id"): source_id, "error": err})
                 bt["documents_written"][coll["collection_name"]] = bt["documents_written"].get(coll["collection_name"], 0) + len(new_docs)
                 done.add(coll["collection_id"])
                 for child in ns.list("collections"):
@@ -265,7 +270,8 @@ class Service:
                     errors=bt["errors"], seconds=round(bt["completed_at"] - bt["started_at"], 2))
         return bt
 
-    def _extract_into(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool, dedup: str) -> list[dict]:
+    def _extract_into(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool,
+                      dedup: str) -> tuple[list[dict], list[tuple[str, str]]]:
         cid = coll["collection_id"]
         have = ns.rows("collections", cid)
         key = "source_document_id" if from_coll else "source_object_id"
@@ -276,7 +282,23 @@ class Service:
         else:
             todo = rows
         kids = any(c["source"]["type"] == "collection" and cid in c["source"].get("collection_ids", []) for c in ns.list("collections"))
-        new_docs = extract.run(ns, {**coll, "_has_children": kids}, todo, from_coll)
+        spec = {**coll, "_has_children": kids}
+        failed: list[tuple[str, str]] = []
+        try:
+            new_docs = extract.run(ns, spec, todo, from_coll)
+        except (extract.ExtractError, ValueError, OSError):
+            if len(todo) <= 1:
+                raise
+            # One object failed the whole run: extract each on its own and keep the ones that work.
+            new_docs = []
+            for row in todo:
+                try:
+                    new_docs.extend(extract.run(ns, spec, [row], from_coll))
+                except (extract.ExtractError, ValueError, OSError) as e:
+                    failed.append((row.get(src_key), f"{type(e).__name__}: {e}"))
+            if len(failed) == len(todo):
+                raise
+            todo = [r for r in todo if r.get(src_key) not in {f[0] for f in failed}]
         if dedup != "skip":
             replaced = {r.get(src_key) for r in todo}
             have = [d for d in have if d.get(key) not in replaced]
@@ -285,7 +307,7 @@ class Service:
             tax = ns.find("taxonomies", app.get("taxonomy_id") or app.get("taxonomy"))
             if tax is not None:
                 self.apply_taxonomy(ns, tax, cid, [d["document_id"] for d in new_docs])
-        return new_docs
+        return new_docs, failed
 
     # ---- retrievers ------------------------------------------------------------------------------------------
     def create_retriever(self, ns: Namespace, body: dict) -> dict:

@@ -71,13 +71,27 @@ def video_info(path: str) -> dict:
             "height": v.get("height"), "fps": round(fps, 3) if fps else None}
 
 
+#: mjpeg is full-range; ffmpeg 7+ refuses to encode it from limited-range yuv420p ("Non full-range YUV is
+#: non-standard"), which is what most mp4s decode to.
+MJPEG = ["-pix_fmt", "yuvj420p", "-c:v", "mjpeg"]
+
+
 def frame_at(path: str, t: float, width: int = 512) -> bytes:
-    """One JPEG frame at t seconds."""
-    p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(t, 0):.3f}", "-i", str(path), "-frames:v", "1", "-vf",
-                        f"scale={width}:-2", "-f", "image2", "-c:v", "mjpeg", "pipe:1"], capture_output=True, timeout=120)
-    if p.returncode != 0 or not p.stdout:
-        raise ValueError(f"ffmpeg could not read a frame at {t:.2f} s of {path}: {p.stderr.decode()[:300]}")
-    return p.stdout
+    """One JPEG frame at t seconds.
+
+    A time within the last frame of the file (a scene that ends at the end) seeks past the last frame and reads
+    nothing, so it steps back to the last frame there is before giving up.
+    """
+    err = b""
+    for back in (0.0, 0.1, 0.5):
+        p = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(t - back, 0):.3f}", "-i", str(path), "-frames:v", "1",
+                            "-vf", f"scale={width}:-2", "-f", "image2", *MJPEG, "pipe:1"], capture_output=True, timeout=120)
+        if p.returncode == 0 and p.stdout:
+            return p.stdout
+        err = p.stderr
+        if t - back <= 0:
+            break
+    raise ValueError(f"ffmpeg could not read a frame at {t:.2f} s of {path}: {err.decode()[:300]}")
 
 
 def split_jpegs(data: bytes) -> list[bytes]:
@@ -101,7 +115,7 @@ def frames_at(path: str, times: list[float], width: int = 512) -> list[bytes]:
     idx = [max(0, int(round(t * fps))) for t in times]
     expr = "+".join(f"eq(n\\,{n})" for n in sorted(set(idx)))
     p = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"select='{expr}',scale={width}:-2", "-vsync", "0",
-                        "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"], capture_output=True, timeout=600)
+                        "-f", "image2pipe", *MJPEG, "pipe:1"], capture_output=True, timeout=600)
     got = split_jpegs(p.stdout) if p.returncode == 0 else []
     if len(got) != len(set(idx)):
         return [frame_at(str(path), t, width) for t in times]
