@@ -18,7 +18,7 @@ for the Mac) and is reported on its own below.
 | 2. Noisy labels mislead the climb | a label audit (an e5 screen, then the cross-encoder, passage by passage) sets aside labels both readers reject; when 10% or more look wrong, only strong evidence moves the winner off round 0 | products-noisy 0.603 vs 0.553 (0.531 vs 0.553 before); on products with a quarter of the answers swapped the audit caught 8 of 13, and flagged 1 of 48 right labels; nothing on the long reports, notes or SciFact |
 | 3. Hollow ties on small sets | every run reports its evidence: on the held-out third, how many questions the winner is better, worse and the same on against round 0, with a sign test | the evidence column below; 1 row reads strong, most read weak or none, as they should on 4 to 22 questions |
 | 4. Slow runs | judge calls four at a time; the reranker reads max(10, 3k) candidates (it read 30, 84% of a page-image run's time); a corpus over 600 samples climbs on a sample; the climb keeps the measured cost of the final build and does not start a decomposition that cannot fit | pages-judge 1098 s -> 506 s (0.398 -> 0.553); pages-none 1096 s -> 491 s; products-judge 542 s -> 331 s; meetings-mrr 1373 s -> 843 s; the page-image trial ran past 30 minutes and now takes 7 to 9 minutes on Claude Code and Gemini CLI; SciFact below |
-| 5. Hosted Mixpeek is a separate step | `explore --confirm-on API` (`mixpeek_api` over MCP) sends the winner, the runner-up and round 0 to Mixpeek with their documents and vectors, runs the same searches there, picks on Mixpeek's scores and keeps the winner's namespace | confirmed on Mixpeek's standalone image (main, 12-05) for products-f2, pdfs-mrr, notes-f2, reports-f2 and pages-ndcg; on reports-f2 and pages-ndcg Mixpeek's scores picked the runner-up. pages-f2 could not confirm: its winner reranks with bge-reranker, which the standalone image does not serve, and Mixpeek refused the manifest saying so |
+| 5. Hosted Mixpeek is a separate step | `explore --confirm-on API` (`mixpeek_api` over MCP) sends the winner, the runner-up and round 0 to Mixpeek with their documents and vectors, runs the same searches there, picks on Mixpeek's scores and keeps the winner's namespace | confirmed on Mixpeek's standalone image (main, 12-05) for products-f2, pdfs-mrr, notes-f2, reports-f2 and pages-ndcg; on reports-f2 and pages-ndcg Mixpeek's scores picked the runner-up. pages-f2 confirmed after two fixes (7 of 7 searches, same top 3, same order): minipeek's reranker had read a page's title when a candidate had no text, where Mixpeek's drops the candidate, so a local ocr+rerank winner did not hold on Mixpeek; minipeek now reads documents as Mixpeek does, and confirm names a finalist whose search Mixpeek refuses |
 
 Confirming on Mixpeek found three places where minipeek and Mixpeek disagreed, all fixed in minipeek:
 a chosen text model was written as `model`, which Mixpeek's text extractor drops (it reads `embedding_model`);
@@ -30,7 +30,7 @@ BM25. The two silent failures on Mixpeek's side went to mixpeek-frustrations. A 
 
 ## The matrix
 
-36 of 36 rows one shot.
+36 of 36 rows one shot. pages-f2 shows its 12-06 rerun, after the reranker was made to read documents as Mixpeek's does (it was ocr+max+rerank, 0.538 vs 0.269).
 
 | row | data | sees | metric | rounds | tree (winner) | depth | truth: winner vs naive | evidence | wall s | peak MB | USD | one shot |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -53,7 +53,7 @@ BM25. The two silent failures on Mixpeek's side went to mixpeek-frustrations. A 
 | topics-ndcg | audio_topics | labelled | ndcg10@10 | 2/3 | audios > audio_60s (audio-60s+bm25+rerank) | 1 | 0.515 vs 0.497 | none: +1/-1 of 6, p=0.75 | 775.8 | 3954.1 | 0.000 | yes |
 | topics-none | audio_topics | none | f2@3 | 2/3 | audios > audio_30s (bm25+rerank) | 1 | 0.509 vs 0.485 | none: +0/-1 of 4, p=1.0 | 898.2 | 4749.4 | 0.004 | yes |
 | meetings-mrr | audio_meetings | labelled | mrr@2 | 1/2 | audios > audio_30s (rerank) | 1 | 1.000 vs 0.857 | none: +0/-0 of 7, p=1.0 | 843.4 | 3404.1 | 0.000 | yes |
-| pages-f2 | doc_pages | labelled | f2@3 | 2/3 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+max+rerank) | 2 | 0.538 vs 0.269 | weak: +3/-0 of 7, p=0.125 | 412.4 | 2903.3 | 0.000 | yes |
+| pages-f2 | doc_pages | labelled | f2@3 | 0/1 | images > image_siglip (baseline) | 1 | 0.269 vs 0.269 | round 0 kept | 137.5 | 2475.4 | 0.000 | yes |
 | pages-ndcg | doc_pages | labelled | ndcg10@10 | 1/2 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+dbsf) | 2 | 0.388 vs 0.233 | weak: +3/-0 of 7, p=0.125 | 467.2 | 4327.3 | 0.000 | yes |
 | pages-judge | doc_pages | questions | f2@3 | 1/2 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+max+rerank) | 2 | 0.553 vs 0.298 | none: +1/-3 of 7, p=0.9375 | 506.3 | 2923.1 | 0.083 | yes |
 | pages-none | doc_pages | none | f2@3 | 0/1 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+rerank) | 2 | 0.409 vs 0.298 | weak: +2/-0 of 4, p=0.25 | 491.4 | 4529.4 | 0.040 | yes |
@@ -73,12 +73,23 @@ BM25. The two silent failures on Mixpeek's side went to mixpeek-frustrations. A 
 
 ## SciFact
 
-SciFact (1500 abstracts, 60 claims) runs as a Job on GKE. Four runs in a row overran the 75-minute budget, each on
-a phase the budget estimate left out (the final build, embedding split variants, the reranker, then reranking
-after the climb). Each was fixed: the climb now stops at three quarters of the budget, keeps the measured cost of
-the final build in reserve, estimates the reranker's cost from its measured rate before it starts a variant, and
-skips the tune when the winner reranks and the tune would not fit. No complete full-size result yet; the next run
-waits on a per-phase cost table measured on a 300-abstract slice.
+SciFact (1500 abstracts, 60 claims, the climb on a 600-abstract sample) runs as a Job on GKE. Four runs in a row
+overran the 75-minute budget, each on a phase the estimate left out: the final build, embedding split variants,
+the reranker, then reranking after the climb. Each was fixed. The climb now stops at three quarters of the budget
+and holds the measured cost of the final build in reserve. Before it starts a variant it estimates the reranker's
+cost from its measured rate, including the reranking that follows if that variant wins, and it skips a tune that
+cannot fit.
+
+Run 6 (12-06, 6 CPUs) finished in 2081 s, inside the budget. It tried 31 decompositions over 4 rounds and kept
+round 0 (held-out ndcg10 0.763 vs 0.763). Every reranking variant was skipped with its cost written down: about
+67 min each, at 1.12 s a pair, with 46 min left. Doubling the CPUs from 3 did not make the cross-encoder faster
+(1.19 s a pair at 3).
+
+A full run on a 300-abstract slice, every phase included, measured where the time goes. The climb now reranks
+only a round's two finalists, picked by how many answers their 3k candidates hold. That cut the climb's
+reranking from 3749 pairs to 1711 and the run from 6344 s to 3495 s, with the same held-out score (0.917 vs
+0.863 for round 0). At full size, reranking SciFact inside 75 minutes on CPU still does not fit, because checking
+a reranking winner afterwards costs about 48 minutes by itself.
 
 ## Coding agents over MCP
 
