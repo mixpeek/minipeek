@@ -553,7 +553,7 @@ def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: 
                                        "fusion": variant.get("fusion", "rrf"), "final_top_k": 50}},
                        *([{"stage_name": "rerank", "stage_id": "rerank", "stage_type": "sort",
                            "parameters": {"inference_name": "BAAI__bge_reranker_v2_m3", "query": "{{INPUT.query}}",
-                                          "document_field": variant.get("text_field") or "text", "max_candidates": 30,
+                                          "document_field": variant.get("text_field") or "text", "max_candidates": max(10, 3 * k),
                                           "score_field": "score"}}] if variant.get("rerank") else []),
                        {"stage_name": "each_sample_once", "stage_id": "group_by", "stage_type": "reduce",
                         "parameters": {"group_by_field": "source", "max_per_group": 1, "output_mode": "first"}},
