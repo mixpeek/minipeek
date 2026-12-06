@@ -743,6 +743,26 @@ class _Budget(Exception):
     """The time budget is spent: no new decomposition is started; the best measured so far is kept."""
 
 
+def _ce_rate(memo: list, queries: list[dict], field: str | None, objs: dict) -> float:
+    """Seconds per (search, document) pair for the reranker on this machine, timed once on a few real pairs."""
+    if memo:
+        return memo[0]
+    from .embed import mode, reranker
+
+    docs = [str(o.get(field or "text") or o.get("text") or o.get("description") or "") for v in objs.values() for o in v]
+    docs = [d for d in docs if d][:8]
+    if mode() == "hash" or not docs or not queries:
+        memo.append(0.0)
+        return 0.0
+    rr = reranker(AUDIT_RERANKER)
+    q = queries[0]["query_input"].get("query") or ""
+    rr.score(q, docs[:1])  # the first call loads the model; time the rest
+    t = time.time()
+    rr.score(q + " ", docs)  # a changed query, so the cache does not answer
+    memo.append((time.time() - t) / len(docs))
+    return memo[0]
+
+
 def _embed_units(layers: list[dict], objs: dict) -> int:
     """How many texts new text layers would embed: a split layer counts its passages. Media layers count nothing
     (their cost isn't estimated)."""
@@ -1061,6 +1081,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     texts: dict[str, str] = {}
     variants: dict[str, dict] = {}
     emb_rate: list[float] = []
+    ce_rate: list[float] = []
     scored: dict[str, dict] = {}
     work = f"{name}--work"
     built: set[str] = set()
@@ -1116,11 +1137,16 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             # started: its cost is estimated from round 0's own rate (a cold cache on a small machine is slow)
             units = _embed_units([l for l in variant["layers"] if l["name"] not in built], objs)
             need, left = units * emb_rate[0], climb_left()
-            if units and need > left:
+            what = f"{units} texts to embed at {emb_rate[0]:.2f} s each, measured in round 0"
+            if variant.get("rerank"):  # a cross-encoder reads every candidate of every search: estimate it the same way
+                pairs = len(tuning["queries"]) * max(10, 3 * k)
+                need += pairs * _ce_rate(ce_rate, tuning["queries"], variant["text_field"], objs)
+                what += f"; {pairs} pairs to rerank at {ce_rate[0]:.2f} s each, measured"
+            if need > left:
                 row = {"id": key, "round": rnd, "why": describe(cfg, objs), "config": cfg,
                        "layers": [l["name"] for l in variant["layers"]],
-                       "error": (f"skipped: about {need / 60:.0f} min of embedding ({units} texts at {emb_rate[0]:.2f} s "
-                                 f"each, measured in round 0), and {max(0.0, left) / 60:.0f} min of the climb's budget left")}
+                       "error": (f"skipped: about {need / 60:.0f} min ({what}), and {max(0.0, left) / 60:.0f} min of the "
+                                 "climb's budget left")}
                 scored[key] = row
                 rec["variants"].append(row)
                 return row

@@ -230,3 +230,21 @@ def test_a_split_layer_counts_its_passages_for_the_budget():
     split = ex._layer("s", "texts", "text_extractor", {"text": "text"}, ex.E5, params={"split_by": "sentences", "chunk_size": 1})
     pic = ex._layer("i", "images", "image_extractor", {"image": "image"}, ex.SIGLIP)
     assert ex._embed_units([whole], objs) == 2 and ex._embed_units([split], objs) == 5 and ex._embed_units([pic], objs) == 0
+
+
+def test_a_rerank_that_cannot_fit_the_budget_is_skipped_and_says_why(tmp_path, monkeypatch):
+    monkeypatch.setenv("MINIPEEK_EMBEDDINGS", "hash")
+    from minipeek.service import Service
+    from minipeek.store import Store
+
+    s = tmp_path / "s"
+    s.mkdir()
+    for i in range(30):
+        (s / f"n{i:02d}.txt").write_text(f"note {i} about {['apples', 'cars', 'lakes'][i % 3]} and colour {i}")
+    monkeypatch.setattr(ex, "_ce_rate", lambda memo, *a: memo.append(600.0) or 600.0)  # ten minutes a pair
+    rec = ex.explore(Service(Store(str(tmp_path / "home"))), "find notes", str(s),
+                     [{"query": f"colour {i}", "expect": [f"n{i:02d}.txt"]} for i in range(9)],
+                     max_rounds=1, criteria={"max_minutes": 30, "audit_labels": False})
+    skipped = [v for v in rec["variants"] if "rerank" in v["id"] and (v.get("error") or "").startswith("skipped")]
+    assert skipped and "pairs to rerank" in skipped[0]["error"], [(v["id"], v.get("error")) for v in rec["variants"]]
+    assert rec["status"] == "done"
