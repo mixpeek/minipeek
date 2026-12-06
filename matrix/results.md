@@ -30,12 +30,12 @@ BM25. The two silent failures on Mixpeek's side went to mixpeek-frustrations. A 
 
 ## The matrix
 
-36 of 36 rows one shot. pages-f2 shows its 12-06 rerun, after the reranker was made to read documents as Mixpeek's does (it was ocr+max+rerank, 0.538 vs 0.269).
+36 of 36 rows one shot. pages-f2, pages-judge, pages-none and products-ndcg show their 12-06 reruns, after the reranker was made to read documents as Mixpeek's does: a candidate with no text leaves the window, where before it was read by its title. pages-f2 went from ocr+max+rerank (0.538 vs 0.269) to round 0; the other three stayed one shot.
 
 | row | data | sees | metric | rounds | tree (winner) | depth | truth: winner vs naive | evidence | wall s | peak MB | USD | one shot |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | products-f2 | products | labelled | f2@5 | 2/3 | texts > text_e5; images > image_siglip; images > image_words (captions+dbsf) | 1 | 0.511 vs 0.389 | weak: +8/-2 of 18, p=0.0547 | 560.3 | 2156.3 | 0.000 | yes |
-| products-ndcg | products | labelled | ndcg10@10 | 2/3 | texts > text_e5; images > image_siglip; images > image_words (captions+rerank) | 1 | 0.822 vs 0.687 | weak: +7/-2 of 18, p=0.0898 | 580.6 | 2540.6 | 0.000 | yes |
+| products-ndcg | products | labelled | ndcg10@10 | 2/3 | texts > text_e5; images > image_siglip; images > image_words (captions+rerank) | 1 | 0.800 vs 0.687 | weak: +7/-3 of 18, p=0.1719 | 270.9 | 2175.1 | 0.000 | yes |
 | products-judge | products | questions | f2@5 | 2/3 | texts > text_minilm; images > image_siglip (minilm+dbsf) | 1 | 0.546 vs 0.475 | none: +0/-0 of 18, p=1.0 | 330.8 | 2431.5 | 0.134 | yes |
 | products-none | products | none | f2@5 | 1/2 | texts > text_e5; images > image_siglip; images > image_words (captions) | 1 | 0.525 vs 0.475 | weak: +3/-0 of 22, p=0.125 | 178.4 | 2282.6 | 0.000 | yes |
 | products-tiny | products | tiny | f2@5 | 1/2 | texts > text_e5; images > image_siglip (max) | 1 | 0.625 vs 0.507 | none: +0/-0 of 6, p=1.0 | 137.0 | 3770.6 | 0.000 | yes |
@@ -55,8 +55,8 @@ BM25. The two silent failures on Mixpeek's side went to mixpeek-frustrations. A 
 | meetings-mrr | audio_meetings | labelled | mrr@2 | 1/2 | audios > audio_30s (rerank) | 1 | 1.000 vs 0.857 | none: +0/-0 of 7, p=1.0 | 843.4 | 3404.1 | 0.000 | yes |
 | pages-f2 | doc_pages | labelled | f2@3 | 0/1 | images > image_siglip (baseline) | 1 | 0.269 vs 0.269 | round 0 kept | 137.5 | 2475.4 | 0.000 | yes |
 | pages-ndcg | doc_pages | labelled | ndcg10@10 | 1/2 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+dbsf) | 2 | 0.388 vs 0.233 | weak: +3/-0 of 7, p=0.125 | 467.2 | 4327.3 | 0.000 | yes |
-| pages-judge | doc_pages | questions | f2@3 | 1/2 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+max+rerank) | 2 | 0.553 vs 0.298 | none: +1/-3 of 7, p=0.9375 | 506.3 | 2923.1 | 0.083 | yes |
-| pages-none | doc_pages | none | f2@3 | 0/1 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+rerank) | 2 | 0.409 vs 0.298 | weak: +2/-0 of 4, p=0.25 | 491.4 | 4529.4 | 0.040 | yes |
+| pages-judge | doc_pages | questions | f2@3 | 1/2 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+bm25+rerank) | 2 | 0.478 vs 0.298 | none: +1/-3 of 7, p=0.9375 | 277.0 | 2972.1 | 0.064 | yes |
+| pages-none | doc_pages | none | f2@3 | 1/2 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+dbsf+rerank) | 2 | 0.360 vs 0.298 | none: +1/-2 of 4, p=0.875 | 227.5 | 4540.8 | 0.041 | yes |
 | pdfs-mrr | doc_pdfs | labelled | mrr@1 | 1/2 | texts > text_e5; texts > text_e5_pages (pages+bm25) | 1 | 0.714 vs 0.571 | weak: +1/-0 of 7, p=0.5 | 594.6 | 4524.5 | 0.000 | yes |
 | notes-f2 | synth_notes | labelled | f2@5 | 0/1 | texts > text_e5 (baseline) | 1 | 1.000 vs 1.000 | round 0 kept | 171.0 | 2149.0 | 0.000 | yes |
 | notes-none | synth_notes | none | f2@5 | 0/1 | texts > text_e5 (baseline) | 1 | 1.000 vs 1.000 | round 0 kept | 119.1 | 2153.7 | 0.000 | yes |
