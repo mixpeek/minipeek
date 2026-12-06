@@ -1,4 +1,109 @@
-# Entry-point matrix: results, 2026-12-04 to 12-05
+# Entry-point matrix: results, 2026-12-05 to 12-06
+
+The second full run, on the code that closes the five gaps the first one left open (see the 12-04 results
+below). explore ran on a Mac with local ONNX models (e5, MiniLM, SigLIP, the bge cross-encoder), whisper,
+tesseract and pdftotext, at 4 threads, with a 75-minute budget per row. "truth" scores the winner and the naive
+decomposition on the held-out third of the labels when a row has 9 or more, otherwise on every question. One shot
+means explore finished in one call and its winner is at least as good as naive on the truth.
+
+The run started 18:05 ET on 12-05. Five rows were run again after fixes landed during it (products-f2,
+pages-f2, pages-ndcg, pages-judge, pages-none); the table shows their reruns. SciFact runs on GKE (it is too long
+for the Mac) and is reported on its own below.
+
+## The five gaps
+
+| gap | what changed | measured |
+|---|---|---|
+| 1. Wordless media, no examples, no model key | explore writes its own searches from what a frame shows (SigLIP against a list of everyday things and colours), what is written on it (Tesseract) and what is said (Whisper) | news-nokey 0.577 vs 0.498 on real newsreels; clips-nokey 0.890 vs 0.569; all three agents one shot on news-none |
+| 2. Noisy labels mislead the climb | a label audit (an e5 screen, then the cross-encoder, passage by passage) sets aside labels both readers reject; when 10% or more look wrong, only strong evidence moves the winner off round 0 | products-noisy 0.603 vs 0.553 (0.531 vs 0.553 before); on products with a quarter of the answers swapped the audit caught 8 of 13, and flagged 1 of 48 right labels; nothing on the long reports, notes or SciFact |
+| 3. Hollow ties on small sets | every run reports its evidence: on the held-out third, how many questions the winner is better, worse and the same on against round 0, with a sign test | the evidence column below; 1 row reads strong, most read weak or none, as they should on 4 to 22 questions |
+| 4. Slow runs | judge calls four at a time; the reranker reads max(10, 3k) candidates (it read 30, 84% of a page-image run's time); a corpus over 600 samples climbs on a sample; the climb keeps the measured cost of the final build and does not start a decomposition that cannot fit | pages-judge 1098 s -> 506 s (0.398 -> 0.553); pages-none 1096 s -> 491 s; products-judge 542 s -> 331 s; meetings-mrr 1373 s -> 843 s; the page-image trial ran past 30 minutes and now takes 7 to 9 minutes on Claude Code and Gemini CLI; SciFact below |
+| 5. Hosted Mixpeek is a separate step | `explore --confirm-on API` (`mixpeek_api` over MCP) sends the winner, the runner-up and round 0 to Mixpeek with their documents and vectors, runs the same searches there, picks on Mixpeek's scores and keeps the winner's namespace | confirmed on Mixpeek's standalone image (main, 12-05) for products-f2, pdfs-mrr, notes-f2, reports-f2 and pages-ndcg; on reports-f2 and pages-ndcg Mixpeek's scores picked the runner-up. pages-f2 could not confirm: its winner reranks with bge-reranker, which the standalone image does not serve, and Mixpeek refused the manifest saying so |
+
+Confirming on Mixpeek found three places where minipeek and Mixpeek disagreed, all fixed in minipeek:
+a chosen text model was written as `model`, which Mixpeek's text extractor drops (it reads `embedding_model`);
+BM25 needs a declared text index, or Mixpeek indexes the field as a keyword and lexical search finds nothing;
+and rrf ranked from 1 where Mixpeek ranks from 0. After them, the same top results come back on both sides on
+every search tried (12 of 12, 7 of 7, 6 of 6, 16 of 16 per finalist), in the same order except near-ties under
+BM25. The two silent failures on Mixpeek's side went to mixpeek-frustrations. A finalist Mixpeek cannot build
+(OCR needs Vertex credentials the standalone image lacked) is named and skipped.
+
+## The matrix
+
+36 of 36 rows one shot.
+
+| row | data | sees | metric | rounds | tree (winner) | depth | truth: winner vs naive | evidence | wall s | peak MB | USD | one shot |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| products-f2 | products | labelled | f2@5 | 2/3 | texts > text_e5; images > image_siglip; images > image_words (captions+dbsf) | 1 | 0.511 vs 0.389 | weak: +8/-2 of 18, p=0.0547 | 560.3 | 2156.3 | 0.000 | yes |
+| products-ndcg | products | labelled | ndcg10@10 | 2/3 | texts > text_e5; images > image_siglip; images > image_words (captions+rerank) | 1 | 0.822 vs 0.687 | weak: +7/-2 of 18, p=0.0898 | 580.6 | 2540.6 | 0.000 | yes |
+| products-judge | products | questions | f2@5 | 2/3 | texts > text_minilm; images > image_siglip (minilm+dbsf) | 1 | 0.546 vs 0.475 | none: +0/-0 of 18, p=1.0 | 330.8 | 2431.5 | 0.134 | yes |
+| products-none | products | none | f2@5 | 1/2 | texts > text_e5; images > image_siglip; images > image_words (captions) | 1 | 0.525 vs 0.475 | weak: +3/-0 of 22, p=0.125 | 178.4 | 2282.6 | 0.000 | yes |
+| products-tiny | products | tiny | f2@5 | 1/2 | texts > text_e5; images > image_siglip (max) | 1 | 0.625 vs 0.507 | none: +0/-0 of 6, p=1.0 | 137.0 | 3770.6 | 0.000 | yes |
+| products-noisy | products | noisy | f2@5 | 2/3 | texts > text_e5; images > image_siglip (baseline) | 1 | 0.603 vs 0.553 | weak: +3/-1 of 14, p=0.3125 | 998.9 | 4317.3 | 0.000 | yes |
+| space-f2 | space | labelled | f2@1 | 1/2 | texts > text_e5; images > image_siglip; videos > video_whole (baseline) | 1 | 0.794 vs 0.794 | round 0 kept | 152.3 | 2383.7 | 0.000 | yes |
+| space-mrr | space | labelled | mrr@3 | 1/2 | texts > text_e5; images > image_siglip; videos > video_whole (baseline) | 1 | 0.809 vs 0.809 | round 0 kept | 143.1 | 2398.2 | 0.000 | yes |
+| space-judge | space | questions | f2@1 | 1/2 | texts > text_e5; images > image_siglip; images > image_ocr > image_ocr_text; videos > video_whole > video_whole_ocr (ocr+dbsf) | 2 | 0.632 vs 0.608 | weak: +1/-0 of 7, p=0.5 | 223.0 | 3546.1 | 0.018 | yes |
+| space-none | space | none | f2@1 | 0/1 | texts > text_e5; images > image_siglip; videos > video_whole (baseline) | 1 | 0.608 vs 0.608 | round 0 kept | 102.7 | 2381.9 | 0.000 | yes |
+| news-f2 | newsreel_stories | labelled | f2@3 | 1/2 | videos > video_2s (video-2s) | 1 | 0.667 vs 0.628 | none: +0/-0 of 6, p=1.0 | 18.3 | 755.1 | 0.000 | yes |
+| news-latency | newsreel_stories | labelled | f2@3 | 1/2 | videos > video_2s (video-2s) | 1 | 0.833 vs 0.595 | weak: +1/-0 of 6, p=0.5 | 26.2 | 756.8 | 0.000 | yes |
+| news-none | newsreel_stories | none | f2@3 | 1/2 | videos > video_10s (video-10s) | 1 | 0.627 vs 0.498 | weak: +2/-0 of 4, p=0.25 | 56.8 | 2417.4 | 0.032 | yes |
+| news-nokey | newsreel_stories | none | f2@3 | 1/2 | videos > video_whole; videos > video_5s (video-whole+5s) | 1 | 0.577 vs 0.498 | weak: +3/-0 of 8, p=0.125 | 18.8 | 753.1 | 0.000 | yes |
+| news-tiny | newsreel_stories | tiny | f2@5 | 3/4 | videos > video_2s > video_2s_frames; videos > video_5s (video-2s+5s+frames+max) | 2 | 0.776 vs 0.609 | weak: +3/-1 of 4, p=0.3125 | 21.7 | 745.9 | 0.000 | yes |
+| topics-f2 | audio_topics | labelled | f2@3 | 1/2 | audios > audio_30s (rerank) | 1 | 0.399 vs 0.334 | weak: +1/-0 of 6, p=0.5 | 910.5 | 4565.6 | 0.000 | yes |
+| topics-ndcg | audio_topics | labelled | ndcg10@10 | 2/3 | audios > audio_60s (audio-60s+bm25+rerank) | 1 | 0.515 vs 0.497 | none: +1/-1 of 6, p=0.75 | 775.8 | 3954.1 | 0.000 | yes |
+| topics-none | audio_topics | none | f2@3 | 2/3 | audios > audio_30s (bm25+rerank) | 1 | 0.509 vs 0.485 | none: +0/-1 of 4, p=1.0 | 898.2 | 4749.4 | 0.004 | yes |
+| meetings-mrr | audio_meetings | labelled | mrr@2 | 1/2 | audios > audio_30s (rerank) | 1 | 1.000 vs 0.857 | none: +0/-0 of 7, p=1.0 | 843.4 | 3404.1 | 0.000 | yes |
+| pages-f2 | doc_pages | labelled | f2@3 | 2/3 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+max+rerank) | 2 | 0.538 vs 0.269 | weak: +3/-0 of 7, p=0.125 | 412.4 | 2903.3 | 0.000 | yes |
+| pages-ndcg | doc_pages | labelled | ndcg10@10 | 1/2 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+dbsf) | 2 | 0.388 vs 0.233 | weak: +3/-0 of 7, p=0.125 | 467.2 | 4327.3 | 0.000 | yes |
+| pages-judge | doc_pages | questions | f2@3 | 1/2 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+max+rerank) | 2 | 0.553 vs 0.298 | none: +1/-3 of 7, p=0.9375 | 506.3 | 2923.1 | 0.083 | yes |
+| pages-none | doc_pages | none | f2@3 | 0/1 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+rerank) | 2 | 0.409 vs 0.298 | weak: +2/-0 of 4, p=0.25 | 491.4 | 4529.4 | 0.040 | yes |
+| pdfs-mrr | doc_pdfs | labelled | mrr@1 | 1/2 | texts > text_e5; texts > text_e5_pages (pages+bm25) | 1 | 0.714 vs 0.571 | weak: +1/-0 of 7, p=0.5 | 594.6 | 4524.5 | 0.000 | yes |
+| notes-f2 | synth_notes | labelled | f2@5 | 0/1 | texts > text_e5 (baseline) | 1 | 1.000 vs 1.000 | round 0 kept | 171.0 | 2149.0 | 0.000 | yes |
+| notes-none | synth_notes | none | f2@5 | 0/1 | texts > text_e5 (baseline) | 1 | 1.000 vs 1.000 | round 0 kept | 119.1 | 2153.7 | 0.000 | yes |
+| notes-latency | synth_notes | labelled | f1@5 | 0/1 | texts > text_e5 (baseline) | 1 | 1.000 vs 1.000 | round 0 kept | 46.9 | 2137.7 | 0.000 | yes |
+| reports-f2 | synth_long | labelled | f2@1 | 2/3 | texts > text_minilm_words200 (minilm+only-words200+bm25) | 1 | 0.750 vs 0.250 | weak: +2/-0 of 4, p=0.25 | 311.0 | 2786.2 | 0.000 | yes |
+| reports-mrr | synth_long | labelled | mrr@3 | 2/3 | texts > text_e5; texts > text_e5_sentences3 (sentences3+rerank) | 1 | 1.000 vs 0.833 | weak: +1/-0 of 4, p=0.5 | 412.2 | 3611.2 | 0.000 | yes |
+| clips-f2 | synth_videos | labelled | f2@5 | 1/2 | videos > video_2s (video-2s) | 1 | 0.954 vs 0.569 | strong: +6/-0 of 8, p=0.0156 | 7.1 | 672.0 | 0.000 | yes |
+| clips-tiny | synth_videos | tiny | f2@5 | 0/1 | videos > video_whole (baseline) | 1 | 0.717 vs 0.717 | round 0 kept | 3.8 | 667.9 | 0.000 | yes |
+| clips-nokey | synth_videos | none | f2@5 | 1/2 | videos > video_2s (video-2s) | 1 | 0.890 vs 0.569 | none: +1/-1 of 4, p=0.75 | 14.5 | 2368.5 | 0.000 | yes |
+| clips-noisy | synth_videos | noisy | f2@5 | 1/2 | videos > video_2s (video-2s) | 1 | 0.890 vs 0.475 | weak: +5/-1 of 8, p=0.1094 | 7.9 | 670.3 | 0.000 | yes |
+| cards-f1 | synth_images | labelled | f1@5 | 0/1 | images > image_siglip (baseline) | 1 | 1.000 vs 0.750 | round 0 kept | 22.1 | 2023.8 | 0.000 | yes |
+| cards-none | synth_images | none | f2@5 | 0/1 | images > image_siglip (baseline) | 1 | 0.882 vs 0.882 | round 0 kept | 35.4 | 2054.1 | 0.000 | yes |
+| cards-questions | synth_images | questions | f2@5 | 0/1 | images > image_siglip (baseline) | 1 | 1.000 vs 0.882 | round 0 kept | 30.0 | 2052.9 | 0.032 | yes |
+
+## SciFact
+
+SciFact (1500 abstracts, 60 claims) runs as a Job on GKE. Four runs in a row overran the 75-minute budget, each on
+a phase the budget estimate left out (the final build, embedding split variants, the reranker, then reranking
+after the climb). Each was fixed: the climb now stops at three quarters of the budget, keeps the measured cost of
+the final build in reserve, estimates the reranker's cost from its measured rate before it starts a variant, and
+skips the tune when the winner reranks and the tune would not fit. No complete full-size result yet; the next run
+waits on a per-phase cost table measured on a 300-abstract slice.
+
+## Coding agents over MCP
+
+The same six prompts through Claude Code (Sonnet), Gemini CLI (gemini-3.1-pro-preview on Vertex) and Codex
+(gpt-6-luna, ChatGPT sign-in), each with minipeek's MCP server and nothing else configured. Strict one shot means
+the agent's first call is `explore` and it finishes, and the agent makes no other call. Grok was not tested: xAI
+is switched off on this account.
+
+| prompt | Claude Code | Gemini CLI | Codex |
+|---|---|---|---|
+| products-none | one shot, 204 s | one shot, 122 s | one shot, 154 s |
+| space-labelled | explore succeeds after a refused shell read | one shot, 143 s | explore succeeds after a shell read |
+| news-none | one shot, 72 s | one shot, 57 s | one shot, 87 s |
+| topics-labelled | one shot, 90 s | one shot, 87 s | one shot, 107 s |
+| pages-questions | explore succeeds in 419 s after a refused shell read | one shot, 542 s | explore first and succeeds, then 73 searches to answer each question |
+| pdfs-latency | one shot, 62 s | one shot, 73 s | explore succeeds after two shell reads |
+
+Gemini CLI one-shot all six. Every agent reached a finished explore on every prompt; the misses on strict one shot
+are an agent reading the files before it calls (Claude's reads are refused, Codex's run in its sandbox). explore now
+also takes the argument names an agent guesses before reading the schema (`samples_path`, `questions_path`), which
+cost Claude Code its first pdfs-latency call. `scripts/agent_trial.py --agent claude|gemini|codex` runs a trial.
+
+---
+
+# Earlier: 2026-12-04 to 12-05
 
 Each row is a dataset, what the user gives explore (labelled examples, questions without answers, a tiny or noisy label set, or nothing), and a metric. explore ran on a Mac with local ONNX models (e5, MiniLM, SigLIP, a cross-encoder), whisper, tesseract and pdftotext, capped at 4 threads, 75 minutes per row. "truth" scores the winner and the naive baseline on the held-out third of the labels when a row has 9 or more labelled questions, otherwise on every question. One shot means the winner is at least as good as naive on the truth, with no human help.
 
