@@ -427,7 +427,7 @@ def _scene(path: Path, colour: str, text: str | None = None) -> None:
     im.save(path)
 
 
-def synth_deep_videos(out: Path, n: int = 150) -> list[dict]:
+def synth_deep_videos(out: Path, n: int = 150, words: int = 4) -> list[dict]:
     """Videos of three coloured scenes; one scene carries a small label in a corner. A colour is found from the
     scenes; what a label says is found only by reading the scene's text (videos > segments > OCR text), so a
     question set of both wants two branches of one tree, fused."""
@@ -435,7 +435,7 @@ def synth_deep_videos(out: Path, n: int = 150) -> list[dict]:
     s = out / "samples"
     s.mkdir(parents=True, exist_ok=True)
     # mostly digits on a few words: an image model may read a big word, not which of many small numbers is shown
-    codes = rng.sample([f"{w} {d}" for w in SIGN_WORDS[:4] for d in range(1000, 10000)], n)
+    codes = rng.sample([f"{w} {d}" for w in SIGN_WORDS[:words] for d in range(1000, 10000)], n)
     by: dict[str, list[str]] = {}
     qs = []
     tmp = out / "stills"
@@ -463,7 +463,7 @@ def synth_deep_videos(out: Path, n: int = 150) -> list[dict]:
 BUILDERS = {"products": products, "space": space, "newsreel_stories": newsreel_stories, "audio_topics": audio_topics,
             "audio_meetings": audio_meetings, "doc_pages": doc_pages, "doc_pdfs": doc_pdfs, "scifact": scifact,
             "synth_notes": synth_notes, "synth_long": synth_long, "synth_videos": synth_videos, "synth_images": synth_images,
-            "synth_deep_videos": synth_deep_videos, "synth_deep_videos_ci": lambda out: synth_deep_videos(out, 24)}
+            "synth_deep_videos": synth_deep_videos, "synth_deep_videos_ci": lambda out: synth_deep_videos(out, 36, words=1)}
 
 
 def build(dataset: str, out: Path) -> list[dict]:
