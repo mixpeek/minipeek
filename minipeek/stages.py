@@ -25,6 +25,7 @@ import re
 from typing import Any, Callable
 
 import numpy as np
+from pathlib import Path
 
 from . import embed, llm, media
 from .filters import get, matches
@@ -66,13 +67,42 @@ class Ctx:
         return self.ns.get("collections", ident)["collection_id"]
 
 
+def _content_vec(ref: str, e) -> np.ndarray:
+    """A content query as Mixpeek reads one: a URL, a path or a data URI is fetched and embedded as what it is (a
+    picture, or a video's frame); anything else is embedded as text."""
+    import io
+
+    if not isinstance(ref, str) or not (ref.startswith(("http://", "https://", "data:", "file://", "s3://"))
+                                        or Path(ref).expanduser().exists()):
+        return e.text([str(ref)], role="query")[0]
+    path = media.local_path(ref)
+    try:
+        from PIL import Image
+
+        Image.open(io.BytesIO(path.read_bytes())).verify()
+        return e.image([path.read_bytes()])[0]
+    except Exception:
+        pass
+    if media.video_info(str(path)).get("width"):
+        return e.image([media.frame_at(str(path), 0.5)])[0]
+    raise StageError(f"a content query must be a picture, a video or text: {ref[:80]!r} is neither")
+
+
 def _query_vec(q: dict, out: str, ctx: Ctx) -> np.ndarray | None:
     mode, value = q.get("input_mode", "text"), q.get("value")
+    if mode == "content" and value in (None, "", []):
+        c = q.get("content") or {}
+        value = c.get("url") or (("data:;base64," + c["base64"]) if c.get("base64") else None)
     if value in (None, "", []):
         return None
     e = embed.embedder(out)
     if mode == "text":
         return e.text([str(value)], role="query")[0]
+    if mode == "content":
+        return _content_vec(value, e)
+    if mode == "multi_content":  # as Mixpeek: only a feature whose index embeds several files at once takes it
+        raise StageError(f"input_mode 'multi_content' needs a feature whose vector index supports multi-file queries; "
+                         f"{out} does not")
     if mode in ("image", "video"):
         data = media.read_bytes(value) if mode == "image" else media.frame_at(str(media.local_path(value)), 0.5)
         return e.image([data])[0]
@@ -88,7 +118,7 @@ def _query_vec(q: dict, out: str, ctx: Ctx) -> np.ndarray | None:
                     raise StageError(f"document {ref.get('document_id')} has no {out} vector")
                 return np.asarray(v, dtype=np.float32)
         raise StageError(f"document {ref.get('document_id')} not found for a document query")
-    raise StageError(f"input_mode {mode!r} is not supported (text, image, video, vector, document)")
+    raise StageError(f"input_mode {mode!r} is not supported (text, content, image, video, vector, document)")
 
 
 def feature_search(docs: list[dict], p: dict, ctx: Ctx) -> list[dict]:

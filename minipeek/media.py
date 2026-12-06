@@ -44,6 +44,16 @@ def local_path(ref: str) -> Path:
     return dest
 
 
+def keep_bytes(data: bytes, suffix: str) -> Path:
+    """Bytes as a file in the cache, named by their content, so a document can point at them (a thumbnail, say)."""
+    dest = cache_dir() / f"blob_{hashlib.sha256(data).hexdigest()[:24]}{suffix}"
+    if not dest.exists():
+        tmp = dest.with_suffix(dest.suffix + ".tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, dest)
+    return dest
+
+
 def read_bytes(ref: str) -> bytes:
     return local_path(ref).read_bytes()
 

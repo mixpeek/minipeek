@@ -409,3 +409,72 @@ def test_explore_over_mcp_takes_the_names_an_agent_guesses(home, tmp_path):
     msgs = [json.loads(x) for x in out.getvalue().splitlines()]
     assert not msgs[1]["result"]["isError"] and "example queries" in msgs[1]["result"]["content"][0]["text"]
     assert msgs[2]["result"]["isError"] and "samples is the path" in msgs[2]["result"]["content"][0]["text"]
+
+
+def test_a_cloud_manifest_with_content_queries_auto_process_and_keyframes_runs_unchanged(home, videos, tmp_path):
+    """A Mixpeek guide's shape (deepfake triage): references and keyframes in one image space, keyframes read from
+    each segment's thumbnail_url, objects processed by ?auto_process=true, and a retriever queried by content."""
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    from minipeek.server import create_app
+    from minipeek.store import Store
+
+    ref = tmp_path / "red.png"
+    Image.new("RGB", (64, 64), "red").save(ref)
+    man = f"""version: '1.0'
+namespaces:
+  - name: triage
+    feature_extractors: [{{name: image_extractor, version: v1}}, {{name: multimodal_extractor, version: v2}}]
+buckets:
+  - name: references
+    namespace: triage
+    schema: {{properties: {{image: {{type: image, required: true}}, label: {{type: string}}}}}}
+  - name: incoming-video
+    namespace: triage
+    schema: {{properties: {{video: {{type: video, required: true}}, case_id: {{type: string}}}}}}
+collections:
+  - name: reference-embeddings
+    namespace: triage
+    source: {{type: bucket, bucket: references}}
+    feature_extractor: {{name: image_extractor, version: v1, input_mappings: {{image: image}}, field_passthrough: [{{source_path: label}}]}}
+  - name: video-segments
+    namespace: triage
+    source: {{type: bucket, bucket: incoming-video}}
+    feature_extractor: {{name: multimodal_extractor, version: v2, input_mappings: {{video: video}}, field_passthrough: [{{source_path: case_id}}]}}
+  - name: keyframes
+    namespace: triage
+    source: {{type: collection, collection: video-segments}}
+    feature_extractor: {{name: image_extractor, version: v1, input_mappings: {{image: thumbnail_url}},
+                         field_passthrough: [{{source_path: case_id}}, {{source_path: thumbnail_url}}]}}
+retrievers:
+  - name: nearest-references
+    namespace: triage
+    collections: [reference-embeddings]
+    input_schema: {{query: {{type: text, required: true}}}}
+    stages:
+      - stage_name: search
+        stage_id: feature_search
+        parameters:
+          searches:
+            - feature_uri: "mixpeek://image_extractor@v1/google_siglip_base_v1"
+              query: {{input_mode: content, value: "{{{{INPUT.query}}}}"}}
+              top_k: 5
+          final_top_k: 5
+"""
+    c = TestClient(create_app(Store()))
+    H = {"Authorization": "Bearer local", "X-Namespace": "triage"}
+    r = c.post("/v1/manifest/apply", files={"manifest_file": ("m.yaml", man)})
+    assert r.status_code == 200 and r.json()["success"], r.text
+    o = c.post("/v1/buckets/references/objects?auto_process=true", headers=H,
+               json={"label": "real", "blobs": [{"property": "image", "type": "image", "data": str(ref)}]})
+    assert o.status_code == 200, o.text
+    v = c.post("/v1/buckets/incoming-video/objects?auto_process=true", headers=H,
+               json={"case_id": "c1", "blobs": [{"property": "video", "type": "video", "data": str(videos[0])}]})
+    assert v.status_code == 200, v.text
+    refs = c.post("/v1/collections/reference-embeddings/documents/list", json={}, headers=H).json()
+    assert refs["pagination"]["total"] == 1  # auto_process ran the batch in the call
+    kf = c.post("/v1/collections/keyframes/documents/list", json={}, headers=H).json()["results"]
+    assert kf and all(d.get("thumbnail_url") and "no image" not in str(d.get("_internal")) for d in kf), kf[:1]
+    r = c.post("/v1/retrievers/nearest-references/execute", json={"inputs": {"query": kf[0]["thumbnail_url"]}}, headers=H)
+    assert r.status_code == 200 and r.json()["documents"][0]["label"] == "real", r.text

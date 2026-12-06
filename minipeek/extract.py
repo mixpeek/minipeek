@@ -295,7 +295,7 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
             by_path.setdefault(path, []).extend((a + b) / 2 for a, b, _ in segs)
         frames: dict[tuple[str, float], bytes] = {}
         by_path = {path: ts for path, ts in by_path.items() if media.video_info(path)["width"]}  # audio has no frames
-        if emb or p.get("run_ocr"):
+        if True:  # every segment gets its middle frame: the embedding, OCR and the thumbnail a chained tier reads
             def read(item):
                 path, times = item
                 ts = sorted(set(round(x, 3) for x in times))
@@ -345,6 +345,8 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
                 if temb is not None and d["transcription"]:
                     d.setdefault("_vectors", {})[TRANSCRIPTION_OUTPUT] = tvecs[d["transcription"]].tolist()
                     d["_internal"].setdefault("embedder", temb.name)
+            if key in frames:  # as Mixpeek writes it: a chained image tier maps image: thumbnail_url
+                d["thumbnail_url"] = str(media.keep_bytes(frames[key], ".jpg"))
             if p.get("run_ocr") and key in frames:
                 d["ocr_text"] = media.ocr(frames[key])
             if needs_clip:
