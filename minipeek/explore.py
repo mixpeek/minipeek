@@ -1088,6 +1088,16 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                            "word_overlap": round(sum(ov) / len(ov), 3) if ov else None,
                            "described": {kk: sum(1 for o in v if o.get("description") or o.get("text")) for kk, v in all_objs.items()},
                            "embedder": None, "variants": [], "status": "running", "label_audit": audit}
+    # the registry (Mixpeek's model and stage catalog, with minipeek's measured results) says what to try first
+    from . import registry
+
+    kinds = sorted(all_objs)
+    found = registry.find(f"{goal} ({', '.join(kinds)})")
+    rec["registry"] = {"source": found["source"], **({"error": found["error"]} if found.get("error") else {}),
+                       "models": [x["subject_id"] for x in found["items"] if x["kind"] == "model"][:8],
+                       "stages": [x["subject_id"] for x in found["items"] if x["kind"] == "stage"][:8],
+                       "record": {x["subject_id"]: [x.get("wins") or 0, x.get("losses") or 0] for x in found["items"]
+                                  if (x.get("runs") or 0) > 0}}
     exp_dir = svc.store.root / "experiments"
     exp_dir.mkdir(exist_ok=True)
 
@@ -1512,6 +1522,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     rec["profile"] = profile.since(run_snap)
     rec["peak_rss_mb"] = _rss_mb()
     rec["status"] = "done"
+    rec["registry"]["recorded"] = registry.record(rec, "+".join(kinds))  # what this run learned, for the next one
     save()
     events.emit("explore", name, phase="done", experiment=exp_id, winner=best["id"], f2=best["score"]["f2"],
                 seconds=rec["seconds"])

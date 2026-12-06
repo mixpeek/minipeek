@@ -1,0 +1,111 @@
+# The model and stage registry minipeek discovers from, hosted as a Mixpeek namespace (Ethan 12-06: "mixpeek
+# collection should be the host for the models"). scripts/registry_sync.py fills it from the public discovery API
+# and from minipeek's matrix results; explore asks its retrievers which models and stages to try.
+version: '1.0'
+metadata:
+  name: model-registry
+  description: Models and retriever stages Mixpeek runs, with minipeek's measured results on each
+parameters:
+  - name: namespace
+    type: string
+    default: model-registry
+namespaces:
+  - name: ${{ params.namespace }}
+    description: Models and retriever stages Mixpeek runs, with minipeek's measured results on each
+    feature_extractors:
+      - {name: text_extractor, version: v1}
+    payload_indexes:
+      - {field_name: card, type: text}
+buckets:
+  - name: registry
+    namespace: ${{ params.namespace }}
+    schema:
+      properties:
+        key: {type: string, required: true}
+        kind: {type: string, required: true}
+        subject_id: {type: string, required: true}
+        name: {type: string}
+        category: {type: string}
+        modalities_in: {type: string}
+        modalities_out: {type: string}
+        card: {type: text, required: true}
+        local_onnx: {type: boolean}
+        commercial_use: {type: boolean}
+        rank_score: {type: number}
+        runs: {type: number}
+        wins: {type: number}
+        losses: {type: number}
+        best_delta: {type: number}
+        evidence: {type: text}
+    unique_key: {fields: [key], default_policy: upsert}
+  - name: evidence
+    namespace: ${{ params.namespace }}
+    schema:
+      properties:
+        key: {type: string, required: true}
+        subject_id: {type: string, required: true}
+        kind: {type: string}
+        data_type: {type: string}
+        task: {type: string}
+        dataset_id: {type: string}
+        metric: {type: string}
+        value: {type: number}
+        baseline: {type: number}
+        won: {type: boolean}
+        delta: {type: number}
+        n_queries: {type: number}
+        source: {type: string}
+        date: {type: string}
+    unique_key: {fields: [key], default_policy: upsert}
+collections:
+  - name: registry_cards
+    namespace: ${{ params.namespace }}
+    source: {type: bucket, bucket: registry}
+    feature_extractor:
+      feature_extractor_name: text_extractor
+      version: v1
+      input_mappings: {text: card}
+      field_passthrough:
+        - {source_path: key}
+        - {source_path: kind}
+        - {source_path: subject_id}
+        - {source_path: name}
+        - {source_path: category}
+        - {source_path: modalities_in}
+        - {source_path: modalities_out}
+        - {source_path: card}
+        - {source_path: local_onnx}
+        - {source_path: commercial_use}
+        - {source_path: rank_score}
+        - {source_path: runs}
+        - {source_path: wins}
+        - {source_path: losses}
+        - {source_path: best_delta}
+        - {source_path: evidence}
+retrievers:
+  - name: find
+    namespace: ${{ params.namespace }}
+    description: Models and stages for a goal, by what their cards say (BM25 and meaning, fused); filter on kind and modality
+    collections: [registry_cards]
+    input_schema:
+      query: {type: text, required: true}
+    stages:
+      - stage_name: find
+        stage_id: feature_search
+        stage_type: filter
+        parameters:
+          searches:
+            - feature_uri: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 50
+            - feature_uri: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+              lexical: true
+              lexical_field: card
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 50
+          fusion: rrf
+          final_top_k: 50
+      - stage_name: top
+        stage_id: limit
+        stage_type: reduce
+        parameters: {limit: 50}
