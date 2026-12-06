@@ -112,8 +112,8 @@ def run_gemini(a, work: Path, cmd: list[str], env: dict) -> dict:
 def run_codex(a, work: Path, cmd: list[str], env: dict) -> dict:
     codex = a.codex or shutil.which("codex") or "codex"
     toml = lambda v: json.dumps(v)  # noqa: E731  (a JSON string or list is valid TOML here)
-    args = [codex, "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-C", str(work),
-            "-c", "approval_policy=\"never\"",
+    # --approve-for-me: "never" rejects every MCP call; automatic review approves minipeek's and keeps the sandbox
+    args = [codex, "exec", "--json", "--skip-git-repo-check", "--approve-for-me", "-C", str(work),
             "-c", f"mcp_servers.minipeek.command={toml(cmd[0])}", "-c", f"mcp_servers.minipeek.args={toml(cmd[1:])}",
             "-c", "mcp_servers.minipeek.env={" + ", ".join(f"{k} = {toml(v)}" for k, v in env.items()) + "}",
             "-c", 'mcp_servers.minipeek.env_vars=["OPENAI_API_KEY", "MIXPEEK_API_KEY", "GEMINI_API_KEY"]',
