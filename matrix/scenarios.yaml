@@ -19,7 +19,7 @@
 scenarios:
   # products: a listing's words and every photo of it (product > images)
   - {id: products-f2, confirm: true, dataset: products, goal: "find products from a shopper's description", examples: labelled, criteria: {metric: f2}}
-  - {id: products-ndcg, dataset: products, goal: "rank products by how well they match a shopper's description", examples: labelled, criteria: {metric: ndcg10, k: 10}}
+  - {id: products-ndcg, confirm: true, dataset: products, goal: "rank products by how well they match a shopper's description", examples: labelled, criteria: {metric: ndcg10, k: 10}}
   - {id: products-judge, dataset: products, goal: "find products from a shopper's description", examples: questions, criteria: "a result is right when it is the product the shopper describes"}
   - {id: products-none, dataset: products, goal: "find products from a shopper's description", examples: none}
   - {id: products-tiny, dataset: products, goal: "find products from a shopper's description", examples: tiny}
