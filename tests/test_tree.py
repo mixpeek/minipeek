@@ -222,3 +222,11 @@ def test_a_finalist_mixpeek_cannot_build_is_skipped_and_named(monkeypatch):
                      [{"query_id": "q1", "query_input": {"query": "x"}}], {"q1": {"a"}}, 5, "http://mp", key="k", prefix="mp")
     assert res["finalists"]["winner"]["score"]["f2"] == 1.0
     assert "Vertex" in res["finalists"]["runner-up"]["error"] and "score" not in res["finalists"]["runner-up"]
+
+
+def test_a_split_layer_counts_its_passages_for_the_budget():
+    objs = {"texts": [{"source": "a", "text": "One. Two. Three. Four."}, {"source": "b", "text": "Five."}]}
+    whole = ex._layer("t", "texts", "text_extractor", {"text": "text"}, ex.E5)
+    split = ex._layer("s", "texts", "text_extractor", {"text": "text"}, ex.E5, params={"split_by": "sentences", "chunk_size": 1})
+    pic = ex._layer("i", "images", "image_extractor", {"image": "image"}, ex.SIGLIP)
+    assert ex._embed_units([whole], objs) == 2 and ex._embed_units([split], objs) == 5 and ex._embed_units([pic], objs) == 0

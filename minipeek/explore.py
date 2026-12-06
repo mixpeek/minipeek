@@ -743,6 +743,23 @@ class _Budget(Exception):
     """The time budget is spent: no new decomposition is started; the best measured so far is kept."""
 
 
+def _embed_units(layers: list[dict], objs: dict) -> int:
+    """How many texts new text layers would embed: a split layer counts its passages. Media layers count nothing
+    (their cost isn't estimated)."""
+    from .extract import split_text
+
+    n = 0
+    for l in layers:
+        if l["bucket"] != "texts":
+            continue
+        p = l["fe"].get("parameters") or {}
+        if p.get("split_by"):
+            n += sum(len(split_text(o.get("text") or "", p)) for o in objs.get("texts", []))
+        else:
+            n += len(objs.get("texts", []))
+    return n
+
+
 def _sign_p(better: int, worse: int) -> float:
     """One-sided sign test: the chance of `better` or more wins in better+worse fair coin flips."""
     n = better + worse
@@ -904,10 +921,17 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     run_snap = profile.snapshot()
     crit = parse_criteria(criteria)
 
+    reserve: list[float] = []
+
+    def climb_left() -> float:
+        """Seconds the climb may still use: the budget less what comes after it. Building the winner on every sample,
+        the held-out check and the tune follow the climb; a quarter of the budget is kept for them, or more once round
+        0 has measured what embedding the rest of a sampled corpus will cost."""
+        budget = 60 * float(crit["max_minutes"])
+        return budget - max(0.25 * budget, reserve[0] if reserve else 0.0) - (time.time() - t0)
+
     def over_budget() -> bool:
-        # the climb stops at three quarters of the budget: building the winner and round 0 on every sample, the
-        # held-out check and the tune come after it, and on a large corpus with a cold cache they take a while
-        return crit.get("max_minutes") is not None and time.time() - t0 > 45 * float(crit["max_minutes"])
+        return crit.get("max_minutes") is not None and climb_left() < 0
     k = k or crit["k"] or 5
     min_gain = crit["min_gain"] if min_gain is None else min_gain
     metric = crit["metric"]
@@ -977,6 +1001,16 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                          "and the files it should find), or set OPENAI_API_KEY or GEMINI_API_KEY so a model can write searches "
                          "and judge the results" + (f" ({crit['judge_error']})" if crit.get("judge_error") else ""))
     by_src = {o["source"]: (o.get("description") or o.get("text") or o.get("title") or "") for v in objs.values() for o in v}
+    all_objs = objs  # the climb samples a large corpus first, so the label audit reads what round 0 embeds
+    cap = int(os.environ.get("MINIPEEK_EXPLORE_SAMPLE") or 600)
+    if n_obj > cap:
+        # a large corpus: climb on a sample that keeps every labelled answer, with random others as distractors; the
+        # winner and round 0 are then built on everything and the held-out check runs there
+        want = {r for q in ds["queries"] for r in q["relevant_documents"]}
+        rest = sorted({o["source"] for v in objs.values() for o in v} - want)
+        keep = want | set(random.Random(name).sample(rest, max(0, min(len(rest), cap - len(want)))))
+        objs = {kk: [o for o in v if o["source"] in keep] for kk, v in objs.items()}
+        objs = {kk: v for kk, v in objs.items() if v}
     audit = None
     ids0 = [q["query_id"] for q in ds["queries"]]  # the held-out third is drawn before any label is set aside
     labelled = [q for q in ds["queries"] if q["relevant_documents"]]
@@ -995,16 +1029,6 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                         f"cross-encoder both rank their answer low among the other samples) and were set aside: " + "; ".join(
                             f"\"{x['query']}\" -> {', '.join(x['expect'])}" for x in audit["suspect"][:5])
                         + ". Fix those labels, or pass criteria audit_labels=false to use them as given")
-    all_objs = objs
-    cap = int(os.environ.get("MINIPEEK_EXPLORE_SAMPLE") or 600)
-    if n_obj > cap:
-        # a large corpus: climb on a sample that keeps every labelled answer, with random others as distractors; the
-        # winner and round 0 are then built on everything and the held-out check runs there
-        want = {r for q in ds["queries"] for r in q["relevant_documents"]}
-        rest = sorted({o["source"] for v in objs.values() for o in v} - want)
-        keep = want | set(random.Random(name).sample(rest, max(0, min(len(rest), cap - len(want)))))
-        objs = {kk: [o for o in v if o["source"] in keep] for kk, v in objs.items()}
-        objs = {kk: v for kk, v in objs.items() if v}
     ov = []
     for q in ds["queries"]:
         if q["relevant_documents"] and not self_check:
@@ -1036,6 +1060,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     tuning = {**ds, "queries": [q for q in ds["queries"] if q["query_id"] not in held]}
     texts: dict[str, str] = {}
     variants: dict[str, dict] = {}
+    emb_rate: list[float] = []
     scored: dict[str, dict] = {}
     work = f"{name}--work"
     built: set[str] = set()
@@ -1086,6 +1111,19 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             raise _Budget()
         variant = {"id": key, "layers": layers_for(cfg, objs), "fusion": cfg["fusion"],
                    "hybrid": cfg.get("hybrid"), "rerank": cfg.get("rerank"), "text_field": _text_field(cfg, objs)}
+        if scored and crit.get("max_minutes") is not None and emb_rate:
+            # the budget is checked between decompositions, so one that would embed for longer than is left is not
+            # started: its cost is estimated from round 0's own rate (a cold cache on a small machine is slow)
+            units = _embed_units([l for l in variant["layers"] if l["name"] not in built], objs)
+            need, left = units * emb_rate[0], climb_left()
+            if units and need > left:
+                row = {"id": key, "round": rnd, "why": describe(cfg, objs), "config": cfg,
+                       "layers": [l["name"] for l in variant["layers"]],
+                       "error": (f"skipped: about {need / 60:.0f} min of embedding ({units} texts at {emb_rate[0]:.2f} s "
+                                 f"each, measured in round 0), and {max(0.0, left) / 60:.0f} min of the climb's budget left")}
+                scored[key] = row
+                rec["variants"].append(row)
+                return row
         vns = f"{name}--{slug(key, 30)}"
         texts[key] = manifest(vns, objs, variant, k, goal)  # the variant as its own manifest, for export and the winner
         variants[key] = variant
@@ -1150,6 +1188,16 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         except Exception as ex:  # a variant that fails is recorded, never dropped
             row["error"] = f"{type(ex).__name__}: {str(ex)[:400]}"
         row["profile"] = profile.since(snap)
+        n_emb = (row["profile"].get("counts") or {}).get("embeddings_computed") or 0
+        if not emb_rate and n_emb >= 20:  # seconds per embedding on this machine, for the estimate above
+            emb_rate.append((row["profile"].get("phases_s") or {}).get("embed", 0.0) / n_emb)
+            if objs is not all_objs:  # what building on the rest of the corpus will cost, with a margin
+                rest = sum(len(v) for v in all_objs.values()) - sum(len(v) for v in objs.values())
+                reserve.append(1.3 * emb_rate[0] * rest * max(1, len(row.get("layers") or [])))
+                if crit.get("max_minutes") is not None and reserve[0] > 60 * float(crit["max_minutes"]):
+                    warn.append(f"building on every sample will take about {reserve[0] / 60:.0f} min here (round 0 embedded "
+                                f"at {emb_rate[0]:.2f} s a text), more than the {crit['max_minutes']}-minute budget: the climb "
+                                "stops at round 0, and the run ends past its budget")
         if "time_to_first_result_s" not in rec and "score" in row:
             rec["time_to_first_result_s"] = round(time.time() - t0, 3)
         scored[key] = row
@@ -1260,9 +1308,9 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         else:
             rec["stopped"] = f"{max_rounds} rounds"
     except _Budget:
-        rec["stopped"] = (f"three quarters of the {crit['max_minutes']}-minute budget were spent in round {rnd} (the rest "
-                          "is for building the winner on every sample and checking it); the best decomposition measured "
-                          "so far is kept")
+        rec["stopped"] = (f"the climb's share of the {crit['max_minutes']}-minute budget was spent in round {rnd} (the "
+                          f"rest, {(reserve[0] if reserve else 0.25 * 60 * float(crit['max_minutes'])) / 60:.0f} min, is for "
+                          "building the winner on every sample and checking it); the best decomposition measured so far is kept")
     rescore_all()
     if judge is not None:  # on the final labels, the best of everything tried
         cands = [r for r in rec["variants"] if ok(r)]
