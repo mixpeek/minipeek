@@ -905,7 +905,9 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     crit = parse_criteria(criteria)
 
     def over_budget() -> bool:
-        return crit.get("max_minutes") is not None and time.time() - t0 > 60 * float(crit["max_minutes"])
+        # the climb stops at three quarters of the budget: building the winner and round 0 on every sample, the
+        # held-out check and the tune come after it, and on a large corpus with a cold cache they take a while
+        return crit.get("max_minutes") is not None and time.time() - t0 > 45 * float(crit["max_minutes"])
     k = k or crit["k"] or 5
     min_gain = crit["min_gain"] if min_gain is None else min_gain
     metric = crit["metric"]
@@ -1258,8 +1260,9 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         else:
             rec["stopped"] = f"{max_rounds} rounds"
     except _Budget:
-        rec["stopped"] = (f"the {crit['max_minutes']}-minute budget was spent in round {rnd}; the best decomposition "
-                          "measured so far is kept")
+        rec["stopped"] = (f"three quarters of the {crit['max_minutes']}-minute budget were spent in round {rnd} (the rest "
+                          "is for building the winner on every sample and checking it); the best decomposition measured "
+                          "so far is kept")
     rescore_all()
     if judge is not None:  # on the final labels, the best of everything tried
         cands = [r for r in rec["variants"] if ok(r)]
