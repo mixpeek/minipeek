@@ -43,6 +43,37 @@ MODELS = {
 # Mixpeek prefixes e5 text by role: queries "query: ",
 # indexed documents "passage: ". A vector made without the prefix doesn't line up with one made with it.
 E5_PREFIX = {"query": "query: ", "document": "passage: "}
+
+# The local models come from Mixpeek's model catalog (contract/models.json, generated there from
+# server/shared/inference/catalog/generated/models.json; Mixpeek's CI fails when this copy drifts). Each record names
+# its ONNX export at a pinned revision, its tokenizer, and its encoding (prefixes, max tokens). The tables above stay
+# as the fallback for anything the catalog doesn't fill yet.
+REVISION: dict[str, str] = {}
+PREFIX: dict[str, dict[str, str]] = {}  # output -> {"query": ..., "document": ...}
+CATALOG_IDS: dict[str, str] = {}  # output or inference_name -> catalog model id
+
+
+def _load_catalog() -> None:
+    path = os.path.join(os.path.dirname(__file__), "contract", "models.json")
+    try:
+        rows = json.load(open(path, encoding="utf-8")).get("models") or []
+    except (OSError, ValueError):
+        return
+    for m in rows:
+        o, e = m.get("onnx") or {}, m.get("encoding") or {}
+        if not o.get("repo") or not o.get("files") or not o.get("tokenizer"):
+            continue
+        spec = (o["repo"], tuple(o["files"]), o["tokenizer"], int(e.get("max_tokens") or 512))
+        if o.get("revision"):
+            REVISION[o["repo"]] = o["revision"]
+        for out in m.get("outputs") or []:
+            ONNX[out] = spec
+            CATALOG_IDS[out] = m["id"]
+            if e.get("query_prefix") or e.get("document_prefix"):
+                PREFIX[out] = {"query": e.get("query_prefix") or "", "document": e.get("document_prefix") or ""}
+        for name in m.get("inference_names") or []:
+            RERANKERS[name] = spec
+            CATALOG_IDS[name] = m["id"]
 HASH_DIM = 256
 
 
@@ -144,12 +175,20 @@ class SiglipEmbedder:
 
 
 def _hub(repo: str, f: str) -> str:
+    """A model file at the revision the catalog pins (any cached copy when offline and that revision isn't cached)."""
     from huggingface_hub import hf_hub_download
 
-    try:
-        return hf_hub_download(repo, f, local_files_only=True)
-    except Exception:
-        return hf_hub_download(repo, f)
+    rev = REVISION.get(repo)
+    for kw in ({"revision": rev, "local_files_only": True}, {"local_files_only": True}, {"revision": rev}):
+        if "revision" in kw and not rev:
+            continue
+        try:
+            return hf_hub_download(repo, f, **kw)
+        except Exception:
+            if kw.get("local_files_only"):
+                continue
+            raise
+    return hf_hub_download(repo, f)
 
 
 @lru_cache(maxsize=None)
@@ -178,6 +217,7 @@ class OnnxEmbedder:
         from tokenizers import Tokenizer
 
         self.repo, files, tok, self.max_len = ONNX[output]
+        self.output = output
         self.name = f"{self.repo} (onnx)"
         self.siglip = "siglip" in self.repo
         self.files = [_hub(self.repo, f) for f in files]
@@ -192,8 +232,9 @@ class OnnxEmbedder:
         self.tok.enable_truncation(self.max_len)
 
     def text(self, texts: list[str], role: str = "document", batch: int = 32) -> np.ndarray:
-        if "e5" in self.repo:
-            texts = [E5_PREFIX.get(role, "passage: ") + t for t in texts]
+        pre = PREFIX.get(self.output) or (E5_PREFIX if "e5" in self.repo else None)
+        if pre:
+            texts = [pre.get(role, pre.get("document", "")) + t for t in texts]
         if self.siglip:  # what SiglipTokenizer does before tokenizing: lowercase, no punctuation, single spaces
             import string
 
@@ -250,6 +291,7 @@ RERANKERS = {  # inference_name -> (repo, model files, tokenizer, max tokens)
     "BAAI__bge_reranker_v2_m3": ("onnx-community/bge-reranker-v2-m3-ONNX", ("onnx/model.onnx", "onnx/model.onnx_data"),
                                  "tokenizer.json", 512),
 }
+_load_catalog()
 
 
 class OnnxReranker:

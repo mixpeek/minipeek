@@ -347,3 +347,23 @@ def test_confirm_carries_extracted_text_through_a_no_op_tier():
     # a multimodal tier that is searched itself keeps its extractor
     man["retrievers"][0]["stages"][0]["parameters"]["searches"].append({"collection_identifiers": ["image_ocr"]})
     assert yaml.safe_load(preextracted(yaml.safe_dump(man)))["collections"][1]["feature_extractor"]["feature_extractor_name"] == "multimodal_extractor"
+
+
+def test_local_models_come_from_the_catalog_contract():
+    import json
+    import os
+
+    from minipeek import embed
+
+    c = json.load(open(os.path.join(os.path.dirname(embed.__file__), "contract", "models.json")))
+    dims = json.load(open(os.path.join(os.path.dirname(embed.__file__), "contract", "embeddings.json")))["outputs"]
+    for m in c["models"]:
+        o, e = m["onnx"], m["encoding"]
+        for out in m["outputs"]:
+            assert embed.ONNX[out] == (o["repo"], tuple(o["files"]), o["tokenizer"], e["max_tokens"]), out
+            if out in dims and e.get("dims"):  # the dimension minipeek pushes is the catalog's
+                assert dims[out]["dimensions"] == e["dims"], out
+        for name in m["inference_names"]:
+            assert embed.RERANKERS[name][0] == o["repo"]
+        assert embed.REVISION.get(o["repo"]) == o["revision"]
+    assert embed.PREFIX["multilingual_e5_large_instruct_v1"] == {"query": "query: ", "document": "passage: "}
