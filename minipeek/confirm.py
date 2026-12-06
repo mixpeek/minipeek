@@ -54,18 +54,25 @@ def confirm(svc, finalists: list[dict], queries: list[dict], qrels: dict[str, se
         # a forced rebuild runs in the background: search until two passes in a row return the same results
         settle = float(os.environ.get("MINIPEEK_CONFIRM_SETTLE_S") or 3)
         prev, passes = None, 0
-        while True:
-            got, ms = [], []
-            for q in queries:
-                t = time.time()
-                got.append(_sources(_req(api, key, remote, "POST", "/v1/retrievers/search/execute",
-                                         {"inputs": q["query_input"]}))[:k])
-                ms.append((time.time() - t) * 1000)
-            passes += 1
-            if got == prev or passes >= 6:
-                break
-            prev = got
-            time.sleep(settle)
+        try:
+            while True:
+                got, ms = [], []
+                for q in queries:
+                    t = time.time()
+                    got.append(_sources(_req(api, key, remote, "POST", "/v1/retrievers/search/execute",
+                                             {"inputs": q["query_input"]}))[:k])
+                    ms.append((time.time() - t) * 1000)
+                passes += 1
+                if got == prev or passes >= 6:
+                    break
+                prev = got
+                time.sleep(settle)
+        except PushError as ex:
+            # Mixpeek built it and refused a search (a reranker whose window holds no text, say): the others are
+            # still confirmed, and the record says which search failed and why
+            out["finalists"][f["label"]] = {"id": f["id"], "namespace": remote,
+                                            "error": f"search refused on Mixpeek: {str(ex)[:400]}"}
+            continue
         rows = [{**score_query(g, qrels.get(q["query_id"], set()), k), "ms": m} for q, g, m in zip(queries, got, ms)]
         same_set = same_order = 0
         if local_rank is not None:

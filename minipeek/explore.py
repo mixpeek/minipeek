@@ -817,6 +817,7 @@ def _evidence(best: dict, base: dict, held: set, ds: dict, metric: str, k: int, 
 
 
 AUDIT_RERANKER = "BAAI__bge_reranker_v2_m3"
+RERANK_FINALISTS = 2  # in a round, at most this many candidates are reranked; the rest are ranked by their candidates' recall
 
 
 def _passages(text: str, size: int = 500, most: int = 12) -> list[str]:
@@ -1092,7 +1093,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     qrels = {q["query_id"]: set(q["relevant_documents"]) for q in ds["queries"]}
     qtext = {q["query_id"]: q["query_input"]["query"] for q in ds["queries"]}
 
-    def rank(ns, retr: str, qs: list[dict]) -> dict:
+    def rank(ns, retr: str, qs: list[dict], cut: int | None = None, judged: bool = True) -> dict:
         """Each query's top-k sources and latency; with a judge, new results are judged and the labels grow."""
         if qs:  # warm up: a model that loads on its first call must not count against the first query's latency
             with profile.phase("warmup"):
@@ -1102,8 +1103,8 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             t = time.time()
             with profile.phase("search"):
                 res = svc.execute(ns, retr, {"inputs": q["query_input"]})["documents"]
-            out[q["query_id"]] = ([d.get("source") for d in res][:k], (time.time() - t) * 1000)
-        if judge is not None and out:  # every search's new results in one go, a few calls at a time
+            out[q["query_id"]] = ([d.get("source") for d in res][:cut or k], (time.time() - t) * 1000)
+        if judge is not None and out and judged:  # every search's new results in one go, a few calls at a time
             ids = list(out)
             with profile.phase("judge"):
                 got = judge.relevant_many([(qtext[i], out[i][0]) for i in ids])
@@ -1124,10 +1125,15 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                 o = score(r["_ranks"])
                 r["score"] = {m: round(o.get(m, 0.0), 4) for m in ("f1", "f2", "precision", "recall", "ndcg10", "mrr")}
 
-    def run_variant(cfg: dict, rnd: int) -> dict:
+    def run_variant(cfg: dict, rnd: int, probe: bool = False) -> dict:
+        """A decomposition built and scored on the tuning questions. A probe is the same one without the reranker,
+        returning the reranker's candidates (max(10, 3k)) so their recall says what a reranker could make of them."""
         if len(layers_for(cfg, objs)) < 2:
             cfg = {**cfg, "fusion": "rrf"}
-        key = config_key(cfg)
+        if probe:
+            cfg = {**cfg, "rerank": False}
+        key = config_key(cfg) + ("+probe" if probe else "")
+        cand = max(10, 3 * k)
         if key in scored:
             return scored[key]
         if scored and over_budget():  # the baseline always runs
@@ -1140,7 +1146,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             units = _embed_units([l for l in variant["layers"] if l["name"] not in built], objs)
             need, left = units * emb_rate[0], climb_left()
             what = f"{units} texts to embed at {emb_rate[0]:.2f} s each, measured in round 0"
-            if variant.get("rerank"):  # a cross-encoder reads every candidate of every search: estimate it the same way
+            if variant.get("rerank") and not probe:  # a cross-encoder reads every candidate of every search: estimate it the same way
                 pairs = len(tuning["queries"]) * max(10, 3 * k)
                 # and if it wins, what comes after the climb reranks again: the held-out check, then every search on
                 # the whole corpus (the per-question view)
@@ -1157,10 +1163,10 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                 rec["variants"].append(row)
                 return row
         vns = f"{name}--{slug(key, 30)}"
-        texts[key] = manifest(vns, objs, variant, k, goal)  # the variant as its own manifest, for export and the winner
+        texts[key] = manifest(vns, objs, variant, cand if probe else k, goal)  # the variant as its own manifest, for export and the winner
         variants[key] = variant
         retr = f"r-{slug(key, 48)}"
-        row: dict[str, Any] = {"id": key, "round": rnd, "why": describe(cfg, objs), "config": cfg,
+        row: dict[str, Any] = {"id": key, "round": rnd, "why": describe(cfg, objs), "config": cfg, **({"probe": True} if probe else {}),
                                "layers": [l["name"] for l in variant["layers"]], "tree": tree(variant["layers"]),
                                "tree_text": tree_text(variant["layers"]), "depth": _depth(variant["layers"]),
                                "namespace": vns, "work_retriever": retr}
@@ -1207,7 +1213,11 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             row["documents"] = {c["collection_name"]: len(ns.rows("collections", c["collection_id"])) for c in mine}
             docs = [d for c in mine for d in ns.rows("collections", c["collection_id"])]
             rec["embedder"] = rec["embedder"] or sorted({(d.get("_internal") or {}).get("embedder") for d in docs if (d.get("_internal") or {}).get("embedder")})
-            ranks = rank(ns, retr, tuning["queries"])
+            ranks = rank(ns, retr, tuning["queries"], cut=cand if probe else None, judged=not probe)
+            if probe:
+                row["probe_recall"] = round(sum(score_query(r[0], qrels.get(qid, set()), cand)["recall"]
+                                                for qid, r in ranks.items()) / max(1, len(ranks)), 4)
+                ranks = {qid: (r[0][:k], r[1]) for qid, r in ranks.items()}
             o = score(ranks)
             row["_ranks"] = ranks
             row["score"] = {m: round(o.get(m, 0.0), 4) for m in ("f1", "f2", "precision", "recall", "ndcg10", "mrr")}
@@ -1239,7 +1249,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     second = "f1" if metric == "f2" else "f2"
 
     def ok(r: dict | None) -> bool:
-        return r is not None and "score" in r and not r.get("over_budget")
+        return r is not None and "score" in r and not r.get("over_budget") and not r.get("probe")
 
     def better(a: dict, b: dict | None) -> bool:
         if not ok(b):
@@ -1267,19 +1277,44 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                     return 2
                 return 0 if {l["name"] for l in layers_for(nb, objs)} <= built else 1
 
-            round_rows = []
-            for nb in sorted(neighbors(cfg, objs), key=cost):
-                if nb.get("rerank") and not cfg.get("rerank") and crit["max_query_ms"] is not None and crit["max_query_ms"] < 300:
-                    continue  # a cross-encoder on CPU won't meet a budget this tight; don't spend the time measuring it
-                if len(layers_for(nb, objs)) < 2:
-                    nb = {**nb, "fusion": "rrf"}
-                if config_key(nb) in scored:
-                    continue
-                row = run_variant(nb, rnd)
-                events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=row["id"],
-                            f2=(row.get("score") or {}).get("f2"), error=row.get("error"))
-                save()
-                round_rows.append((nb, row))
+            def try_all(cands: list[dict], lookahead: bool = False) -> list[tuple[dict, dict]]:
+                """Run each candidate once. A cross-encoder reads max(10, 3k) results of every search, so when more than
+                RERANK_FINALISTS candidates rerank, each is first searched without it, and only the ones whose
+                candidates hold the most answers are reranked."""
+                todo: list[dict] = []
+                for nb in cands:
+                    if nb.get("rerank") and not cfg.get("rerank") and crit["max_query_ms"] is not None and crit["max_query_ms"] < 300:
+                        continue  # a cross-encoder on CPU won't meet a budget this tight; don't spend the time measuring it
+                    if len(layers_for(nb, objs)) < 2:
+                        nb = {**nb, "fusion": "rrf"}
+                    if config_key(nb) in scored or any(config_key(nb) == config_key(x) for x in todo):
+                        continue
+                    todo.append(nb)
+                rr = [nb for nb in todo if nb.get("rerank")]
+                if len(rr) > RERANK_FINALISTS:
+                    probes = []
+                    for nb in rr:
+                        pr = run_variant(nb, rnd, probe=True)
+                        save()
+                        probes.append(((pr.get("probe_recall", -1.0), (pr.get("score") or {}).get(metric, -1.0)), nb))
+                    keep = {config_key(nb) for _s, nb in sorted(probes, key=lambda x: x[0], reverse=True)[:RERANK_FINALISTS]}
+                    rec.setdefault("rerank_finalists", []).append({
+                        "round": rnd, "recall_at": max(10, 3 * k), "kept": sorted(keep),
+                        "not_reranked": [config_key(nb) for _s, nb in probes if config_key(nb) not in keep]})
+                    todo = [nb for nb in todo if not nb.get("rerank") or config_key(nb) in keep]
+                out = []
+                for nb in todo:
+                    row = run_variant(nb, rnd)
+                    if lookahead:
+                        row["lookahead"] = True
+                    events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=row["id"],
+                                f2=(row.get("score") or {}).get("f2"), error=row.get("error"))
+                    save()
+                    out.append((nb, row))
+                return out
+
+            round_rows = try_all(sorted(neighbors(cfg, objs), key=cost))
+            for _nb, row in round_rows:
                 if better(row, round_best):
                     round_best = row
             rescore_all()
@@ -1295,32 +1330,12 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                     have = {config_key(x) for x in neighbors(cfg, objs)}
                     opened += [x for x in neighbors(nb, objs) if config_key(x) not in have and config_key(x) not in scored
                                and _c(x) != _c(cfg)][:6]
-                for nb2 in sorted(opened, key=cost):
-                    if len(layers_for(nb2, objs)) < 2:
-                        nb2 = {**nb2, "fusion": "rrf"}
-                    if config_key(nb2) in scored:
-                        continue
-                    row = run_variant(nb2, rnd)
-                    row["lookahead"] = True
-                    events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=row["id"],
-                                f2=(row.get("score") or {}).get("f2"), error=row.get("error"))
-                    save()
+                pairs = [{**cfg, **{kk: v for kk, v in top[i][0].items() if v != cfg.get(kk)},
+                          **{kk: v for kk, v in top[j][0].items() if v != cfg.get(kk)}}
+                         for i in range(len(top)) for j in range(i + 1, len(top))]
+                for _nb, row in try_all(sorted(opened, key=cost), lookahead=True) + try_all(pairs, lookahead=True):
                     if better(row, round_best):
                         round_best = row
-                for i in range(len(top)):
-                    for j in range(i + 1, len(top)):
-                        a, b = top[i][0], top[j][0]
-                        both_cfg = {**cfg, **{kk: v for kk, v in a.items() if v != cfg.get(kk)},
-                                    **{kk: v for kk, v in b.items() if v != cfg.get(kk)}}
-                        if config_key(both_cfg) in scored:
-                            continue
-                        row = run_variant(both_cfg, rnd)
-                        row["lookahead"] = True
-                        events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=row["id"],
-                                    f2=(row.get("score") or {}).get("f2"), error=row.get("error"))
-                        save()
-                        if better(row, round_best):
-                            round_best = row
                 rescore_all()
             both = ok(round_best) and ok(best)
             gain = (round_best["score"][metric] - best["score"][metric]) if both else 0.0

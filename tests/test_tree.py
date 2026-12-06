@@ -273,3 +273,46 @@ def test_max_fusion_across_models_is_refused_as_mixpeek_refuses_it(tmp_path, mon
     svc.apply_manifest(ex.manifest("m", objs, v, 5, "g"))
     with pytest.raises(Exception, match="compares raw scores, and these searches are in different embedding spaces"):
         svc.execute(svc.ns("m"), "search", {"inputs": {"query": "red"}})
+
+
+def test_only_the_finalists_of_a_round_are_reranked_the_rest_are_ranked_by_their_candidates(tmp_path, monkeypatch):
+    monkeypatch.setenv("MINIPEEK_EMBEDDINGS", "hash")
+    from minipeek.service import Service
+    from minipeek.store import Store
+
+    s = tmp_path / "s"
+    s.mkdir()
+    for i in range(30):
+        (s / f"n{i:02d}.txt").write_text(f"finalist note {i} on {['pears', 'boats', 'hills'][i % 3]}. It is long. And {i}.")
+    plain = ex.baseline_config
+    monkeypatch.setattr(ex, "baseline_config", lambda objs: {**plain(objs), "rerank": True})  # start from a reranking one
+    monkeypatch.setattr(ex, "RERANK_FINALISTS", 1)  # short notes offer two reranked neighbours a round: keep one
+    rec = ex.explore(Service(Store(str(tmp_path / "home"))), "find notes", str(s),
+                     [{"query": f"note {i}", "expect": [f"n{i:02d}.txt"]} for i in range(9)],
+                     max_rounds=1, criteria={"audit_labels": False})
+    r1 = [v for v in rec["variants"] if v["round"] == 1]
+    probes = [v for v in r1 if v.get("probe")]
+    reranked = [v for v in r1 if not v.get("probe") and v["config"].get("rerank") and not v.get("lookahead")]
+    assert len(probes) >= 2 and all("probe_recall" in v for v in probes), [(v["id"], v.get("error")) for v in r1]
+    assert len(reranked) <= ex.RERANK_FINALISTS, [v["id"] for v in reranked]
+    fin = rec["rerank_finalists"][0]
+    assert fin["recall_at"] == max(10, 3 * rec["k"]) and len(fin["kept"]) == 1 and fin["not_reranked"]
+    assert rec["winner"] and not rec["winner"].endswith("+probe")
+
+
+def test_a_finalist_whose_search_mixpeek_refuses_is_named_and_the_rest_confirmed(monkeypatch):
+    from minipeek import confirm as cf
+
+    def req(api, key, ns, method, path, body=None, **_):
+        if path.endswith("/execute") and ns.endswith("runner-up"):
+            raise cf.PushError("POST /v1/retrievers/search/execute -> 400: Rerank found 50 document(s) but none carry")
+        return {"documents": [{"source": "a"}]} if path.endswith("/execute") else {}
+
+    monkeypatch.setattr(cf, "_req", req)
+    monkeypatch.setattr(cf, "push_manifest", lambda *a, **k: {"success": True, "failed_count": 0})
+    monkeypatch.setattr(cf, "push_documents", lambda *a, **k: {"collections": {"c": {"documents": 1}}})
+    monkeypatch.setattr(cf.time, "sleep", lambda s: None)
+    res = cf.confirm(None, [{"label": "winner", "id": "W", "namespace": "l1"}, {"label": "runner-up", "id": "R", "namespace": "l2"}],
+                     [{"query_id": "q1", "query_input": {"query": "x"}}], {"q1": {"a"}}, 5, "http://mp", key="k", prefix="mp")
+    assert res["finalists"]["winner"]["score"]["f2"] == 1.0
+    assert "search refused" in res["finalists"]["runner-up"]["error"] and "score" not in res["finalists"]["runner-up"]

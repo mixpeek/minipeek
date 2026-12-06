@@ -90,6 +90,14 @@ def test_reorders():
     assert ids(mm) == ["d1", "d3", "d2"] and mm[0]["mmr_rank"] == 0  # the near-duplicate d2 falls behind d3
     rr, ctx = run("rerank", {"query": "blue whale", "document_field": "content"})
     assert ids(rr)[0] == "d3" and "scores" in rr[0]
+    # as Mixpeek reads them: a candidate with no text under the field leaves, `text` stands in for the default
+    # `content`, and a window where none has text is refused
+    mixed = [{"document_id": "img", "title": "blue whale photo"}, {"document_id": "t1", "text": "a blue whale"},
+             {"document_id": "t2", "text": "red fox"}]
+    rr, ctx = run("rerank", {"query": "blue whale"}, mixed)
+    assert ids(rr) == ["t1", "t2"] and any("left the results" in w for w in ctx.warnings)
+    with pytest.raises(ValueError, match="none carry the field 'text'"):
+        run("rerank", {"query": "blue whale", "document_field": "text", "max_candidates": 1}, mixed)
     ms = run("maxsim_rerank", {"feature_uri": "mixpeek://x@v1/v", "query_vectors": [[0.0, 1.0]]})[0]
     assert ids(ms)[0] == "d3"
 

@@ -578,7 +578,23 @@ def rerank(docs, p, ctx):
     q = render(p.get("query") or "{{INPUT.query}}", ctx.inputs)
     cap = int(p.get("max_candidates") or 10)
     head, tail = docs[:cap], docs[cap:]
-    texts = [text_of(d, p.get("document_field") or "content")[: int(p.get("max_document_chars") or 2000)] for d in head]
+    # as Mixpeek reads them: the field as named, `text` for a document without the default `content`; a candidate with
+    # neither leaves the output, and a window where none has it is refused
+    field = p.get("document_field") or "content"
+
+    def own(d):
+        v = get(d, field)
+        if v is None and field == "content":
+            v = d.get("text")
+        return "" if v is None else (v if isinstance(v, str) else json.dumps(v, default=str))
+
+    kept = [d for d in head if own(d)]
+    if head and not kept:
+        raise ValueError(f"Rerank found {len(head)} candidate(s) but none carry the field '{field}' to rerank on")
+    if len(kept) < len(head):
+        ctx.warnings.append(f"rerank: {len(head) - len(kept)} candidate(s) with no '{field}' left the results")
+    head = kept
+    texts = [own(d)[: int(p.get("max_document_chars") or 2000)] for d in head]
     name = (p.get("inference_name") or "BAAI__bge_reranker_v2_m3").replace("__", "/").replace("_v2_m3", "-v2-m3")
     scores = None
     if p.get("decision_model") or p.get("relevance_criteria"):
