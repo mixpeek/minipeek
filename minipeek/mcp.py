@@ -47,9 +47,24 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
         r = query(ns(a), a["query"])
         return {"columns": r.columns, "rows": [list(x) for x in r.fetchmany(int(a.get("limit") or 200))]}
 
+    # names an agent reaches for before it has read the schema (seen: samples_path, questions_path)
+    EXPLORE_ALIASES = {"samples": ("samples_path", "sample_path", "path", "folder", "data", "files", "directory"),
+                       "examples": ("examples_path", "questions", "questions_path", "queries", "labels", "test_questions"),
+                       "goal": ("query", "task", "description", "objective"), "criteria": ("metric", "metrics")}
+
     def explore_tool(a):
         from .explore import explore, summary
 
+        a = dict(a)
+        for want, names in EXPLORE_ALIASES.items():
+            if a.get(want) is None:
+                hit = next((n for n in names if a.get(n) is not None), None)
+                if hit:
+                    a[want] = a.pop(hit)
+        missing = [k for k in ("goal", "samples") if not a.get(k)]
+        if missing:
+            raise ValueError(f"explore needs {' and '.join(missing)}: goal is what the user wants to find, in their "
+                             "words; samples is the path to their files (a folder or one file)")
         rec = explore(svc, a["goal"], a["samples"], a.get("examples"), a.get("name"), criteria=a.get("criteria"),
                       mixpeek_api=a.get("mixpeek_api"))
         return summary(rec, os.environ.get("MINIPEEK_UI_URL", "http://127.0.0.1:8088"))

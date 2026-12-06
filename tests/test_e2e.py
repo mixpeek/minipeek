@@ -387,3 +387,25 @@ def test_explore_over_mcp_is_one_call(home, tmp_path):
     assert "explore" in msgs[0]["result"]["instructions"]
     res = msgs[1]["result"]
     assert not res["isError"] and "| baseline" in res["content"][0]["text"]
+
+
+def test_explore_over_mcp_takes_the_names_an_agent_guesses(home, tmp_path):
+    import io
+
+    from minipeek import mcp
+
+    d = tmp_path / "s"
+    d.mkdir()
+    for i, t in enumerate(["The dog sleeps on the kitchen floor.", "Sourdough needs a lively starter.", "Pack a rain jacket for Scotland."]):
+        (d / f"n{i}.txt").write_text(t)
+    q = tmp_path / "q.json"
+    q.write_text(json.dumps([{"query": "bread", "expect": ["n1.txt"]}]))
+    reqs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "explore", "arguments": {
+                "goal": "find notes", "samples_path": str(d), "questions_path": str(q)}}},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "explore", "arguments": {"goal": "x"}}}]
+    out = io.StringIO()
+    mcp.serve(stdin=io.StringIO("\n".join(json.dumps(r) for r in reqs) + "\n"), stdout=out)
+    msgs = [json.loads(x) for x in out.getvalue().splitlines()]
+    assert not msgs[1]["result"]["isError"] and "example queries" in msgs[1]["result"]["content"][0]["text"]
+    assert msgs[2]["result"]["isError"] and "samples is the path" in msgs[2]["result"]["content"][0]["text"]
