@@ -945,13 +945,25 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     crit = parse_criteria(criteria)
 
     reserve: list[float] = []
+    after_rerank: list[float] = []  # seconds of reranking after the climb, held while the best so far reranks
 
     def climb_left() -> float:
         """Seconds the climb may still use: the budget less what comes after it. Building the winner on every sample,
         the held-out check and the tune follow the climb; a quarter of the budget is kept for them, or more once round
-        0 has measured what embedding the rest of a sampled corpus will cost."""
+        0 has measured what embedding the rest of a sampled corpus will cost, and what a reranking winner will
+        rerank after the climb."""
         budget = 60 * float(crit["max_minutes"])
-        return budget - max(0.25 * budget, reserve[0] if reserve else 0.0) - (time.time() - t0)
+        after = (reserve[0] if reserve else 0.0) + (after_rerank[0] if after_rerank else 0.0)
+        return budget - max(0.25 * budget, after) - (time.time() - t0)
+
+    def rerank_after() -> int:
+        """Pairs a reranking winner reranks after the climb that the climb has not: the held-out questions on the
+        sample, then the held-out and tuning questions again on the whole corpus, where only the candidates outside
+        the climb's sample are new."""
+        c = max(10, 3 * k)
+        n_all = sum(len(v) for v in all_objs.values())
+        new = 1.0 - (sum(len(v) for v in objs.values()) / n_all if n_all else 1.0)
+        return round(len(held) * c + (len(held) + len(tuning["queries"])) * c * new)
 
     def over_budget() -> bool:
         return crit.get("max_minutes") is not None and climb_left() < 0
@@ -1146,19 +1158,24 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             units = _embed_units([l for l in variant["layers"] if l["name"] not in built], objs)
             need, left = units * emb_rate[0], climb_left()
             what = f"{units} texts to embed at {emb_rate[0]:.2f} s each, measured in round 0"
+            whole = None
             if variant.get("rerank") and not probe:  # a cross-encoder reads every candidate of every search: estimate it the same way
                 pairs = len(tuning["queries"]) * max(10, 3 * k)
-                # and if it wins, what comes after the climb reranks again: the held-out check, then every search on
-                # the whole corpus (the per-question view)
-                after = (len(held) + len(ds["queries"])) * max(10, 3 * k)
-                need += (pairs + after) * _ce_rate(ce_rate, tuning["queries"], variant["text_field"], objs)
-                what += (f"; {pairs} pairs to rerank now and {after} after the climb if it wins, at {ce_rate[0]:.2f} s "
-                         "each, measured")
-            if need > left:
+                rate = _ce_rate(ce_rate, tuning["queries"], variant["text_field"], objs)
+                need += pairs * rate
+                # and if it wins, what follows the climb reranks again, out of the whole budget (the climb's share
+                # then shrinks to hold it): the held-out check, and the searches on the whole corpus
+                after = rerank_after()
+                budget = 60 * float(crit["max_minutes"])
+                whole = budget - (reserve[0] if reserve else 0.0) - (time.time() - t0) - need - after * rate
+                what += (f"; {pairs} pairs to rerank now and about {after} after the climb if it wins, at "
+                         f"{ce_rate[0]:.2f} s each, measured")
+            if need > left or (whole is not None and whole < 0):
                 row = {"id": key, "round": rnd, "why": describe(cfg, objs), "config": cfg,
                        "layers": [l["name"] for l in variant["layers"]],
                        "error": (f"skipped: about {need / 60:.0f} min ({what}), and {max(0.0, left) / 60:.0f} min of the "
-                                 "climb's budget left")}
+                                 "climb's budget left" + (f"; with what follows it would end {-whole / 60:.0f} min past the "
+                                                          "budget" if whole is not None and whole < 0 else ""))}
                 scored[key] = row
                 rec["variants"].append(row)
                 return row
@@ -1350,6 +1367,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                                   if round_best else f"round {rnd}: nothing left to try")
                 break
             best, cfg = round_best, round_best["config"]
+            after_rerank[:] = [rerank_after() * ce_rate[0]] if cfg.get("rerank") and ce_rate else []
             events.emit("explore", name, phase="variant", experiment=exp_id, round=rnd, variant=best["id"], f2=best["score"]["f2"], best=True)
             save()
         else:
