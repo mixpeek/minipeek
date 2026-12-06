@@ -236,6 +236,22 @@ def run_one(sc: dict, data: Path) -> dict:
         reasons.append("not confirmed on Mixpeek: " + rec["mixpeek"]["error"][:120])
     out["one_shot"] = not reasons
     out["not_one_shot_because"] = reasons
+    # a tie with naive is a tie: one shot (nothing went wrong) and no win
+    if on:
+        d = (win.get(metric) or 0) - (naive.get(metric) or 0)
+        out["outcome"] = "win" if d > 1e-9 else ("tie" if d > -1e-9 else "loss")
+
+    def searched(nodes):  # leaf-to-root count of the tiers a search reads, over a tree's buckets
+        n = 0
+        for x in nodes or []:
+            n += int(bool(x.get("searched"))) + searched(x.get("children"))
+        return n
+    out["branches"] = sum(searched(b.get("children")) for b in rec.get("tree") or [])
+    flat = [v for v in rec["variants"] if "score" in v and not v.get("probe") and not v.get("over_budget") and v.get("depth") == 1]
+    if flat:
+        best1 = max(flat, key=lambda v: v["score"].get(metric) or 0)
+        out["best_one_tier"] = {"id": best1["id"], "tuning": best1["score"].get(metric),
+                                "winner_tuning": (winner_row.get("score") or {}).get(metric)}
     shutil.rmtree(work, ignore_errors=True)
     return out
 
@@ -279,21 +295,30 @@ def _ev(r: dict) -> str:
     return f"{e.get('strength')}: +{e.get('better')}/-{e.get('worse')} of {e.get('questions')}, p={e.get('p')}"
 
 
+def _b1(r: dict) -> str:
+    b = r.get("best_one_tier") or {}
+    if not b or b.get("tuning") is None:
+        return ""
+    return f"{b['id']} {b['tuning']:.3f} vs {b.get('winner_tuning') or 0:.3f}"
+
+
 def table(rows: list[dict]) -> str:
     one = sum(1 for r in rows if r.get("one_shot"))
-    lines = [f"{one} of {len(rows)} rows one shot.", "",
-             "| row | data | sees | metric | rounds | tree (winner) | depth | truth: winner vs naive | evidence | wall s | peak MB | USD | one shot |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    wins = sum(1 for r in rows if r.get("one_shot") and r.get("outcome") == "win")
+    ties = sum(1 for r in rows if r.get("one_shot") and r.get("outcome") == "tie")
+    lines = [f"{one} of {len(rows)} rows one shot: {wins} beat naive on the truth, {ties} tied it.", "",
+             "| row | data | sees | metric | rounds | tree (winner) | depth | branches | best one-tier (tuning) | truth: winner vs naive | evidence | wall s | peak MB | USD | one shot |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         if r.get("status") not in ("done",):
-            lines.append(f"| {r['id']} | {r.get('dataset', '')} | {r.get('examples', '')} | | | {r.get('status')}: {str(r.get('error', ''))[:90]} | | | | "
+            lines.append(f"| {r['id']} | {r.get('dataset', '')} | {r.get('examples', '')} | | | {r.get('status')}: {str(r.get('error', ''))[:90]} | | | | | | "
                          f"{r.get('wall_s', '')} | {r.get('peak_rss_mb', '')} | | no |")
             continue
         wt, nt = r.get("winner_truth"), r.get("naive_truth")
         lines.append(f"| {r['id']} | {r['dataset']} | {r['examples']} | {r['metric']}@{r['k']} | {r['rounds_to_plateau']}/{r['rounds_run']} | "
-                     f"{r.get('tree') or ''} ({r['winner']}) | {r.get('depth')} | "
+                     f"{r.get('tree') or ''} ({r['winner']}) | {r.get('depth')} | {r.get('branches', '')} | {_b1(r)} | "
                      f"{'' if wt is None else f'{wt:.3f}'} vs {'' if nt is None else f'{nt:.3f}'} | {_ev(r)} | {r.get('wall_s')} | {r.get('peak_rss_mb')} | "
-                     f"{r.get('llm_usd') or 0:.3f} | {'yes' if r.get('one_shot') else 'no: ' + '; '.join(r.get('not_one_shot_because') or [])[:120]} |")
+                     f"{r.get('llm_usd') or 0:.3f} | {(r.get('outcome') or 'yes') if r.get('one_shot') else 'no: ' + '; '.join(r.get('not_one_shot_because') or [])[:120]} |")
     return "\n".join(lines)
 
 
