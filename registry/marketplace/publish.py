@@ -63,7 +63,7 @@ LOOP = os.environ.get("MIXPEEK_LOOP", "minipeek-registry")
 
 
 def call(api: str, key: str, method: str, path: str, body=None, ns: str | None = None):
-    h = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "X-Mixpeek-Loop": LOOP}
+    h = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "X-Mixpeek-Caller": LOOP}
     if ns:
         h["X-Namespace"] = ns
     r = urllib.request.Request(api + path, method=method, headers=h, data=json.dumps(body).encode() if body is not None else None)

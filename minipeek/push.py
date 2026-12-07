@@ -90,7 +90,7 @@ def _req(api: str, key: str, ns: str | None, method: str, path: str, body: Any =
     if ns:
         headers["X-Namespace"] = ns
     if os.environ.get("MIXPEEK_LOOP"):  # a loop names itself so usage reads can attribute it
-        headers["X-Mixpeek-Loop"] = os.environ["MIXPEEK_LOOP"]
+        headers["X-Mixpeek-Caller"] = os.environ["MIXPEEK_LOOP"]
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(api.rstrip("/") + path + query, data=data, method=method, headers=headers)
     try:
