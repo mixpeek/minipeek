@@ -169,6 +169,12 @@ def main(argv=None) -> int:
     ev = []
     for f in a.evidence:
         ev += evidence_rows(json.loads(Path(f).read_text()), re.sub(r"\D", "", Path(f).stem)[-8:] or "local")
+    if key:  # what explore runs wrote back (minipeek.registry.record) counts too: the registry learns from every run
+        mine = {e["key"] for e in ev}
+        for o in req(a.api, key, "POST", "/v1/buckets/evidence/objects/list", {"limit": 1000}, ns=NS).get("results") or []:
+            if o.get("key") and o["key"] not in mine and o.get("subject_id") and o.get("delta") is not None:
+                ev.append({k: o.get(k) for k in ("key", "subject_id", "kind", "data_type", "task", "dataset_id", "metric",
+                                                  "value", "baseline", "won", "delta", "n_queries", "source", "date")})
     rows = {r["key"]: r for r in [model_row(m) for m in models] + [stage_row(s) for s in stages]}
     for r in rows.values():
         mine = [e for e in ev if f"{e['kind']}:{e['subject_id']}" == r["key"]]
@@ -191,7 +197,7 @@ def main(argv=None) -> int:
     print("manifest:", applied.get("success"), applied.get("created_count"), applied.get("errors") or "")
     print("registry objects:", upsert(a.api, key, "registry", list(rows.values())))
     if ev:
-        print("evidence objects:", upsert(a.api, key, "evidence", ev))
+        print("evidence objects:", upsert(a.api, key, "evidence", [e for e in ev if e["key"] in {x["key"] for x in ev}]))
     left = fill_missing(a.api, key, "registry", "registry_cards")
     print("registry cards without a document:", left)
     return 0 if not left else 1
