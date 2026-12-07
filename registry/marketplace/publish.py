@@ -58,8 +58,12 @@ def renamed(text: str, ns: str, ns_description: str) -> dict:
     return m
 
 
+# names the loop on every request, so Mixpeek's usage reads (GS-13 row 1) can attribute it (meta, 12-07)
+LOOP = os.environ.get("MIXPEEK_LOOP", "minipeek-registry")
+
+
 def call(api: str, key: str, method: str, path: str, body=None, ns: str | None = None):
-    h = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    h = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "X-Mixpeek-Loop": LOOP}
     if ns:
         h["X-Namespace"] = ns
     r = urllib.request.Request(api + path, method=method, headers=h, data=json.dumps(body).encode() if body is not None else None)
@@ -87,6 +91,8 @@ def wait_indexed(api, key, ns, coll, want, limit_s=1800):
 
 
 def main(argv=None) -> int:
+    global LOOP
+    LOOP = os.environ.setdefault("MIXPEEK_LOOP", "minipeek-registry-confirm")
     ap = argparse.ArgumentParser()
     ap.add_argument("--namespace", default="mixpeek-operations")
     ap.add_argument("--api", default=os.environ.get("MIXPEEK_API_URL", "https://api.mixpeek.com"))

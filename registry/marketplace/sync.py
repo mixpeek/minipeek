@@ -27,6 +27,7 @@ import publish  # noqa: E402
 
 
 def main(argv=None) -> int:
+    publish.LOOP = os.environ.setdefault("MIXPEEK_LOOP", "minipeek-registry-sync")
     ap = argparse.ArgumentParser()
     ap.add_argument("--namespace", default="mixpeek-operations")
     ap.add_argument("--api", default=os.environ.get("MIXPEEK_API_URL", "https://api.mixpeek.com"))

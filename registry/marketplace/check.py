@@ -83,7 +83,7 @@ def listed() -> tuple[bool, str]:
         return False, "listing is not free"
     try:
         r = urllib.request.Request(d["execute_url"], method="POST", data=json.dumps({"inputs": {"query": "text embedding model"}}).encode(),
-                                   headers={"Content-Type": "application/json"})
+                                   headers={"Content-Type": "application/json", "X-Mixpeek-Loop": "minipeek-registry-check"})
         with urllib.request.urlopen(r, timeout=60) as f:
             body = json.loads(f.read() or b"{}")
         n = len(body.get("documents") or body.get("results") or [])

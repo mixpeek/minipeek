@@ -31,6 +31,7 @@ def cfg_of(c: dict) -> dict:
 
 
 def main(argv=None) -> int:
+    publish.LOOP = os.environ.setdefault("MIXPEEK_LOOP", "minipeek-registry-finalists")
     ap = argparse.ArgumentParser()
     ap.add_argument("--namespace", default="mixpeek-operations")
     ap.add_argument("--api", default="https://api.mixpeek.com")
