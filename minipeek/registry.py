@@ -37,13 +37,35 @@ def _local() -> list[dict]:
              "outputs": m.get("outputs") or [], "inference_names": m.get("inference_names") or []} for m in rows]
 
 
+PUBLIC = os.environ.get("MIXPEEK_REGISTRY_PUBLIC_NAME", "mixpeek-model-registry")
+
+
+def _public(query: str) -> list[dict]:
+    """The published find_v2 (https://mxp.co/r/mixpeek-model-registry), with a key that can only execute it."""
+    r = urllib.request.Request(f"{API}/v1/public/retrievers/{PUBLIC}/execute", method="POST",
+                               data=json.dumps({"inputs": {"query": query}}).encode(),
+                               headers={"X-Public-API-Key": os.environ["MIXPEEK_REGISTRY_PUBLIC_KEY"], "Content-Type": "application/json"})
+    with urllib.request.urlopen(r, timeout=60) as f:
+        return json.loads(f.read() or b"{}").get("results") or []
+
+
 def find(query: str, kind: str | None = None, modality: str | None = None, local_only: bool = False) -> dict:
-    """{"source": "registry"|"local", "items": [{kind, subject_id, wins, losses, runs, best_delta, ...}], "error"?}"""
-    if _key():
+    """{"source": "registry"|"local", "items": [{kind, subject_id, wins, losses, runs, best_delta, ...}], "error"?}
+    Reads the published retriever with MIXPEEK_REGISTRY_PUBLIC_KEY (execute-only), else the namespace with
+    MIXPEEK_REGISTRY_KEY, else the local catalog."""
+    if os.environ.get("MIXPEEK_REGISTRY_PUBLIC_KEY") or _key():
         try:
-            docs = _post("/v1/retrievers/find/execute", {"inputs": {"query": query}}).get("documents") or []
-            items = [{k: d.get(k) for k in ("kind", "subject_id", "name", "category", "modalities_in", "local_onnx",
-                                            "wins", "losses", "runs", "best_delta")} | {"rank": i} for i, d in enumerate(docs)]
+            docs = (_public(query) if os.environ.get("MIXPEEK_REGISTRY_PUBLIC_KEY")
+                    else _post("/v1/retrievers/find_v2/execute", {"inputs": {"query": query}}).get("documents") or [])
+            items = [{k: d.get(k) for k in ("kind", "subject_id", "name", "availability", "summary", "category",
+                                            "modalities_in", "local_onnx", "wins", "losses", "runs", "best_delta")} | {"rank": i}
+                     for i, d in enumerate(docs)]
+            for x in items:  # json_transform renders numbers as text
+                for f in ("wins", "losses", "runs"):
+                    try:
+                        x[f] = int(float(x.get(f) or 0))
+                    except (TypeError, ValueError):
+                        x[f] = 0
             items = [x for x in items if (not kind or x["kind"] == kind) and (not local_only or x.get("local_onnx"))
                      and (not modality or modality in (x.get("modalities_in") or "") or x["kind"] == "stage")]
             items.sort(key=lambda x: (-(x.get("wins") or 0) + (x.get("losses") or 0), x["rank"]))

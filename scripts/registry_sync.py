@@ -129,6 +129,34 @@ def upsert(api: str, key: str, bucket: str, rows: list[dict]) -> int:
     return len(todo)
 
 
+def fill_missing(api: str, key: str, bucket: str, collection: str, tries: int = 3) -> int:
+    """Wait for the bucket's batches, then resubmit every object that has no document in the collection: a batch can
+    complete with some objects unprocessed (COMPLETED_WITH_ERRORS, "N of M objects have no document"). Returns how
+    many are still missing at the end."""
+    import time
+
+    missing: list[str] = []
+    for _ in range(tries):
+        while any(b.get("status") in ("PENDING", "PROCESSING", "QUEUED", "DRAFT_SUBMITTED")
+                  for b in req(api, key, "POST", f"/v1/buckets/{bucket}/batches/list", {}, ns=NS).get("results") or []):
+            time.sleep(30)
+        objs = req(api, key, "POST", f"/v1/buckets/{bucket}/objects/list", {"limit": 1000}, ns=NS).get("results") or []
+        docs, cursor = set(), None
+        while True:
+            page = req(api, key, "POST", f"/v1/collections/{collection}/documents/list",
+                       {"limit": 500, **({"cursor": cursor} if cursor else {})}, ns=NS)
+            docs |= {d.get("key") for d in page.get("results") or []}
+            cursor = (page.get("pagination") or {}).get("next_cursor")
+            if not cursor:
+                break
+        missing = [o["object_id"] for o in objs if o.get("key") not in docs]
+        if not missing:
+            return 0
+        print(f"{len(missing)} objects have no document in {collection}: resubmitting")
+        req(api, key, "POST", f"/v1/buckets/{bucket}/batches", {"object_ids": missing, "auto_submit": True}, ns=NS)
+    return len(missing)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default=os.environ.get("MIXPEEK_API_URL", "https://api.mixpeek.com"))
@@ -164,7 +192,9 @@ def main(argv=None) -> int:
     print("registry objects:", upsert(a.api, key, "registry", list(rows.values())))
     if ev:
         print("evidence objects:", upsert(a.api, key, "evidence", ev))
-    return 0
+    left = fill_missing(a.api, key, "registry", "registry_cards")
+    print("registry cards without a document:", left)
+    return 0 if not left else 1
 
 
 if __name__ == "__main__":
