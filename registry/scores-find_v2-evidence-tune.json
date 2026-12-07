@@ -1,0 +1,631 @@
+{
+ "retriever": "find_v2",
+ "split": "tune",
+ "summary": {
+  "hit3": 0.8636,
+  "mrr": 0.8045,
+  "recall10": 0.8114,
+  "f2_5": 0.5376,
+  "n": 44,
+  "p50_ms": 149,
+  "tokens_per_turn": 1736
+ },
+ "rows": [
+  {
+   "q": "multilingual text embedder for transcripts and OCR text",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 169,
+   "bytes": 7244,
+   "top3": [
+    "model:multilingual-e5-large-instruct",
+    "model:qwen3-embedding-0-6b",
+    "model:siglip-base-patch16-256-multilingual"
+   ]
+  },
+  {
+   "q": "small fast English text embedder for short notes on CPU",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 144,
+   "bytes": 7085,
+   "top3": [
+    "model:all-minilm-l6-v2",
+    "model:bge-small-en-v1-5",
+    "model:clip-vit-b-32-laion2b-s34b-b79k"
+   ]
+  },
+  {
+   "q": "embed images and text in one space for product photo search",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 242,
+   "bytes": 7004,
+   "top3": [
+    "model:siglip-base-patch16-224",
+    "model:siglip-base-patch16-384",
+    "model:clip-vit-b-16-laion2b-s34b-b88k"
+   ]
+  },
+  {
+   "q": "fashion product image search",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.8823529411764706,
+   "ms": 143,
+   "bytes": 7147,
+   "top3": [
+    "model:fashion-clip",
+    "model:marqo-fashionsiglip",
+    "model:marqo-fashionclip"
+   ]
+  },
+  {
+   "q": "cross-encoder to rerank the top results of a text search",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 145,
+   "bytes": 6929,
+   "top3": [
+    "stage:rerank",
+    "model:bge-reranker-v2-m3",
+    "stage:sort_relevance"
+   ]
+  },
+  {
+   "q": "find faces of the same person across videos",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.8823529411764706,
+   "ms": 233,
+   "bytes": 7160,
+   "top3": [
+    "model:insightface-buffalo-l",
+    "model:auraface-v1",
+    "model:insightface-buffalo-sc"
+   ]
+  },
+  {
+   "q": "search audio clips by a text description of the sound",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 140,
+   "bytes": 7044,
+   "top3": [
+    "model:clap-htsat-tiny",
+    "model:whisper-1",
+    "stage:feature_search"
+   ]
+  },
+  {
+   "q": "detect objects like cars and people in images",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.2,
+   "f2_5": 0.2,
+   "ms": 144,
+   "bytes": 7069,
+   "top3": [
+    "model:rtdetr-r50vd",
+    "model:sam2-1-hiera-large",
+    "model:fashion-clip"
+   ]
+  },
+  {
+   "q": "find logos and brand marks in frames from a text prompt",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 171,
+   "bytes": 7234,
+   "top3": [
+    "model:grounding-dino-tiny",
+    "model:siglip2-so400m-patch14-384",
+    "model:xclip-base-patch16"
+   ]
+  },
+  {
+   "q": "segment and track objects through a video",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 140,
+   "bytes": 7101,
+   "top3": [
+    "model:vjepa2-vitg-fpc64-256",
+    "model:vjepa2-vitl-fpc64-256",
+    "model:sam2-1-hiera-large"
+   ]
+  },
+  {
+   "q": "flag nudity or unsafe images",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 158,
+   "bytes": 7044,
+   "top3": [
+    "model:nsfw-image-detection",
+    "model:siglip2-base-patch16-naflex",
+    "model:sam2-1-hiera-large"
+   ]
+  },
+  {
+   "q": "flag toxic or unsafe text",
+   "hit3": 0.0,
+   "mrr": 0.25,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 228,
+   "bytes": 6929,
+   "top3": [
+    "model:typesafe-jev",
+    "stage:classify",
+    "stage:deduplicate"
+   ]
+  },
+  {
+   "q": "search code snippets by meaning",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 154,
+   "bytes": 6769,
+   "top3": [
+    "model:jina-embeddings-v2-base-code",
+    "stage:group_by",
+    "stage:code_execution"
+   ]
+  },
+  {
+   "q": "search scanned document pages without OCR, by their picture",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.8823529411764706,
+   "ms": 157,
+   "bytes": 7054,
+   "top3": [
+    "model:colqwen2-v1-0-merged",
+    "model:dinov2-base",
+    "model:siglip2-so400m-patch16-naflex"
+   ]
+  },
+  {
+   "q": "caption images and videos with a vision language model",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 210,
+   "bytes": 7149,
+   "top3": [
+    "model:siglip-so400m-patch14-384",
+    "model:siglip-base-patch16-256-multilingual",
+    "model:gpt-4o-mini"
+   ]
+  },
+  {
+   "q": "answer questions about what happens in a long video",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 127,
+   "bytes": 7075,
+   "top3": [
+    "model:gemini-3-1-flash-lite",
+    "model:vjepa2-vitg-fpc64-256",
+    "model:vjepa2-vitl-fpc64-256"
+   ]
+  },
+  {
+   "q": "action recognition embeddings for video clips",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.8823529411764706,
+   "ms": 144,
+   "bytes": 7088,
+   "top3": [
+    "model:xclip-base-patch16",
+    "model:vjepa2-vitl-fpc64-256",
+    "model:xclip-base-patch32"
+   ]
+  },
+  {
+   "q": "visual similarity between images without text, self-supervised",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 147,
+   "bytes": 7044,
+   "top3": [
+    "model:dinov2-base",
+    "model:clip-vit-base-patch32",
+    "model:clip-vit-base-patch16"
+   ]
+  },
+  {
+   "q": "late interaction token level text retrieval",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 341,
+   "bytes": 6961,
+   "top3": [
+    "model:colbertv2-0",
+    "stage:maxsim_rerank",
+    "stage:rag_prepare"
+   ]
+  },
+  {
+   "q": "text embedder with an ONNX export that runs locally",
+   "hit3": 0.0,
+   "mrr": 0.25,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 136,
+   "bytes": 7111,
+   "top3": [
+    "model:bge-small-en-v1-5",
+    "model:yolox-s",
+    "model:qwen3-embedding-0-6b"
+   ]
+  },
+  {
+   "q": "highest quality open image text embedder, GPU is fine",
+   "hit3": 0.0,
+   "mrr": 0.2,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 227,
+   "bytes": 6943,
+   "top3": [
+    "model:siglip-so400m-patch16-256-i18n",
+    "model:siglip-large-patch16-384",
+    "model:siglip2-large-patch16-384"
+   ]
+  },
+  {
+   "q": "classify short texts into custom labels",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 146,
+   "bytes": 6680,
+   "top3": [
+    "stage:classify",
+    "stage:taxonomy_enrich",
+    "stage:summarize"
+   ]
+  },
+  {
+   "q": "keyword match on ids and exact numbers that dense vectors miss",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 149,
+   "bytes": 7042,
+   "top3": [
+    "model:siglip2-giant-opt-patch16-384",
+    "stage:deduplicate",
+    "model:siglip-large-patch16-384"
+   ]
+  },
+  {
+   "q": "drop exact or near duplicate documents from results",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 225,
+   "bytes": 6673,
+   "top3": [
+    "stage:deduplicate",
+    "stage:cluster",
+    "stage:group_by"
+   ]
+  },
+  {
+   "q": "keep only results from one brand or category field",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 170,
+   "bytes": 6722,
+   "top3": [
+    "stage:group_by",
+    "stage:deduplicate",
+    "stage:attribute_filter"
+   ]
+  },
+  {
+   "q": "return each video once even when many segments match",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 145,
+   "bytes": 7029,
+   "top3": [
+    "stage:deduplicate",
+    "stage:traverse_edge",
+    "model:siglip2-large-patch16-384"
+   ]
+  },
+  {
+   "q": "cut results below a confidence score so nothing irrelevant comes back",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 205,
+   "bytes": 6653,
+   "top3": [
+    "stage:score_threshold",
+    "stage:sort_relevance",
+    "stage:score_normalize"
+   ]
+  },
+  {
+   "q": "rewrite the query into variations and fuse the results",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 144,
+   "bytes": 7008,
+   "top3": [
+    "stage:query_expand",
+    "stage:summarize",
+    "stage:sql_lookup"
+   ]
+  },
+  {
+   "q": "let an LLM drop results that do not meet a criterion",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 147,
+   "bytes": 6792,
+   "top3": [
+    "stage:llm_filter",
+    "stage:score_threshold",
+    "stage:summarize"
+   ]
+  },
+  {
+   "q": "add LLM generated fields like a summary or tags to each result",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 166,
+   "bytes": 6916,
+   "top3": [
+    "stage:llm_enrich",
+    "stage:summarize",
+    "stage:json_transform"
+   ]
+  },
+  {
+   "q": "summarize all results into one answer",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 138,
+   "bytes": 6653,
+   "top3": [
+    "stage:summarize",
+    "stage:group_by",
+    "stage:cluster"
+   ]
+  },
+  {
+   "q": "cluster results by similarity into themes",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 143,
+   "bytes": 6672,
+   "top3": [
+    "stage:cluster",
+    "stage:taxonomy_enrich",
+    "stage:sort_relevance"
+   ]
+  },
+  {
+   "q": "make scores from two searches comparable before fusing",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 133,
+   "bytes": 6924,
+   "top3": [
+    "stage:sort_relevance",
+    "stage:score_normalize",
+    "stage:agent_search"
+   ]
+  },
+  {
+   "q": "take only the top 10 results",
+   "hit3": 0.0,
+   "mrr": 0.2,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 216,
+   "bytes": 6762,
+   "top3": [
+    "stage:sort_relevance",
+    "model:bge-reranker-v2-m3",
+    "stage:aggregate"
+   ]
+  },
+  {
+   "q": "random sample of results for review",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 149,
+   "bytes": 6635,
+   "top3": [
+    "stage:sample",
+    "stage:mmr",
+    "stage:rerank"
+   ]
+  },
+  {
+   "q": "join each result with fields from another collection",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 149,
+   "bytes": 7061,
+   "top3": [
+    "stage:document_enrich",
+    "stage:json_transform",
+    "stage:cross_compare"
+   ]
+  },
+  {
+   "q": "call an external HTTP API for each result",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 228,
+   "bytes": 6942,
+   "top3": [
+    "stage:api_call",
+    "stage:json_transform",
+    "stage:external_reverse_image"
+   ]
+  },
+  {
+   "q": "search the open web for pages related to a result",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 138,
+   "bytes": 7103,
+   "top3": [
+    "stage:external_reverse_image",
+    "stage:external_web_search",
+    "stage:traverse_edge"
+   ]
+  },
+  {
+   "q": "find where an image appears elsewhere on the web",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 138,
+   "bytes": 6838,
+   "top3": [
+    "model:dinov2-base",
+    "stage:external_reverse_image",
+    "stage:web_scrape"
+   ]
+  },
+  {
+   "q": "an agent that searches several times and reasons before answering",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 206,
+   "bytes": 6990,
+   "top3": [
+    "stage:agent_search",
+    "stage:agentic_enrich",
+    "model:claude-sonnet-4-5"
+   ]
+  },
+  {
+   "q": "split an array field into one result per element",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 178,
+   "bytes": 6779,
+   "top3": [
+    "stage:unwind",
+    "stage:group_by",
+    "stage:aggregate"
+   ]
+  },
+  {
+   "q": "reshape result fields, rename or drop keys",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 146,
+   "bytes": 6804,
+   "top3": [
+    "stage:json_transform",
+    "stage:aggregate",
+    "stage:unwind"
+   ]
+  },
+  {
+   "q": "vector search over a collection's embeddings",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 210,
+   "bytes": 7053,
+   "top3": [
+    "stage:feature_search",
+    "model:bge-small-en-v1-5",
+    "model:jina-embeddings-v2-base-code"
+   ]
+  },
+  {
+   "q": "sort by the search score after other stages changed the order",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 149,
+   "bytes": 6656,
+   "top3": [
+    "stage:sort_relevance",
+    "stage:sort_attribute",
+    "stage:rerank"
+   ]
+  }
+ ]
+}

@@ -79,7 +79,7 @@ def used_by(winner: str, tree: str) -> list[str]:
     """The registry subjects ("model:<id>", "stage:<id>") a decomposition used, from explore's names for its parts."""
     out = set()
     if "rerank" in winner:
-        out.add("stage:rerank")
+        out |= {"stage:rerank", "model:bge-reranker-v2-m3"}  # the stage runs that model
     out.add("stage:feature_search")  # every decomposition searches
     if any(x in tree for x in ("text", "ocr", "words", "said", "audio")):
         out.add("model:all-minilm-l6-v2" if "minilm" in winner else "model:multilingual-e5-large-instruct")

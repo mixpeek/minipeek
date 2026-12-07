@@ -84,7 +84,7 @@ def evidence_rows(results: dict, source: str) -> list[dict]:
         if r.get("status") != "done" or r.get("winner_truth") is None or r.get("naive_truth") is None:
             continue
         w, tree = r.get("winner") or "baseline", r.get("tree") or ""
-        used = {PARTS["rerank"]} if "rerank" in w else set()
+        used = {PARTS["rerank"], "model:bge-reranker-v2-m3"} if "rerank" in w else set()  # the stage runs that model
         if "bm25" in w:
             used.add(PARTS["bm25"])
         used.add(PARTS["minilm"] if "minilm" in w else PARTS["e5"]) if "text" in tree or "ocr" in tree or "words" in tree else None
@@ -181,6 +181,10 @@ def main(argv=None) -> int:
         r.update(runs=len(mine), wins=sum(e["won"] for e in mine), losses=sum(not e["won"] for e in mine),
                  best_delta=max([e["delta"] for e in mine], default=0.0),
                  evidence="; ".join(f"{e['dataset_id']} {e['metric']} {e['value']:.3f} vs {e['baseline']:.3f}" for e in mine)[:3000])
+        if mine:  # what minipeek measured is searchable too: a goal about product photos finds the model that won on them
+            won = sorted({e["dataset_id"] for e in mine if e["won"]})
+            r["card"] = (r["card"] + f" Measured by minipeek: won over round 0 on {len(won)} of {len(mine)} runs"
+                         + (f" ({', '.join(won)})" if won else "") + ".")[:6000]
     print(f"{len(models)} models, {len(stages)} stages, {len(ev)} evidence rows")
     if a.dry_run:
         print(json.dumps(list(rows.values())[:2], indent=1)[:1500])
