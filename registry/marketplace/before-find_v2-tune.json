@@ -1,0 +1,1723 @@
+{
+ "retriever": "find_v2",
+ "split": "tune",
+ "summary": {
+  "hit3": 0.8279,
+  "mrr": 0.7064,
+  "recall10": 0.7175,
+  "f2_5": 0.4771,
+  "n": 122,
+  "p50_ms": 1038,
+  "tokens_per_turn": 1858
+ },
+ "rows": [
+  {
+   "q": "multilingual text embedder for transcripts and OCR text",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 1158,
+   "bytes": 7688,
+   "top3": [
+    "model:multilingual-e5-large-instruct",
+    "model:qwen3-embedding-0-6b",
+    "model:siglip-base-patch16-256-multilingual"
+   ]
+  },
+  {
+   "q": "small fast English text embedder for short notes on CPU",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 731,
+   "bytes": 7525,
+   "top3": [
+    "model:all-minilm-l6-v2",
+    "model:bge-small-en-v1-5",
+    "model:clip-vit-b-32-laion2b-s34b-b79k"
+   ]
+  },
+  {
+   "q": "embed images and text in one space for product photo search",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 540,
+   "bytes": 7444,
+   "top3": [
+    "model:siglip-base-patch16-224",
+    "model:clip-vit-b-16-laion2b-s34b-b88k",
+    "model:siglip-base-patch16-384"
+   ]
+  },
+  {
+   "q": "fashion product image search",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.8823529411764706,
+   "ms": 512,
+   "bytes": 7594,
+   "top3": [
+    "model:marqo-fashionclip",
+    "model:fashion-clip",
+    "model:marqo-fashionsiglip"
+   ]
+  },
+  {
+   "q": "cross-encoder to rerank the top results of a text search",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 407,
+   "bytes": 7359,
+   "top3": [
+    "stage:rerank",
+    "model:bge-reranker-v2-m3",
+    "stage:sort_relevance"
+   ]
+  },
+  {
+   "q": "find faces of the same person across videos",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.8823529411764706,
+   "ms": 539,
+   "bytes": 7615,
+   "top3": [
+    "model:insightface-buffalo-l",
+    "model:auraface-v1",
+    "model:insightface-buffalo-sc"
+   ]
+  },
+  {
+   "q": "search audio clips by a text description of the sound",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 509,
+   "bytes": 7404,
+   "top3": [
+    "model:clap-htsat-tiny",
+    "model:whisper-1",
+    "stage:feature_search"
+   ]
+  },
+  {
+   "q": "detect objects like cars and people in images",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.2,
+   "f2_5": 0.2,
+   "ms": 545,
+   "bytes": 7517,
+   "top3": [
+    "model:rtdetr-r50vd",
+    "model:sam2-1-hiera-large",
+    "model:fashion-clip"
+   ]
+  },
+  {
+   "q": "find logos and brand marks in frames from a text prompt",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 519,
+   "bytes": 7673,
+   "top3": [
+    "model:grounding-dino-tiny",
+    "model:siglip2-so400m-patch14-384",
+    "model:xclip-base-patch16"
+   ]
+  },
+  {
+   "q": "segment and track objects through a video",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 626,
+   "bytes": 7548,
+   "top3": [
+    "model:vjepa2-vitg-fpc64-256",
+    "model:vjepa2-vitl-fpc64-256",
+    "model:sam2-1-hiera-large"
+   ]
+  },
+  {
+   "q": "flag nudity or unsafe images",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 579,
+   "bytes": 7493,
+   "top3": [
+    "model:nsfw-image-detection",
+    "model:siglip2-base-patch16-naflex",
+    "model:sam2-1-hiera-large"
+   ]
+  },
+  {
+   "q": "flag toxic or unsafe text",
+   "hit3": 0.0,
+   "mrr": 0.25,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 709,
+   "bytes": 7372,
+   "top3": [
+    "model:typesafe-jev",
+    "stage:classify",
+    "stage:deduplicate"
+   ]
+  },
+  {
+   "q": "search code snippets by meaning",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 517,
+   "bytes": 7355,
+   "top3": [
+    "model:jina-embeddings-v2-base-code",
+    "stage:group_by",
+    "stage:code_execution"
+   ]
+  },
+  {
+   "q": "search scanned document pages without OCR, by their picture",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.6666666666666666,
+   "f2_5": 0.5882352941176471,
+   "ms": 436,
+   "bytes": 7418,
+   "top3": [
+    "model:colqwen2-v1-0-merged",
+    "stage:feature_search",
+    "model:dinov2-base"
+   ]
+  },
+  {
+   "q": "caption images and videos with a vision language model",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 442,
+   "bytes": 7589,
+   "top3": [
+    "model:siglip-so400m-patch14-384",
+    "model:siglip-base-patch16-256-multilingual",
+    "model:gpt-4o-mini"
+   ]
+  },
+  {
+   "q": "answer questions about what happens in a long video",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 458,
+   "bytes": 7506,
+   "top3": [
+    "model:gemini-3-1-flash-lite",
+    "model:vjepa2-vitg-fpc64-256",
+    "model:vjepa2-vitl-fpc64-256"
+   ]
+  },
+  {
+   "q": "action recognition embeddings for video clips",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.8823529411764706,
+   "ms": 523,
+   "bytes": 7538,
+   "top3": [
+    "model:xclip-base-patch16",
+    "model:vjepa2-vitl-fpc64-256",
+    "model:xclip-base-patch32"
+   ]
+  },
+  {
+   "q": "visual similarity between images without text, self-supervised",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 526,
+   "bytes": 7484,
+   "top3": [
+    "model:dinov2-base",
+    "model:clip-vit-base-patch32",
+    "model:clip-vit-base-patch16"
+   ]
+  },
+  {
+   "q": "late interaction token level text retrieval",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 531,
+   "bytes": 7388,
+   "top3": [
+    "model:colbertv2-0",
+    "stage:maxsim_rerank",
+    "stage:rag_prepare"
+   ]
+  },
+  {
+   "q": "text embedder with an ONNX export that runs locally",
+   "hit3": 0.0,
+   "mrr": 0.25,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 421,
+   "bytes": 7542,
+   "top3": [
+    "model:bge-small-en-v1-5",
+    "model:yolox-s",
+    "model:qwen3-embedding-0-6b"
+   ]
+  },
+  {
+   "q": "highest quality open image text embedder, GPU is fine",
+   "hit3": 0.0,
+   "mrr": 0.2,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 607,
+   "bytes": 7371,
+   "top3": [
+    "model:siglip-so400m-patch16-256-i18n",
+    "model:siglip-large-patch16-384",
+    "model:siglip2-large-patch16-384"
+   ]
+  },
+  {
+   "q": "classify short texts into custom labels",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 540,
+   "bytes": 7112,
+   "top3": [
+    "stage:classify",
+    "stage:taxonomy_enrich",
+    "stage:summarize"
+   ]
+  },
+  {
+   "q": "keyword match on ids and exact numbers that dense vectors miss",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 532,
+   "bytes": 7472,
+   "top3": [
+    "model:siglip2-giant-opt-patch16-384",
+    "stage:deduplicate",
+    "model:siglip-large-patch16-384"
+   ]
+  },
+  {
+   "q": "drop exact or near duplicate documents from results",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 504,
+   "bytes": 7121,
+   "top3": [
+    "stage:deduplicate",
+    "stage:cluster",
+    "stage:group_by"
+   ]
+  },
+  {
+   "q": "keep only results from one brand or category field",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 518,
+   "bytes": 7150,
+   "top3": [
+    "stage:group_by",
+    "stage:deduplicate",
+    "stage:attribute_filter"
+   ]
+  },
+  {
+   "q": "return each video once even when many segments match",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 527,
+   "bytes": 7474,
+   "top3": [
+    "stage:deduplicate",
+    "stage:traverse_edge",
+    "model:siglip2-large-patch16-384"
+   ]
+  },
+  {
+   "q": "cut results below a confidence score so nothing irrelevant comes back",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 525,
+   "bytes": 7097,
+   "top3": [
+    "stage:score_threshold",
+    "stage:sort_relevance",
+    "stage:score_normalize"
+   ]
+  },
+  {
+   "q": "rewrite the query into variations and fuse the results",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 527,
+   "bytes": 7433,
+   "top3": [
+    "stage:query_expand",
+    "stage:summarize",
+    "stage:sql_lookup"
+   ]
+  },
+  {
+   "q": "let an LLM drop results that do not meet a criterion",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 669,
+   "bytes": 7234,
+   "top3": [
+    "stage:llm_filter",
+    "stage:score_threshold",
+    "stage:summarize"
+   ]
+  },
+  {
+   "q": "add LLM generated fields like a summary or tags to each result",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 438,
+   "bytes": 7356,
+   "top3": [
+    "stage:llm_enrich",
+    "stage:summarize",
+    "stage:json_transform"
+   ]
+  },
+  {
+   "q": "summarize all results into one answer",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 469,
+   "bytes": 7079,
+   "top3": [
+    "stage:summarize",
+    "stage:group_by",
+    "stage:cluster"
+   ]
+  },
+  {
+   "q": "cluster results by similarity into themes",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 517,
+   "bytes": 7113,
+   "top3": [
+    "stage:cluster",
+    "stage:taxonomy_enrich",
+    "stage:sort_relevance"
+   ]
+  },
+  {
+   "q": "make scores from two searches comparable before fusing",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 410,
+   "bytes": 7366,
+   "top3": [
+    "stage:sort_relevance",
+    "stage:score_normalize",
+    "stage:agent_search"
+   ]
+  },
+  {
+   "q": "take only the top 10 results",
+   "hit3": 0.0,
+   "mrr": 0.2,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 540,
+   "bytes": 7198,
+   "top3": [
+    "stage:sort_relevance",
+    "model:bge-reranker-v2-m3",
+    "stage:aggregate"
+   ]
+  },
+  {
+   "q": "random sample of results for review",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 511,
+   "bytes": 7084,
+   "top3": [
+    "stage:sample",
+    "stage:mmr",
+    "stage:rerank"
+   ]
+  },
+  {
+   "q": "join each result with fields from another collection",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 535,
+   "bytes": 7504,
+   "top3": [
+    "stage:document_enrich",
+    "stage:json_transform",
+    "stage:cross_compare"
+   ]
+  },
+  {
+   "q": "call an external HTTP API for each result",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 495,
+   "bytes": 7388,
+   "top3": [
+    "stage:api_call",
+    "stage:json_transform",
+    "stage:external_reverse_image"
+   ]
+  },
+  {
+   "q": "search the open web for pages related to a result",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 543,
+   "bytes": 7544,
+   "top3": [
+    "stage:external_reverse_image",
+    "stage:external_web_search",
+    "stage:traverse_edge"
+   ]
+  },
+  {
+   "q": "find where an image appears elsewhere on the web",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 634,
+   "bytes": 7288,
+   "top3": [
+    "model:dinov2-base",
+    "stage:external_reverse_image",
+    "stage:web_scrape"
+   ]
+  },
+  {
+   "q": "an agent that searches several times and reasons before answering",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 781,
+   "bytes": 7435,
+   "top3": [
+    "stage:agent_search",
+    "stage:agentic_enrich",
+    "model:claude-sonnet-4-5"
+   ]
+  },
+  {
+   "q": "split an array field into one result per element",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 574,
+   "bytes": 7221,
+   "top3": [
+    "stage:unwind",
+    "stage:group_by",
+    "stage:aggregate"
+   ]
+  },
+  {
+   "q": "reshape result fields, rename or drop keys",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 564,
+   "bytes": 7245,
+   "top3": [
+    "stage:json_transform",
+    "stage:aggregate",
+    "stage:unwind"
+   ]
+  },
+  {
+   "q": "vector search over a collection's embeddings",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 517,
+   "bytes": 7503,
+   "top3": [
+    "stage:feature_search",
+    "model:bge-small-en-v1-5",
+    "model:jina-embeddings-v2-base-code"
+   ]
+  },
+  {
+   "q": "sort by the search score after other stages changed the order",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 557,
+   "bytes": 7098,
+   "top3": [
+    "stage:sort_relevance",
+    "stage:sort_attribute",
+    "stage:rerank"
+   ]
+  },
+  {
+   "q": "embed product photos for visual similarity search",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.16129032258064516,
+   "f2_5": 0.19379844961240308,
+   "ms": 1717,
+   "bytes": 7521,
+   "top3": [
+    "model:siglip2-large-patch16-384",
+    "model:clip-vit-l-14-laion2b-s32b-b82k",
+    "model:fashion-clip"
+   ]
+  },
+  {
+   "q": "image embedder for text-to-image search",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.13793103448275862,
+   "f2_5": 0.1652892561983471,
+   "ms": 1047,
+   "bytes": 7424,
+   "top3": [
+    "model:siglip-so400m-patch16-256-i18n",
+    "model:clip-vit-base-patch16",
+    "model:dinov2-base"
+   ]
+  },
+  {
+   "q": "embedding model for video clips",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.7142857142857143,
+   "f2_5": 0.7575757575757576,
+   "ms": 1079,
+   "bytes": 7531,
+   "top3": [
+    "model:xclip-base-patch16",
+    "model:xclip-base-patch32",
+    "model:xclip-large-patch14"
+   ]
+  },
+  {
+   "q": "search inside videos with a text query using one vector space",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 0.4,
+   "f2_5": 0.4,
+   "ms": 1085,
+   "bytes": 7561,
+   "top3": [
+    "stage:feature_search",
+    "model:multimodalembedding",
+    "model:qwen3-embedding-0-6b"
+   ]
+  },
+  {
+   "q": "embed pdf pages and slides for retrieval",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 1774,
+   "bytes": 7419,
+   "top3": [
+    "model:colqwen2-v1-0-merged",
+    "stage:feature_search",
+    "stage:rerank"
+   ]
+  },
+  {
+   "q": "find logos or products in a photo by drawing boxes",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.6666666666666666,
+   "f2_5": 0.689655172413793,
+   "ms": 1305,
+   "bytes": 7497,
+   "top3": [
+    "model:grounding-dino-tiny",
+    "model:rtdetr-v2-r50vd",
+    "model:yolox-s"
+   ]
+  },
+  {
+   "q": "face recognition embeddings to match people across photos",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.8823529411764706,
+   "ms": 1295,
+   "bytes": 7628,
+   "top3": [
+    "model:insightface-buffalo-l",
+    "model:auraface-v1",
+    "stage:feature_search"
+   ]
+  },
+  {
+   "q": "classify images into labels",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1231,
+   "bytes": 7373,
+   "top3": [
+    "stage:taxonomy_enrich",
+    "stage:classify",
+    "model:nsfw-image-detection"
+   ]
+  },
+  {
+   "q": "flag unsafe or nsfw images",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1144,
+   "bytes": 7497,
+   "top3": [
+    "model:nsfw-image-detection",
+    "model:distilbert-nsfw-text-classifier",
+    "model:siglip2-base-patch16-naflex"
+   ]
+  },
+  {
+   "q": "language model that writes fields from text in a pipeline",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1075,
+   "bytes": 7617,
+   "top3": [
+    "stage:llm_enrich",
+    "model:bge-small-en-v1-5",
+    "model:typesafe-jev"
+   ]
+  },
+  {
+   "q": "vision language model that answers questions about images",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 1161,
+   "bytes": 7500,
+   "top3": [
+    "model:siglip-so400m-patch14-384",
+    "model:siglip-base-patch16-256-multilingual",
+    "model:gpt-4o-mini"
+   ]
+  },
+  {
+   "q": "video question answering model",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 0.6,
+   "f2_5": 0.6,
+   "ms": 1021,
+   "bytes": 7294,
+   "top3": [
+    "model:gpt-4o-mini",
+    "stage:classify",
+    "model:gemini-3-8-flash"
+   ]
+  },
+  {
+   "q": "multimodal embedding for images, video, audio and text in one space",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1198,
+   "bytes": 7518,
+   "top3": [
+    "model:multimodalembedding",
+    "model:gemini-embedding-2",
+    "model:siglip-base-patch16-256-multilingual"
+   ]
+  },
+  {
+   "q": "code search embedding model",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1165,
+   "bytes": 7564,
+   "top3": [
+    "model:jina-embeddings-v2-base-code",
+    "model:siglip-base-patch16-256-multilingual",
+    "model:bge-small-en-v1-5"
+   ]
+  },
+  {
+   "q": "multilingual text embedding for many languages",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 1198,
+   "bytes": 7637,
+   "top3": [
+    "model:siglip-base-patch16-256-multilingual",
+    "model:multilingual-e5-large-instruct",
+    "model:qwen3-embedding-0-6b"
+   ]
+  },
+  {
+   "q": "small text embedder under 200 MB that runs on CPU",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 934,
+   "bytes": 7542,
+   "top3": [
+    "model:bge-small-en-v1-5",
+    "model:all-minilm-l6-v2",
+    "model:qwen3-embedding-0-6b"
+   ]
+  },
+  {
+   "q": "text embedding model under 1 GB for a laptop CPU",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.5,
+   "f2_5": 0.47619047619047616,
+   "ms": 1274,
+   "bytes": 7549,
+   "top3": [
+    "model:bge-small-en-v1-5",
+    "model:qwen3-embedding-0-6b",
+    "model:siglip2-large-patch16-384"
+   ]
+  },
+  {
+   "q": "image embedder under 400 MB that runs on CPU",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1160,
+   "bytes": 7374,
+   "top3": [
+    "model:metaclip-h14-fullcc2-5b",
+    "model:xclip-base-patch32",
+    "model:xclip-large-patch14"
+   ]
+  },
+  {
+   "q": "lightweight image embedding model under 350 MB",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1447,
+   "bytes": 7527,
+   "top3": [
+    "model:siglip2-so400m-patch16-naflex",
+    "model:bge-small-en-v1-5",
+    "model:siglip-so400m-patch14-384"
+   ]
+  },
+  {
+   "q": "object detector under 150 MB for CPU",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 1036,
+   "bytes": 7350,
+   "top3": [
+    "model:rf-detr-base",
+    "model:sam2-1-hiera-tiny",
+    "model:yolox-s"
+   ]
+  },
+  {
+   "q": "detector that runs on CPU without a GPU",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.3333333333333333,
+   "f2_5": 0.3448275862068965,
+   "ms": 1244,
+   "bytes": 7405,
+   "top3": [
+    "model:rf-detr-base",
+    "model:yolox-s",
+    "model:sam2-1-hiera-tiny"
+   ]
+  },
+  {
+   "q": "face model under 300 MB",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 963,
+   "bytes": 7721,
+   "top3": [
+    "model:auraface-v1",
+    "model:insightface-buffalo-l",
+    "model:insightface-buffalo-sc"
+   ]
+  },
+  {
+   "q": "image classifier under 400 MB on CPU",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1037,
+   "bytes": 7426,
+   "top3": [
+    "model:siglip-large-patch16-384",
+    "model:sam2-1-hiera-tiny",
+    "model:siglip2-large-patch16-384"
+   ]
+  },
+  {
+   "q": "speech to text I can self-host instead of an API",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1275,
+   "bytes": 7725,
+   "top3": [
+    "model:whisper-1",
+    "model:whisper-large-v3-turbo",
+    "model:clap-htsat-tiny"
+   ]
+  },
+  {
+   "q": "audio embedding under 2 GB",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1232,
+   "bytes": 7647,
+   "top3": [
+    "model:clap-htsat-tiny",
+    "model:siglip2-so400m-patch16-384",
+    "model:siglip2-large-patch16-384"
+   ]
+  },
+  {
+   "q": "tiny embedding model under 100 MB",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1173,
+   "bytes": 7515,
+   "top3": [
+    "model:bge-small-en-v1-5",
+    "model:qwen3-embedding-0-6b",
+    "model:siglip-so400m-patch14-384"
+   ]
+  },
+  {
+   "q": "reranker under 3 GB that runs on CPU",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1437,
+   "bytes": 7464,
+   "top3": [
+    "model:bge-reranker-v2-m3",
+    "model:all-minilm-l6-v2",
+    "model:bge-small-en-v1-5"
+   ]
+  },
+  {
+   "q": "small segmentation model under 200 MB for video frames",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1192,
+   "bytes": 7463,
+   "top3": [
+    "model:sam2-1-hiera-tiny",
+    "model:sam2-1-hiera-large",
+    "model:siglip2-large-patch16-384"
+   ]
+  },
+  {
+   "q": "image embedder under 600 MB",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 0.25,
+   "f2_5": 0.23809523809523808,
+   "ms": 1360,
+   "bytes": 7472,
+   "top3": [
+    "model:metaclip-h14-fullcc2-5b",
+    "model:dinov2-base",
+    "model:siglip-so400m-patch16-256-i18n"
+   ]
+  },
+  {
+   "q": "embedding model that runs on CPU for text and images",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 0.07142857142857142,
+   "f2_5": 0.08196721311475409,
+   "ms": 952,
+   "bytes": 7514,
+   "top3": [
+    "model:bge-small-en-v1-5",
+    "model:clip-vit-b-32-laion2b-s34b-b79k",
+    "model:siglip-large-patch16-384"
+   ]
+  },
+  {
+   "q": "document page embedder under 5 GB",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.8823529411764706,
+   "ms": 1159,
+   "bytes": 7559,
+   "top3": [
+    "model:colqwen2-v1-0-merged",
+    "model:bge-small-en-v1-5",
+    "model:siglip2-so400m-patch16-naflex"
+   ]
+  },
+  {
+   "q": "commercially usable image embedding model",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.14285714285714285,
+   "f2_5": 0.17094017094017092,
+   "ms": 1056,
+   "bytes": 7492,
+   "top3": [
+    "model:siglip-so400m-patch14-384",
+    "model:siglip2-so400m-patch16-naflex",
+    "model:siglip2-base-patch16-naflex"
+   ]
+  },
+  {
+   "q": "face recognition model I can use commercially",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1219,
+   "bytes": 7622,
+   "top3": [
+    "model:insightface-buffalo-l",
+    "model:insightface-buffalo-sc",
+    "model:auraface-v1"
+   ]
+  },
+  {
+   "q": "segmentation model with a commercial-friendly license",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 1001,
+   "bytes": 7506,
+   "top3": [
+    "stage:classify",
+    "model:grounding-dino-tiny",
+    "model:sam2-1-hiera-large"
+   ]
+  },
+  {
+   "q": "Apache 2.0 image embedding model",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.29411764705882354,
+   "f2_5": 0.34246575342465757,
+   "ms": 1179,
+   "bytes": 7565,
+   "top3": [
+    "model:siglip2-so400m-patch16-naflex",
+    "model:siglip2-base-patch16-naflex",
+    "model:siglip-so400m-patch14-384"
+   ]
+  },
+  {
+   "q": "MIT licensed embedding model",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 0.0625,
+   "f2_5": 0.07246376811594203,
+   "ms": 1021,
+   "bytes": 7607,
+   "top3": [
+    "model:siglip-so400m-patch14-384",
+    "model:bge-small-en-v1-5",
+    "model:siglip-base-patch16-256-multilingual"
+   ]
+  },
+  {
+   "q": "AGPL detectors I should avoid in closed source",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1244,
+   "bytes": 7466,
+   "top3": [
+    "model:rtdetr-v2-r50vd",
+    "model:d-fine-l-coco",
+    "model:grounding-dino-tiny"
+   ]
+  },
+  {
+   "q": "which face models are non-commercial research only",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 1426,
+   "bytes": 7700,
+   "top3": [
+    "model:insightface-buffalo-sc",
+    "model:insightface-buffalo-l",
+    "model:auraface-v1"
+   ]
+  },
+  {
+   "q": "commercial reranker",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 958,
+   "bytes": 7232,
+   "top3": [
+    "model:bge-reranker-v2-m3",
+    "stage:rerank",
+    "model:metaclip-h14-fullcc2-5b"
+   ]
+  },
+  {
+   "q": "commercially licensed audio embedding",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 943,
+   "bytes": 7682,
+   "top3": [
+    "model:clap-htsat-tiny",
+    "model:qwen3-embedding-0-6b",
+    "model:siglip2-large-patch16-384"
+   ]
+  },
+  {
+   "q": "CC0 or public domain model",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1159,
+   "bytes": 7448,
+   "top3": [
+    "stage:classify",
+    "stage:deduplicate",
+    "model:gpt-4o-mini"
+   ]
+  },
+  {
+   "q": "image text embedding usable in a commercial app",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1008,
+   "bytes": 7456,
+   "top3": [
+    "model:clip-vit-l-14-laion2b-s32b-b82k",
+    "model:dfn5b-clip-vit-h-14",
+    "model:metaclip-h14-fullcc2-5b"
+   ]
+  },
+  {
+   "q": "what should I pair with multilingual E5 for exact keyword and id matches",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1096,
+   "bytes": 7664,
+   "top3": [
+    "model:multilingual-e5-large-instruct",
+    "model:siglip-base-patch16-256-multilingual",
+    "model:clap-htsat-tiny"
+   ]
+  },
+  {
+   "q": "E5 misses part numbers and ids, what do I add",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1132,
+   "bytes": 7475,
+   "top3": [
+    "stage:document_enrich",
+    "model:multilingual-e5-large-instruct",
+    "model:jina-embeddings-v2-base-code"
+   ]
+  },
+  {
+   "q": "CLAP finds sounds but not the words spoken; what do I use with it",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 0.3333333333333333,
+   "f2_5": 0.29411764705882354,
+   "ms": 970,
+   "bytes": 7643,
+   "top3": [
+    "model:clap-htsat-tiny",
+    "model:qwen3-embedding-0-6b",
+    "model:whisper-1"
+   ]
+  },
+  {
+   "q": "which transcription model works with the multimodal extractor's embeddings",
+   "hit3": 0.0,
+   "mrr": 0.25,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 1646,
+   "bytes": 7680,
+   "top3": [
+    "model:multilingual-e5-large-instruct",
+    "model:gemini-embedding-2",
+    "model:bge-small-en-v1-5"
+   ]
+  },
+  {
+   "q": "what transcribes speech alongside gemini-embedding-2 video vectors",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 1353,
+   "bytes": 7586,
+   "top3": [
+    "model:gemini-embedding-2",
+    "model:qwen3-embedding-0-6b",
+    "model:whisper-large-v3-turbo"
+   ]
+  },
+  {
+   "q": "which LLM describes video segments next to the vertex multimodal embedding",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1388,
+   "bytes": 7638,
+   "top3": [
+    "model:multimodalembedding",
+    "model:gemini-embedding-2",
+    "model:gemini-3-5-flash-lite"
+   ]
+  },
+  {
+   "q": "which model runs the llm_filter and summarize stages",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1173,
+   "bytes": 7487,
+   "top3": [
+    "model:gemini-3-5-flash-lite",
+    "stage:llm_filter",
+    "stage:agent_search"
+   ]
+  },
+  {
+   "q": "default model behind llm_enrich",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1231,
+   "bytes": 7499,
+   "top3": [
+    "stage:llm_enrich",
+    "model:gemini-3-5-flash-lite",
+    "model:claude-sonnet-4-5"
+   ]
+  },
+  {
+   "q": "which model does query_expand use to write query variations",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1079,
+   "bytes": 7605,
+   "top3": [
+    "stage:query_expand",
+    "model:gpt-4o-mini",
+    "stage:agent_search"
+   ]
+  },
+  {
+   "q": "which model gives yes/no relevance probabilities for rerank",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 1110,
+   "bytes": 7250,
+   "top3": [
+    "stage:mmr",
+    "stage:rerank",
+    "model:typesafe-jev"
+   ]
+  },
+  {
+   "q": "what model does the rerank stage run",
+   "hit3": 1.0,
+   "mrr": 0.3333333333333333,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 853,
+   "bytes": 7465,
+   "top3": [
+    "stage:maxsim_rerank",
+    "stage:rerank",
+    "model:bge-reranker-v2-m3"
+   ]
+  },
+  {
+   "q": "which stage scores colbert per-token vectors",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1032,
+   "bytes": 7431,
+   "top3": [
+    "model:colbertv2-0",
+    "model:colqwen2-v1-0-merged",
+    "model:all-minilm-l6-v2"
+   ]
+  },
+  {
+   "q": "what late interaction models work with maxsim_rerank",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 1390,
+   "bytes": 7312,
+   "top3": [
+    "stage:maxsim_rerank",
+    "model:colbertv2-0",
+    "stage:mmr"
+   ]
+  },
+  {
+   "q": "which model fills closed-set fields with text_extractor embeddings",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1193,
+   "bytes": 7624,
+   "top3": [
+    "model:typesafe-jev",
+    "model:bge-small-en-v1-5",
+    "stage:llm_enrich"
+   ]
+  },
+  {
+   "q": "what does the classify stage use for label probabilities",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1142,
+   "bytes": 7447,
+   "top3": [
+    "model:typesafe-jev",
+    "stage:classify",
+    "stage:taxonomy_enrich"
+   ]
+  },
+  {
+   "q": "which stage does bge-reranker run in",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1633,
+   "bytes": 7731,
+   "top3": [
+    "model:bge-reranker-v2-m3",
+    "model:bge-small-en-v1-5",
+    "model:gpt-4o-mini"
+   ]
+  },
+  {
+   "q": "I use gemini-3.5-flash-lite; which stages call it",
+   "hit3": 0.0,
+   "mrr": 0.0,
+   "recall10": 0.0,
+   "f2_5": 0.0,
+   "ms": 1236,
+   "bytes": 7801,
+   "top3": [
+    "model:gemini-3-5-flash-lite",
+    "model:gemini-2-5-flash",
+    "model:gemini-embedding-2"
+   ]
+  },
+  {
+   "q": "drop results below a minimum score",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1269,
+   "bytes": 7091,
+   "top3": [
+    "stage:score_threshold",
+    "stage:score_normalize",
+    "stage:sort_relevance"
+   ]
+  },
+  {
+   "q": "remove duplicate documents from results",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1120,
+   "bytes": 7064,
+   "top3": [
+    "stage:deduplicate",
+    "stage:cluster",
+    "stage:llm_filter"
+   ]
+  },
+  {
+   "q": "rerank the top candidates with a cross-encoder for precision",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1038,
+   "bytes": 7217,
+   "top3": [
+    "stage:rerank",
+    "stage:maxsim_rerank",
+    "model:bge-reranker-v2-m3"
+   ]
+  },
+  {
+   "q": "keyword BM25 search over a text field",
+   "hit3": 0.0,
+   "mrr": 0.2,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1108,
+   "bytes": 7394,
+   "top3": [
+    "model:multilingual-e5-large-instruct",
+    "model:bge-small-en-v1-5",
+    "stage:group_by"
+   ]
+  },
+  {
+   "q": "vector similarity search over embeddings",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1213,
+   "bytes": 7399,
+   "top3": [
+    "stage:feature_search",
+    "stage:taxonomy_enrich",
+    "stage:agent_search"
+   ]
+  },
+  {
+   "q": "join search results with rows from my postgres database",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1291,
+   "bytes": 7265,
+   "top3": [
+    "stage:sql_lookup",
+    "stage:document_enrich",
+    "stage:api_call"
+   ]
+  },
+  {
+   "q": "merge matching video segments into moments",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1167,
+   "bytes": 7310,
+   "top3": [
+    "stage:moment_group",
+    "stage:summarize",
+    "model:xclip-base-patch16"
+   ]
+  },
+  {
+   "q": "count results by category",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1024,
+   "bytes": 7070,
+   "top3": [
+    "stage:group_by",
+    "stage:aggregate",
+    "stage:cluster"
+   ]
+  },
+  {
+   "q": "generate query variations to raise recall",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1217,
+   "bytes": 7387,
+   "top3": [
+    "stage:query_expand",
+    "stage:agent_search",
+    "stage:llm_enrich"
+   ]
+  },
+  {
+   "q": "add an LLM-written field to each result",
+   "hit3": 1.0,
+   "mrr": 0.5,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1226,
+   "bytes": 7270,
+   "top3": [
+    "stage:json_transform",
+    "stage:llm_enrich",
+    "stage:taxonomy_enrich"
+   ]
+  },
+  {
+   "q": "summarize the retrieved documents into an answer",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 0.5,
+   "f2_5": 0.3846153846153846,
+   "ms": 1052,
+   "bytes": 7175,
+   "top3": [
+    "stage:summarize",
+    "stage:llm_enrich",
+    "stage:taxonomy_enrich"
+   ]
+  },
+  {
+   "q": "prepare retrieved text for an LLM context window",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1177,
+   "bytes": 7129,
+   "top3": [
+    "stage:rag_prepare",
+    "stage:summarize",
+    "stage:llm_enrich"
+   ]
+  },
+  {
+   "q": "tag results with taxonomy labels",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1299,
+   "bytes": 7189,
+   "top3": [
+    "stage:taxonomy_enrich",
+    "stage:mmr",
+    "stage:group_by"
+   ]
+  },
+  {
+   "q": "look up related documents from another collection",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 1335,
+   "bytes": 7401,
+   "top3": [
+    "stage:document_enrich",
+    "stage:cross_compare",
+    "stage:api_call"
+   ]
+  },
+  {
+   "q": "follow edges from an ad to its raw footage",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1148,
+   "bytes": 7614,
+   "top3": [
+    "stage:traverse_edge",
+    "model:siglip2-so400m-patch14-384",
+    "model:grounding-dino-tiny"
+   ]
+  },
+  {
+   "q": "cluster results by topic",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1046,
+   "bytes": 7050,
+   "top3": [
+    "stage:cluster",
+    "stage:group_by",
+    "stage:sort_relevance"
+   ]
+  },
+  {
+   "q": "random sample of results for an A/B test",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 1008,
+   "bytes": 7094,
+   "top3": [
+    "stage:sample",
+    "stage:score_threshold",
+    "stage:mmr"
+   ]
+  },
+  {
+   "q": "compare each result against a reference set of protected assets",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.7692307692307692,
+   "ms": 1011,
+   "bytes": 7444,
+   "top3": [
+    "stage:cross_compare",
+    "stage:subscribed_listing",
+    "stage:traverse_edge"
+   ]
+  },
+  {
+   "q": "let an agent search iteratively with tools",
+   "hit3": 1.0,
+   "mrr": 1.0,
+   "recall10": 1.0,
+   "f2_5": 0.5555555555555556,
+   "ms": 954,
+   "bytes": 7484,
+   "top3": [
+    "stage:agent_search",
+    "stage:agentic_enrich",
+    "model:claude-sonnet-4-5"
+   ]
+  }
+ ]
+}

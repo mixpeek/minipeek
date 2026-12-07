@@ -158,7 +158,6 @@ def feature_search(docs, p, ctx):
     lists, weights = [], []
     by_id = {d["document_id"]: d for d in pool_all}
     for s in p.get("searches") or []:
-        out = embed.parse_uri(s["feature_uri"])[2]
         q = s.get("query") or {}
         if s.get("lexical"):  # BM25 over the text fields, as Mixpeek's lexical search (feature_uri only scopes)
             if s.get("lexical_field") is not None and not s.get("lexical"):
@@ -178,6 +177,7 @@ def feature_search(docs, p, ctx):
             continue
         if s.get("lexical_field"):
             raise StageError("lexical_field names the BM25 text field of a lexical search; set lexical=true")
+        out = embed.parse_uri(s["feature_uri"])[2]  # a lexical search's feature_uri only scopes, so only a dense one parses
         from .stages import _query_vec
 
         qv = _query_vec(q, out, ctx)

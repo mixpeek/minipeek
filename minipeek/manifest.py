@@ -311,8 +311,12 @@ def export(svc, ns, seed: bool = True) -> str:
                 flat = {k: v for k, v in o.items() if k not in ("object_id", "bucket_id", "blobs", "edges", "metadata", "created_at")
                         and k not in blobs and k not in texts and not k.startswith("_")}
                 objs.append({**({"blobs": blobs} if blobs else {}), **({"texts": texts} if texts else {}), **flat})
-            if objs:
-                m["seed"].append({"bucket": b["bucket_name"], "objects": objs})
+            # Mixpeek bounds a seed block at max_objects (default 50, at most 500) and refuses a bigger one, so a
+            # bucket with more objects goes as several blocks, each declaring its size
+            for i in range(0, len(objs), 500):
+                part = objs[i:i + 500]
+                m["seed"].append({"bucket": b["bucket_name"], **({"max_objects": len(part)} if len(part) > 50 else {}),
+                                  "objects": part})
         if not m["seed"]:
             del m["seed"]
     for k in ("taxonomies", "clusters"):

@@ -1,0 +1,88 @@
+# The model registry as a free marketplace retriever
+
+Ethan, 12-07: iterate locally on the model registry against model-discovery use cases until the decomposition and
+retriever are right, then push that to Mixpeek Cloud as a free marketplace retriever that needs no Ray Serve.
+
+Live: [mixpeek.com/marketplace/mixpeek-models](https://mixpeek.com/marketplace/mixpeek-models) (short link
+`mxp.co/r/mixpeek-models`). No key needed:
+
+```bash
+curl -s https://api.mixpeek.com/v1/marketplace/catalog/mixpeek-models/execute \
+  -H 'Content-Type: application/json' \
+  -d '{"inputs": {"query": "small text embedder for CPU", "max_size_mb": 200}}'
+```
+
+or `minipeek registry find "small text embedder for CPU" --max-size-mb 200`.
+
+## What it is
+
+- **Cards.** One per Mixpeek model (97) and retriever stage (38), from the public discovery API, plus what minipeek
+  measured (wins and losses over round 0, from the registry's evidence bucket). Each card holds facets (category,
+  modalities, licence, size, CPU, availability, runnable) and text tiers (name, task, use, limits, pairs, evidence,
+  stage parameters, and the whole card). `catalog.py`.
+- **Retriever.** BM25 over the whole card, a fixed `runnable = true` filter, optional `kind` and `max_size_mb` filters
+  that run only when the caller passes them (`run_if`), the top 3, each as a short record. Passthrough extraction,
+  lexical search only: no model runs at ingest or at query time. It lives in Mixpeek's operations namespace
+  (`mixpeek-operations`), as bucket and collection `model_registry_cards` and retriever `model_registry_search`.
+- **Listing.** Free tier, 60 calls a minute and 5,000 a day for a subscriber; callers without a key get 10 a minute
+  per address. The listing only searches. Evidence is written with the org key (`minipeek.registry.record`, `sync.py`).
+
+## The eval set
+
+`../evals.json`: 183 questions, a third held out by a hash of the question. 60 agent-turn questions written before,
+and five families from `make_evals.py`: task and modality (30), size and CPU limits (22), licence (20), what pairs with
+what (22) and stage choice (29). Truth for the first three is computed from the cards' facets. Pairings are the ones
+the catalog states (a card names its partner) or models of different categories wired into one extractor. Stage
+answers are written from each stage's description.
+
+## How it was found
+
+`explore` with `criteria={"models": "none"}` (`minipeek/explore_zero.py`). The climb may change the BM25 arms
+(whole card, field tiers, weights, fusion), evidence as its own collection, filters on the inputs, fixed filters on
+yes/no facets, the cutoff and the response shape. Every variant's manifest goes through `models_used()` first, and
+one that would run a model is refused. It ranks on the tuning two-thirds (hit@3, then F2@5, then fewer tokens) and
+stops when a round gains less than 0.005. `climb.py` runs it; `iterations.json` is the log of every variant and round.
+
+Climb, in order: runnable only, the size filter, the kind filter, top 3, a quarter-weight task arm, short records.
+Then the pick between finalists was made on Mixpeek's own tuning scores (`finalists.py`): Mixpeek's BM25 orders
+near-ties a little differently from minipeek's, and the second arm made that worse. The whole-card arm alone won there
+(tuning hit@3 0.869 vs 0.861) and is what runs.
+
+Two rounds of card changes came from reading tuning misses only: words a card lacked (moderation and safety for a
+classifier, self-hosted for open weights, formats), and stage parameter docs. Held-out hit@3 moved 0.869 to 0.902 on
+the climb that followed, so the words carried to questions the change never saw.
+
+## Scores, held-out third (61 questions)
+
+| | hit@3 | MRR | F2@5 | tokens a turn | model per query |
+|---|---|---|---|---|---|
+| find_v2 before (E5 dense + BM25, the old listing) | 0.836 | 0.746 | 0.500 | 1,851 | E5 on Ray Serve |
+| BM25 over the whole card, nothing else (round 0) | 0.820 | 0.734 | 0.503 | 4,080 | none |
+| winner, local | 0.902 | 0.812 | 0.571 | about 300 | none |
+| winner, on Mixpeek | 0.885 | 0.795 | 0.569 | 527 | none |
+
+On Mixpeek, by family (hit@3): agent turn 0.94, task and modality 0.93, pairs 1.00, licence 0.89, stage choice 0.80,
+size and CPU 0.67. Size and CPU is the weak family: the limit works when the caller passes `max_size_mb`, and words
+alone ("runs on CPU") match many cards.
+
+Mixpeek returns 527 tokens where minipeek returns 300 for the same three records: it re-attaches document fields to a
+json_transform's output (reported to mixpeek-frustrations).
+
+## Confirmed on Mixpeek
+
+`confirm.json`: every question run on minipeek and on Mixpeek with the same inputs. Same top result on 93% (170 of
+183), same top three on 83%; the differences are near-ties BM25 orders differently. `models_used` of the manifest
+Mixpeek was given: none. `publish.py` pushes (with `minipeek.push.push_manifest`) and confirms; `sync.py` keeps the
+cards current from the discovery API and the evidence bucket.
+
+## Rerun
+
+```bash
+python3 registry/marketplace/catalog.py              # cards (MIXPEEK_REGISTRY_KEY adds the evidence)
+python3 registry/marketplace/make_evals.py           # the eval set
+python3 registry/marketplace/climb.py                # explore, models: none -> iterations.json, manifest.yaml
+MIXPEEK_API_KEY=... python3 registry/marketplace/finalists.py --apply   # pick on Mixpeek's tuning scores
+MIXPEEK_API_KEY=... python3 registry/marketplace/publish.py --no-seed   # push the configuration, confirm
+MIXPEEK_API_KEY=... python3 registry/marketplace/sync.py                # cards changed: rewrite them
+python3 registry/marketplace/check.py                # the six steps
+```

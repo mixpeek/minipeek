@@ -109,6 +109,11 @@ def main(argv=None) -> int:
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--mode", default="create_missing")
     sub.add_parser("mcp", help="a local MCP server over stdio")
+    s = sub.add_parser("registry", help="search Mixpeek's model and stage registry (the free mixpeek-models listing)")
+    s.add_argument("action", choices=["find"])
+    s.add_argument("query")
+    s.add_argument("--kind", choices=["model", "stage"])
+    s.add_argument("--max-size-mb", type=float)
     s = sub.add_parser("import-mvs", help="import a .mvs namespace (an export directory or a ns/<id> prefix) into Mixpeek")
     s.add_argument("dir")
     s.add_argument("--manifest", help="the namespace manifest (default DIR/namespace.manifest.yaml)")
@@ -220,6 +225,11 @@ def main(argv=None) -> int:
                 open(a.out, "w").write(text)
             else:
                 sys.stdout.write(text)
+            return 0
+        if a.cmd == "registry":
+            from . import registry
+
+            print(json.dumps(registry.find(a.query, kind=a.kind, max_size_mb=a.max_size_mb), indent=1))
             return 0
         if a.cmd == "push":
             from .push import incompatible_vectors, push_documents, push_manifest

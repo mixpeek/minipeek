@@ -1,10 +1,15 @@
-"""The model and stage registry explore discovers from and learns into: a Mixpeek namespace (registry/manifest.yaml,
-filled by scripts/registry_sync.py) whose `find` retriever searches each model's and stage's card by BM25 and meaning.
+"""The model and stage registry explore discovers from and learns into.
 
-find() asks it which models and stages fit a goal, ordered by what minipeek has measured: wins over round 0 first,
-then the retriever's own order. record() writes one explore result back as evidence, so the next run starts from it.
-Both read MIXPEEK_REGISTRY_KEY (and MIXPEEK_REGISTRY_API, MIXPEEK_REGISTRY_NAMESPACE). With no key, find() answers
-from the local catalog (contract/models.json) with no ranking, and record() does nothing."""
+find() searches it: by default the free marketplace listing https://mixpeek.com/marketplace/mixpeek-models (Mixpeek's
+operations namespace; BM25 over each model's and stage's card with no model anywhere, so it needs no key and costs no
+inference; registry/marketplace/ says how it was climbed and confirmed). Results come ordered by what minipeek has
+measured: wins over round 0 first, then the listing's own order. record() writes one explore result back as evidence,
+which needs MIXPEEK_REGISTRY_KEY: writing stays key-only, the listing only searches.
+
+explore consults the registry only when asked (MINIPEEK_REGISTRY=on, or a registry key is set), since a lookup sends
+the goal's words to Mixpeek. `minipeek registry find "..."` asks it directly. MIXPEEK_REGISTRY_LISTING names another
+listing; MIXPEEK_REGISTRY_API another API. Offline, or on any error, find() answers from the local catalog
+(contract/models.json) with no ranking."""
 from __future__ import annotations
 
 import json
@@ -13,11 +18,19 @@ import urllib.request
 from datetime import date
 
 API = os.environ.get("MIXPEEK_REGISTRY_API", "https://api.mixpeek.com")
-NS = os.environ.get("MIXPEEK_REGISTRY_NAMESPACE", "model-registry")
+NS = os.environ.get("MIXPEEK_REGISTRY_NAMESPACE", "model-registry")  # where record() writes evidence
+LISTING = os.environ.get("MIXPEEK_REGISTRY_LISTING", "mixpeek-models")
+FIELDS = ("key", "kind", "subject_id", "name", "availability", "category", "summary", "license", "size_mb", "cpu_ok",
+          "commercial_use", "wins", "losses", "runs")
 
 
 def _key() -> str | None:
     return os.environ.get("MIXPEEK_REGISTRY_KEY")
+
+
+def enabled() -> bool:
+    """Whether explore should consult the registry on its own (it sends the goal's words to Mixpeek)."""
+    return os.environ.get("MINIPEEK_REGISTRY", "").lower() in ("1", "on", "true", "yes") or bool(_key())
 
 
 def _post(path: str, body: dict) -> dict:
@@ -37,42 +50,39 @@ def _local() -> list[dict]:
              "outputs": m.get("outputs") or [], "inference_names": m.get("inference_names") or []} for m in rows]
 
 
-PUBLIC = os.environ.get("MIXPEEK_REGISTRY_PUBLIC_NAME", "mixpeek-model-registry")
-
-
-def _public(query: str) -> list[dict]:
-    """The published find_v2 (https://mxp.co/r/mixpeek-model-registry), with a key that can only execute it."""
-    r = urllib.request.Request(f"{API}/v1/public/retrievers/{PUBLIC}/execute", method="POST",
-                               data=json.dumps({"inputs": {"query": query}}).encode(),
-                               headers={"X-Public-API-Key": os.environ["MIXPEEK_REGISTRY_PUBLIC_KEY"], "Content-Type": "application/json"})
+def _listing(query: str, kind: str | None = None, max_size_mb: float | None = None) -> list[dict]:
+    """The marketplace listing, called with no key (free; 10 calls a minute per address)."""
+    inputs: dict = {"query": query}
+    if kind:
+        inputs["kind"] = kind
+    if max_size_mb is not None:
+        inputs["max_size_mb"] = max_size_mb
+    r = urllib.request.Request(f"{API}/v1/marketplace/catalog/{LISTING}/execute", method="POST",
+                               data=json.dumps({"inputs": inputs}).encode(), headers={"Content-Type": "application/json",
+                                                                                      "User-Agent": "minipeek"})
     with urllib.request.urlopen(r, timeout=60) as f:
-        return json.loads(f.read() or b"{}").get("results") or []
+        body = json.loads(f.read() or b"{}")
+    return body.get("documents") or body.get("results") or []
 
 
-def find(query: str, kind: str | None = None, modality: str | None = None, local_only: bool = False) -> dict:
-    """{"source": "registry"|"local", "items": [{kind, subject_id, wins, losses, runs, best_delta, ...}], "error"?}
-    Reads the published retriever with MIXPEEK_REGISTRY_PUBLIC_KEY (execute-only), else the namespace with
-    MIXPEEK_REGISTRY_KEY, else the local catalog."""
-    if os.environ.get("MIXPEEK_REGISTRY_PUBLIC_KEY") or _key():
-        try:
-            docs = (_public(query) if os.environ.get("MIXPEEK_REGISTRY_PUBLIC_KEY")
-                    else _post("/v1/retrievers/find_v2/execute", {"inputs": {"query": query}}).get("documents") or [])
-            items = [{k: d.get(k) for k in ("kind", "subject_id", "name", "availability", "summary", "category",
-                                            "modalities_in", "local_onnx", "wins", "losses", "runs", "best_delta")} | {"rank": i}
-                     for i, d in enumerate(docs)]
-            for x in items:  # json_transform renders numbers as text
-                for f in ("wins", "losses", "runs"):
-                    try:
-                        x[f] = int(float(x.get(f) or 0))
-                    except (TypeError, ValueError):
-                        x[f] = 0
-            items = [x for x in items if (not kind or x["kind"] == kind) and (not local_only or x.get("local_onnx"))
-                     and (not modality or modality in (x.get("modalities_in") or "") or x["kind"] == "stage")]
-            items.sort(key=lambda x: (-(x.get("wins") or 0) + (x.get("losses") or 0), x["rank"]))
-            return {"source": "registry", "items": items}
-        except Exception as ex:  # the registry is help, not a dependency: explore runs without it
-            return {"source": "local", "items": _local(), "error": f"{type(ex).__name__}: {str(ex)[:200]}"}
-    return {"source": "local", "items": [x for x in _local() if not kind or x["kind"] == kind]}
+def find(query: str, kind: str | None = None, modality: str | None = None, local_only: bool = False,
+         max_size_mb: float | None = None) -> dict:
+    """{"source": "registry"|"local", "items": [{key, kind, subject_id, name, summary, wins, losses, ...}], "error"?}"""
+    try:
+        docs = _listing(query, kind, max_size_mb)
+        items = [{k: d.get(k) for k in FIELDS} | {"rank": i} for i, d in enumerate(docs)]
+        for x in items:
+            for f in ("wins", "losses", "runs"):
+                try:
+                    x[f] = int(float(x.get(f) or 0))
+                except (TypeError, ValueError):
+                    x[f] = 0
+        items = [x for x in items if (not local_only or x.get("cpu_ok"))]
+        items.sort(key=lambda x: (-(x.get("wins") or 0) + (x.get("losses") or 0), x["rank"]))
+        return {"source": "registry", "listing": LISTING, "items": items}
+    except Exception as ex:  # the registry is help, not a dependency: explore runs without it
+        return {"source": "local", "items": [x for x in _local() if not kind or x["kind"] == kind],
+                "error": f"{type(ex).__name__}: {str(ex)[:200]}"}
 
 
 def used_by(winner: str, tree: str) -> list[str]:

@@ -1,0 +1,837 @@
+{
+ "namespace": "mixpeek-operations",
+ "namespace_id": "ns_3b0e7e91fa",
+ "retriever": "model_registry_search",
+ "date": "2026-12-07T22:00:16Z",
+ "n": 183,
+ "same_top1": 0.929,
+ "same_top3": 0.8306,
+ "same_order": 0.7596,
+ "models_used": [],
+ "p50_ms": 942,
+ "p95_ms": 1175,
+ "mixpeek_tune": {
+  "hit3": 0.8689,
+  "mrr": 0.7336,
+  "recall10": 0.6902,
+  "f1_5": 0.4547,
+  "f2_5": 0.5576,
+  "tokens": 530.6209,
+  "n": 122
+ },
+ "mixpeek_heldout": {
+  "hit3": 0.8852,
+  "mrr": 0.7951,
+  "recall10": 0.6877,
+  "f1_5": 0.4805,
+  "f2_5": 0.5693,
+  "tokens": 526.668,
+  "n": 61
+ },
+ "mixpeek_families_heldout": {
+  "agent_turn": {
+   "hit3": 0.9375,
+   "mrr": 0.7917,
+   "recall10": 0.7292,
+   "f1_5": 0.4604,
+   "f2_5": 0.5814,
+   "tokens": 514.6406,
+   "n": 16
+  },
+  "licence": {
+   "hit3": 0.8889,
+   "mrr": 0.7037,
+   "recall10": 0.5444,
+   "f1_5": 0.4654,
+   "f2_5": 0.4891,
+   "tokens": 532.8333,
+   "n": 9
+  },
+  "pairs_with": {
+   "hit3": 1.0,
+   "mrr": 0.9,
+   "recall10": 0.8667,
+   "f1_5": 0.5267,
+   "f2_5": 0.6771,
+   "tokens": 532.05,
+   "n": 5
+  },
+  "size_cpu": {
+   "hit3": 0.6667,
+   "mrr": 0.5833,
+   "recall10": 0.5833,
+   "f1_5": 0.4286,
+   "f2_5": 0.4925,
+   "tokens": 566.375,
+   "n": 6
+  },
+  "stage_choice": {
+   "hit3": 0.8,
+   "mrr": 0.75,
+   "recall10": 0.75,
+   "f1_5": 0.39,
+   "f2_5": 0.5455,
+   "tokens": 487.525,
+   "n": 10
+  },
+  "task_modality": {
+   "hit3": 0.9333,
+   "mrr": 0.9333,
+   "recall10": 0.6699,
+   "f1_5": 0.5767,
+   "f2_5": 0.615,
+   "tokens": 544.2167,
+   "n": 15
+  }
+ },
+ "differences": [
+  {
+   "q": "multilingual text embedder for transcripts and OCR text",
+   "local": [
+    "model:multilingual-e5-large-instruct",
+    "model:whisper-1",
+    "model:qwen3-embedding-0-6b"
+   ],
+   "mixpeek": [
+    "model:multilingual-e5-large-instruct",
+    "model:qwen3-embedding-0-6b",
+    "model:whisper-1"
+   ],
+   "same_top1": true,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7796
+  },
+  {
+   "q": "small fast English text embedder for short notes on CPU",
+   "local": [
+    "model:all-minilm-l6-v2",
+    "model:bge-small-en-v1-5",
+    "model:sam2-1-hiera-tiny"
+   ],
+   "mixpeek": [
+    "model:all-minilm-l6-v2",
+    "model:bge-small-en-v1-5",
+    "model:auraface-v1"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7733
+  },
+  {
+   "q": "search audio clips by a text description of the sound",
+   "local": [
+    "model:gemini-embedding-2",
+    "model:clap-htsat-tiny",
+    "model:whisper-1"
+   ],
+   "mixpeek": [
+    "model:gemini-embedding-2",
+    "model:gemini-3-8-flash",
+    "model:whisper-1"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7749
+  },
+  {
+   "q": "detect objects like cars and people in images",
+   "local": [
+    "model:grounding-dino-tiny",
+    "model:rtdetr-r50vd",
+    "model:rtdetr-v2-r50vd"
+   ],
+   "mixpeek": [
+    "model:grounding-dino-tiny",
+    "model:rtdetr-r50vd",
+    "model:rf-detr-base"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7671
+  },
+  {
+   "q": "flag nudity or unsafe images",
+   "local": [
+    "model:nsfw-image-detection",
+    "stage:classify",
+    "model:distilbert-nsfw-text-classifier"
+   ],
+   "mixpeek": [
+    "model:nsfw-image-detection",
+    "stage:classify",
+    "model:typesafe-jev"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7640
+  },
+  {
+   "q": "search scanned document pages without OCR, by their picture",
+   "local": [
+    "model:colqwen2-v1-0-merged",
+    "stage:group_by",
+    "stage:feature_search"
+   ],
+   "mixpeek": [
+    "stage:group_by",
+    "model:colqwen2-v1-0-merged",
+    "stage:feature_search"
+   ],
+   "same_top1": false,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7475
+  },
+  {
+   "q": "action recognition embeddings for video clips",
+   "local": [
+    "model:vjepa2-vitl-fpc64-256",
+    "model:vjepa2-vitg-fpc64-256",
+    "model:xclip-large-patch14"
+   ],
+   "mixpeek": [
+    "model:vjepa2-vitg-fpc64-256",
+    "model:vjepa2-vitl-fpc64-256",
+    "model:xclip-base-patch16"
+   ],
+   "same_top1": false,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7696
+  },
+  {
+   "q": "visual similarity between images without text, self-supervised",
+   "local": [
+    "model:vjepa2-vitl-fpc64-256",
+    "model:vjepa2-vitg-fpc64-256",
+    "model:jina-embeddings-v2-base-code"
+   ],
+   "mixpeek": [
+    "model:vjepa2-vitl-fpc64-256",
+    "model:vjepa2-vitg-fpc64-256",
+    "stage:web_scrape"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7593
+  },
+  {
+   "q": "return each video once even when many segments match",
+   "local": [
+    "stage:cross_compare",
+    "stage:aggregate",
+    "stage:document_enrich"
+   ],
+   "mixpeek": [
+    "stage:cross_compare",
+    "stage:document_enrich",
+    "stage:aggregate"
+   ],
+   "same_top1": true,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7516
+  },
+  {
+   "q": "look up extra fields for each result in a Postgres table",
+   "local": [
+    "stage:feature_search",
+    "stage:json_transform",
+    "stage:moment_group"
+   ],
+   "mixpeek": [
+    "stage:feature_search",
+    "stage:moment_group",
+    "stage:json_transform"
+   ],
+   "same_top1": true,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7451
+  },
+  {
+   "q": "compare each result against a reference set step by step",
+   "local": [
+    "stage:cross_compare",
+    "stage:sample",
+    "stage:aggregate"
+   ],
+   "mixpeek": [
+    "stage:cross_compare",
+    "stage:sample",
+    "model:rtdetr-r50vd"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7546
+  },
+  {
+   "q": "vector search over a collection's embeddings",
+   "local": [
+    "stage:cross_compare",
+    "stage:feature_search",
+    "stage:traverse_edge"
+   ],
+   "mixpeek": [
+    "stage:cross_compare",
+    "model:bge-small-en-v1-5",
+    "model:siglip2-base-patch16-naflex"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7751
+  },
+  {
+   "q": "embed product photos for visual similarity search",
+   "local": [
+    "model:siglip2-large-patch16-384",
+    "model:siglip-base-patch16-384",
+    "model:siglip-so400m-patch14-384"
+   ],
+   "mixpeek": [
+    "model:siglip2-large-patch16-384",
+    "model:siglip-base-patch16-384",
+    "model:siglip-large-patch16-384"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7655
+  },
+  {
+   "q": "image embedder for text-to-image search",
+   "local": [
+    "model:dinov2-base",
+    "model:clip-vit-l-14-laion2b-s32b-b82k",
+    "model:gemini-embedding-2"
+   ],
+   "mixpeek": [
+    "model:siglip-so400m-patch16-256-i18n",
+    "model:clip-vit-base-patch16",
+    "model:dinov2-base"
+   ],
+   "same_top1": false,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7598
+  },
+  {
+   "q": "image-to-image near duplicate search embedding",
+   "local": [
+    "stage:cluster",
+    "model:dinov2-base",
+    "stage:deduplicate"
+   ],
+   "mixpeek": [
+    "model:dinov2-base",
+    "stage:cluster",
+    "model:clap-htsat-tiny"
+   ],
+   "same_top1": false,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7564
+  },
+  {
+   "q": "search inside videos with a text query using one vector space",
+   "local": [
+    "model:multilingual-e5-large-instruct",
+    "model:gemini-embedding-2",
+    "model:multimodalembedding"
+   ],
+   "mixpeek": [
+    "model:multilingual-e5-large-instruct",
+    "model:gemini-embedding-2",
+    "stage:group_by"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7702
+  },
+  {
+   "q": "speech to text for podcasts and calls",
+   "local": [
+    "model:whisper-1",
+    "model:whisper-large-v3-turbo",
+    "model:clap-htsat-tiny"
+   ],
+   "mixpeek": [
+    "model:whisper-1",
+    "model:whisper-large-v3-turbo",
+    "stage:agent_search"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7753
+  },
+  {
+   "q": "cross-encoder reranker for search results",
+   "local": [
+    "model:bge-reranker-v2-m3",
+    "stage:rerank",
+    "stage:cross_compare"
+   ],
+   "mixpeek": [
+    "model:bge-reranker-v2-m3",
+    "stage:rerank",
+    "stage:external_web_search"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7473
+  },
+  {
+   "q": "image text embedding under 1 GB",
+   "local": [
+    "model:dinov2-base",
+    "model:all-minilm-l6-v2",
+    "model:siglip-base-patch16-224"
+   ],
+   "mixpeek": [
+    "model:dinov2-base",
+    "model:all-minilm-l6-v2",
+    "model:auraface-v1"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 8614
+  },
+  {
+   "q": "detector that runs on CPU without a GPU",
+   "local": [
+    "model:vjepa2-vitl-fpc64-256",
+    "model:vjepa2-vitg-fpc64-256",
+    "model:rf-detr-base"
+   ],
+   "mixpeek": [
+    "model:vjepa2-vitg-fpc64-256",
+    "model:vjepa2-vitl-fpc64-256",
+    "model:rf-detr-base"
+   ],
+   "same_top1": false,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7698
+  },
+  {
+   "q": "face recognition on CPU",
+   "local": [
+    "model:insightface-buffalo-sc",
+    "model:insightface-buffalo-l",
+    "model:auraface-v1"
+   ],
+   "mixpeek": [
+    "model:insightface-buffalo-l",
+    "model:insightface-buffalo-sc",
+    "model:auraface-v1"
+   ],
+   "same_top1": false,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7959
+  },
+  {
+   "q": "speech to text I can self-host instead of an API",
+   "local": [
+    "stage:llm_enrich",
+    "model:clap-htsat-tiny",
+    "model:whisper-1"
+   ],
+   "mixpeek": [
+    "stage:llm_enrich",
+    "model:gemini-embedding-2",
+    "model:whisper-1"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7676
+  },
+  {
+   "q": "document page embedder under 5 GB",
+   "local": [
+    "model:colqwen2-v1-0-merged",
+    "model:whisper-large-v3-turbo",
+    "model:bge-small-en-v1-5"
+   ],
+   "mixpeek": [
+    "model:colqwen2-v1-0-merged",
+    "model:whisper-large-v3-turbo",
+    "model:colbertv2-0"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 8605
+  },
+  {
+   "q": "commercially usable image embedding model",
+   "local": [
+    "model:siglip-base-patch16-256-multilingual",
+    "model:siglip-so400m-patch14-384",
+    "model:siglip2-so400m-patch16-naflex"
+   ],
+   "mixpeek": [
+    "model:siglip-base-patch16-256-multilingual",
+    "model:siglip-so400m-patch14-384",
+    "model:siglip2-base-patch16-naflex"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7721
+  },
+  {
+   "q": "text embedder I can use in a commercial product",
+   "local": [
+    "model:jina-embeddings-v2-base-code",
+    "model:siglip-base-patch16-256-multilingual",
+    "model:siglip2-large-patch16-384"
+   ],
+   "mixpeek": [
+    "model:jina-embeddings-v2-base-code",
+    "model:siglip-base-patch16-256-multilingual",
+    "model:siglip-large-patch16-384"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7712
+  },
+  {
+   "q": "object detector with a license that allows commercial use",
+   "local": [
+    "model:rf-detr-base",
+    "model:rtdetr-v2-r50vd",
+    "model:d-fine-l-coco"
+   ],
+   "mixpeek": [
+    "model:rf-detr-base",
+    "model:d-fine-l-coco",
+    "model:rtdetr-v2-r50vd"
+   ],
+   "same_top1": true,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7589
+  },
+  {
+   "q": "segmentation model with a commercial-friendly license",
+   "local": [
+    "model:sam2-1-hiera-large",
+    "model:sam2-1-hiera-tiny",
+    "model:claude-sonnet-4-5"
+   ],
+   "mixpeek": [
+    "model:sam2-1-hiera-large",
+    "model:sam2-1-hiera-tiny",
+    "stage:llm_filter"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7518
+  },
+  {
+   "q": "Apache-2.0 licensed object detector",
+   "local": [
+    "model:rf-detr-base",
+    "model:yolox-s",
+    "model:d-fine-l-coco"
+   ],
+   "mixpeek": [
+    "model:yolox-s",
+    "model:d-fine-l-coco",
+    "model:rf-detr-base"
+   ],
+   "same_top1": false,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7551
+  },
+  {
+   "q": "Apache 2.0 image embedding model",
+   "local": [
+    "model:siglip-so400m-patch14-384",
+    "model:siglip-base-patch16-256-multilingual",
+    "model:siglip2-so400m-patch16-naflex"
+   ],
+   "mixpeek": [
+    "model:siglip-base-patch16-256-multilingual",
+    "model:siglip-so400m-patch14-384",
+    "model:siglip2-base-patch16-naflex"
+   ],
+   "same_top1": false,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7717
+  },
+  {
+   "q": "MIT license text embedder",
+   "local": [
+    "model:bge-small-en-v1-5",
+    "model:clip-vit-b-32-laion2b-s34b-b79k",
+    "model:clip-vit-base-patch16"
+   ],
+   "mixpeek": [
+    "model:clip-vit-base-patch16",
+    "model:clip-vit-b-32-laion2b-s34b-b79k",
+    "model:bge-small-en-v1-5"
+   ],
+   "same_top1": false,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7627
+  },
+  {
+   "q": "open weights video embedding with a permissive license",
+   "local": [
+    "model:d-fine-l-coco",
+    "model:vjepa2-vitl-fpc64-256",
+    "model:xclip-large-patch14"
+   ],
+   "mixpeek": [
+    "model:d-fine-l-coco",
+    "model:xclip-large-patch14",
+    "model:xclip-base-patch32"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7608
+  },
+  {
+   "q": "speech to text model with a permissive license",
+   "local": [
+    "model:whisper-large-v3-turbo",
+    "model:d-fine-l-coco",
+    "model:whisper-1"
+   ],
+   "mixpeek": [
+    "model:d-fine-l-coco",
+    "model:whisper-large-v3-turbo",
+    "model:whisper-1"
+   ],
+   "same_top1": false,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7692
+  },
+  {
+   "q": "E5 misses part numbers and ids, what do I add",
+   "local": [
+    "stage:score_threshold",
+    "stage:feature_search",
+    "model:clap-htsat-tiny"
+   ],
+   "mixpeek": [
+    "stage:score_threshold",
+    "stage:feature_search",
+    "model:multilingual-e5-large-instruct"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7568
+  },
+  {
+   "q": "what transcribes speech alongside gemini-embedding-2 video vectors",
+   "local": [
+    "model:gemini-2-5-flash-lite",
+    "model:gemini-3-flash-preview",
+    "model:gemini-embedding-2"
+   ],
+   "mixpeek": [
+    "model:gemini-embedding-2",
+    "model:whisper-1",
+    "model:whisper-large-v3-turbo"
+   ],
+   "same_top1": false,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7784
+  },
+  {
+   "q": "which model runs the llm_filter and summarize stages",
+   "local": [
+    "model:gemini-3-5-flash-lite",
+    "stage:agent_search",
+    "stage:summarize"
+   ],
+   "mixpeek": [
+    "model:gemini-3-5-flash-lite",
+    "stage:agent_search",
+    "stage:llm_filter"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7701
+  },
+  {
+   "q": "default model behind llm_enrich",
+   "local": [
+    "model:gemini-3-5-flash-lite",
+    "model:claude-sonnet-4-5",
+    "stage:llm_enrich"
+   ],
+   "mixpeek": [
+    "model:gemini-3-5-flash-lite",
+    "stage:llm_enrich",
+    "model:siglip-so400m-patch14-384"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7688
+  },
+  {
+   "q": "what model does agentic_enrich run by default",
+   "local": [
+    "model:claude-sonnet-4-5",
+    "stage:agentic_enrich",
+    "model:gemini-3-5-flash-lite"
+   ],
+   "mixpeek": [
+    "model:claude-sonnet-4-5",
+    "stage:agentic_enrich",
+    "stage:group_by"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7578
+  },
+  {
+   "q": "which model gives yes/no relevance probabilities for rerank",
+   "local": [
+    "model:typesafe-jev",
+    "stage:rerank",
+    "stage:maxsim_rerank"
+   ],
+   "mixpeek": [
+    "model:typesafe-jev",
+    "stage:rerank",
+    "stage:classify"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7507
+  },
+  {
+   "q": "which model fills closed-set fields with text_extractor embeddings",
+   "local": [
+    "model:typesafe-jev",
+    "stage:llm_enrich",
+    "model:gemini-2-5-flash"
+   ],
+   "mixpeek": [
+    "model:typesafe-jev",
+    "model:gemini-2-5-flash",
+    "stage:llm_enrich"
+   ],
+   "same_top1": true,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7746
+  },
+  {
+   "q": "what does the classify stage use for label probabilities",
+   "local": [
+    "stage:classify",
+    "model:typesafe-jev",
+    "stage:rerank"
+   ],
+   "mixpeek": [
+    "model:typesafe-jev",
+    "stage:classify",
+    "stage:rerank"
+   ],
+   "same_top1": false,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 7500
+  },
+  {
+   "q": "which stage does bge-reranker run in",
+   "local": [
+    "model:bge-reranker-v2-m3",
+    "stage:rerank",
+    "model:bge-small-en-v1-5"
+   ],
+   "mixpeek": [
+    "model:bge-reranker-v2-m3",
+    "stage:rerank",
+    "stage:feature_search"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 7467
+  },
+  {
+   "q": "reshape each result into a smaller json record",
+   "local": [
+    "stage:json_transform",
+    "stage:traverse_edge",
+    "stage:summarize"
+   ],
+   "mixpeek": [
+    "stage:json_transform",
+    "stage:summarize",
+    "stage:traverse_edge"
+   ],
+   "same_top1": true,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 8462
+  },
+  {
+   "q": "add an LLM-written field to each result",
+   "local": [
+    "stage:llm_enrich",
+    "stage:rag_prepare",
+    "stage:agent_search"
+   ],
+   "mixpeek": [
+    "stage:unwind",
+    "stage:sample",
+    "stage:aggregate"
+   ],
+   "same_top1": false,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 8223
+  },
+  {
+   "q": "random sample of results for an A/B test",
+   "local": [
+    "stage:sample",
+    "stage:aggregate",
+    "stage:json_transform"
+   ],
+   "mixpeek": [
+    "stage:sample",
+    "stage:aggregate",
+    "stage:taxonomy_enrich"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 8249
+  }
+ ]
+}

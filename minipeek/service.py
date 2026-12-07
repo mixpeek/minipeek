@@ -4,6 +4,7 @@ client both call this; nothing here knows about HTTP."""
 from __future__ import annotations
 
 import json
+import re
 
 import copy
 import time
@@ -348,6 +349,20 @@ class Service:
             fn = STAGES.get(s["stage_id"])
             if fn is None:
                 raise ApiError(422, f"stage '{s['stage_id']}' is not available here")
+            run_if = s.get("run_if") or (s.get("config") or {}).get("run_if")
+            if run_if and not matches({"INPUT": inputs, "CONTEXT": {}}, run_if):
+                # as Mixpeek: a stage whose run_if is false is skipped, and its input passes through
+                stats[s.get("stage_name") or s["stage_id"]] = {"stage_id": s["stage_id"], "skipped": "run_if",
+                                                              "input_count": len(docs), "output_count": len(docs)}
+                continue
+            if s["stage_id"] == "attribute_filter":
+                # as Mixpeek: a filter on an input the call did not pass (and the schema gives no default) is refused,
+                # since it would filter nothing; skip it with run_if instead
+                miss = sorted(set(re.findall(r"\{\{\s*INPUT\.([\w]+)", json.dumps(s.get("parameters") or {}))) - set(inputs))
+                if miss:
+                    raise ApiError(422, f"Stage '{s.get('stage_name')}' filters on input '{miss[0]}', which was not provided "
+                                        "and has no default, so the stage would filter nothing. Pass the input, give it a "
+                                        "default in input_schema, or skip the stage with run_if when it is absent.")
             n_in = len(docs)
             ctx.meta = {}
             try:

@@ -644,7 +644,7 @@ def parse_criteria(criteria) -> dict:
     criteria may be a dict {metric, k, max_query_ms, min_gain, judge}, a JSON string, or plain words such as
     "favor recall, top 10, under 50 ms". Unknown keys are refused, so a typo can't silently change nothing."""
     out = {"metric": "f2", "k": None, "max_query_ms": None, "min_gain": 0.005, "judge": None, "max_minutes": None,
-           "audit_labels": True}
+           "audit_labels": True, "models": None, "filters": None}
     if not criteria:
         return out
     if isinstance(criteria, str):
@@ -653,6 +653,8 @@ def parse_criteria(criteria) -> dict:
             criteria = json.loads(t)
         else:
             low = t.lower()
+            if re.search(r"\bno models?\b|zero[- ]model|model[- ]free|no ray serve|no inference|models:\s*none", low):
+                out["models"] = "none"  # nothing that runs a model: passthrough, BM25, filters (explore_zero)
             for m, words in (("recall", ("recall", "find everything", "miss nothing")), ("precision", ("precision", "precise", "no wrong")),
                              ("ndcg10", ("ndcg", "ranking", "order")), ("mrr", ("mrr", "first result", "top result")),
                              ("f1", ("f1", "balanced"))):
@@ -665,7 +667,7 @@ def parse_criteria(criteria) -> dict:
             mq = re.search(r"(\d+(?:\.\d+)?)\s*ms", low)
             if mq:
                 out["max_query_ms"] = float(mq.group(1))
-            out["judge"] = t if not any(w in low for w in ("recall", "precision", "ndcg", "mrr", " ms")) else None
+            out["judge"] = t if not any(w in low for w in ("recall", "precision", "ndcg", "mrr", " ms")) and not out["models"] else None
             return out
     bad = set(criteria) - set(out)
     if bad:
@@ -673,6 +675,8 @@ def parse_criteria(criteria) -> dict:
     out.update({k: v for k, v in criteria.items() if v is not None})
     if out["metric"] not in METRICS:
         raise ValueError(f"metric {out['metric']!r}: use one of {', '.join(METRICS)}")
+    if out["models"] not in (None, "none", "any"):
+        raise ValueError(f"models {out['models']!r}: use 'none' (no model anywhere) or leave it unset")
     return out
 
 
@@ -954,6 +958,15 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     t0 = time.time()
     run_snap = profile.snapshot()
     crit = parse_criteria(criteria)
+    if crit.get("models") == "none":  # no model anywhere: a climb over BM25 arms, filters and shapes (explore_zero)
+        from . import explore_zero
+
+        ex = examples if isinstance(examples, list) and examples and isinstance(examples[0], dict) else \
+            (json.loads(Path(examples).read_text()).get("questions") if isinstance(examples, str) else None)
+        if not ex:
+            raise ValueError("models: none needs examples: [{q, expect, inputs?, family?}] or a file with {questions: [...]}")
+        return explore_zero.run(svc, goal, samples, ex, name, {**crit, **({"min_gain": min_gain} if min_gain else {})},
+                                max_rounds=max(max_rounds, 8))
 
     reserve: list[float] = []
     after_rerank: list[float] = []  # seconds of reranking after the climb, held while the best so far reranks
@@ -1097,12 +1110,13 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     from . import registry
 
     kinds = sorted(all_objs)
-    found = registry.find(f"{goal} ({', '.join(kinds)})")
+    # only when asked: a lookup sends the goal's words to Mixpeek (MINIPEEK_REGISTRY=on, or a registry key)
+    found = registry.find(f"{goal} ({', '.join(kinds)})") if registry.enabled() else {"source": "off", "items": []}
     rec["registry"] = {"source": found["source"], **({"error": found["error"]} if found.get("error") else {}),
                        "models": [x["subject_id"] for x in found["items"] if x["kind"] == "model"][:8],
                        "stages": [x["subject_id"] for x in found["items"] if x["kind"] == "stage"][:8],
                        "record": {x["subject_id"]: [x.get("wins") or 0, x.get("losses") or 0] for x in found["items"]
-                                  if (x.get("runs") or 0) > 0}}
+                                  if (x.get("wins") or 0) + (x.get("losses") or 0) > 0}}
     exp_dir = svc.store.root / "experiments"
     exp_dir.mkdir(exist_ok=True)
 

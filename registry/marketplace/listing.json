@@ -1,0 +1,20 @@
+{
+ "public_name": "mixpeek-models",
+ "listing_id": "mkt_8fd42b287c39",
+ "title": "Mixpeek model and stage registry",
+ "page": "https://mixpeek.com/marketplace/mixpeek-models",
+ "short_link": "https://mxp.co/r/mixpeek-models",
+ "execute_url": "https://api.mixpeek.com/v1/marketplace/catalog/mixpeek-models/execute",
+ "inputs": {"query": "words (required)", "kind": "'model' or 'stage' (optional)", "max_size_mb": "number (optional)"},
+ "free": true,
+ "tiers": [{"tier": "free", "price_per_month": 0.0, "price_per_call_credits": 0, "limits": {"requests_per_minute": 60, "requests_per_day": 5000}}],
+ "keyless_rate_limit": {"requests": 10, "period_seconds": 60, "scope": "per IP address per listing", "daily_cap_all_keyless_callers": 5000},
+ "namespace": "mixpeek-operations",
+ "namespace_id": "ns_3b0e7e91fa",
+ "retriever": "model_registry_search",
+ "retriever_id": "ret_4bf62f60ff2928",
+ "writes": "the listing only searches; evidence is written with the org key (minipeek.registry.record, registry/marketplace/sync.py)",
+ "published_at": "2026-12-07T21:00:52Z",
+ "replaces": "mixpeek-model-registry (find_v2 in the model-registry namespace: E5 dense + BM25, a Ray Serve embed per query); kept until its readers move",
+ "told_seo": false
+}

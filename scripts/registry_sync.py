@@ -100,7 +100,7 @@ def evidence_rows(results: dict, source: str) -> list[dict]:
     return out
 
 
-def upsert(api: str, key: str, bucket: str, rows: list[dict]) -> int:
+def upsert(api: str, key: str, bucket: str, rows: list[dict], ns: str = NS, prune: bool = False) -> int:
     """Write rows whose content changed, as new objects. An org may block re-extraction (Ethan's personal org does:
     an upsert is stored and its documents are never rebuilt), so a changed row's old object is deleted, with its
     documents, and the row is created again; an unchanged row is left alone."""
@@ -109,7 +109,7 @@ def upsert(api: str, key: str, bucket: str, rows: list[dict]) -> int:
     have = {}
     cursor = None
     while True:
-        page = req(api, key, "POST", f"/v1/buckets/{bucket}/objects/list", {"limit": 500, **({"cursor": cursor} if cursor else {})}, ns=NS)
+        page = req(api, key, "POST", f"/v1/buckets/{bucket}/objects/list", {"limit": 500, **({"cursor": cursor} if cursor else {})}, ns=ns)
         for o in page.get("results") or []:
             have[o.get("key")] = (o.get("object_id"), o.get("registry_hash"))
         cursor = (page.get("pagination") or {}).get("next_cursor")
@@ -117,19 +117,24 @@ def upsert(api: str, key: str, bucket: str, rows: list[dict]) -> int:
             break
     todo = []
     for r in rows:
-        h = hashlib.sha256(json.dumps(r, sort_keys=True, default=str).encode()).hexdigest()[:16]
+        h = r.get("registry_hash") or hashlib.sha256(json.dumps(r, sort_keys=True, default=str).encode()).hexdigest()[:16]
         old = have.get(r["key"])
         if old and old[1] == h:
             continue
         if old:
-            req(api, key, "DELETE", f"/v1/buckets/{bucket}/objects/{old[0]}", ns=NS)
+            req(api, key, "DELETE", f"/v1/buckets/{bucket}/objects/{old[0]}", ns=ns)
         todo.append({**r, "registry_hash": h, "blobs": []})
+    if prune:  # a row the catalog no longer has leaves the registry too
+        keep = {r["key"] for r in rows}
+        for k, (oid, _) in have.items():
+            if k not in keep:
+                req(api, key, "DELETE", f"/v1/buckets/{bucket}/objects/{oid}", ns=ns)
     for i in range(0, len(todo), 100):
-        req(api, key, "POST", f"/v1/buckets/{bucket}/objects/batch?auto_process=true", {"objects": todo[i:i + 100]}, ns=NS)
+        req(api, key, "POST", f"/v1/buckets/{bucket}/objects/batch?auto_process=true", {"objects": todo[i:i + 100]}, ns=ns)
     return len(todo)
 
 
-def fill_missing(api: str, key: str, bucket: str, collection: str, tries: int = 3) -> int:
+def fill_missing(api: str, key: str, bucket: str, collection: str, tries: int = 3, ns: str = NS) -> int:
     """Wait for the bucket's batches, then resubmit every object that has no document in the collection: a batch can
     complete with some objects unprocessed (COMPLETED_WITH_ERRORS, "N of M objects have no document"). Returns how
     many are still missing at the end."""
@@ -138,13 +143,13 @@ def fill_missing(api: str, key: str, bucket: str, collection: str, tries: int = 
     missing: list[str] = []
     for _ in range(tries):
         while any(b.get("status") in ("PENDING", "PROCESSING", "QUEUED", "DRAFT_SUBMITTED")
-                  for b in req(api, key, "POST", f"/v1/buckets/{bucket}/batches/list", {}, ns=NS).get("results") or []):
+                  for b in req(api, key, "POST", f"/v1/buckets/{bucket}/batches/list", {}, ns=ns).get("results") or []):
             time.sleep(30)
-        objs = req(api, key, "POST", f"/v1/buckets/{bucket}/objects/list", {"limit": 1000}, ns=NS).get("results") or []
+        objs = req(api, key, "POST", f"/v1/buckets/{bucket}/objects/list", {"limit": 1000}, ns=ns).get("results") or []
         docs, cursor = set(), None
         while True:
             page = req(api, key, "POST", f"/v1/collections/{collection}/documents/list",
-                       {"limit": 500, **({"cursor": cursor} if cursor else {})}, ns=NS)
+                       {"limit": 500, **({"cursor": cursor} if cursor else {})}, ns=ns)
             docs |= {d.get("key") for d in page.get("results") or []}
             cursor = (page.get("pagination") or {}).get("next_cursor")
             if not cursor:
@@ -153,7 +158,7 @@ def fill_missing(api: str, key: str, bucket: str, collection: str, tries: int = 
         if not missing:
             return 0
         print(f"{len(missing)} objects have no document in {collection}: resubmitting")
-        req(api, key, "POST", f"/v1/buckets/{bucket}/batches", {"object_ids": missing, "auto_submit": True}, ns=NS)
+        req(api, key, "POST", f"/v1/buckets/{bucket}/batches", {"object_ids": missing, "auto_submit": True}, ns=ns)
     return len(missing)
 
 
