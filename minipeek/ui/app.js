@@ -388,6 +388,61 @@ $('#theme').onclick = () => {
 };
 
 // ---- routing -----------------------------------------------------------------------------------------------
+// ---- upload: Mixpeek's create, PUT, confirm (uploads.py), one file at a time, processed on confirm ---------
+const MEDIA_TYPES = ['video', 'image', 'audio', 'text'];
+async function loadUpload() {
+  const sel = $('#up-bucket'); const keep = sel.value; sel.innerHTML = '';
+  if (!NS) { $('#up-hint').textContent = 'Apply a manifest first (Designer), or open /ui/?manifest=<link or path>.'; return; }
+  const { results } = await api('GET', '/v1/buckets');
+  for (const b of results) {
+    const props = Object.entries((b.bucket_schema || {}).properties || {}).filter(([, p]) => MEDIA_TYPES.includes(p.type));
+    if (props.length) sel.append(el('option', { value: b.bucket_name, 'data-types': props.map(([n, p]) => `${n} (${p.type})`).join(', ') }, b.bucket_name));
+  }
+  if (keep) sel.value = keep;
+  const hint = () => { const o = sel.selectedOptions[0]; $('#up-hint').textContent = o ? `goes into ${o.value}: ${o.dataset.types}` : 'No bucket here takes files.'; };
+  sel.onchange = hint; hint();
+}
+async function uploadFiles(files) {
+  const bucket = $('#up-bucket').value; if (!bucket) return;
+  $('#up-done').hidden = true; let ok = 0, docs = 0;
+  for (const f of files) {
+    const st = el('span', { class: 'muted' }, 'uploading…');
+    $('#up-list').append(el('li', {}, el('span', { class: 'grow' }, f.name), el('span', { class: 'muted' }, (f.size / 1e6).toFixed(1) + ' MB'), st));
+    try {
+      const u = await api('POST', `/v1/buckets/${encodeURIComponent(bucket)}/uploads`, { filename: f.name, content_type: f.type || undefined, file_size_bytes: f.size });
+      const put = await fetch(u.presigned_url, { method: 'PUT', body: f, headers: { 'X-Namespace': NS } });
+      if (!put.ok) throw new Error(await put.text());
+      st.textContent = 'processing…';
+      const c = await api('POST', `/v1/buckets/${encodeURIComponent(bucket)}/uploads/${u.upload_id}/confirm`, { auto_submit_batch: true });
+      const w = Object.entries(c.documents_written || {});
+      docs += w.reduce((a, [, n]) => a + n, 0);
+      st.textContent = (c.batch_status || c.status) + (w.length ? ' · ' + w.map(([k, n]) => `${k} ${n}`).join(', ') : '') + ((c.errors || []).length ? ' · ' + JSON.stringify(c.errors) : '');
+      st.className = (c.errors || []).length ? 'err' : 'ok'; ok++;
+    } catch (e) { st.textContent = e.message; st.className = 'err'; }
+  }
+  $('#up-sum').textContent = ` ${ok} of ${files.length} files processed, ${docs} documents written.`;
+  $('#up-done').hidden = ok === 0;
+}
+$('#up-files').onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ''; };
+$('#drop').ondragover = (e) => { e.preventDefault(); $('#drop').classList.add('over'); };
+$('#drop').ondragleave = () => $('#drop').classList.remove('over');
+$('#drop').ondrop = (e) => { e.preventDefault(); $('#drop').classList.remove('over'); uploadFiles([...e.dataTransfer.files]); };
+
+// ---- one click from a template link: /ui/?manifest=<url or path> applies it, then opens Upload --------------
+async function applyFromLink() {
+  const m = new URLSearchParams(location.search).get('manifest'); if (!m) return false;
+  history.replaceState(null, '', location.pathname + '#/upload');
+  try {
+    const text = await (await fetch('/ui/manifest?url=' + encodeURIComponent(m))).text();
+    yaml.value = text; gutter();
+    const r = await api('POST', '/v1/manifest/apply', text, true);
+    showApply(r, 'applied from ' + m);
+    const nsr = r.resources.find((x) => x.resource_type === 'namespace');
+    await loadNamespaces(nsr?.name);
+  } catch (e) { $('#apply-out').innerHTML = `<div class="err">${e.message}</div>`; location.hash = '#/designer'; }
+  return true;
+}
+
 async function route() {
   const v = (location.hash.match(/#\/(\w+)/) || [, 'designer'])[1];
   document.querySelectorAll('.view').forEach((x) => x.classList.toggle('on', x.id === v));
@@ -395,11 +450,13 @@ async function route() {
   if (v === 'run') await loadRun();
   if (v === 'explore') await loadExperiments((location.hash.match(/#\/explore\/(.+)/) || [])[1]);
   if (v === 'browse') await loadBrowse();
+  if (v === 'upload') await loadUpload();
 }
 window.addEventListener('hashchange', route);
 window.addEventListener('resize', () => { clearTimeout(window._rz); window._rz = setTimeout(() => drawGraph(), 150); });
 (async () => {
   await loadNamespaces();
+  await applyFromLink();
   if (NS && $('#live').checked) { try { yaml.value = await api('GET', '/v1/manifest/export?seed=false'); } catch {} }
   if (!yaml.value && !NS && $('#live').checked) yaml.value = '# Live: waiting for a namespace.\n# Apply a manifest here, or let an agent build one over MCP, and it appears as it is made.\n';
   if (!yaml.value) yaml.value = localStorage.getItem('minipeek.yaml') || (await api('GET', '/ui/example'));

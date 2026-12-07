@@ -14,7 +14,7 @@ import os
 from fastapi import Body, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from . import __version__, plugins
+from . import __version__, plugins, uploads
 from .service import ApiError, Service
 from .store import NotFound, Store
 
@@ -134,6 +134,23 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.get("/v1/buckets/{b}/batches/{bid}")
     def get_batch(b: str, bid: str, x_namespace: str = NS):
         return svc._batch(svc.ns(x_namespace), bid)
+
+    # uploads: Mixpeek's create, PUT, confirm, with this server's own URL in place of a presigned S3 one (uploads.py)
+    @app.post("/v1/buckets/{b}/uploads")
+    def create_upload(b: str, request: Request, body: dict = Body(...), x_namespace: str = NS):
+        return uploads.create(svc, svc.ns(x_namespace), b, body, str(request.base_url))
+
+    @app.put("/v1/buckets/{b}/uploads/{uid}/content", include_in_schema=False)  # plays S3: not a Mixpeek route
+    async def put_upload(b: str, uid: str, request: Request, namespace: str | None = Query(None), x_namespace: str = NS):
+        return uploads.write(svc.ns(x_namespace or namespace), uid, await request.body())
+
+    @app.post("/v1/buckets/{b}/uploads/{uid}/confirm")
+    def confirm_upload(b: str, uid: str, body: dict = Body(default={}), x_namespace: str = NS):
+        return uploads.confirm(svc, svc.ns(x_namespace), b, uid, body)
+
+    @app.get("/v1/buckets/{b}/uploads/{uid}")
+    def get_upload(b: str, uid: str, x_namespace: str = NS):
+        return uploads.get(svc.ns(x_namespace), uid)
 
     @app.post("/v1/buckets/{b}/batches/list")
     @app.post("/v1/batches/list")

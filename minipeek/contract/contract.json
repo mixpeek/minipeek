@@ -34,6 +34,10 @@
   ],
   [
    "GET",
+   "/v1/buckets/{b}/uploads/{uid}"
+  ],
+  [
+   "GET",
    "/v1/clusters"
   ],
   [
@@ -122,7 +126,19 @@
   ],
   [
    "POST",
+   "/v1/buckets/{b}/objects/batch"
+  ],
+  [
+   "POST",
    "/v1/buckets/{b}/objects/list"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{b}/uploads"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{b}/uploads/{uid}/confirm"
   ],
   [
    "POST",
@@ -191,6 +207,10 @@
   [
    "POST",
    "/v1/taxonomies/{t}/execute"
+  ],
+  [
+   "PUT",
+   "/v1/buckets/{b}/uploads/{uid}/content"
   ]
  ],
  "manifests": [

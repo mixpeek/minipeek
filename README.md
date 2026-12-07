@@ -112,6 +112,19 @@ candidate the tuner scores shows in purple with its F2. The run took 3 minutes a
 
 <p align="center"><img src="docs/designer-dark.png" alt="The designer: the manifest on the left, the namespace drawn on the right, a tuning run's candidates in purple, and the activity feed" width="100%"></p>
 
+### From a template link to your own files, all on this machine
+
+Open `http://127.0.0.1:8088/?manifest=<template link or path>`. minipeek applies the manifest (the same link Mixpeek
+Studio's apply page takes) and opens Upload. Drop files on it: each one is uploaded locally through Mixpeek's upload
+calls (`POST /v1/buckets/{b}/uploads`, then the file, then `.../confirm` with `auto_submit_batch`), becomes an object in
+the bucket and is processed into every collection the bucket feeds. **Search them** opens the run page on the
+namespace's retrievers. Required id fields the file did not bring (a bucket's unique key) take the file name.
+
+```bash
+minipeek up
+open "http://127.0.0.1:8088/?manifest=https://mixpeek.com/templates/creative-dna.namespace.yaml"
+```
+
 ### The run page
 
 <p align="center"><img src="docs/run-light.png" alt="The run page: a retriever's stages with counts and timings, and its results as cards" width="100%"></p>

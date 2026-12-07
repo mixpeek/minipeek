@@ -149,3 +149,12 @@ th { position: sticky; top: 0; background: var(--panel); color: var(--muted); fo
 pre.cmd { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
 .small-help { font-size: 12px; line-height: 1.5; }
 #exp-list li { cursor: pointer; } #exp-list li.on { background: var(--hover); }
+
+/* upload */
+.up-pane{max-width:860px;margin:0 auto}
+.drop{display:flex;flex-direction:column;align-items:center;gap:6px;padding:38px 18px;border:2px dashed var(--line,#8884);border-radius:12px;cursor:pointer;text-align:center}
+.drop.over{border-color:#0ea5e9;background:#0ea5e914}
+.up-list{list-style:none;padding:0;margin:14px 0}
+.up-list li{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line,#8882);font-size:13px}
+.up-list li .grow{flex:1}
+.btn{display:inline-block;padding:7px 14px;border-radius:8px;text-decoration:none}

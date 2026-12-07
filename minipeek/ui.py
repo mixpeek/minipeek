@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import urllib.request
 from pathlib import Path
 
 import yaml
@@ -87,8 +88,28 @@ def mount(app: FastAPI, svc: Service) -> None:
     app.mount("/ui/static", StaticFiles(directory=UI), name="ui-static")
 
     @app.get("/", include_in_schema=False)
-    def root():
-        return RedirectResponse("/ui/")
+    def root(request: Request):
+        q = request.url.query  # keep ?manifest=... on the way to the page
+        return RedirectResponse("/ui/" + ("?" + q if q else ""))
+
+    @app.get("/ui/manifest", include_in_schema=False)
+    def ui_manifest(url: str = Query(...)):
+        """The manifest behind /ui/?manifest=<url or path>: a template link (as Studio's apply page takes) or a file on
+        this machine. The page then applies it with POST /v1/manifest/apply, the same call the Designer makes."""
+        if url.startswith(("https://", "http://")):
+            req = urllib.request.Request(url, headers={"User-Agent": "minipeek"})
+            try:
+                data = urllib.request.urlopen(req, timeout=20).read(2_000_001)
+            except OSError as e:
+                raise HTTPException(502, f"could not fetch {url}: {e}") from None
+        else:
+            p = Path(url.removeprefix("file://")).expanduser()
+            if not p.is_file():
+                raise HTTPException(404, f"no manifest at {url}")
+            data = p.read_bytes()[:2_000_001]
+        if len(data) > 2_000_000:
+            raise HTTPException(413, "manifest is over 2 MB")
+        return PlainTextResponse(data.decode("utf-8", "replace"))
 
     @app.get("/ui/", include_in_schema=False)
     def page():

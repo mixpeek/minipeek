@@ -16,6 +16,7 @@
     <a href="#/designer" data-view="designer">Designer</a>
     <a href="#/run" data-view="run">Run</a>
     <a href="#/browse" data-view="browse">Browse</a>
+    <a href="#/upload" data-view="upload">Upload</a>
   </nav>
   <div class="right">
     <label>Namespace <select id="ns"></select></label>
@@ -78,6 +79,21 @@
       <div class="pane narrow"><div class="bar"><span class="title">Experiments</span></div><ul id="exp-list" class="list"></ul>
         <div class="pad muted small-help">Ask your agent: <em>"Use minipeek to help me find &lt;what&gt; in ./my-samples"</em>. It calls <code>explore</code>, and the experiment appears here as it runs.</div></div>
       <div class="pane" id="exp"><div class="pad muted">No experiment yet.</div></div>
+    </div>
+  </section>
+
+  <section id="upload" class="view">
+    <div class="pane up-pane">
+      <div class="bar"><span class="title">Upload files</span><span class="grow"></span><label class="muted">Bucket <select id="up-bucket"></select></label></div>
+      <div class="pad">
+        <label id="drop" class="drop"><input id="up-files" type="file" multiple hidden>
+          <b>Drop files here</b> or click to choose them
+          <span id="up-hint" class="muted"></span></label>
+        <ol id="up-list" class="up-list"></ol>
+        <p id="up-done" class="row" hidden><a class="btn primary" href="#/run">Search them</a><span class="muted" id="up-sum"></span></p>
+        <p class="muted small">Each file is uploaded to this machine (Mixpeek's create, PUT, confirm), becomes an object in the bucket, and
+          is processed into every collection the bucket feeds before the next file starts. Nothing leaves your computer.</p>
+      </div>
     </div>
   </section>
 
