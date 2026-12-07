@@ -10,14 +10,14 @@
    },
    "goal": "find notes about a topic",
    "questions": 16,
-   "build_s": 0.1,
+   "build_s": 0.0,
    "confirm_on": null,
-   "explore_s": 2.9,
+   "explore_s": 38.2,
    "status": "done",
    "metric": "f2",
    "k": 5,
    "self_check": false,
-   "winner": "rerank",
+   "winner": "baseline",
    "tree": "texts > text_e5",
    "depth": 1,
    "tree_json": [
@@ -35,23 +35,23 @@
      ]
     }
    ],
-   "rounds_run": 2,
-   "rounds_to_plateau": 1,
+   "rounds_run": 1,
+   "rounds_to_plateau": 0,
    "decompositions_tried": 7,
-   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "stopped": "round 1: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
    "truth_on": "held-out",
    "truth_queries": 6,
    "winner_truth": 1.0,
-   "naive_truth": 0.9667,
+   "naive_truth": 1.0,
    "winner_truth_f2": 1.0,
-   "naive_truth_f2": 0.9667,
-   "winner_p95_ms": 17.07,
+   "naive_truth_f2": 1.0,
+   "winner_p95_ms": 1.85,
    "explore_heldout": {
     "queries": 6,
     "metric": "f2",
-    "baseline": 0.9667,
+    "baseline": 1.0,
     "winner": 1.0,
-    "baseline_f2": 0.9667,
+    "baseline_f2": 1.0,
     "winner_f2": 1.0,
     "passed": true
    },
@@ -60,30 +60,33 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "notes-f2-20261205-141020",
+   "experiment": "notes-f2-20261206-233619",
    "evidence": {
     "on": "held-out",
     "questions": 6,
     "metric": "f2",
-    "better": 1,
-    "worse": 0,
-    "same": 5,
-    "p": 0.5,
-    "strength": "weak",
-    "note": "on 6 held-out questions the winner is better on 1, worse on 0 and the same on 5 (sign test p=0.50); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+    "strength": "none",
+    "note": "the winner is round 0: no decomposition beat it"
    },
    "climbed_on": null,
    "label_audit": {
-    "checked": 0,
-    "suspect": 0,
-    "why": "no cross-encoder with hash embeddings"
+    "checked": 16,
+    "screened": 0,
+    "suspect": 0
    },
    "examples_from": "given in the call",
    "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 5.2,
-   "peak_rss_mb": 56.1
+   "outcome": "tie",
+   "branches": 1,
+   "best_one_tier": {
+    "id": "baseline",
+    "tuning": 1.0,
+    "winner_tuning": 1.0
+   },
+   "wall_s": 39.1,
+   "peak_rss_mb": 3425.5
   },
   {
    "id": "notes-none",
@@ -96,7 +99,7 @@
    "questions": 16,
    "build_s": 0.0,
    "confirm_on": null,
-   "explore_s": 0.9,
+   "explore_s": 100.3,
    "status": "done",
    "metric": "f2",
    "k": 5,
@@ -125,11 +128,11 @@
    "stopped": "round 1: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
    "truth_on": "every question (explore saw none of the answers)",
    "truth_queries": 16,
-   "winner_truth": 0.95,
-   "naive_truth": 0.95,
-   "winner_truth_f2": 0.95,
-   "naive_truth_f2": 0.95,
-   "winner_p95_ms": 3.37,
+   "winner_truth": 1.0,
+   "naive_truth": 1.0,
+   "winner_truth_f2": 1.0,
+   "naive_truth_f2": 1.0,
+   "winner_p95_ms": 64.78,
    "explore_heldout": {
     "queries": 14,
     "metric": "f2",
@@ -144,7 +147,7 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "notes-none-20261205-141023",
+   "experiment": "notes-none-20261206-233048",
    "evidence": {
     "on": "held-out",
     "questions": 14,
@@ -158,8 +161,15 @@
    "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 1.3,
-   "peak_rss_mb": 53.1
+   "outcome": "tie",
+   "branches": 1,
+   "best_one_tier": {
+    "id": "baseline",
+    "tuning": 0.5556,
+    "winner_tuning": 0.5556
+   },
+   "wall_s": 102.0,
+   "peak_rss_mb": 3416.2
   },
   {
    "id": "notes-latency",
@@ -174,12 +184,12 @@
    "questions": 16,
    "build_s": 0.0,
    "confirm_on": null,
-   "explore_s": 0.8,
+   "explore_s": 35.1,
    "status": "done",
    "metric": "f1",
    "k": 5,
    "self_check": false,
-   "winner": "bm25",
+   "winner": "baseline",
    "tree": "texts > text_e5",
    "depth": 1,
    "tree_json": [
@@ -197,23 +207,23 @@
      ]
     }
    ],
-   "rounds_run": 2,
-   "rounds_to_plateau": 1,
-   "decompositions_tried": 5,
-   "stopped": "round 2: the best change gained +0.000 f1 and +0.000 f2, under 0.005",
+   "rounds_run": 1,
+   "rounds_to_plateau": 0,
+   "decompositions_tried": 4,
+   "stopped": "round 1: the best change gained +0.000 f1 and +0.000 f2, under 0.005",
    "truth_on": "held-out",
    "truth_queries": 6,
    "winner_truth": 1.0,
-   "naive_truth": 0.9667,
+   "naive_truth": 1.0,
    "winner_truth_f2": 1.0,
-   "naive_truth_f2": 0.9667,
-   "winner_p95_ms": 0.99,
+   "naive_truth_f2": 1.0,
+   "winner_p95_ms": 1.99,
    "explore_heldout": {
     "queries": 6,
     "metric": "f1",
-    "baseline": 0.9667,
+    "baseline": 1.0,
     "winner": 1.0,
-    "baseline_f2": 0.9667,
+    "baseline_f2": 1.0,
     "winner_f2": 1.0,
     "passed": true
    },
@@ -222,30 +232,33 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "notes-latency-20261205-141025",
+   "experiment": "notes-latency-20261206-230105",
    "evidence": {
     "on": "held-out",
     "questions": 6,
     "metric": "f1",
-    "better": 1,
-    "worse": 0,
-    "same": 5,
-    "p": 0.5,
-    "strength": "weak",
-    "note": "on 6 held-out questions the winner is better on 1, worse on 0 and the same on 5 (sign test p=0.50); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+    "strength": "none",
+    "note": "the winner is round 0: no decomposition beat it"
    },
    "climbed_on": null,
    "label_audit": {
-    "checked": 0,
-    "suspect": 0,
-    "why": "no cross-encoder with hash embeddings"
+    "checked": 16,
+    "screened": 0,
+    "suspect": 0
    },
    "examples_from": "given in the call",
    "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 1.3,
-   "peak_rss_mb": 54.7
+   "outcome": "tie",
+   "branches": 1,
+   "best_one_tier": {
+    "id": "baseline",
+    "tuning": 1.0,
+    "winner_tuning": 1.0
+   },
+   "wall_s": 36.0,
+   "peak_rss_mb": 2636.5
   },
   {
    "id": "reports-f2",
@@ -260,13 +273,13 @@
    "questions": 12,
    "build_s": 0.0,
    "confirm_on": null,
-   "explore_s": 2.4,
+   "explore_s": 241.9,
    "status": "done",
    "metric": "f2",
    "k": 1,
    "self_check": false,
-   "winner": "rerank",
-   "tree": "texts > text_e5",
+   "winner": "words200+bm25",
+   "tree": "texts > text_e5; texts > text_e5_words200",
    "depth": 1,
    "tree_json": [
     {
@@ -279,28 +292,40 @@
        "parameters": {},
        "searched": true,
        "children": []
+      },
+      {
+       "tier": "text_e5_words200",
+       "what": "words200",
+       "extractor": "text_extractor",
+       "parameters": {
+        "split_by": "words",
+        "chunk_size": 200,
+        "chunk_overlap": 40
+       },
+       "searched": true,
+       "children": []
       }
      ]
     }
    ],
-   "rounds_run": 2,
-   "rounds_to_plateau": 1,
-   "decompositions_tried": 20,
-   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "rounds_run": 3,
+   "rounds_to_plateau": 2,
+   "decompositions_tried": 27,
+   "stopped": "round 3: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
    "truth_on": "held-out",
    "truth_queries": 4,
-   "winner_truth": 1.0,
+   "winner_truth": 0.75,
    "naive_truth": 0.25,
-   "winner_truth_f2": 1.0,
+   "winner_truth_f2": 0.75,
    "naive_truth_f2": 0.25,
-   "winner_p95_ms": 1.38,
+   "winner_p95_ms": 2.19,
    "explore_heldout": {
     "queries": 4,
     "metric": "f2",
     "baseline": 0.25,
-    "winner": 1.0,
+    "winner": 0.75,
     "baseline_f2": 0.25,
-    "winner_f2": 1.0,
+    "winner_f2": 0.75,
     "passed": true
    },
    "warnings": [],
@@ -308,30 +333,37 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "reports-f2-20261205-141026",
+   "experiment": "reports-f2-20261207-064820",
    "evidence": {
     "on": "held-out",
     "questions": 4,
     "metric": "f2",
-    "better": 3,
+    "better": 2,
     "worse": 0,
-    "same": 1,
-    "p": 0.125,
+    "same": 2,
+    "p": 0.25,
     "strength": "weak",
-    "note": "on 4 held-out questions the winner is better on 3, worse on 0 and the same on 1 (sign test p=0.12); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+    "note": "on 4 held-out questions the winner is better on 2, worse on 0 and the same on 2 (sign test p=0.25); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
    },
    "climbed_on": null,
    "label_audit": {
-    "checked": 0,
-    "suspect": 0,
-    "why": "no cross-encoder with hash embeddings"
+    "checked": 12,
+    "screened": 3,
+    "suspect": 0
    },
    "examples_from": "given in the call",
    "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 2.8,
-   "peak_rss_mb": 63.4
+   "outcome": "win",
+   "branches": 2,
+   "best_one_tier": {
+    "id": "sentences3+bm25",
+    "tuning": 1.0,
+    "winner_tuning": 1.0
+   },
+   "wall_s": 242.9,
+   "peak_rss_mb": 4624.6
   },
   {
    "id": "reports-mrr",
@@ -346,13 +378,13 @@
    "questions": 12,
    "build_s": 0.0,
    "confirm_on": null,
-   "explore_s": 2.7,
+   "explore_s": 243.5,
    "status": "done",
    "metric": "mrr",
    "k": 3,
    "self_check": false,
-   "winner": "rerank",
-   "tree": "texts > text_e5",
+   "winner": "sentences3+rerank",
+   "tree": "texts > text_e5; texts > text_e5_sentences3",
    "depth": 1,
    "tree_json": [
     {
@@ -365,27 +397,39 @@
        "parameters": {},
        "searched": true,
        "children": []
+      },
+      {
+       "tier": "text_e5_sentences3",
+       "what": "sentences3",
+       "extractor": "text_extractor",
+       "parameters": {
+        "split_by": "sentences",
+        "chunk_size": 3,
+        "chunk_overlap": 1
+       },
+       "searched": true,
+       "children": []
       }
      ]
     }
    ],
-   "rounds_run": 2,
-   "rounds_to_plateau": 1,
-   "decompositions_tried": 20,
-   "stopped": "round 2: the best change gained +0.000 mrr and +0.000 f2, under 0.005",
+   "rounds_run": 3,
+   "rounds_to_plateau": 2,
+   "decompositions_tried": 33,
+   "stopped": "round 3: the best change gained +0.000 mrr and +0.000 f2, under 0.005",
    "truth_on": "held-out",
    "truth_queries": 4,
    "winner_truth": 1.0,
-   "naive_truth": 0.5,
+   "naive_truth": 0.8333,
    "winner_truth_f2": 1.0,
-   "naive_truth_f2": 0.3571,
-   "winner_p95_ms": 3.73,
+   "naive_truth_f2": 0.7143,
+   "winner_p95_ms": 759.2,
    "explore_heldout": {
     "queries": 4,
     "metric": "mrr",
-    "baseline": 0.5,
+    "baseline": 0.8333,
     "winner": 1.0,
-    "baseline_f2": 0.3571,
+    "baseline_f2": 0.7143,
     "winner_f2": 1.0,
     "passed": true
    },
@@ -394,109 +438,138 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "reports-mrr-20261205-141028",
+   "experiment": "reports-mrr-20261206-233332",
    "evidence": {
     "on": "held-out",
     "questions": 4,
     "metric": "mrr",
-    "better": 2,
+    "better": 1,
     "worse": 0,
-    "same": 2,
-    "p": 0.25,
+    "same": 3,
+    "p": 0.5,
     "strength": "weak",
-    "note": "on 4 held-out questions the winner is better on 2, worse on 0 and the same on 2 (sign test p=0.25); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+    "note": "on 4 held-out questions the winner is better on 1, worse on 0 and the same on 3 (sign test p=0.50); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
    },
    "climbed_on": null,
    "label_audit": {
-    "checked": 0,
-    "suspect": 0,
-    "why": "no cross-encoder with hash embeddings"
+    "checked": 12,
+    "screened": 3,
+    "suspect": 0
    },
    "examples_from": "given in the call",
    "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 3.0,
-   "peak_rss_mb": 65.0
+   "outcome": "win",
+   "branches": 2,
+   "best_one_tier": {
+    "id": "sentences3+rerank",
+    "tuning": 1.0,
+    "winner_tuning": 1.0
+   },
+   "wall_s": 244.4,
+   "peak_rss_mb": 4476.3
   },
   {
-   "id": "clips-f2",
-   "dataset": "synth_videos",
+   "id": "deep-clips-ci",
+   "dataset": "synth_deep_videos_ci",
    "examples": "labelled",
    "criteria": {
+    "metric": "ndcg10",
+    "k": 10,
     "max_minutes": 75
    },
-   "goal": "find clips by the colours in them",
-   "questions": 8,
-   "build_s": 2.0,
+   "goal": "find clips by their colours or by what a sign in them says",
+   "questions": 43,
+   "build_s": 0.0,
    "confirm_on": null,
-   "explore_s": 7.2,
+   "explore_s": 120.4,
    "status": "done",
-   "metric": "f2",
-   "k": 5,
+   "metric": "ndcg10",
+   "k": 10,
    "self_check": false,
-   "winner": "frames",
-   "tree": "videos > video_whole > video_whole_frames",
+   "winner": "video-2s+scenes+ocr+dbsf+bm25",
+   "tree": "videos > video_2s_read > video_2s_read_ocr; videos > video_scenes",
    "depth": 2,
    "tree_json": [
     {
      "bucket": "videos",
      "children": [
       {
-       "tier": "video_whole",
-       "what": "whole",
+       "tier": "video_2s_read",
+       "what": "2s",
        "extractor": "multimodal_extractor",
        "parameters": {
-        "split_method": "whole",
-        "run_multimodal_embedding": true
+        "split_method": "time",
+        "time_split_interval": 2,
+        "run_multimodal_embedding": true,
+        "run_ocr": true
        },
        "searched": true,
        "children": [
         {
-         "tier": "video_whole_frames",
-         "what": "2 s frames",
-         "extractor": "multimodal_extractor",
-         "parameters": {
-          "split_method": "time",
-          "time_split_interval": 2,
-          "run_multimodal_embedding": true
-         },
+         "tier": "video_2s_read_ocr",
+         "what": "OCR text",
+         "extractor": "text_extractor",
+         "parameters": {},
          "searched": true,
          "children": []
         }
        ]
+      },
+      {
+       "tier": "video_scenes",
+       "what": "scenes",
+       "extractor": "multimodal_extractor",
+       "parameters": {
+        "split_method": "scene",
+        "scene_detection_threshold": 0.3,
+        "run_multimodal_embedding": true
+       },
+       "searched": true,
+       "children": []
       }
      ]
     }
    ],
-   "rounds_run": 2,
-   "rounds_to_plateau": 1,
-   "decompositions_tried": 29,
-   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
-   "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
-   "truth_queries": 8,
-   "winner_truth": 0.5056,
-   "naive_truth": 0.4189,
-   "winner_truth_f2": 0.5056,
-   "naive_truth_f2": 0.4189,
-   "winner_p95_ms": 0.53,
-   "explore_heldout": null,
+   "rounds_run": 5,
+   "rounds_to_plateau": 4,
+   "decompositions_tried": 50,
+   "stopped": "round 5: the best change gained +0.000 ndcg10 and +0.000 f2, under 0.005",
+   "truth_on": "held-out",
+   "truth_queries": 15,
+   "winner_truth": 0.962,
+   "naive_truth": 0.4642,
+   "winner_truth_f2": 0.4211,
+   "naive_truth_f2": 0.2379,
+   "winner_p95_ms": 17.44,
+   "explore_heldout": {
+    "queries": 15,
+    "metric": "ndcg10",
+    "baseline": 0.4642,
+    "winner": 0.962,
+    "baseline_f2": 0.2379,
+    "winner_f2": 0.4211,
+    "passed": true
+   },
    "warnings": [],
    "judge": null,
    "judge_error": null,
-   "variant_errors": [],
+   "variant_errors": [
+    "video-2s+scenes+ocr+dbsf+bm25+rerank: ValueError: Rerank found 30 candidate(s) but none carry the field 'text' to rerank on"
+   ],
    "llm_usd": 0.0,
-   "experiment": "clips-f2-20261205-141034",
+   "experiment": "deep-clips-ci-20261206-235218",
    "evidence": {
-    "on": "every question (too few to hold any back)",
-    "questions": 8,
-    "metric": "f2",
-    "better": 4,
-    "worse": 2,
-    "same": 2,
-    "p": 0.3438,
-    "strength": "weak",
-    "note": "on 8 questions the winner is better on 4, worse on 2 and the same on 2 (sign test p=0.34); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+    "on": "held-out",
+    "questions": 15,
+    "metric": "ndcg10",
+    "better": 11,
+    "worse": 0,
+    "same": 4,
+    "p": 0.0005,
+    "strength": "strong",
+    "note": "on 15 held-out questions the winner is better on 11, worse on 0 and the same on 4 (sign test p=0.00)"
    },
    "climbed_on": null,
    "label_audit": {
@@ -508,8 +581,102 @@
    "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 10.5,
-   "peak_rss_mb": 62.2
+   "outcome": "win",
+   "branches": 3,
+   "best_one_tier": {
+    "id": "video-2s",
+    "tuning": 0.7866,
+    "winner_tuning": 0.9727
+   },
+   "wall_s": 122.8,
+   "peak_rss_mb": 4205.6
+  },
+  {
+   "id": "clips-f2",
+   "dataset": "synth_videos",
+   "examples": "labelled",
+   "criteria": {
+    "max_minutes": 75
+   },
+   "goal": "find clips by the colours in them",
+   "questions": 8,
+   "build_s": 0.0,
+   "confirm_on": null,
+   "explore_s": 14.3,
+   "status": "done",
+   "metric": "f2",
+   "k": 5,
+   "self_check": false,
+   "winner": "video-2s",
+   "tree": "videos > video_2s",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "videos",
+     "children": [
+      {
+       "tier": "video_2s",
+       "what": "2s",
+       "extractor": "multimodal_extractor",
+       "parameters": {
+        "split_method": "time",
+        "time_split_interval": 2,
+        "run_multimodal_embedding": true
+       },
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 26,
+   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
+   "truth_queries": 8,
+   "winner_truth": 0.8897,
+   "naive_truth": 0.5944,
+   "winner_truth_f2": 0.8897,
+   "naive_truth_f2": 0.5944,
+   "winner_p95_ms": 2.42,
+   "explore_heldout": null,
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "clips-f2-20261206-230126",
+   "evidence": {
+    "on": "every question (too few to hold any back)",
+    "questions": 8,
+    "metric": "f2",
+    "better": 6,
+    "worse": 0,
+    "same": 2,
+    "p": 0.0156,
+    "strength": "strong",
+    "note": "on 8 questions the winner is better on 6, worse on 0 and the same on 2 (sign test p=0.02)"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "too few samples with words of their own to read labels against"
+   },
+   "examples_from": "given in the call",
+   "mixpeek": null,
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "outcome": "win",
+   "branches": 1,
+   "best_one_tier": {
+    "id": "video-2s",
+    "tuning": 0.8897,
+    "winner_tuning": 0.8897
+   },
+   "wall_s": 15.3,
+   "peak_rss_mb": 2511.2
   },
   {
    "id": "clips-tiny",
@@ -522,7 +689,7 @@
    "questions": 8,
    "build_s": 0.0,
    "confirm_on": null,
-   "explore_s": 4.9,
+   "explore_s": 11.2,
    "status": "done",
    "metric": "f2",
    "k": 5,
@@ -558,14 +725,14 @@
    "naive_truth": 0.7174,
    "winner_truth_f2": 0.7174,
    "naive_truth_f2": 0.7174,
-   "winner_p95_ms": 0.58,
+   "winner_p95_ms": 47.33,
    "explore_heldout": null,
    "warnings": [],
    "judge": null,
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "clips-tiny-20261205-141042",
+   "experiment": "clips-tiny-20261207-065121",
    "evidence": {
     "on": "every question (too few to hold any back)",
     "questions": 8,
@@ -583,8 +750,15 @@
    "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 5.8,
-   "peak_rss_mb": 55.0
+   "outcome": "tie",
+   "branches": 1,
+   "best_one_tier": {
+    "id": "baseline",
+    "tuning": 0.7174,
+    "winner_tuning": 0.7174
+   },
+   "wall_s": 12.1,
+   "peak_rss_mb": 2502.8
   },
   {
    "id": "clips-nokey",
@@ -597,95 +771,7 @@
    "questions": 8,
    "build_s": 0.0,
    "confirm_on": null,
-   "explore_s": 15.9,
-   "status": "done",
-   "metric": "f2",
-   "k": 5,
-   "self_check": false,
-   "winner": "video-scenes",
-   "tree": "videos > video_scenes",
-   "depth": 1,
-   "tree_json": [
-    {
-     "bucket": "videos",
-     "children": [
-      {
-       "tier": "video_scenes",
-       "what": "scenes",
-       "extractor": "multimodal_extractor",
-       "parameters": {
-        "split_method": "scene",
-        "scene_detection_threshold": 0.3,
-        "run_multimodal_embedding": true
-       },
-       "searched": true,
-       "children": []
-      }
-     ]
-    }
-   ],
-   "rounds_run": 2,
-   "rounds_to_plateau": 1,
-   "decompositions_tried": 26,
-   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
-   "truth_on": "every question (explore saw none of the answers)",
-   "truth_queries": 8,
-   "winner_truth": 0.4293,
-   "naive_truth": 0.4189,
-   "winner_truth_f2": 0.4293,
-   "naive_truth_f2": 0.4189,
-   "winner_p95_ms": 0.32,
-   "explore_heldout": {
-    "queries": 4,
-    "metric": "f2",
-    "baseline": 0.5556,
-    "winner": 0.5556,
-    "baseline_f2": 0.5556,
-    "winner_f2": 0.5556,
-    "passed": true
-   },
-   "warnings": [],
-   "judge": null,
-   "judge_error": null,
-   "variant_errors": [],
-   "llm_usd": 0.0,
-   "experiment": "clips-nokey-20261205-141054",
-   "evidence": {
-    "on": "held-out",
-    "questions": 4,
-    "metric": "f2",
-    "better": 0,
-    "worse": 0,
-    "same": 4,
-    "p": 1.0,
-    "strength": "none",
-    "note": "on 4 held-out questions the winner is better on 0, worse on 0 and the same on 4 (sign test p=1.00); nothing shows the winner is better than round 0"
-   },
-   "climbed_on": null,
-   "label_audit": {
-    "checked": 0,
-    "suspect": 0,
-    "why": "too few samples with words of their own to read labels against"
-   },
-   "examples_from": "written on this machine from what each file shows, has written on it and says (no model key)",
-   "mixpeek": null,
-   "one_shot": true,
-   "not_one_shot_because": [],
-   "wall_s": 16.7,
-   "peak_rss_mb": 60.1
-  },
-  {
-   "id": "clips-noisy",
-   "dataset": "synth_videos",
-   "examples": "noisy",
-   "criteria": {
-    "max_minutes": 75
-   },
-   "goal": "find clips by the colours in them",
-   "questions": 8,
-   "build_s": 0.0,
-   "confirm_on": null,
-   "explore_s": 7.5,
+   "explore_s": 18.7,
    "status": "done",
    "metric": "f2",
    "k": 5,
@@ -714,32 +800,127 @@
    ],
    "rounds_run": 2,
    "rounds_to_plateau": 1,
-   "decompositions_tried": 31,
+   "decompositions_tried": 29,
+   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "truth_on": "every question (explore saw none of the answers)",
+   "truth_queries": 8,
+   "winner_truth": 0.8897,
+   "naive_truth": 0.5944,
+   "winner_truth_f2": 0.8897,
+   "naive_truth_f2": 0.5944,
+   "winner_p95_ms": 1.56,
+   "explore_heldout": {
+    "queries": 4,
+    "metric": "f2",
+    "baseline": 0.4167,
+    "winner": 0.5556,
+    "baseline_f2": 0.4167,
+    "winner_f2": 0.5556,
+    "passed": true
+   },
+   "warnings": [],
+   "judge": null,
+   "judge_error": null,
+   "variant_errors": [],
+   "llm_usd": 0.0,
+   "experiment": "clips-nokey-20261207-010641",
+   "evidence": {
+    "on": "held-out",
+    "questions": 4,
+    "metric": "f2",
+    "better": 1,
+    "worse": 0,
+    "same": 3,
+    "p": 0.5,
+    "strength": "weak",
+    "note": "on 4 held-out questions the winner is better on 1, worse on 0 and the same on 3 (sign test p=0.50); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+   },
+   "climbed_on": null,
+   "label_audit": {
+    "checked": 0,
+    "suspect": 0,
+    "why": "too few samples with words of their own to read labels against"
+   },
+   "examples_from": "written on this machine from what each file shows, has written on it and says (no model key)",
+   "mixpeek": null,
+   "one_shot": true,
+   "not_one_shot_because": [],
+   "outcome": "win",
+   "branches": 1,
+   "best_one_tier": {
+    "id": "video-2s",
+    "tuning": 0.463,
+    "winner_tuning": 0.463
+   },
+   "wall_s": 20.2,
+   "peak_rss_mb": 2619.2
+  },
+  {
+   "id": "clips-noisy",
+   "dataset": "synth_videos",
+   "examples": "noisy",
+   "criteria": {
+    "max_minutes": 75
+   },
+   "goal": "find clips by the colours in them",
+   "questions": 8,
+   "build_s": 0.0,
+   "confirm_on": null,
+   "explore_s": 16.6,
+   "status": "done",
+   "metric": "f2",
+   "k": 5,
+   "self_check": false,
+   "winner": "video-2s",
+   "tree": "videos > video_2s",
+   "depth": 1,
+   "tree_json": [
+    {
+     "bucket": "videos",
+     "children": [
+      {
+       "tier": "video_2s",
+       "what": "2s",
+       "extractor": "multimodal_extractor",
+       "parameters": {
+        "split_method": "time",
+        "time_split_interval": 2,
+        "run_multimodal_embedding": true
+       },
+       "searched": true,
+       "children": []
+      }
+     ]
+    }
+   ],
+   "rounds_run": 2,
+   "rounds_to_plateau": 1,
+   "decompositions_tried": 26,
    "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
    "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
    "truth_queries": 8,
-   "winner_truth": 0.3608,
-   "naive_truth": 0.2909,
-   "winner_truth_f2": 0.3608,
-   "naive_truth_f2": 0.2909,
-   "winner_p95_ms": 0.87,
+   "winner_truth": 0.8897,
+   "naive_truth": 0.4978,
+   "winner_truth_f2": 0.8897,
+   "naive_truth_f2": 0.4978,
+   "winner_p95_ms": 2.35,
    "explore_heldout": null,
    "warnings": [],
    "judge": null,
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "clips-noisy-20261205-141105",
+   "experiment": "clips-noisy-20261207-000635",
    "evidence": {
     "on": "every question (too few to hold any back)",
     "questions": 8,
     "metric": "f2",
-    "better": 3,
-    "worse": 2,
+    "better": 5,
+    "worse": 0,
     "same": 3,
-    "p": 0.5,
-    "strength": "weak",
-    "note": "on 8 questions the winner is better on 3, worse on 2 and the same on 3 (sign test p=0.50); that is too few to tell the two apart: add labelled examples, or keep the simpler round 0"
+    "p": 0.0312,
+    "strength": "strong",
+    "note": "on 8 questions the winner is better on 5, worse on 0 and the same on 3 (sign test p=0.03)"
    },
    "climbed_on": null,
    "label_audit": {
@@ -751,8 +932,15 @@
    "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 9.2,
-   "peak_rss_mb": 60.4
+   "outcome": "win",
+   "branches": 1,
+   "best_one_tier": {
+    "id": "video-2s",
+    "tuning": 0.7819,
+    "winner_tuning": 0.7819
+   },
+   "wall_s": 18.0,
+   "peak_rss_mb": 2632.7
   },
   {
    "id": "cards-f1",
@@ -764,14 +952,14 @@
    },
    "goal": "find cards by colour",
    "questions": 8,
-   "build_s": 4.7,
+   "build_s": 0.0,
    "confirm_on": null,
-   "explore_s": 2.6,
+   "explore_s": 22.5,
    "status": "done",
    "metric": "f1",
    "k": 5,
    "self_check": false,
-   "winner": "rerank",
+   "winner": "baseline",
    "tree": "images > image_siglip",
    "depth": 1,
    "tree_json": [
@@ -789,47 +977,50 @@
      ]
     }
    ],
-   "rounds_run": 2,
-   "rounds_to_plateau": 1,
-   "decompositions_tried": 15,
-   "stopped": "round 2: the best change gained +0.000 f1 and +0.000 f2, under 0.005",
+   "rounds_run": 1,
+   "rounds_to_plateau": 0,
+   "decompositions_tried": 12,
+   "stopped": "round 1: the best change gained +0.000 f1 and +0.000 f2, under 0.005",
    "truth_on": "every question (under 9: explore holds none back, so these are its tuning questions)",
    "truth_queries": 8,
    "winner_truth": 1.0,
-   "naive_truth": 0.2188,
+   "naive_truth": 0.75,
    "winner_truth_f2": 1.0,
-   "naive_truth_f2": 0.2574,
-   "winner_p95_ms": 13.41,
+   "naive_truth_f2": 0.8824,
+   "winner_p95_ms": 45.96,
    "explore_heldout": null,
    "warnings": [],
    "judge": null,
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "cards-f1-20261205-141119",
+   "experiment": "cards-f1-20261206-230146",
    "evidence": {
     "on": "every question (too few to hold any back)",
     "questions": 8,
     "metric": "f1",
-    "better": 8,
-    "worse": 0,
-    "same": 0,
-    "p": 0.0039,
-    "strength": "strong",
-    "note": "on 8 questions the winner is better on 8, worse on 0 and the same on 0 (sign test p=0.00)"
+    "strength": "none",
+    "note": "the winner is round 0: no decomposition beat it"
    },
    "climbed_on": null,
    "label_audit": {
-    "checked": 0,
-    "suspect": 0,
-    "why": "no cross-encoder with hash embeddings"
+    "checked": 8,
+    "screened": 0,
+    "suspect": 0
    },
    "examples_from": "given in the call",
    "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 7.8,
-   "peak_rss_mb": 55.2
+   "outcome": "win",
+   "branches": 1,
+   "best_one_tier": {
+    "id": "baseline",
+    "tuning": 0.75,
+    "winner_tuning": 0.75
+   },
+   "wall_s": 23.4,
+   "peak_rss_mb": 4255.5
   },
   {
    "id": "cards-none",
@@ -842,12 +1033,12 @@
    "questions": 8,
    "build_s": 0.0,
    "confirm_on": null,
-   "explore_s": 2.4,
+   "explore_s": 38.4,
    "status": "done",
    "metric": "f2",
    "k": 5,
    "self_check": true,
-   "winner": "rerank",
+   "winner": "baseline",
    "tree": "images > image_siglip",
    "depth": 1,
    "tree_json": [
@@ -865,23 +1056,23 @@
      ]
     }
    ],
-   "rounds_run": 2,
-   "rounds_to_plateau": 1,
-   "decompositions_tried": 15,
-   "stopped": "round 2: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
+   "rounds_run": 1,
+   "rounds_to_plateau": 0,
+   "decompositions_tried": 12,
+   "stopped": "round 1: the best change gained +0.000 f2 and +0.000 f1, under 0.005",
    "truth_on": "every question (explore saw none of the answers)",
    "truth_queries": 8,
    "winner_truth": 0.8824,
-   "naive_truth": 0.2574,
+   "naive_truth": 0.8824,
    "winner_truth_f2": 0.8824,
-   "naive_truth_f2": 0.2574,
-   "winner_p95_ms": 2.02,
+   "naive_truth_f2": 0.8824,
+   "winner_p95_ms": 44.72,
    "explore_heldout": {
     "queries": 8,
     "metric": "f2",
-    "baseline": 0.1389,
+    "baseline": 0.5556,
     "winner": 0.5556,
-    "baseline_f2": 0.1389,
+    "baseline_f2": 0.5556,
     "winner_f2": 0.5556,
     "passed": true
    },
@@ -890,17 +1081,13 @@
    "judge_error": null,
    "variant_errors": [],
    "llm_usd": 0.0,
-   "experiment": "cards-none-20261205-141122",
+   "experiment": "cards-none-20261207-000652",
    "evidence": {
     "on": "held-out",
     "questions": 8,
     "metric": "f2",
-    "better": 6,
-    "worse": 0,
-    "same": 2,
-    "p": 0.0156,
-    "strength": "strong",
-    "note": "on 8 held-out questions the winner is better on 6, worse on 0 and the same on 2 (sign test p=0.02)"
+    "strength": "none",
+    "note": "the winner is round 0: no decomposition beat it"
    },
    "climbed_on": null,
    "label_audit": {},
@@ -908,8 +1095,15 @@
    "mixpeek": null,
    "one_shot": true,
    "not_one_shot_because": [],
-   "wall_s": 3.5,
-   "peak_rss_mb": 55.2
+   "outcome": "tie",
+   "branches": 1,
+   "best_one_tier": {
+    "id": "baseline",
+    "tuning": 0.5556,
+    "winner_tuning": 0.5556
+   },
+   "wall_s": 39.7,
+   "peak_rss_mb": 4156.8
   }
  ]
 }

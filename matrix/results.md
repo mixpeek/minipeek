@@ -1,4 +1,119 @@
-# Entry-point matrix: results, 2026-12-05 to 12-06
+# Entry-point matrix: results, 2026-12-06 to 12-07 (GKE)
+
+Ethan, 12-06 14:53: deeper trees and forks where the answer lives two or three tiers down; enough questions for the
+sign test to separate a winner from round 0; a tie with round 0 reported as a tie; both in CI; rerun everything.
+This run is the whole matrix on GKE (ephemeral-tenant, 6 CPU and 16 GiB per Job, local models only, under meta's
+grant meta-grant-1206-decomp-matrix), on minipeek 9ccb0c5 with the fixes below for the rows they changed.
+
+## What the rerun counts
+
+40 of 41 rows finished in one call: 25 beat naive on the truth and 15 tied it. A tie is no longer counted as a win.
+meetings-mrr is the 41st: Whisper on CPU over three full meetings does not finish inside a Job's deadline without a
+transcript cache; on the Mac (cached transcripts, 12-05) it scored 1.000 against 0.857. Seven rows read strong
+evidence, against one on 12-05.
+
+## Depth: where the answer is two tiers down, a two-tier tree wins
+
+Eight winners are two tiers deep, and each beat the best one-tier tree the same climb scored:
+
+| row | winner | best one-tier (tuning) | winner (tuning) | truth vs naive |
+|---|---|---|---|---|
+| deep-clips (150 videos, 53 held out) | videos > video_2s_read > video_2s_read_ocr, BM25 over the OCR text | 0.713 | 0.976 | 0.954 vs 0.330, strong (+39/-3) |
+| deep-clips-ci (36 videos, in CI) | the same, fused with a scenes branch (3 branches) | 0.787 | 0.973 | 0.962 vs 0.464, strong |
+| pages-evidence (121 page images, 86 held out) | images > image_ocr > image_ocr_text with SigLIP, DBSF and BM25 | 0.174 | 0.364 | 0.328 vs 0.137, strong |
+| pages-judge | the same tree with a reranker | 0.388 | 0.494 | 0.479 vs 0.298 |
+| news-none, news-nokey, news-tiny, news-latency | videos > segments > 2 s frames, fused with a second cut | 0.578 to 0.714 | 0.592 to 0.772 | all beat naive |
+
+deep-clips and deep-clips-ci are built for this: each video has three coloured scenes and a small label in one of them.
+A colour is found from the segments; a label's digits only from the OCR tier under the segments, so a question set of
+both wants two branches of one tree. They found two defects. The climb built a tier once by name and reused it, so a
+segment cut with OCR on reused the same cut without it, and every OCR and speech variant of a video scored as if OCR
+were off (fixed: a tier is named for what it extracts, video_2s_read). Tesseract read nothing off a dark label on a
+coloured frame (fixed: OCR reads in grey).
+
+On text, a flat fine split (paragraphs, three sentences) does what a page > paragraph tree would, so the text rows stay
+one tier deep. Depth pays where a tier converts one kind of data into another: frames into text, a page picture into
+words.
+
+## Evidence: 50 or more held-out questions per data type
+
+| data | row | held out | result |
+|---|---|---|---|
+| video | deep-clips | 53 | strong: +39/-3, p < 0.001 |
+| product images and text | products-evidence (173 questions) | 58 | captions+bm25+rerank 0.864 vs 0.591, strong |
+| page images | pages-evidence (257) | 86 | 0.328 vs 0.137, strong |
+| audio | topics-evidence (173) | 58 | tie on GKE (the guard skipped the reranker at 6 CPUs); on the Mac rerank won, strong (+14/-2, p = 0.002) |
+| text | scifact-evidence (150 claims, 600 abstracts) | 50 | tie: e5 alone is already 0.900 |
+
+The questions for products, pages and topics were written by a model from each item's own content (a listing, a page's
+picture, a topic's Whisper transcript), labelled to that item and kept in matrix/sets/questions/; the prompt asks for a
+detail found on that item and few others. The label audit reads them like any other labels.
+
+Fixes the evidence rows found: the reranker's cost was timed on the samples' own text, which page images have none of,
+so a reranker over OCR text looked free and pages-evidence reranked past its row limit (fixed: page-length text is
+timed); an image OCR cannot read failed its whole tier (now it warns on that document); two "page" images were
+one-page PDFs (rendered now); a macOS tar's AppleDouble files broke a row's sample copy (skipped now).
+
+## The model and stage registry (Ethan 12-06 18:06 to 18:19)
+
+explore asks a registry hosted as a Mixpeek namespace (model-registry, Ethan's personal org) which models and stages fit
+a goal, and writes each run's held-out result back as evidence. 97 models and 38 stages come from the public discovery
+API; 49 evidence rows came from this matrix. The retriever an agent calls, find_v2, is published at
+https://mxp.co/r/mixpeek-model-registry and behind mixpeek.com/models' search. On 60 agent-turn questions
+(registry/evals.json; registry/scores-*.json), against the 50-card first version: held-out hit@3 0.938 (same),
+tuning hit@3 0.864 against 0.796, 1,850 tokens a turn against 47,000, p50 about 150 ms. The rerank stage's card now
+reads 7 wins and 0 losses. A daily sync folds new evidence into the cards.
+
+## The matrix
+
+40 of 40 rows one shot: 25 beat naive on the truth, 15 tied it.
+
+| row | data | sees | metric | rounds | tree (winner) | depth | branches | best one-tier (tuning) | truth: winner vs naive | evidence | wall s | peak MB | USD | one shot |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| products-f2 | products | labelled | f2@5 | 3/4 | texts > text_minilm; images > image_siglip; images > image_words (minilm+captions+dbsf) | 1 | 3 | minilm+captions+dbsf 0.589 vs 0.589 | 0.509 vs 0.389 | strong: +9/-2 of 18, p=0.0327 | 268.3 | 5670.8 | 0.000 | win |
+| products-ndcg | products | labelled | ndcg10@10 | 2/3 | texts > text_e5; images > image_siglip; images > image_words (captions+rerank) | 1 | 3 | captions+bm25+rerank 0.806 vs 0.803 | 0.800 vs 0.687 | weak: +7/-3 of 18, p=0.1719 | 426.2 | 5544.0 | 0.000 | win |
+| products-judge | products | questions | f2@5 | 4/5 | texts > text_minilm; images > image_siglip; images > image_words (minilm+captions+rerank) | 1 | 3 | captions+rerank 0.576 vs 0.576 | 0.693 vs 0.475 | none: +2/-4 of 18, p=0.8906 | 529.7 | 5702.7 | 0.261 | win |
+| products-none | products | none | f2@5 | 1/2 | texts > text_e5; images > image_siglip; images > image_words (captions) | 1 | 3 | captions 0.556 vs 0.556 | 0.525 vs 0.475 | weak: +2/-0 of 22, p=0.25 | 106.2 | 3658.9 | 0.000 | win |
+| products-tiny | products | tiny | f2@5 | 1/2 | texts > text_e5; images > image_siglip (rerank) | 1 | 2 | rerank 0.677 vs 0.677 | 0.650 vs 0.507 | weak: +1/-0 of 7, p=0.5 | 163.6 | 5825.6 | 0.000 | win |
+| products-noisy | products | noisy | f2@5 | 3/4 | texts > text_e5; images > image_siglip (baseline) | 1 | 2 | captions+dbsf+rerank 0.498 vs 0.396 | 0.553 vs 0.553 | weak: +4/-1 of 14, p=0.1875 | 153.2 | 2407.1 | 0.000 | tie |
+| space-f2 |  |  | @ | / | (from the log line; the Job ended at its deadline) (baseline) |  |  |  | 0.794 vs 0.794 |  | 892.9 | None | 0.000 | tie |
+| space-mrr | space | labelled | mrr@3 | 1/2 | texts > text_e5; images > image_siglip; videos > video_whole (baseline) | 1 | 3 | minilm 0.708 vs 0.667 | 0.809 vs 0.809 | round 0 kept | 300.4 | 4507.7 | 0.000 | tie |
+| space-judge | space | questions | f2@1 | 0/1 | texts > text_e5; images > image_siglip; videos > video_whole (baseline) | 1 | 3 | baseline 0.759 vs 0.759 | 0.608 vs 0.608 | round 0 kept | 147.1 | 2054.8 | 0.014 | tie |
+| space-none | space | none | f2@1 | 0/1 | texts > text_e5; images > image_siglip; videos > video_whole (baseline) | 1 | 3 | baseline 1.000 vs 1.000 | 0.608 vs 0.608 | round 0 kept | 167.2 | 4397.0 | 0.000 | tie |
+| news-f2 |  |  | @ | / | (from the log line; the Job ended at its deadline) (video-2s+5s+frames) |  |  |  | 0.759 vs 0.628 |  | 913.7 | None | 0.000 | win |
+| news-latency | newsreel_stories | labelled | f2@3 | 2/3 | videos > video_2s > video_2s_frames; videos > video_5s (video-2s+5s+frames) | 2 | 3 | video-2s 0.578 vs 0.592 | 1.000 vs 0.595 | weak: +2/-0 of 6, p=0.25 | 1109.6 | 3173.3 | 0.000 | win |
+| news-none | newsreel_stories | none | f2@3 | 3/4 | videos > video_5s > video_5s_frames; videos > video_2s (video-5s+2s+frames+max) | 2 | 3 | video-5s+2s+max 0.575 vs 0.631 | 0.728 vs 0.498 | weak: +1/-0 of 4, p=0.5 | 428.4 | 3130.5 | 0.037 | win |
+| news-nokey | newsreel_stories | none | f2@3 | 1/2 | videos > video_2s > video_2s_frames (video-2s+frames) | 2 | 2 | baseline 0.714 vs 0.772 | 0.620 vs 0.498 | weak: +3/-0 of 4, p=0.125 | 325.3 | 2995.1 | 0.000 | win |
+| news-tiny | newsreel_stories | tiny | f2@5 | 3/4 | videos > video_2s > video_2s_frames; videos > video_5s (video-2s+5s+frames+max) | 2 | 3 | video-2s 0.696 vs 0.730 | 0.776 vs 0.609 | weak: +3/-1 of 4, p=0.3125 | 141.7 | 2764.3 | 0.000 | win |
+| topics-f2 | audio_topics | labelled | f2@3 | 0/0 | audios > audio_30s (baseline) | 1 | 1 | baseline 0.574 vs 0.574 | 0.477 vs 0.334 | round 0 kept | 4541.7 | 2323.7 | 0.000 | win |
+| topics-ndcg | audio_topics | labelled | ndcg10@10 | 2/3 | audios > audio_whole (audio-whole+bm25+rerank) | 1 | 1 | audio-whole+bm25+rerank 0.868 vs 0.868 | 0.577 vs 0.520 | weak: +2/-1 of 7, p=0.5 | 1050.4 | 6867.0 | 0.000 | win |
+| topics-none |  |  | @ | / | (from the log line; the Job ended at its deadline) (baseline) |  |  |  | 0.485 vs 0.485 |  | 1473.0 | None | 0.000 | tie |
+| pages-f2 | doc_pages | labelled | f2@3 | 0/1 | images > image_siglip (baseline) | 1 | 1 | baseline 0.316 vs 0.316 | 0.269 vs 0.269 | round 0 kept | 235.9 | 6857.2 | 0.000 | tie |
+| pages-ndcg | doc_pages | labelled | ndcg10@10 | 0/1 | images > image_siglip (baseline) | 1 | 1 | baseline 0.463 vs 0.463 | 0.233 vs 0.233 | round 0 kept | 172.6 | 4344.8 | 0.000 | tie |
+| pages-judge | doc_pages | questions | f2@3 | 2/3 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+rerank) | 2 | 2 | baseline 0.388 vs 0.494 | 0.479 vs 0.298 | none: +0/-2 of 7, p=1.0 | 412.5 | 7011.2 | 0.061 | win |
+| pages-none | doc_pages | none | f2@3 | 3/4 | images > image_siglip (baseline) | 1 | 1 | baseline 0.319 vs 0.319 | 0.298 vs 0.298 | round 0 kept | 350.0 | 7363.1 | 0.043 | tie |
+| pdfs-mrr | doc_pdfs | labelled | mrr@1 | 1/2 | texts > text_e5; texts > text_e5_pages (pages+bm25) | 1 | 2 | sentences3+bm25 0.917 vs 0.917 | 0.714 vs 0.571 | weak: +1/-0 of 7, p=0.5 | 1078.3 | 6962.4 | 0.000 | win |
+| notes-f2 | synth_notes | labelled | f2@5 | 0/1 | texts > text_e5 (baseline) | 1 | 1 | baseline 1.000 vs 1.000 | 1.000 vs 1.000 | round 0 kept | 39.1 | 3425.5 | 0.000 | tie |
+| notes-none | synth_notes | none | f2@5 | 0/1 | texts > text_e5 (baseline) | 1 | 1 | baseline 0.556 vs 0.556 | 1.000 vs 1.000 | round 0 kept | 102.0 | 3416.2 | 0.000 | tie |
+| notes-latency | synth_notes | labelled | f1@5 | 0/1 | texts > text_e5 (baseline) | 1 | 1 | baseline 1.000 vs 1.000 | 1.000 vs 1.000 | round 0 kept | 36.0 | 2636.5 | 0.000 | tie |
+| reports-f2 | synth_long | labelled | f2@1 | 2/3 | texts > text_e5; texts > text_e5_words200 (words200+bm25) | 1 | 2 | sentences3+bm25 1.000 vs 1.000 | 0.750 vs 0.250 | weak: +2/-0 of 4, p=0.25 | 242.9 | 4624.6 | 0.000 | win |
+| reports-mrr | synth_long | labelled | mrr@3 | 2/3 | texts > text_e5; texts > text_e5_sentences3 (sentences3+rerank) | 1 | 2 | sentences3+rerank 1.000 vs 1.000 | 1.000 vs 0.833 | weak: +1/-0 of 4, p=0.5 | 244.4 | 4476.3 | 0.000 | win |
+| products-evidence | products_qa | labelled | ndcg10@10 | 3/4 | texts > text_e5; images > image_siglip; images > image_words (captions+bm25+rerank) | 1 | 3 | captions+bm25+rerank 0.866 vs 0.866 | 0.864 vs 0.591 | strong: +32/-7 of 58, p=0.0 | 929.3 | 4531.1 | 0.000 | win |
+| pages-evidence | pages_qa | labelled | ndcg10@10 | 3/4 | images > image_siglip; images > image_ocr > image_ocr_text (ocr+dbsf+bm25) | 2 | 2 | baseline 0.174 vs 0.364 | 0.328 vs 0.137 | strong: +34/-11 of 86, p=0.0004 | 331.7 | 7579.5 | 0.000 | win |
+| topics-evidence | topics_qa | labelled | ndcg10@10 | 0/0 | audios > audio_30s (baseline) | 1 | 1 | baseline 0.817 vs 0.817 | 0.727 vs 0.727 | round 0 kept | 4256.9 | 1572.6 | 0.000 | tie |
+| deep-clips-ci | synth_deep_videos_ci | labelled | ndcg10@10 | 4/5 | videos > video_2s_read > video_2s_read_ocr; videos > video_scenes (video-2s+scenes+ocr+dbsf+bm25) | 2 | 3 | video-2s 0.787 vs 0.973 | 0.962 vs 0.464 | strong: +11/-0 of 15, p=0.0005 | 122.8 | 4205.6 | 0.000 | win |
+| deep-clips | synth_deep_videos | labelled | ndcg10@10 | 3/4 | videos > video_2s_read > video_2s_read_ocr (video-2s+ocr+bm25) | 2 | 2 | video-2s 0.713 vs 0.976 | 0.954 vs 0.330 | strong: +39/-3 of 53, p=0.0 | 733.0 | 4602.1 | 0.000 | win |
+| clips-f2 | synth_videos | labelled | f2@5 | 1/2 | videos > video_2s (video-2s) | 1 | 1 | video-2s 0.890 vs 0.890 | 0.890 vs 0.594 | strong: +6/-0 of 8, p=0.0156 | 15.3 | 2511.2 | 0.000 | win |
+| clips-tiny | synth_videos | tiny | f2@5 | 0/1 | videos > video_whole (baseline) | 1 | 1 | baseline 0.717 vs 0.717 | 0.717 vs 0.717 | round 0 kept | 12.1 | 2502.8 | 0.000 | tie |
+| clips-nokey | synth_videos | none | f2@5 | 1/2 | videos > video_2s (video-2s) | 1 | 1 | video-2s 0.463 vs 0.463 | 0.890 vs 0.594 | weak: +1/-0 of 4, p=0.5 | 20.2 | 2619.2 | 0.000 | win |
+| clips-noisy | synth_videos | noisy | f2@5 | 1/2 | videos > video_2s (video-2s) | 1 | 1 | video-2s 0.782 vs 0.782 | 0.890 vs 0.498 | strong: +5/-0 of 8, p=0.0312 | 18.0 | 2632.7 | 0.000 | win |
+| cards-f1 | synth_images | labelled | f1@5 | 0/1 | images > image_siglip (baseline) | 1 | 1 | baseline 0.750 vs 0.750 | 1.000 vs 0.750 | round 0 kept | 23.4 | 4255.5 | 0.000 | win |
+| cards-none | synth_images | none | f2@5 | 0/1 | images > image_siglip (baseline) | 1 | 1 | baseline 0.556 vs 0.556 | 0.882 vs 0.882 | round 0 kept | 39.7 | 4156.8 | 0.000 | tie |
+| cards-questions | synth_images | questions | f2@5 | 0/1 | images > image_siglip (baseline) | 1 | 1 | baseline 0.882 vs 0.882 | 1.000 vs 0.882 | round 0 kept | 44.4 | 4145.4 | 0.035 | win |
+
+---
+
+# Earlier: 2026-12-05 to 12-06
 
 The second full run, on the code that closes the five gaps the first one left open (see the 12-04 results
 below). explore ran on a Mac with local ONNX models (e5, MiniLM, SigLIP, the bge cross-encoder), whisper,
