@@ -96,7 +96,7 @@ def view(sc: dict, built: Path, truth: list[dict], work: Path) -> tuple[Path, li
 def _copy_subset(src: Path, dst: Path, keep: set[str]) -> None:
     dst.mkdir(parents=True)
     for p in sorted(src.rglob("*")):
-        if not p.is_file():
+        if not p.is_file() or p.name.startswith("."):  # ._name: the AppleDouble a macOS tar carries beside each file
             continue
         rel = p.relative_to(src)
         if p.suffix in (".jsonl",):
