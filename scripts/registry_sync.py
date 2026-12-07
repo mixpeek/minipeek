@@ -53,7 +53,10 @@ def model_row(m: dict) -> dict:
         "best at: " + (t.get("best_at") or ""), "worst at: " + (t.get("worst_at") or ""), conds,
         "use cases: " + ", ".join(u if isinstance(u, str) else (u.get("id") or u.get("name") or "") for u in m.get("use_cases") or []),
         "feature uris: " + ", ".join(w.get("feature_uris") or [])] if x)
+    status = (m.get("registry") or {}).get("status") or m.get("status") or ""
+    card = f"{status} " + card  # served, plugin, api or not_runnable: whether Mixpeek can run it today
     return {"key": f"model:{m['id']}", "kind": "model", "subject_id": m["id"], "name": idn.get("display_name") or m["id"],
+            "availability": status, "summary": (t.get("best_at") or "").split(". ")[0][:200],
             "category": t.get("category") or "", "modalities_in": ",".join(t.get("modalities_in") or []),
             "modalities_out": ",".join(t.get("modalities_out") or []), "card": card[:6000],
             "local_onnx": bool(onnx and enc), "commercial_use": bool(idn.get("commercial_use")),
@@ -65,6 +68,7 @@ def stage_row(s: dict) -> dict:
     card = " ".join([s["stage_id"], s.get("category") or "", s.get("description") or "",
                      "use cases: " + ", ".join(u if isinstance(u, str) else json.dumps(u) for u in uses)])
     return {"key": f"stage:{s['stage_id']}", "kind": "stage", "subject_id": s["stage_id"], "name": s["stage_id"],
+            "availability": "stage", "summary": (s.get("description") or "")[:200],
             "category": s.get("category") or "", "modalities_in": "", "modalities_out": "", "card": card[:6000],
             "local_onnx": False, "commercial_use": True, "rank_score": 0.0}
 
@@ -97,12 +101,32 @@ def evidence_rows(results: dict, source: str) -> list[dict]:
 
 
 def upsert(api: str, key: str, bucket: str, rows: list[dict]) -> int:
-    n = 0
-    for i in range(0, len(rows), 100):
-        objs = [{**{k: v for k, v in r.items()}, "blobs": []} for r in rows[i:i + 100]]
-        req(api, key, "POST", f"/v1/buckets/{bucket}/objects/batch?auto_process=true", {"objects": objs}, ns=NS)
-        n += len(objs)
-    return n
+    """Write rows whose content changed, as new objects. An org may block re-extraction (Ethan's personal org does:
+    an upsert is stored and its documents are never rebuilt), so a changed row's old object is deleted, with its
+    documents, and the row is created again; an unchanged row is left alone."""
+    import hashlib
+
+    have = {}
+    cursor = None
+    while True:
+        page = req(api, key, "POST", f"/v1/buckets/{bucket}/objects/list", {"limit": 500, **({"cursor": cursor} if cursor else {})}, ns=NS)
+        for o in page.get("results") or []:
+            have[o.get("key")] = (o.get("object_id"), o.get("registry_hash"))
+        cursor = (page.get("pagination") or {}).get("next_cursor")
+        if not cursor:
+            break
+    todo = []
+    for r in rows:
+        h = hashlib.sha256(json.dumps(r, sort_keys=True, default=str).encode()).hexdigest()[:16]
+        old = have.get(r["key"])
+        if old and old[1] == h:
+            continue
+        if old:
+            req(api, key, "DELETE", f"/v1/buckets/{bucket}/objects/{old[0]}", ns=NS)
+        todo.append({**r, "registry_hash": h, "blobs": []})
+    for i in range(0, len(todo), 100):
+        req(api, key, "POST", f"/v1/buckets/{bucket}/objects/batch?auto_process=true", {"objects": todo[i:i + 100]}, ns=NS)
+    return len(todo)
 
 
 def main(argv=None) -> int:
@@ -134,8 +158,8 @@ def main(argv=None) -> int:
     b = uuid.uuid4().hex
     body = (f"--{b}\r\nContent-Disposition: form-data; name=\"manifest_file\"; filename=\"manifest.yaml\"\r\n"
             f"Content-Type: application/x-yaml\r\n\r\n").encode() + text.encode() + f"\r\n--{b}--\r\n".encode()
-    applied = req(a.api, key, "POST", "/v1/manifest/apply", raw=body, ctype=f"multipart/form-data; boundary={b}",
-                  ) if True else None
+    # upsert: the namespace exists after the first run, and a changed retriever or bucket schema must reach it
+    applied = req(a.api, key, "POST", "/v1/manifest/apply?mode=upsert", raw=body, ctype=f"multipart/form-data; boundary={b}")
     print("manifest:", applied.get("success"), applied.get("created_count"), applied.get("errors") or "")
     print("registry objects:", upsert(a.api, key, "registry", list(rows.values())))
     if ev:

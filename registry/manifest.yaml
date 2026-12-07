@@ -22,9 +22,12 @@ buckets:
     schema:
       properties:
         key: {type: string, required: true}
+        registry_hash: {type: string}
         kind: {type: string, required: true}
         subject_id: {type: string, required: true}
         name: {type: string}
+        availability: {type: string}
+        summary: {type: text}
         category: {type: string}
         modalities_in: {type: string}
         modalities_out: {type: string}
@@ -70,6 +73,8 @@ collections:
         - {source_path: kind}
         - {source_path: subject_id}
         - {source_path: name}
+        - {source_path: availability}
+        - {source_path: summary}
         - {source_path: category}
         - {source_path: modalities_in}
         - {source_path: modalities_out}
@@ -109,3 +114,45 @@ retrievers:
         stage_id: limit
         stage_type: reduce
         parameters: {limit: 50}
+  - name: find_v2
+    namespace: ${{ params.namespace }}
+    description: For an agent's turn - the five models or stages that fit a goal, runnable on Mixpeek today, as short records (kind, id, status, one-line summary, minipeek's wins and losses)
+    collections: [registry_cards]
+    input_schema:
+      query: {type: text, required: true}
+    stages:
+      - stage_name: find
+        stage_id: feature_search
+        stage_type: filter
+        parameters:
+          searches:
+            - feature_uri: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 50
+            - feature_uri: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+              lexical: true
+              lexical_field: card
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 50
+          fusion: rrf
+          final_top_k: 30
+      - stage_name: runnable
+        stage_id: attribute_filter
+        stage_type: filter
+        parameters: {field: availability, operator: ne, value: not_runnable}
+      - stage_name: top
+        stage_id: limit
+        stage_type: reduce
+        parameters: {limit: 5}
+      - stage_name: short
+        stage_id: json_transform
+        stage_type: apply
+        parameters:
+          template:
+            kind: "{{ DOC.kind }}"
+            subject_id: "{{ DOC.subject_id }}"
+            name: "{{ DOC.name }}"
+            availability: "{{ DOC.availability }}"
+            summary: "{{ DOC.summary }}"
+            wins: "{{ DOC.wins }}"
+            losses: "{{ DOC.losses }}"
