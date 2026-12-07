@@ -759,6 +759,11 @@ def _ce_rate(memo: list, queries: list[dict], field: str | None, objs: dict) -> 
 
     docs = [str(o.get(field or "text") or o.get("text") or o.get("description") or "") for v in objs.values() for o in v]
     docs = [d for d in docs if d][:8]
+    if not docs and field:
+        # the text the reranker reads comes from a tier (OCR, speech), not from the samples: time passages of about a
+        # page's length, so the guard never counts a reranker over page images as free (it ran unbounded on 171
+        # questions, half an hour a variant)
+        docs = [("the quick brown fox jumps over the lazy dog " * 40)[:1800]] * 8
     if mode() == "hash" or not docs or not queries:
         memo.append(0.0)
         return 0.0
