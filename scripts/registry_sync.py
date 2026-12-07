@@ -53,7 +53,7 @@ def model_row(m: dict) -> dict:
         "best at: " + (t.get("best_at") or ""), "worst at: " + (t.get("worst_at") or ""), conds,
         "use cases: " + ", ".join(u if isinstance(u, str) else (u.get("id") or u.get("name") or "") for u in m.get("use_cases") or []),
         "feature uris: " + ", ".join(w.get("feature_uris") or [])] if x)
-    status = (m.get("registry") or {}).get("status") or m.get("status") or ""
+    status = (m.get("run") or {}).get("status") or (m.get("facets") or {}).get("status") or ""
     card = f"{status} " + card  # served, plugin, api or not_runnable: whether Mixpeek can run it today
     return {"key": f"model:{m['id']}", "kind": "model", "subject_id": m["id"], "name": idn.get("display_name") or m["id"],
             "availability": status, "summary": (t.get("best_at") or "").split(". ")[0][:200],

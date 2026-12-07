@@ -148,11 +148,4 @@ retrievers:
         stage_id: json_transform
         stage_type: apply
         parameters:
-          template:
-            kind: "{{ DOC.kind }}"
-            subject_id: "{{ DOC.subject_id }}"
-            name: "{{ DOC.name }}"
-            availability: "{{ DOC.availability }}"
-            summary: "{{ DOC.summary }}"
-            wins: "{{ DOC.wins }}"
-            losses: "{{ DOC.losses }}"
+          template: '{"kind": "{{ DOC.kind }}", "subject_id": "{{ DOC.subject_id }}", "name": "{{ DOC.name }}", "availability": "{{ DOC.availability }}", "summary": {{ DOC.summary | tojson }}, "wins": "{{ DOC.wins }}", "losses": "{{ DOC.losses }}"}'
