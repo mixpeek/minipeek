@@ -130,6 +130,61 @@ fuller answer is the one kept. No model runs at ingest or at query time.
 Freshness is in `FRESHNESS.md`: a daily test that fails when a card no longer matches Mixpeek's catalog, and the
 one decision needed to keep cards current on Mixpeek itself.
 
+## 12-08: SQL on the same cards
+
+Ethan, 12-08 11:47: compare a SQL connector on the same collections against the listing. `sql_compare.py` runs
+every arm over the same 135 cards with the listing's filters (runnable always; kind, max_size_mb and
+commercial_only when a question passes them), takes the top 5 as the listing's short record, and scores them with
+minipeek's scorer. No model runs in any arm. Results in `sql_compare.json`.
+
+- **LIKE**: a card scores one point for each of the query's words it contains (`card ILIKE '%word%'`, stopwords
+  dropped).
+- **SQL BM25**: BM25 written in plain SQL (tokenize, tf, df, idf), so it needs no extension.
+- **fts**: DuckDB's full-text extension (`match_bm25`, Porter stemming, English stopwords).
+
+Mixpeek's SQL over collections (`POST /v1/namespaces/mixpeek-operations/sql`) runs the LIKE and SQL BM25
+statements on the live collection `model_registry_cards`. It gave the same scores as DuckDB on this machine for both.
+It refuses extension loading, so fts runs locally only. Latency on Mixpeek includes the round trip from this machine.
+
+| arm | set | hit@3 | MRR | F1@5 | F2@5 | p50 ms | tokens |
+|---|---|---|---|---|---|---|---|
+| BM25 listing, on Mixpeek | synthetic held-out (87) | 0.919 | 0.829 | 0.405 | 0.555 | 1,953 | 869 |
+| | synthetic all (240) | 0.908 | 0.804 | 0.395 | 0.543 | | 873 |
+| | real use (17) | 0.529 | 0.440 | 0.287 | 0.382 | | 908 |
+| BM25 listing, local | synthetic held-out | 0.919 | 0.833 | 0.408 | 0.558 | 3.8 | 478 |
+| | synthetic all | 0.904 | 0.808 | 0.398 | 0.548 | | 484 |
+| | real use | 0.471 | 0.397 | 0.219 | 0.282 | | 515 |
+| SQL LIKE, on Mixpeek | synthetic held-out | 0.816 | 0.741 | 0.373 | 0.502 | 523 | 479 |
+| | synthetic all | 0.854 | 0.787 | 0.385 | 0.520 | | 485 |
+| | real use | 0.529 | 0.378 | 0.189 | 0.270 | | 479 |
+| SQL BM25, on Mixpeek | synthetic held-out | 0.908 | 0.812 | 0.400 | 0.546 | 576 | 483 |
+| | synthetic all | 0.904 | 0.818 | 0.412 | 0.564 | | 490 |
+| | real use | 0.412 | 0.240 | 0.233 | 0.303 | | 462 |
+| DuckDB fts, local | synthetic held-out | 0.954 | 0.844 | 0.441 | 0.593 | 11.3 | 477 |
+| | synthetic all | 0.942 | 0.851 | 0.435 | 0.588 | | 483 |
+| | real use | 0.353 | 0.349 | 0.268 | 0.379 | | 499 |
+
+Local DuckDB LIKE and SQL BM25 match their Mixpeek rows (p50 4.8 and 9.5 ms here). The listing on Mixpeek
+returns about 870 tokens for the same five records because it re-attaches document fields to the
+json_transform's output; SQL returns only the columns the statement selects.
+
+What the table says:
+
+- On real use, the BM25 listing on Mixpeek is best or tied on every column. LIKE ties its hit@3 (0.529) and is
+  lower on MRR, F1 and F2. The two BM25 variants written in SQL are lower again, and fts is the lowest (0.353).
+- On the synthetic set, fts is ahead (held-out hit@3 0.954 against 0.919). Its stemming matches "embedders" to
+  "embedder". Those synthetic questions share the cards' own words (see "graded on real use" above), and fts was
+  not climbed against them, so the gain may not carry to agents. Stemming the card text is worth a climb round.
+- SQL on Mixpeek answers in about a quarter of the listing's time (523 ms against 1,953 ms p50) with about half
+  the tokens.
+
+**Recommendation.** Agents looking for a model or stage by goal should keep using the listing
+(`mixpeek-models`, `minipeek registry find`). It scores best on the lookups agents actually made, and it needs no
+key. SQL fits an agent that already holds an org key for the namespace and asks a question with an exact answer:
+every Apache-licensed model under 500 MB, or how many stages are in each category. There, `WHERE` and
+`GROUP BY` are exact and ranking doesn't matter. SQL can't replace the listing for keyless callers: the SQL
+endpoint takes organization and user keys only and refuses end-user tokens.
+
 ## Confirmed on Mixpeek
 
 `confirm.json`: every question run on minipeek and on Mixpeek with the same inputs. Same top result on 94% (225 of
