@@ -341,12 +341,17 @@ def main() -> int:
     keep = [dict(x, family=x.get("family") or "agent_turn") for x in old["questions"] if x.get("family", "agent_turn") == "agent_turn"]
     new = build()
     seen = {x["q"] for x in keep}
-    qs = keep + [x for x in new if x["q"] not in seen]
+    use = [x for x in old["questions"] if x.get("family") == "use"]  # use_evals.py writes these; kept as they are
+    qs = keep + [x for x in new if x["q"] not in seen] + use
     old["questions"] = qs
-    old["about"] = (old.get("about") or "") if "families" in (old.get("about") or "") else (
-        (old.get("about") or "") + " Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, "
-        "stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's "
-        "own statements). inputs are the structured arguments an agent's tool call would pass.")
+    note = (" Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, "
+            "stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's "
+            "own statements). inputs are the structured arguments an agent's tool call would pass.")
+    about = old.get("about") or ""
+    first = about.find(note)
+    if first >= 0:  # earlier runs appended the note again each time: keep one copy, and what follows the last one
+        about = about[:first] + note + about.rsplit(note, 1)[1]
+    old["about"] = about if note in about else about + note
     EVALS.write_text(json.dumps(old, indent=1) + "\n")
     from collections import Counter
 

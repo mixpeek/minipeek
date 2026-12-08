@@ -203,6 +203,7 @@ def run_one(sc: dict, data: Path) -> dict:
     out.update({
         "status": rec["status"], "metric": metric, "k": kk, "self_check": rec["self_check"],
         "winner": rec["winner"], "tree": rec.get("tree_text"), "depth": rec.get("depth"), "tree_json": rec.get("tree"),
+        "registry": rec.get("registry"),  # the lookup, what the run picked and whether it won (use_evals.py)
         "rounds_run": len(rec["rounds"]) - 1, "rounds_to_plateau": last_gain, "decompositions_tried": len(rec["variants"]),
         "stopped": rec.get("stopped"), "truth_on": truth_on,
         "truth_queries": len(on), "winner_truth": win.get(metric), "naive_truth": naive.get(metric),

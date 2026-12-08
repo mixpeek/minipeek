@@ -63,7 +63,13 @@ def main(argv=None) -> int:
             finalists[f"n{len(finalists)}"] = c
         if len(finalists) >= 5:
             break
+    # every input the live listing promises keeps its filter, whatever the climb chose: a filter that scored the same
+    # on tuning without it would otherwise be dropped, and a caller's commercial_only would be ignored
+    promised = sorted(k for k in json.loads((HERE / "listing.json").read_text())["inputs"] if k in filt)
+    for c in finalists.values():
+        c["filters"] = tuple(sorted(set(c["filters"]) | set(promised)))
     qs = json.loads((HERE.parent / "evals.json").read_text())["questions"]
+    apart = set(it.get("sets_apart") or [])
     out = {}
     for name, cfg in finalists.items():
         m = publish.renamed(yaml.safe_dump(Z.manifest("x", cfg, rows, idf, roles, filt, it["goal"], seed=False)), a.namespace, "")
@@ -81,19 +87,37 @@ def main(argv=None) -> int:
             pass
         publish.call(a.api, key, "POST", "/v1/retrievers", body, a.namespace)
         per = {"tune": [], "heldout": []}
+        sets = {f"{w}_{h}": [] for w in ("main", "apart") for h in ("tune", "heldout")}
         for x in qs:
             inp = {"query": x["q"], **{k: v for k, v in (x.get("inputs") or {}).items() if k in r["input_schema"]}}
             d, _, _ = publish.call(a.api, key, "POST", f"/v1/retrievers/{rname}/execute", {"inputs": inp}, a.namespace)
             docs = d.get("documents") or []
-            per["heldout" if Z.heldout(x["q"]) else "tune"].append(Z.score_one([doc.get("key") for doc in docs], set(x["expect"]), len(json.dumps(docs))))
-        out[name] = {"config": Z.key(cfg), "mixpeek_tune": Z.agg(per["tune"]), "mixpeek_heldout": Z.agg(per["heldout"])}
+            sc = Z.score_one([doc.get("key") for doc in docs], set(x["expect"]), len(json.dumps(docs)))
+            h = "heldout" if Z.heldout(x["q"]) else "tune"
+            per[h].append(sc)
+            sets[f"{'apart' if x.get('family') in apart else 'main'}_{h}"].append(sc)
+        out[name] = {"config": Z.key(cfg), "mixpeek_tune": Z.agg(per["tune"]), "mixpeek_heldout": Z.agg(per["heldout"]),
+                     **({"mixpeek_sets": {k: Z.agg(v) for k, v in sets.items()}} if apart else {})}
         publish.call(a.api, key, "DELETE", f"/v1/retrievers/{rname}", ns=a.namespace)
         print(name, out[name]["config"], {k: out[name]["mixpeek_tune"][k] for k in ("hit3", "f2_5", "mrr")})
-    pick = max(out, key=lambda n: (out[n]["mixpeek_tune"]["hit3"], out[n]["mixpeek_tune"]["f2_5"], out[n]["mixpeek_tune"]["mrr"]))
-    it["confirm_finalists"] = {"rule": "pick on Mixpeek's tuning scores (hit@3, then F2@5, then MRR); held-out read after",
+    if apart:  # the climb's rule: another finalist replaces the winner only by gaining on one set's tuning questions
+        # without losing hit@3 on the other (a pooled mean let 2 real-use misses ride on 3 synthetic hits, 12-08)
+        def beats(n: str, b: str) -> bool:
+            s, t = out[n]["mixpeek_sets"], out[b]["mixpeek_sets"]
+            return any(Z.better(s[f"{x}_tune"], t[f"{x}_tune"], 0.005) and s[f"{y}_tune"]["hit3"] >= t[f"{y}_tune"]["hit3"] - 1e-9
+                       and not Z.better(t[f"{y}_tune"], s[f"{y}_tune"], 0.005) for x, y in (("main", "apart"), ("apart", "main")))
+        pick = "winner"
+        for n in out:
+            if n != pick and beats(n, pick):
+                pick = n
+        rule = "pick on Mixpeek's tuning scores, each set on its own (as the climb); held-out read after"
+    else:
+        pick = max(out, key=lambda n: (out[n]["mixpeek_tune"]["hit3"], out[n]["mixpeek_tune"]["f2_5"], out[n]["mixpeek_tune"]["mrr"]))
+        rule = "pick on Mixpeek's tuning scores (hit@3, then F2@5, then MRR); held-out read after"
+    it["confirm_finalists"] = {"rule": rule,
                                "finalists": out, "picked": pick}
     print("picked", pick, out[pick]["config"])
-    if a.apply and pick != "winner":
+    if a.apply and (pick != "winner" or Z.key(finalists[pick]) != it["winner"]):  # another finalist, or a promised filter
         cfg = finalists[pick]
         it.update(winner=Z.key(cfg), winner_cfg=Z._jsonable(cfg), picked_on_mixpeek=True)
         (HERE / "manifest.yaml").write_text(yaml.safe_dump(Z.manifest("model-registry", cfg, rows, idf, roles, filt, it["goal"]),

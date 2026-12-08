@@ -101,6 +101,45 @@ def used_by(winner: str, tree: str) -> list[str]:
     return sorted(out)
 
 
+def lookup_query(goal: str, kinds, kind: str = "model") -> str:
+    """The words explore sends to the registry for a run. For models it asks for what it needs, an embedding model to
+    search its kinds of data, with the goal beside it: the goal alone ("find the page that answers a question") reads
+    like a stage's or an LLM's job, and matched those on 6 of the 11 lookups matrix runs made (use_evals.py). For
+    stages it sends the goal and the kinds."""
+    if kind == "model":
+        return f"embedding model to search {', '.join(sorted(kinds))}: {goal}"
+    return f"{goal} ({', '.join(sorted(kinds))})"
+
+
+def picked(tree: list[dict] | None, winner: str = "") -> list[str]:
+    """The registry subjects a winning decomposition ran, read from its tree (explore's rec["tree"]): the model behind
+    each tier's extractor, and the stages its retriever used. Video tiers name Mixpeek's model alongside the one
+    minipeek runs in its place (siglip for Vertex multimodal), since either is a right answer to look up."""
+    out = {"stage:feature_search"}
+    if "rerank" in (winner or ""):
+        out |= {"stage:rerank", "model:bge-reranker-v2-m3"}
+
+    def walk(n):
+        for c in n.get("children") or []:
+            ex, p = c.get("extractor") or "", c.get("parameters") or {}
+            if ex == "text_extractor":
+                mini = "minilm" in json.dumps(p) or "minilm" in (winner or "")
+                out.add("model:all-minilm-l6-v2" if mini else "model:multilingual-e5-large-instruct")
+            elif ex == "image_extractor":
+                out.add("model:siglip-base-patch16-224")
+            elif ex == "multimodal_extractor":
+                if p.get("run_multimodal_embedding", True):
+                    out.update({"model:multimodalembedding", "model:siglip-base-patch16-224"})
+                if p.get("run_transcription"):
+                    out.add("model:whisper-large-v3-turbo")
+                if p.get("run_transcription_embedding") or p.get("run_ocr"):
+                    out.add("model:multilingual-e5-large-instruct")
+            walk(c)
+    for root in tree or []:
+        walk(root)
+    return sorted(out)
+
+
 def record(rec: dict, data_type: str) -> int:
     """Write one explore result (its held-out check) back as evidence rows, one per model and stage its winner used."""
     if not _key():

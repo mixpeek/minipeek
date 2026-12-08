@@ -35,7 +35,8 @@ before, and five families from `make_evals.py`: task and modality (30), size and
 pairs with what (30) and stage choice (49). The 12-08 additions (57 questions) were written before any score was read,
 so no family's held-out score rests on fewer than nine questions (size and CPU had six, pairs five). Truth for the first three is computed from the cards' facets. Pairings are the ones
 the catalog states (a card names its partner) or models of different categories wired into one extractor. Stage
-answers are written from each stage's description.
+answers are written from each stage's description. Beside them, 17 real-use questions (family `use`, from the
+lookups explore made in matrix runs: `use_evals.py`, and the 12-08 section below), 257 in all.
 
 ## How it was found
 
@@ -83,6 +84,52 @@ the card alone), with a `commercial_only` filter. On Mixpeek, held-out third (87
 F2@5 0.603, 530 tokens a turn, no model. By family: agent turn 1.00, stage choice 0.95, task and modality 0.93, pairs
 0.89, size and CPU 0.86, licence 0.85. Same top result locally and on Mixpeek on 94% of the 240 questions.
 
+## 12-08, later: graded on real use
+
+The 240 questions above are synthetic, and the truth for three families (task and modality, size and CPU, licence)
+is computed from the same card facets the retriever searches. So those scores are partly circular: a card that
+states its licence answers a licence question about itself. They show the retriever reads the cards well, but not
+that it helps the agent that uses it.
+
+**Real-use questions.** Every explore run looks the registry up once, and since 12-08 it logs the lookup, the models
+its winning decomposition ran, and whether that beat round 0 (`registry.picked`). `use_evals.py` turns the 42
+matrix runs on record into questions. The 23 that won give 17 questions (family `use`): 11 model lookups and 6
+stage lookups. The right answers are the models and stages each winning run used. Everything is in
+`use_lookups.jsonl`, won or lost.
+
+**What the lookups showed.** Explore used to send its goal alone ("find the page of a report that answers a
+question (images)"). Those words read like a job for a stage or an LLM, and the listing answered with cross_compare,
+classify and Gemini on 6 of 11 lookups. Explore now asks for what it needs, in two calls:
+`embedding model to search images: <goal>` with `kind=model`, and the goal with `kind=stage`. Cards now say "texts"
+and "audios" as well as "text" and "audio", since those are the kind names explore sends.
+
+**Climb.** Both sets are climbed together (`apart_families: ["use"]`). A move must gain 0.005 on one set without
+losing hit@3 on the other, and the climb stops when no move does that on either set. The pick between finalists on
+Mixpeek follows the same rule. With pooled scores, the task-arm finalist would have won by trading 2 real-use misses
+for 3 synthetic hits. Every filter the listing promises stays in the retriever, including `commercial_only`, which
+scored the same with or without.
+
+**On Mixpeek** (`confirm.json`):
+
+| | hit@3 | MRR | F2@5 | tokens a turn |
+|---|---|---|---|---|
+| synthetic, held-out (87) | 0.920 | 0.829 | 0.555 | 869 |
+| real use, all 17 | 0.529 | 0.440 | 0.382 | 908 |
+| real use, held-out (4) | 0.50 | | | |
+
+Read the real-use row as in-sample. Only 4 of the 17 questions fall in the held-out third, and the query wording
+and card words came from reading misses on the other 13. Model lookups are the strong part (8 of 11 in the top
+three locally). The 6 stage questions ask whether rerank comes back for a goal, and rerank won on some runs of a
+goal and not on others, so that truth is weak.
+
+Compared with this morning's version, synthetic hit@3 is unchanged and MRR is up (0.816 to 0.829). F2@5 is down
+(0.603 to 0.555) and tokens are up (530 to 869), because the winner returns five results instead of three. The
+three-result cut tied on hit@3 and lost F2@5 on real use. Explore reads up to eight models from a lookup, so the
+fuller answer is the one kept. No model runs at ingest or at query time.
+
+Freshness is in `FRESHNESS.md`: a daily test that fails when a card no longer matches Mixpeek's catalog, and the
+one decision needed to keep cards current on Mixpeek itself.
+
 ## Confirmed on Mixpeek
 
 `confirm.json`: every question run on minipeek and on Mixpeek with the same inputs. Same top result on 94% (225 of
@@ -95,6 +142,7 @@ cards current from the discovery API and the evidence bucket.
 ```bash
 python3 registry/marketplace/catalog.py              # cards (MIXPEEK_REGISTRY_KEY adds the evidence)
 python3 registry/marketplace/make_evals.py           # the eval set
+python3 registry/marketplace/use_evals.py MATRIX.json ...   # real-use questions from explore's logged lookups
 python3 registry/marketplace/climb.py                # explore, models: none -> iterations.json, manifest.yaml
 MIXPEEK_API_KEY=... python3 registry/marketplace/finalists.py --apply   # pick on Mixpeek's tuning scores
 MIXPEEK_API_KEY=... python3 registry/marketplace/publish.py --no-seed   # push the configuration, confirm

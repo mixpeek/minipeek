@@ -114,8 +114,12 @@ def signals():
 def registry():
     c = json.loads((ROOT / "registry" / "marketplace" / "confirm.json").read_text())
     fam = c.get("mixpeek_families_heldout") or {}
+    # the 0.80 bar is for the synthetic families; "use" (lookups explore made in matrix runs, use_evals.py, 12-08) is
+    # a few questions held out and is reported beside it, not held to it
+    use = fam.pop("use", None)
     low = {k: round(v["hit3"], 2) for k, v in fam.items() if v["hit3"] < 0.80}
-    return bool(fam) and not low, "every family hit@3 >= 0.80" if not low else f"below 0.80: {low}"
+    note = f"; real use hit@3 {use['hit3']:.2f} on {use.get('n', '?')} held out" if use else ""
+    return bool(fam) and not low, ("every family hit@3 >= 0.80" if not low else f"below 0.80: {low}") + note
 
 
 def registry_live():

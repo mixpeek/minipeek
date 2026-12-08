@@ -1,0 +1,19 @@
+name: registry-fresh
+# Red when a registry card no longer matches Mixpeek's model catalog (the live discovery API): the catalog changed and
+# the hosted cards did not. Fix: registry/marketplace/catalog.py, then sync.py. tests/test_registry_fresh.py says how.
+on:
+  schedule: [{cron: "23 9 * * *"}]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["registry/marketplace/**", "tests/test_registry_fresh.py"]
+permissions: {contents: read}
+jobs:
+  fresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install -e . pytest
+      - run: pytest -q tests/test_registry_fresh.py

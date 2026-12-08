@@ -32,7 +32,7 @@ def main(argv=None) -> int:
 
     qs = json.loads((HERE.parent / "evals.json").read_text())["questions"]
     rec = explore(Service(), GOAL, str(HERE / "cards.jsonl"), qs, name="model-registry", max_rounds=a.rounds,
-                  criteria={"models": "none"})
+                  criteria={"models": "none", "apart_families": ["use"]})  # real use watched on its own (use_evals.py)
     (HERE / "manifest.yaml").write_text(rec.pop("manifest"))
     (HERE / "iterations.json").write_text(json.dumps(rec, indent=1) + "\n")
     print(json.dumps({k: rec[k] for k in ("winner", "baseline_tune", "winner_tune", "baseline_heldout", "winner_heldout",

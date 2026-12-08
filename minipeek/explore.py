@@ -644,7 +644,8 @@ def parse_criteria(criteria) -> dict:
     criteria may be a dict {metric, k, max_query_ms, min_gain, judge}, a JSON string, or plain words such as
     "favor recall, top 10, under 50 ms". Unknown keys are refused, so a typo can't silently change nothing."""
     out = {"metric": "f2", "k": None, "max_query_ms": None, "min_gain": 0.005, "judge": None, "max_minutes": None,
-           "audit_labels": True, "models": None, "filters": None}
+           "audit_labels": True, "models": None, "filters": None,
+           "apart_families": None}  # models: none only: example families climbed as a second set (explore_zero)
     if not criteria:
         return out
     if isinstance(criteria, str):
@@ -1111,8 +1112,14 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
 
     kinds = sorted(all_objs)
     # only when asked: a lookup sends the goal's words to Mixpeek (MINIPEEK_REGISTRY=on, or a registry key)
-    found = registry.find(f"{goal} ({', '.join(kinds)})") if registry.enabled() else {"source": "off", "items": []}
-    rec["registry"] = {"source": found["source"], **({"error": found["error"]} if found.get("error") else {}),
+    lookup, slookup = registry.lookup_query(goal, kinds), registry.lookup_query(goal, kinds, kind="stage")
+    if registry.enabled():  # models and stages are asked for apart, each with the kind filter the listing takes
+        fm, fs = registry.find(lookup, kind="model"), registry.find(slookup, kind="stage")
+        found = {"source": fm["source"], "items": fm["items"] + fs["items"],
+                 **({"error": fm.get("error") or fs.get("error")} if fm.get("error") or fs.get("error") else {})}
+    else:
+        found = {"source": "off", "items": []}
+    rec["registry"] = {"source": found["source"], "query": lookup, "stage_query": slookup, "kinds": kinds, **({"error": found["error"]} if found.get("error") else {}),
                        "models": [x["subject_id"] for x in found["items"] if x["kind"] == "model"][:8],
                        "stages": [x["subject_id"] for x in found["items"] if x["kind"] == "stage"][:8],
                        "record": {x["subject_id"]: [x.get("wins") or 0, x.get("losses") or 0] for x in found["items"]
@@ -1541,6 +1548,11 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     rec["profile"] = profile.since(run_snap)
     rec["peak_rss_mb"] = _rss_mb()
     rec["status"] = "done"
+    # the lookup, what the run went on to pick and whether that beat round 0: registry/marketplace/use_evals.py
+    # builds the registry's real-use questions from these
+    h = rec.get("heldout") or {}
+    rec["registry"]["picked"] = registry.picked(rec.get("tree"), rec.get("winner") or "")
+    rec["registry"]["won"] = (h["winner"] > h["baseline"] + 1e-9) if h.get("winner") is not None and h.get("baseline") is not None else None
     rec["registry"]["recorded"] = registry.record(rec, "+".join(kinds))  # what this run learned, for the next one
     save()
     events.emit("explore", name, phase="done", experiment=exp_id, winner=best["id"], f2=best["score"]["f2"],

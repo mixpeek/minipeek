@@ -353,6 +353,7 @@ def run(svc, goal: str, samples, examples: list[dict], name: str | None = None, 
         max_rounds: int = 8, out_dir: str | Path | None = None) -> dict:
     crit = crit or {}
     gain = float(crit.get("min_gain") or 0.005)
+    apart = set(crit.get("apart_families") or [])  # e.g. ["use"]: real-use questions climbed on beside the rest
     t0 = time.time()
     rows = read_rows(samples)
     idf = id_field(rows)
@@ -426,7 +427,22 @@ def run(svc, goal: str, samples, examples: list[dict], name: str | None = None, 
             got = [str(d.get(idf)) for d in docs]
             per.append({"id": x["id"], "family": x["family"], **score_one(got, set(x["expect"]), len(json.dumps(docs))),
                         "top3": got[:3]})
-        return {"config": key(cfg), "cfg": cfg, "summary": agg(per), "families": by_family(per), "per_query": per}
+        out = {"config": key(cfg), "cfg": cfg, "summary": agg(per), "families": by_family(per), "per_query": per}
+        if apart:  # two question sets, each must be watched on its own (a small set is lost in the mean)
+            out["sets"] = {"main": agg([p for p in per if p["family"] not in apart]),
+                           "apart": agg([p for p in per if p["family"] in apart])}
+        return out
+
+    def passes(r: dict, b: dict) -> bool:
+        """Beats the best by the gain: on all questions, or, with sets apart, on either set without losing hit@3 on
+        the other. The climb stops when no variant passes: under the gain on both sets."""
+        if not apart:
+            return better(r["summary"], b["summary"], gain)
+        s, t = r["sets"], b["sets"]
+        # the other set may not be better before the move (by the same test), or two sets' token tie-breaks undo
+        # each other's moves round after round
+        return any(better(s[x], t[x], gain) and s[y]["hit3"] >= t[y]["hit3"] - 1e-9 and not better(t[y], s[y], gain)
+                   for x, y in (("main", "apart"), ("apart", "main")))
 
     base = baseline(tiers, whole)
     cur = evaluate(base, "tune")
@@ -442,15 +458,16 @@ def run(svc, goal: str, samples, examples: list[dict], name: str | None = None, 
             if "refused" not in r:
                 cands.append(r)
         # of the variants that beat the best by the gain (or match it on fewer tokens), the strongest
-        passing = [r for r in cands if better(r["summary"], best["summary"], gain)]
+        passing = [r for r in cands if passes(r, best)]
         top = max(passing, key=lambda r: (r["summary"]["hit3"], r["summary"]["f2_5"], -r["summary"]["tokens"]), default=None)
         step = {"round": rnd, "tried": len(cands), "best_before": best["config"], "best_before_cfg": _jsonable(best["cfg"]),
-                "best_tune_before": best["summary"]}
+                "best_tune_before": best["summary"], **({"best_sets_before": best["sets"]} if apart else {})}
         if top is None:
-            step["stopped"] = f"no variant gained {gain} hit@3 or F2@5 (or 10% fewer tokens at equal scores)"
+            step["stopped"] = (f"no variant gained {gain} hit@3 or F2@5 (or 10% fewer tokens at equal scores)"
+                               + (f" on either set ({', '.join(sorted(apart))} apart)" if apart else ""))
             rec["rounds"].append(step)
             break
-        step.update(chosen=top["config"], best_tune_after=top["summary"])
+        step.update(chosen=top["config"], best_tune_after=top["summary"], **({"best_sets_after": top["sets"]} if apart else {}))
         rec["rounds"].append(step)
         best = top
     hb, hw = evaluate(base, "heldout"), evaluate(best["cfg"], "heldout")
@@ -460,6 +477,11 @@ def run(svc, goal: str, samples, examples: list[dict], name: str | None = None, 
                winner_tune=tw["summary"], families_heldout={"baseline": hb["families"], "winner": hw["families"]},
                families_tune={"baseline": tb["families"], "winner": tw["families"]},
                winner_misses_heldout=[p for p in hw["per_query"] if not p["hit3"]],
+               **({"sets_apart": sorted(apart),
+                   "apart_per_query": [dict(p, held=h) for h, ev in ((False, tw), (True, hw)) for p in ev["per_query"]
+                                       if p["family"] in apart],
+                   "sets_heldout": {"baseline": hb["sets"], "winner": hw["sets"]},
+                   "sets_tune": {"baseline": tb["sets"], "winner": tw["sets"]}} if apart else {}),
                seconds=round(time.time() - t0, 1))
     wm = manifest(name or "registry", best["cfg"], rows, idf, roles, filt, goal)
     rec["models_used"] = models_used(wm)

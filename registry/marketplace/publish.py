@@ -153,6 +153,9 @@ def main(argv=None) -> int:
            "mixpeek_tune": agg([r for r in cloud_rows if not r["held"]]),
            "mixpeek_heldout": agg([r for r in cloud_rows if r["held"]]),
            "mixpeek_families_heldout": by_family([r for r in cloud_rows if r["held"]]),
+           # real use (use_evals.py): only a few are held out, so all of them too, read as in-sample
+           "mixpeek_use_all": agg([r for r in cloud_rows if r["family"] == "use"]),
+           "mixpeek_synthetic_heldout": agg([r for r in cloud_rows if r["held"] and r["family"] != "use"]),
            "differences": [p for p in per if not p["same_order"]]}
     (HERE / "confirm.json").write_text(json.dumps(out, indent=1) + "\n")
     # the log's winner is what was pushed: when the pick was made on Mixpeek's scores (finalists.py), its local scores

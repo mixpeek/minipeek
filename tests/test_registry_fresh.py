@@ -1,0 +1,70 @@
+"""The registry's cards are current: every card's model matches Mixpeek's catalog.
+
+registry/marketplace/cards.jsonl is what the mixpeek-models listing searches. A card is stale when the model it
+describes changed in Mixpeek's catalog (a licence, a size, a status, a model added or dropped) and the card did not.
+Rebuild each card from the catalog with catalog.build and compare every field the catalog decides; the fields
+minipeek's evidence decides (wins, losses, runs, the measured sentence in the whole-card text) are left out, since
+they move with runs, not with the catalog.
+
+Two sources, each checked when it can be reached:
+- the live discovery API (GET /v1/discovery/models and /stages), skipped offline;
+- generated/models.json in a mixpeek checkout (MIXPEEK_REPO, default ~/Dev/mixpeek), the file the discovery API
+  serves from, skipped when no checkout is there. It has models only, so stages are checked against the API alone.
+
+Fix a failure with `python3 registry/marketplace/catalog.py` then `registry/marketplace/sync.py`.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "registry" / "marketplace"))
+
+import catalog  # noqa: E402
+
+EVIDENCE_FIELDS = {"card", "registry_hash", "runs", "wins", "losses"}
+
+
+def _cards() -> dict[str, dict]:
+    rows = [json.loads(l) for l in (ROOT / "registry" / "marketplace" / "cards.jsonl").read_text().splitlines() if l.strip()]
+    return {r["key"]: r for r in rows}
+
+
+def _stale(built: list[dict], kinds: set[str]) -> list[str]:
+    have = {k: v for k, v in _cards().items() if v["kind"] in kinds}
+    want = {r["key"]: r for r in built if r["kind"] in kinds}
+    out = [f"{k}: in the catalog, no card" for k in sorted(set(want) - set(have))]
+    out += [f"{k}: a card, not in the catalog" for k in sorted(set(have) - set(want))]
+    for k in sorted(set(have) & set(want)):
+        diff = sorted(f for f in set(have[k]) | set(want[k]) if f not in EVIDENCE_FIELDS and have[k].get(f) != want[k].get(f))
+        if diff:
+            out.append(f"{k}: {', '.join(diff)} differ (card {have[k].get(diff[0])!r}, catalog {want[k].get(diff[0])!r})")
+    return out
+
+
+def test_cards_match_live_discovery_api():
+    try:
+        models, stages = catalog.load(None)
+    except OSError as e:  # urllib's URLError is an OSError: offline, or the API is down
+        pytest.skip(f"discovery API unreachable: {e}")
+    stale = _stale(catalog.build(models, stages, []), {"model", "stage"})
+    assert not stale, f"{len(stale)} stale cards (live discovery API):\n" + "\n".join(stale[:30])
+
+
+def test_cards_match_generated_models_json():
+    p = Path(os.environ.get("MIXPEEK_REPO", Path.home() / "Dev" / "mixpeek")) / "server/shared/inference/catalog/generated/models.json"
+    if not p.exists():
+        pytest.skip(f"no mixpeek checkout at {p.parents[4]} (set MIXPEEK_REPO)")
+    models = json.loads(p.read_text())["models"]
+    try:  # a stage names the models it runs, which puts it in their pairs: stages come from the API
+        stages, skip = catalog.load(None)[1], set()
+    except OSError:
+        stages, skip = [], {"pairs", "pairs_text"}
+    stale = [s for s in _stale(catalog.build(models, stages, []), {"model"})
+             if not skip or not set(s.split(": ", 1)[1].split(" differ")[0].split(", ")) <= skip]
+    assert not stale, f"{len(stale)} stale cards ({p}):\n" + "\n".join(stale[:30])

@@ -1,5 +1,5 @@
 {
- "about": "Agent-turn questions for the model and stage registry: what minipeek's explore and a coding agent ask while building a decomposition, each with the registry subjects that answer it (model:<catalog id>, stage:<stage_id>). Written by mxp-decomp 2026-12-06 from the catalog's own records (task, modalities, use cases, best_at); registry/eval.py holds out a third by hash. A question may have several right answers; any of them in the top 3 counts. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass.",
+ "about": "Agent-turn questions for the model and stage registry: what minipeek's explore and a coding agent ask while building a decomposition, each with the registry subjects that answer it (model:<catalog id>, stage:<stage_id>). Written by mxp-decomp 2026-12-06 from the catalog's own records (task, modalities, use cases, best_at); registry/eval.py holds out a third by hash. A question may have several right answers; any of them in the top 3 counts. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Family use: lookups explore made in matrix runs (marketplace/use_lookups.jsonl), each answered by the models its winning decomposition ran, from runs that beat round 0 (marketplace/use_evals.py).",
  "questions": [
   {
    "q": "multilingual text embedder for transcripts and OCR text",
@@ -2490,6 +2490,192 @@
    "inputs": {
     "kind": "stage"
    }
+  },
+  {
+   "q": "embedding model to search audios: find the meeting where something was said",
+   "expect": [
+    "model:bge-reranker-v2-m3",
+    "model:multilingual-e5-large-instruct",
+    "model:whisper-large-v3-turbo"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "embedding model to search audios: find the part of a meeting where something was discussed",
+   "expect": [
+    "model:bge-reranker-v2-m3",
+    "model:multilingual-e5-large-instruct",
+    "model:whisper-large-v3-turbo"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "embedding model to search images, texts: find products from a shopper's description",
+   "expect": [
+    "model:all-minilm-l6-v2",
+    "model:bge-reranker-v2-m3",
+    "model:multilingual-e5-large-instruct",
+    "model:siglip-base-patch16-224"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "embedding model to search images, texts: rank products by how well they match a shopper's description",
+   "expect": [
+    "model:bge-reranker-v2-m3",
+    "model:multilingual-e5-large-instruct",
+    "model:siglip-base-patch16-224"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "embedding model to search images: find the page of a report or tax table that answers a question",
+   "expect": [
+    "model:bge-reranker-v2-m3",
+    "model:multilingual-e5-large-instruct",
+    "model:siglip-base-patch16-224"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "embedding model to search texts: find the abstracts that support or refute a scientific claim",
+   "expect": [
+    "model:all-minilm-l6-v2"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "embedding model to search texts: find the document that answers a question",
+   "expect": [
+    "model:multilingual-e5-large-instruct"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "embedding model to search texts: find the report that mentions a survey",
+   "expect": [
+    "model:bge-reranker-v2-m3",
+    "model:multilingual-e5-large-instruct"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "embedding model to search videos: find clips by the colours in them",
+   "expect": [
+    "model:multimodalembedding",
+    "model:siglip-base-patch16-224"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "embedding model to search videos: find clips by their colours or by what a sign in them says",
+   "expect": [
+    "model:multilingual-e5-large-instruct",
+    "model:multimodalembedding",
+    "model:siglip-base-patch16-224"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "embedding model to search videos: find the newsreel story that shows something",
+   "expect": [
+    "model:multimodalembedding",
+    "model:siglip-base-patch16-224"
+   ],
+   "inputs": {
+    "kind": "model"
+   },
+   "family": "use"
+  },
+  {
+   "q": "find products from a shopper's description (images, texts)",
+   "expect": [
+    "stage:rerank"
+   ],
+   "inputs": {
+    "kind": "stage"
+   },
+   "family": "use"
+  },
+  {
+   "q": "find the meeting where something was said (audios)",
+   "expect": [
+    "stage:rerank"
+   ],
+   "inputs": {
+    "kind": "stage"
+   },
+   "family": "use"
+  },
+  {
+   "q": "find the page of a report or tax table that answers a question (images)",
+   "expect": [
+    "stage:rerank"
+   ],
+   "inputs": {
+    "kind": "stage"
+   },
+   "family": "use"
+  },
+  {
+   "q": "find the part of a meeting where something was discussed (audios)",
+   "expect": [
+    "stage:rerank"
+   ],
+   "inputs": {
+    "kind": "stage"
+   },
+   "family": "use"
+  },
+  {
+   "q": "find the report that mentions a survey (texts)",
+   "expect": [
+    "stage:rerank"
+   ],
+   "inputs": {
+    "kind": "stage"
+   },
+   "family": "use"
+  },
+  {
+   "q": "rank products by how well they match a shopper's description (images, texts)",
+   "expect": [
+    "stage:rerank"
+   ],
+   "inputs": {
+    "kind": "stage"
+   },
+   "family": "use"
   }
  ]
 }

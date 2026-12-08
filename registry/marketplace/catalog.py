@@ -46,8 +46,8 @@ STATED = [
 
 BROAD = {"web_scraper@v1"}  # an extractor that can run any of its models on a page, so its models are not a pairing
 
-MOD_WORDS = {"text": "text words sentences documents", "image": "image images photo photos picture pictures visual",
-             "video": "video videos clips footage frames", "audio": "audio sound sounds speech podcast music",
+MOD_WORDS = {"text": "text texts words sentences documents", "image": "image images photo photos picture pictures visual",
+             "video": "video videos clips footage frames", "audio": "audio audios sound sounds speech podcast music",
              "document": "document documents pdf pdfs pages", "vector": "vector vectors embedding embeddings",
              "structured": "structured json fields"}
 CAT_WORDS = {"embedding": "embedding embedder embed vectors similarity search retrieval",
