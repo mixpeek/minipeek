@@ -48,6 +48,8 @@ def feature_uris(fe: dict) -> list[str]:
     plug = plugins.resolve(name, ver)
     if plug and plug["kind"] == "python":
         return [f"mixpeek://{name}@{ver}/{out}" for out in plug["vectors"]]
+    if plug and plug["kind"] == "huggingface":
+        return [f"mixpeek://{name}@{ver}/{plug['output']}"]
     if plug:
         base = DEFAULT_OUTPUT.get(plug["base"])
         out = plug.get("model") or base

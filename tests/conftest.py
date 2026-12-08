@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 os.environ.setdefault("MINIPEEK_EMBEDDINGS", "hash")
+# explore looks the registry up by default; tests stay offline unless one turns it on
+os.environ.setdefault("MINIPEEK_REGISTRY", "off")
 for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "MINIPEEK_LLM"):
     os.environ.pop(k, None)
 

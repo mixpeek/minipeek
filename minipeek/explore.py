@@ -299,6 +299,66 @@ def short_name(goal: str) -> str:
     return slug("-".join(words[:4]) or goal)
 
 
+# The text models a run may try. e5 and MiniLM are the offline fallback; explore adds the registry's candidates for the
+# run's text tiers (registry.candidates: a fit, an ONNX export with its encoding, and how Mixpeek selects it), keyed by
+# catalog id. Each: uri, tag (names its tiers), fe and version (the extractor), model (the text_extractor parameter, or
+# None), declared (a manifest extractor with source.huggingface: {repo, revision}), items_per_s (measured locally).
+TEXT_MODELS: dict[str, dict] = {
+    "e5": {"uri": E5, "tag": "e5", "label": "e5", "fe": "text_extractor", "model": None, "declared": None,
+           "id": "multilingual-e5-large-instruct", "items_per_s": None},
+    "minilm": {"uri": MINILM, "tag": "minilm", "label": "MiniLM", "fe": "text_extractor", "model": "all_minilm_l6_v2_v1",
+               "declared": None, "id": "all-minilm-l6-v2", "items_per_s": None},
+}
+BUILTIN_TEXT = ("e5", "minilm")
+
+
+def use_registry_text_models(cands: list[dict]) -> list[str]:
+    """Make the registry's text-embedding candidates choices for this run: each registered to run here (its ONNX export
+    and encoding, embed.register) and, when Mixpeek selects it by a manifest-declared extractor, as that extractor.
+    Returns the catalog ids added. A built-in's own record only updates its measured rate."""
+    from . import embed, plugins
+
+    for k in [k for k in TEXT_MODELS if k not in BUILTIN_TEXT]:
+        TEXT_MODELS.pop(k)
+    added = []
+    for c in cands:
+        builtin = next((k for k, v in TEXT_MODELS.items() if v["id"] == c["id"]), None)
+        if builtin:
+            TEXT_MODELS[builtin]["items_per_s"] = c.get("local_items_per_s")
+            continue
+        ex, _, ver = (c.get("extractor") or "").partition("@")
+        uri = c["feature_uris"][0]
+        if c.get("extractor_declared"):
+            key = f"{ex}_{ver or 'v1'}_embedding"
+            if not embed.register(key, c):
+                continue
+            plugins.register_huggingface(ex, ver or "v1", c["hub_id"], c.get("hub_revision"), key,
+                                         output=uri.rsplit("/", 1)[-1], catalog_id=c["id"])
+            spec = {"fe": ex, "model": None, "declared": {"repo": c["hub_id"], "revision": c.get("hub_revision")}}
+        elif ex == "text_extractor" and c.get("extractor_value"):
+            if not embed.register(c["extractor_value"], c):
+                continue
+            spec = {"fe": "text_extractor", "model": c["extractor_value"], "declared": None}
+        else:
+            continue
+        tag = re.sub(r"[^a-z0-9]+", "", c["id"].split("-v")[0].lower())[:12] or "reg"
+        TEXT_MODELS[c["id"]] = {"uri": uri, "tag": tag, "label": c.get("name") or c["id"], "id": c["id"],
+                                "items_per_s": c.get("local_items_per_s"), **spec}
+        added.append(c["id"])
+    return added
+
+
+def _tm(cfg: dict) -> dict:
+    return TEXT_MODELS.get(cfg["text_model"]) or TEXT_MODELS["e5"]
+
+
+def _text_layer(cfg, name, bucket, inputs, params=None, parent=None, label=""):
+    """A tier that embeds text with the run's text model (its own extractor when Mixpeek declares one for it)."""
+    tm = _tm(cfg)
+    lyr = _layer(name, bucket, tm["fe"], inputs, tm["uri"], params, model=tm["model"], parent=parent, label=label)
+    return lyr
+
+
 def _c(cfg: dict) -> dict:
     """A config with every key (one saved by an older minipeek has fewer)."""
     return {**baseline_config({}), **cfg}
@@ -308,7 +368,7 @@ def config_key(cfg: dict) -> str:
     cfg = _c(cfg)
     parts = []
     if cfg["text_model"] != "e5":
-        parts.append(cfg["text_model"])
+        parts.append(_tm(cfg)["tag"] if cfg["text_model"] not in BUILTIN_TEXT else cfg["text_model"])
     if cfg["text_split"]:
         parts.append(("" if cfg["text_whole"] else "only-") + cfg["text_split"])
     if cfg["captions"]:
@@ -336,7 +396,7 @@ def describe(cfg: dict, objs) -> str:
     cfg = _c(cfg)
     bits = []
     if "texts" in objs:
-        m = "e5" if cfg["text_model"] == "e5" else "MiniLM"
+        m = _tm(cfg)["label"]
         if cfg["text_split"]:
             bits.append((f"text with {m}, whole and as " if cfg["text_whole"] else f"text with {m} as ")
                         + {"sentences3": "3-sentence passages", "paragraphs": "paragraphs", "pages": "pages",
@@ -366,22 +426,21 @@ def layers_for(cfg: dict, objs) -> list[dict]:
     cfg = _c(cfg)
     out = []
     if "texts" in objs:
-        uri, model = (E5, None) if cfg["text_model"] == "e5" else (MINILM, "all_minilm_l6_v2_v1")
-        tag = "e5" if cfg["text_model"] == "e5" else "minilm"
+        tag = _tm(cfg)["tag"]
         if cfg["text_whole"] or not cfg["text_split"]:
-            out.append(_layer(f"text_{tag}", "texts", "text_extractor", {"text": "text"}, uri, model=model, label="whole text"))
+            out.append(_text_layer(cfg, f"text_{tag}", "texts", {"text": "text"}, label="whole text"))
         if cfg["text_split"]:
-            out.append(_layer(f"text_{tag}_{cfg['text_split']}", "texts", "text_extractor", {"text": "text"}, uri,
-                              TEXT_SPLITS[cfg["text_split"]], model=model, label=cfg["text_split"]))
+            out.append(_text_layer(cfg, f"text_{tag}_{cfg['text_split']}", "texts", {"text": "text"},
+                                   TEXT_SPLITS[cfg["text_split"]], label=cfg["text_split"]))
     if "images" in objs:
         out.append(_layer("image_siglip", "images", "image_extractor", {"image": "image"}, SIGLIP, label="image"))
         if cfg["captions"]:
-            out.append(_layer("image_words", "images", "text_extractor", {"text": "description"}, E5, label="its words"))
+            out.append(_text_layer(cfg, "image_words" + (("" if cfg["text_model"] == "e5" else "_" + _tm(cfg)["tag"])), "images", {"text": "description"}, label="its words"))
         if cfg["ocr"]:
             out.append(_layer("image_ocr", "images", "multimodal_extractor", {"image": "image"}, [],
                               {"run_multimodal_embedding": False, "run_ocr": True}, label="OCR"))
-            out.append(_layer("image_ocr_text", "images", "text_extractor", {"text": "ocr_text"}, E5, parent="image_ocr",
-                              label="OCR text"))
+            out.append(_text_layer(cfg, "image_ocr_text" + (("" if cfg["text_model"] == "e5" else "_" + _tm(cfg)["tag"])), "images", {"text": "ocr_text"}, parent="image_ocr",
+                                   label="OCR text"))
     if "videos" in objs:
         speech = {"run_transcription": True, "run_transcription_embedding": True} if cfg["speech"] else {}
         # a tier's name says what it extracts: the climb builds a tier once by name and reuses it, so the same cut
@@ -402,9 +461,9 @@ def layers_for(cfg: dict, objs) -> list[dict]:
                               parent=top, label="2 s frames"))
         if cfg["ocr"]:
             read = f"{top}_frames_read" if cfg["frames"] else top
-            out.append(_layer(f"{read}_ocr", "videos", "text_extractor", {"text": "ocr_text"}, E5, parent=read, label="OCR text"))
+            out.append(_text_layer(cfg, f"{read}_ocr" + (("" if cfg["text_model"] == "e5" else "_" + _tm(cfg)["tag"])), "videos", {"text": "ocr_text"}, parent=read, label="OCR text"))
         if cfg["captions"]:
-            out.append(_layer("video_words", "videos", "text_extractor", {"text": "description"}, E5, label="its words"))
+            out.append(_text_layer(cfg, "video_words" + (("" if cfg["text_model"] == "e5" else "_" + _tm(cfg)["tag"])), "videos", {"text": "description"}, label="its words"))
     if "audios" in objs:
         out.append(_layer(f"audio_{cfg['audio']}", "audios", "multimodal_extractor", {"video": "audio"}, TE5,
                           {**SPLITS[cfg["audio"]], "run_multimodal_embedding": False, "run_transcription": True,
@@ -479,8 +538,10 @@ def neighbors(cfg: dict, objs) -> list[dict]:
     cfg = _c(cfg)
     has_words = any(o.get("description") for o in objs.get("images", []) + objs.get("videos", []))
     out = []
+    # every other text model, wherever the run embeds text: the texts, or a picture's or video's words and OCR
+    if "texts" in objs or cfg["captions"] or cfg["ocr"]:
+        out += [{**cfg, "text_model": m} for m in TEXT_MODELS if m != cfg["text_model"]]
     if "texts" in objs:
-        out.append({**cfg, "text_model": "minilm" if cfg["text_model"] == "e5" else "e5"})
         if _long_text(objs):
             for s in TEXT_SPLITS:
                 if s != cfg["text_split"] and (s != "pages" or _has_pages(objs)):
@@ -531,9 +592,14 @@ def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: 
     searches = [{"feature_uri": u, "collection_identifiers": [l["name"]],
                  "query": {"input_mode": "text", "value": "{{INPUT.query}}"}, "top_k": 50}
                 for l in variant["layers"] for u in l["uris"]]
+    declared = [{"name": t["fe"], "namespace": "${{ params.namespace }}", "version": "v1",
+                 "source": {"huggingface": {k: v for k, v in t["declared"].items() if v}}}
+                for t in TEXT_MODELS.values() if t["declared"] and t["fe"] in {l["fe"]["feature_extractor_name"] for l in variant["layers"]}]
     m: dict[str, Any] = {
         "version": "1.0", "metadata": {"name": ns, "description": goal[:200]},
         "parameters": [{"name": "namespace", "type": "string", "default": ns}],
+        # a model Mixpeek imports from the Hub at apply (the bring-your-own-model template's form)
+        **({"extractors": declared} if declared else {}),
         "namespaces": [{"name": "${{ params.namespace }}", "description": goal[:200],
                         "feature_extractors": [{"name": n, "version": "v1"} for n in sorted({l["fe"]["feature_extractor_name"] for l in variant["layers"]})],
                         # BM25 reads a text index: Mixpeek indexes a payload string as a keyword unless one is declared,
@@ -1119,7 +1185,11 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                  **({"error": fm.get("error") or fs.get("error")} if fm.get("error") or fs.get("error") else {})}
     else:
         found = {"source": "off", "items": []}
+    cands = registry.candidates(found["items"], "embed:text") if found["source"] == "registry" else []
+    tried = use_registry_text_models(cands)
     rec["registry"] = {"source": found["source"], "query": lookup, "stage_query": slookup, "kinds": kinds, **({"error": found["error"]} if found.get("error") else {}),
+                       "candidates": {"embed:text": [c["id"] for c in cands]}, "text_models": list(TEXT_MODELS),
+                       "added": tried,
                        "models": [x["subject_id"] for x in found["items"] if x["kind"] == "model"][:8],
                        "stages": [x["subject_id"] for x in found["items"] if x["kind"] == "stage"][:8],
                        "record": {x["subject_id"]: [x.get("wins") or 0, x.get("losses") or 0] for x in found["items"]
@@ -1198,8 +1268,13 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             # the budget is checked between decompositions, so one that would embed for longer than is left is not
             # started: its cost is estimated from round 0's own rate (a cold cache on a small machine is slow)
             units = _embed_units([l for l in variant["layers"] if l["name"] not in built], objs)
-            need, left = units * emb_rate[0], climb_left()
-            what = f"{units} texts to embed at {emb_rate[0]:.2f} s each, measured in round 0"
+            per = emb_rate[0]
+            base_r, this_r = TEXT_MODELS["e5"].get("items_per_s"), _tm(cfg).get("items_per_s")
+            if cfg["text_model"] != "e5" and base_r and this_r:  # the catalog's measured local rates, as a ratio
+                per = emb_rate[0] * base_r / this_r
+            need, left = units * per, climb_left()
+            what = (f"{units} texts to embed at {per:.2f} s each, round 0's rate"
+                    + (f" scaled by the catalog's measured rates for {_tm(cfg)['label']}" if per != emb_rate[0] else ""))
             whole = None
             if variant.get("rerank") and not probe:  # a cross-encoder reads every candidate of every search: estimate it the same way
                 pairs = len(tuning["queries"]) * max(10, 3 * k)

@@ -138,6 +138,74 @@ def size_words(mb: float | None) -> str:
     return "large heavy"
 
 
+#: Where a person reads about each result: a model's page in the model registry, a stage's section of the stage docs
+#: (every model id has a page, /models/<id>; each stage a heading anchor, its id with hyphens).
+MODEL_PAGE = "https://mixpeek.com/models/{}"
+STAGE_PAGE = "https://mixpeek.com/docs/retrieve/stages#{}"
+
+#: The tiers a decomposition cuts, by what a model reads: a text model embeds any text a tier holds (the text itself,
+#: OCR, a transcript, a caption), an image model a still or a video frame.
+TIER_INPUTS = {
+    "text": ("text", "ocr_text", "transcript", "caption"),
+    "image": ("image", "frame"),
+    "video": ("video",),
+    "audio": ("audio",),
+    "document": ("page",),
+}
+
+
+def fits(m: dict[str, Any]) -> list[str]:
+    """The tiers and inputs a model can serve: <role>:<input>, e.g. embed:text, embed:frame, rerank:text."""
+    t = m.get("task") or {}
+    role = {"embedding": "embed", "reranking": "rerank", "transcription": "transcribe", "detection": "detect",
+            "classification": "classify", "segmentation": "segment", "face": "embed_face"}.get(t.get("category") or "")
+    if not role:
+        return []
+    return [f"{role}:{x}" for mod in t.get("modalities_in") or [] for x in TIER_INPUTS.get(mod, (mod,))]
+
+
+def local_runtime(m: dict[str, Any]) -> dict[str, Any]:
+    """What a local client needs to run the model with the vectors Mixpeek makes, flat (an http_api sync drops nested
+    objects). The full record, GET /v1/discovery/models/<id> (``detail``), has the rest: every file, the encoding,
+    measured local cost, the wiring."""
+    io = m.get("io") or {}
+    enc = io.get("encoding") or {}
+    onnx = next((f for f in m.get("formats") or [] if f.get("format") == "onnx" and f.get("files") and f.get("tokenizer")), None)
+    wiring = m.get("mixpeek_wiring") or {}
+    ex = (wiring.get("extractors") or [{}])[0]
+    param = ex.get("parameter") or {}
+    local = [c for c in (m.get("cost") or {}).get("local") or [] if c.get("throughput_items_per_s")]
+    best = max(local, key=lambda c: c["throughput_items_per_s"]) if local else {}
+    return {
+        "url": MODEL_PAGE.format(m["id"]),
+        "detail": f"/v1/discovery/models/{m['id']}",
+        "local_onnx": bool(onnx and (enc.get("pooling") or (m.get("task") or {}).get("category") == "reranking")),
+        "onnx_ref": (onnx or {}).get("artifact_repo") or (onnx or {}).get("ref"),
+        "onnx_files": list((onnx or {}).get("files") or []),
+        "tokenizer": (onnx or {}).get("tokenizer"),
+        "pooling": enc.get("pooling"),
+        "dims": enc.get("dims"),
+        "max_tokens": enc.get("max_tokens"),
+        "query_prefix": enc.get("query_prefix"),
+        "document_prefix": enc.get("document_prefix"),
+        "feature_uris": list(wiring.get("feature_uris") or []),
+        "extractor": ex.get("extractor"),
+        "extractor_parameter": param.get("name"),
+        "extractor_value": param.get("value"),
+        # a manifest-declared extractor (source.huggingface) is declared from these two
+        "extractor_declared": "manifest" in (ex.get("selected_by") or ""),
+        "hub_id": (m.get("identity") or {}).get("hub_id"),
+        "hub_revision": (m.get("identity") or {}).get("revision"),
+        "stage_parameters": [f"{p.get('stage')}.{p.get('name')}={p.get('value')}"
+                             for p in wiring.get("stage_parameters") or []],
+        "pairs_with_models": [p.get("model_id") for p in wiring.get("pairs_with") or [] if p.get("model_id")],
+        "local_items_per_s": best.get("throughput_items_per_s"),
+        "local_load_s": best.get("load_s"),
+        "local_peak_ram_gb": best.get("peak_ram_gb"),
+        "fits": fits(m),
+    }
+
+
 def model_card(m: dict[str, Any]) -> dict[str, Any]:
     """A published model record (generated/models.json) as a card, before pairs."""
     t, idn, f, run = m.get("task") or {}, m.get("identity") or {}, m.get("facets") or {}, m.get("run") or {}
@@ -180,7 +248,7 @@ def model_card(m: dict[str, Any]) -> dict[str, Any]:
             "recommended": bool(rec.get("value")), "summary": (t.get("best_at") or "").split(". ")[0][:200],
             "name_text": names, "task_text": task, "use_text": use, "limits_text": limits, "evidence_text": evidence,
             "measured_text": measured, "params_text": "", "runs": len(runs), "wins": sum(bool(e.get("won")) for e in runs),
-            "losses": sum(not e.get("won") for e in runs)}
+            "losses": sum(not e.get("won") for e in runs), **local_runtime(m)}
 
 
 def params_text(schema: dict[str, Any] | None) -> str:
@@ -203,7 +271,8 @@ def stage_card(s: dict[str, Any]) -> dict[str, Any]:
             "summary": (s.get("description") or "")[:200], "name_text": f"{sid} {sid.replace('_', ' ')} stage",
             "task_text": f"retriever stage {s.get('category') or ''} {s.get('description') or ''} {STAGE_WORDS.get(sid, '')}",
             "use_text": " ".join(uses), "limits_text": "", "evidence_text": "", "measured_text": "",
-            "params_text": params_text(s.get("parameter_schema")), "runs": 0, "wins": 0, "losses": 0}
+            "params_text": params_text(s.get("parameter_schema")), "runs": 0, "wins": 0, "losses": 0,
+            "url": STAGE_PAGE.format(sid.replace("_", "-")), "detail": "/v1/discovery/stages", "fits": [f"stage:{s.get('category') or 'apply'}"]}
 
 
 def _pairs(models: list[dict[str, Any]], cards: dict[str, dict[str, Any]],

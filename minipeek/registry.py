@@ -6,8 +6,11 @@ inference; registry/marketplace/ says how it was climbed and confirmed). Results
 measured: wins over round 0 first, then the listing's own order. record() writes one explore result back as evidence,
 which needs MIXPEEK_REGISTRY_KEY: writing stays key-only, the listing only searches.
 
-explore consults the registry only when asked (MINIPEEK_REGISTRY=on, or a registry key is set), since a lookup sends
-the goal's words to Mixpeek. `minipeek registry find "..."` asks it directly. MIXPEEK_REGISTRY_LISTING names another
+explore consults the registry by default (12-08: it picks the models it tries per tier from what the listing returns),
+with no key. MINIPEEK_REGISTRY=off turns that off for offline or private use: a lookup sends the goal's words to
+Mixpeek. `minipeek registry find "..."` asks it directly. Each model's full catalog record (files, encoding, wiring,
+measured local cost) comes from the public discovery API, GET /v1/discovery/models, cached a day under
+<MINIPEEK_HOME>/registry; MINIPEEK_REGISTRY_CATALOG names a models.json to read instead. MIXPEEK_REGISTRY_LISTING names another
 listing; MIXPEEK_REGISTRY_API another API. Offline, or on any error, find() answers from the local catalog
 (contract/models.json) with no ranking."""
 from __future__ import annotations
@@ -29,8 +32,78 @@ def _key() -> str | None:
 
 
 def enabled() -> bool:
-    """Whether explore should consult the registry on its own (it sends the goal's words to Mixpeek)."""
-    return os.environ.get("MINIPEEK_REGISTRY", "").lower() in ("1", "on", "true", "yes") or bool(_key())
+    """Whether explore consults the registry (on unless MINIPEEK_REGISTRY=off: a lookup sends the goal's words)."""
+    return os.environ.get("MINIPEEK_REGISTRY", "on").lower() not in ("0", "off", "false", "no")
+
+
+def _cache_dir():
+    from pathlib import Path
+
+    return Path(os.environ.get("MINIPEEK_HOME") or Path.home() / ".minipeek") / "registry"
+
+
+def catalog() -> list[dict]:
+    """Every model's full catalog record: MINIPEEK_REGISTRY_CATALOG, else the discovery API (no key, cached a day),
+    else the last cached copy. [] when none can be read."""
+    import time
+
+    path = os.environ.get("MINIPEEK_REGISTRY_CATALOG")
+    if path:
+        return json.load(open(path, encoding="utf-8")).get("models") or []
+    d = _cache_dir()
+    f = d / "models.json"
+    if f.exists() and time.time() - f.stat().st_mtime < 86400:
+        return json.loads(f.read_text()).get("models") or []
+    try:
+        r = urllib.request.Request(f"{API}/v1/discovery/models?limit=500&view=full", headers={"User-Agent": "minipeek"})
+        with urllib.request.urlopen(r, timeout=60) as fh:
+            body = fh.read()
+        d.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(body)
+        return json.loads(body).get("models") or []
+    except Exception:
+        return json.loads(f.read_text()).get("models") or [] if f.exists() else []
+
+
+def runtime(record: dict) -> dict:
+    """What explore needs to run and push a model, from its catalog record: the card's local runtime (the same code
+    Mixpeek's catalog build runs, minipeek/_cards.py), with its id and category."""
+    from . import _cards
+
+    rt = record.get("card") or {}
+    if "fits" not in rt:  # discovery not yet serving cards: derive them the same way
+        rt = _cards.local_runtime(record)
+    return {**rt, "id": record["id"], "category": (record.get("task") or {}).get("category"),
+            "size_mb": (record.get("facets") or {}).get("size_on_disk_mb"),
+            "license": (record.get("identity") or {}).get("license")}
+
+
+def runtime_for(model_id: str) -> dict | None:
+    rec = next((m for m in catalog() if m.get("id") == model_id), None)
+    return runtime(rec) if rec else None
+
+
+def runtime_for_hub(repo: str, revision: str | None = None) -> dict | None:
+    recs = [m for m in catalog() if (m.get("identity") or {}).get("hub_id") == repo]
+    rec = next((m for m in recs if not revision or (m.get("identity") or {}).get("revision") == revision), None)
+    return runtime(rec) if rec else None
+
+
+def candidates(items: list[dict], need: str) -> list[dict]:
+    """The registry's models, in the order it returned them, that can serve `need` (a fit like "embed:text") here and
+    on Mixpeek: an ONNX export with its tokenizer and encoding (so minipeek runs the vectors Mixpeek makes), and a
+    feature URI with the extractor parameter or manifest declaration that selects it there."""
+    out = []
+    for x in items:
+        if x.get("kind") != "model":
+            continue
+        rt = runtime_for(x["subject_id"])
+        if not rt or need not in (rt.get("fits") or []) or not rt.get("local_onnx") or not rt.get("feature_uris"):
+            continue
+        if not (rt.get("extractor_value") or rt.get("extractor_declared")):
+            continue
+        out.append({**rt, "rank": x.get("rank"), "wins": x.get("wins") or 0, "losses": x.get("losses") or 0})
+    return out
 
 
 def _post(path: str, body: dict) -> dict:
@@ -122,7 +195,15 @@ def picked(tree: list[dict] | None, winner: str = "") -> list[str]:
     def walk(n):
         for c in n.get("children") or []:
             ex, p = c.get("extractor") or "", c.get("parameters") or {}
-            if ex == "text_extractor":
+            from . import embed, plugins
+
+            plug = plugins.resolve(ex, c.get("version") or "v1") if ex else None
+            if plug and plug.get("kind") == "huggingface" and plug.get("catalog_id"):
+                out.add(f"model:{plug['catalog_id']}")  # a model the registry offered, declared from the Hub
+            elif ex == "text_extractor" and embed.CATALOG_IDS.get(p.get("embedding_model") or "") not in (
+                    None, "multilingual-e5-large-instruct", "all-minilm-l6-v2"):
+                out.add(f"model:{embed.CATALOG_IDS[p['embedding_model']]}")
+            elif ex == "text_extractor":
                 mini = "minilm" in json.dumps(p) or "minilm" in (winner or "")
                 out.add("model:all-minilm-l6-v2" if mini else "model:multilingual-e5-large-instruct")
             elif ex == "image_extractor":

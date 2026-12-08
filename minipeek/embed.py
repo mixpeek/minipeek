@@ -51,6 +51,29 @@ E5_PREFIX = {"query": "query: ", "document": "passage: "}
 REVISION: dict[str, str] = {}
 PREFIX: dict[str, dict[str, str]] = {}  # output -> {"query": ..., "document": ...}
 CATALOG_IDS: dict[str, str] = {}  # output or inference_name -> catalog model id
+POOLING: dict[str, str] = {}  # output -> "cls" | "mean" | "model", from the catalog's io.encoding
+
+
+def register(key: str, rt: dict) -> bool:
+    """Make a catalog model runnable here under `key`, from its card's local runtime (registry.runtime): the ONNX
+    export at its pinned revision, its tokenizer, pooling, prefixes and max tokens. False when the card lacks any of
+    them. The registry path runs nothing: this only records where the files are and how Mixpeek encodes."""
+    ref, files, tok = rt.get("onnx_ref") or "", rt.get("onnx_files") or [], rt.get("tokenizer")
+    m = re.match(r"^hf://([^@]+)(?:@(.+))?$", ref)
+    if not (m and files and tok and rt.get("pooling")):
+        return False
+    repo, rev = m.group(1), m.group(2)
+    ONNX[key] = (repo, tuple(files), tok, int(rt.get("max_tokens") or 512))
+    MODELS[key] = ("st", repo)
+    if rev:
+        REVISION[repo] = rev
+    POOLING[key] = rt["pooling"]
+    if rt.get("query_prefix") or rt.get("document_prefix"):
+        PREFIX[key] = {"query": rt.get("query_prefix") or "", "document": rt.get("document_prefix") or ""}
+    if rt.get("id"):
+        CATALOG_IDS[key] = rt["id"]
+    embedder.cache_clear()
+    return True
 
 
 def _load_catalog() -> None:
@@ -71,6 +94,8 @@ def _load_catalog() -> None:
             CATALOG_IDS[out] = m["id"]
             if e.get("query_prefix") or e.get("document_prefix"):
                 PREFIX[out] = {"query": e.get("query_prefix") or "", "document": e.get("document_prefix") or ""}
+            if e.get("pooling"):
+                POOLING[out] = e["pooling"]
         for name in m.get("inference_names") or []:
             RERANKERS[name] = spec
             CATALOG_IDS[name] = m["id"]
@@ -259,6 +284,8 @@ class OnnxEmbedder:
                 v = res["sentence_embedding"]
             elif "pooler_output" in res and self.siglip:
                 v = res["pooler_output"]
+            elif POOLING.get(self.output) == "cls":  # the first token's state, as BGE's sentence-transformers config pools
+                v = res["last_hidden_state"][:, 0]
             else:  # mean of the token states under the mask, as sentence-transformers pools
                 h, m = res["last_hidden_state"], mask[..., None].astype(np.float32)
                 v = (h * m).sum(1) / np.clip(m.sum(1), 1e-9, None)
@@ -486,4 +513,9 @@ def parse_uri(uri: str) -> tuple[str, str, str]:
     m = re.match(r"^mixpeek://([^@/]+)@([^/]+)/(.+)$", uri or "")
     if not m:
         raise ValueError(f"not a feature URI: {uri!r} (want mixpeek://<extractor>@<version>/<output>)")
+    from . import plugins
+
+    plug = plugins.resolve(m.group(1), m.group(2))
+    if plug and plug.get("kind") == "huggingface" and m.group(3) == plug["output"]:
+        return m.group(1), m.group(2), plug["model"]  # Mixpeek names it <output>; here its vectors are kept by model
     return m.group(1), m.group(2), m.group(3)

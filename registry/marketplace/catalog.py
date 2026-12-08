@@ -24,9 +24,10 @@ API = "https://api.mixpeek.com"
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-# The derivation lives in Mixpeek's catalog (server/shared/inference/catalog/cards.py, 12-08); _cards.py is a
-# byte-for-byte copy for offline builds, held equal by tests/test_registry_fresh.py.
-import _cards  # noqa: E402
+# The derivation lives in Mixpeek's catalog (server/shared/inference/catalog/cards.py, 12-08); minipeek/_cards.py is a
+# byte-for-byte copy (explore reads cards with it too), held equal by tests/test_registry_fresh.py.
+sys.path.insert(0, str(HERE.parents[1]))
+from minipeek import _cards  # noqa: E402
 
 def _get(path: str):
     with urllib.request.urlopen(urllib.request.Request(API + path), timeout=120) as f:
@@ -63,7 +64,9 @@ def build(models: list[dict], stages: list[dict], evidence: list[dict] | None = 
     """One row per model and stage. Discovery's own cards when it serves them (view=card, the catalog build's); else
     the same derivation here, with minipeek's runs from the evidence bucket (MIXPEEK_REGISTRY_KEY) in place of the
     catalog's write-back."""
-    if models and all("card" in m for m in models):
+    # discovery's cards when they come from the same rules as the copy here (a deploy behind serves fewer fields)
+    probe = set(_cards.model_card({"id": "x"})) | {"pairs", "pairs_text", "search_text", "id"}
+    if models and all("card" in m and probe <= set(m["card"]) for m in models):
         mcards = [m["card"] for m in models]
     else:
         mcards = list(_cards.model_cards(with_runs(models, evidence)).values())

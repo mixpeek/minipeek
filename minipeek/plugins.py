@@ -79,5 +79,25 @@ def load(directory: str | Path | None = None) -> list[str]:
     return sorted(set(REGISTRY) - before)
 
 
+def register_huggingface(name: str, version: str, repo: str, revision: str | None, key: str, output: str = "embedding",
+                         catalog_id: str | None = None) -> dict:
+    """A manifest extractor with source.huggingface (Mixpeek imports the Hub snapshot and serves it as a text extractor;
+    the bring-your-own-model template declares bge_small_hf this way). Here it runs the model's ONNX export from the
+    catalog (embed.register made it runnable under `key`). Its feature URI keeps Mixpeek's name,
+    mixpeek://<name>@<version>/<output>, and the vectors are kept locally under `key`."""
+    spec = {"kind": "huggingface", "base": "text_extractor", "base_version": "v1", "model": key, "output": output,
+            "repo": repo, "revision": revision, "catalog_id": catalog_id, "input_field": None,
+            "description": f"{repo} from the Hugging Face Hub (source.huggingface)"}
+    REGISTRY[f"{name}@{version}"] = spec
+    return spec
+
+
+def declared() -> list[dict]:
+    """The manifest `extractors:` entries for the source.huggingface extractors registered here."""
+    return [{"name": k.split("@")[0], "version": k.split("@")[1],
+             "source": {"huggingface": {"repo": v["repo"], **({"revision": v["revision"]} if v.get("revision") else {})}}}
+            for k, v in sorted(REGISTRY.items()) if v.get("kind") == "huggingface"]
+
+
 def resolve(name: str, version: str) -> dict | None:
     return REGISTRY.get(f"{name}@{version}")

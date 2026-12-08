@@ -53,6 +53,7 @@
    "runs",
    "size_mb",
    "subject_id",
+   "url",
    "wins"
   ]
  },
@@ -7218,10 +7219,10 @@
  },
  "winner_heldout": {
   "hit3": 0.9011,
-  "mrr": 0.8132,
-  "recall10": 0.801,
-  "f1_5": 0.399,
-  "f2_5": 0.5444,
+  "mrr": 0.8154,
+  "recall10": 0.8138,
+  "f1_5": 0.4047,
+  "f2_5": 0.5524,
   "tokens": null,
   "n": 91
  },
@@ -7236,10 +7237,10 @@
  },
  "winner_tune": {
   "hit3": 0.8614,
-  "mrr": 0.7639,
-  "recall10": 0.7746,
-  "f1_5": 0.3793,
-  "f2_5": 0.5232,
+  "mrr": 0.7623,
+  "recall10": 0.7701,
+  "f1_5": 0.3786,
+  "f2_5": 0.5213,
   "tokens": null,
   "n": 166
  },
@@ -8328,5 +8329,6 @@
   "tokens": 480.1758,
   "n": 91
  },
- "winner_scored_from": "confirm.json local answers (tokens: see mixpeek_* in confirm.json)"
+ "winner_scored_from": "confirm.json local answers (tokens: see mixpeek_* in confirm.json)",
+ "roles_note": "url added 12-08 (Ethan: each result links to its page); a field the climb's field_roles reads as a facet"
 }

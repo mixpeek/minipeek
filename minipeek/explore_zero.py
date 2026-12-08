@@ -217,7 +217,7 @@ def neighbors(cfg: dict, text_fields: list[str], child_fields: list[str], inputs
 
 def short_fields(rows: list[dict], idf: str, facets: list[str]) -> list[str]:
     """What an agent's turn reads: the id, the short facets, and a one-line summary when the rows have one."""
-    pref = [idf] + [f for f in ("kind", "subject_id", "name", "availability", "category", "summary", "license", "size_mb",
+    pref = [idf] + [f for f in ("kind", "subject_id", "name", "url", "availability", "category", "summary", "license", "size_mb",
                                 "cpu_ok", "commercial_use", "wins", "losses") if f in facets or any(f in r for r in rows[:1])]
     return list(dict.fromkeys(pref))
 

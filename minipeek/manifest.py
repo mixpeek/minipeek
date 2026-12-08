@@ -21,7 +21,30 @@ import yaml
 
 from .store import Conflict
 
-SKIPPED_SECTIONS = ("alerts", "triggers", "webhooks", "extractors", "storage_connections", "bucket_syncs")
+SKIPPED_SECTIONS = ("alerts", "triggers", "webhooks", "storage_connections", "bucket_syncs")
+
+
+def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
+    """Register each `extractors:` entry minipeek can run: a source.huggingface text model whose catalog record (read
+    from the model registry, no key) names an ONNX export, tokenizer and encoding. -> [(name, status, error)]."""
+    from . import embed, plugins, registry
+
+    out = []
+    for x in items or []:
+        name, ver = x.get("name"), x.get("version", "v1")
+        hf = (x.get("source") or {}).get("huggingface") or {}
+        if not hf.get("repo"):
+            out.append((name, "skipped", "minipeek runs extractors declared with source.huggingface; Mixpeek applies the rest"))
+            continue
+        rt = registry.runtime_for_hub(hf["repo"], hf.get("revision"))
+        key = f"{name}_{ver}_embedding"
+        if not rt or not any(f.startswith("embed:") for f in rt.get("fits") or []) or not embed.register(key, rt):
+            out.append((name, "failed", f"the model registry has no runnable text-embedding record for {hf['repo']}"
+                                        + (f"@{hf['revision']}" if hf.get("revision") else "")))
+            continue
+        plugins.register_huggingface(name, ver, hf["repo"], hf.get("revision"), key, catalog_id=rt.get("id"))
+        out.append((name, "created", None))
+    return out
 BUCKET_RESERVED = ("blobs", "texts")
 
 
@@ -71,7 +94,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                         "error": error})
 
     known = {"version", "metadata", "parameters", "namespaces", "buckets", "collections", "retrievers", "taxonomies",
-             "clusters", "seed", "edges", "acceptance", *SKIPPED_SECTIONS}
+             "clusters", "seed", "edges", "acceptance", "extractors", *SKIPPED_SECTIONS}
     unknown = sorted(set(m) - known)
     if unknown:  # a misspelled section ("seeds") would otherwise do nothing, silently
         raise ApiError(422, f"unknown manifest section(s) {', '.join(unknown)}; the sections are {', '.join(sorted(known))}")
@@ -79,6 +102,9 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         for item in m.get(sec) or []:
             res(sec.rstrip("s"), item.get("name") or item.get("bucket") or "?", item.get("namespace"), "skipped",
                 error=f"minipeek doesn't run {sec}; Mixpeek applies them from the same manifest")
+    if not dry_run:
+        for name, status, err in declare_extractors(m.get("extractors") or []):
+            res("extractor", name, None, status, error=err)
     if dry_run:
         for kind in ("namespaces", "buckets", "taxonomies", "collections", "retrievers", "clusters"):
             for item in m.get(kind) or []:
@@ -258,9 +284,14 @@ def export(svc, ns, seed: bool = True) -> str:
         key = {"name": fe.get("feature_extractor_name"), "version": fe.get("version", "v1")}
         if key not in fes:
             fes.append(key)
+    from . import plugins
+
+    used = {(f["name"], f["version"]) for f in fes}
+    declared = [x for x in plugins.declared() if (x["name"], x["version"]) in used]
     m: dict[str, Any] = {"version": "1.0", "metadata": {"name": ns.name, "description": ns.record.get("description") or
                                                        f"Exported from minipeek namespace {ns.name}"},
                          "parameters": [{"name": "namespace", "type": "string", "default": ns.name}],
+                         **({"extractors": [{**x, "namespace": P} for x in declared]} if declared else {}),
                          "namespaces": [{"name": P, "description": ns.record.get("description") or ns.name,
                                          "feature_extractors": fes, **({"payload_indexes": ns.record["payload_indexes"]}
                                                                        if ns.record.get("payload_indexes") else {})}]}
