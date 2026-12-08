@@ -20,8 +20,9 @@ or `minipeek registry find "small text embedder for CPU" --max-size-mb 200`.
   measured (wins and losses over round 0, from the registry's evidence bucket). Each card holds facets (category,
   modalities, licence, size, CPU, availability, runnable) and text tiers (name, task, use, limits, pairs, evidence,
   stage parameters, and the whole card). `catalog.py`.
-- **Retriever.** BM25 over the whole card, a fixed `runnable = true` filter, optional `kind` and `max_size_mb` filters
-  that run only when the caller passes them (`run_if`), the top 3, each as a short record. Passthrough extraction,
+- **Retriever.** BM25 over the whole card plus a quarter-weight arm over the task words, a fixed `runnable = true`
+  filter, optional `kind`, `max_size_mb` and `commercial_only` filters that run only when the caller passes them
+  (`run_if`), the top 3, each as a short record. Passthrough extraction,
   lexical search only: no model runs at ingest or at query time. It lives in Mixpeek's operations namespace
   (`mixpeek-operations`), as bucket and collection `model_registry_cards` and retriever `model_registry_search`.
 - **Listing.** Free tier, 60 calls a minute and 5,000 a day for a subscriber; callers without a key get 10 a minute
@@ -29,9 +30,10 @@ or `minipeek registry find "small text embedder for CPU" --max-size-mb 200`.
 
 ## The eval set
 
-`../evals.json`: 183 questions, a third held out by a hash of the question. 60 agent-turn questions written before,
-and five families from `make_evals.py`: task and modality (30), size and CPU limits (22), licence (20), what pairs with
-what (22) and stage choice (29). Truth for the first three is computed from the cards' facets. Pairings are the ones
+`../evals.json`: 240 questions, a third held out by a hash of the question (87). 60 agent-turn questions written
+before, and five families from `make_evals.py`: task and modality (30), size and CPU limits (42), licence (29), what
+pairs with what (30) and stage choice (49). The 12-08 additions (57 questions) were written before any score was read,
+so no family's held-out score rests on fewer than nine questions (size and CPU had six, pairs five). Truth for the first three is computed from the cards' facets. Pairings are the ones
 the catalog states (a card names its partner) or models of different categories wired into one extractor. Stage
 answers are written from each stage's description.
 
@@ -52,7 +54,7 @@ Two rounds of card changes came from reading tuning misses only: words a card la
 classifier, self-hosted for open weights, formats), and stage parameter docs. Held-out hit@3 moved 0.869 to 0.902 on
 the climb that followed, so the words carried to questions the change never saw.
 
-## Scores, held-out third (61 questions)
+## Scores, held-out third (61 questions, the 12-07 set of 183; the 12-08 numbers are below)
 
 | | hit@3 | MRR | F2@5 | tokens a turn | model per query |
 |---|---|---|---|---|---|
@@ -68,10 +70,23 @@ alone ("runs on CPU") match many cards.
 Mixpeek returns 527 tokens where minipeek returns 300 for the same three records: it re-attaches document fields to a
 json_transform's output (reported to mixpeek-frustrations).
 
+## 12-08: more questions, plain words for stages
+
+With six held-out size and CPU questions, one miss moved that family by 0.17. The set grew to 240 questions, and the
+climb ran again. Two card changes came from tuning misses only: every stage card now carries a line of the words a
+caller uses for its job (`STAGE_WORDS` in `catalog.py`: "one hit per product", "per day", "second pass"), and every
+licence reads "licensed" beside "license". Dropping the limits text from the card was tried and lost on tuning (hit@3
+0.844 against 0.885), so it stays.
+
+Picked on Mixpeek's tuning scores: the whole card plus a quarter-weight task arm (tuning hit@3 0.922 against 0.902 for
+the card alone), with a `commercial_only` filter. On Mixpeek, held-out third (87 questions): hit@3 0.920, MRR 0.816,
+F2@5 0.603, 530 tokens a turn, no model. By family: agent turn 1.00, stage choice 0.95, task and modality 0.93, pairs
+0.89, size and CPU 0.86, licence 0.85. Same top result locally and on Mixpeek on 94% of the 240 questions.
+
 ## Confirmed on Mixpeek
 
-`confirm.json`: every question run on minipeek and on Mixpeek with the same inputs. Same top result on 93% (170 of
-183), same top three on 83%; the differences are near-ties BM25 orders differently. `models_used` of the manifest
+`confirm.json`: every question run on minipeek and on Mixpeek with the same inputs. Same top result on 94% (225 of
+240), same top three on 82%; the differences are near-ties BM25 orders differently. `models_used` of the manifest
 Mixpeek was given: none. `publish.py` pushes (with `minipeek.push.push_manifest`) and confirms; `sync.py` keeps the
 cards current from the discovery API and the evidence bucket.
 

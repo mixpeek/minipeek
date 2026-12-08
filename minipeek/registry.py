@@ -50,13 +50,16 @@ def _local() -> list[dict]:
              "outputs": m.get("outputs") or [], "inference_names": m.get("inference_names") or []} for m in rows]
 
 
-def _listing(query: str, kind: str | None = None, max_size_mb: float | None = None) -> list[dict]:
+def _listing(query: str, kind: str | None = None, max_size_mb: float | None = None,
+             commercial_only: bool = False) -> list[dict]:
     """The marketplace listing, called with no key (free; 10 calls a minute per address)."""
     inputs: dict = {"query": query}
     if kind:
         inputs["kind"] = kind
     if max_size_mb is not None:
         inputs["max_size_mb"] = max_size_mb
+    if commercial_only:
+        inputs["commercial_only"] = True
     r = urllib.request.Request(f"{API}/v1/marketplace/catalog/{LISTING}/execute", method="POST",
                                data=json.dumps({"inputs": inputs}).encode(), headers={"Content-Type": "application/json",
                                                                                       "User-Agent": "minipeek"})
@@ -66,10 +69,10 @@ def _listing(query: str, kind: str | None = None, max_size_mb: float | None = No
 
 
 def find(query: str, kind: str | None = None, modality: str | None = None, local_only: bool = False,
-         max_size_mb: float | None = None) -> dict:
+         max_size_mb: float | None = None, commercial_only: bool = False) -> dict:
     """{"source": "registry"|"local", "items": [{key, kind, subject_id, name, summary, wins, losses, ...}], "error"?}"""
     try:
-        docs = _listing(query, kind, max_size_mb)
+        docs = _listing(query, kind, max_size_mb, commercial_only)
         items = [{k: d.get(k) for k in FIELDS} | {"rank": i} for i, d in enumerate(docs)]
         for x in items:
             for f in ("wins", "losses", "runs"):

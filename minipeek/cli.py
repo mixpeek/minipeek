@@ -114,6 +114,7 @@ def main(argv=None) -> int:
     s.add_argument("query")
     s.add_argument("--kind", choices=["model", "stage"])
     s.add_argument("--max-size-mb", type=float)
+    s.add_argument("--commercial-only", action="store_true", help="only models whose licence allows commercial use")
     s = sub.add_parser("import-mvs", help="import a .mvs namespace (an export directory or a ns/<id> prefix) into Mixpeek")
     s.add_argument("dir")
     s.add_argument("--manifest", help="the namespace manifest (default DIR/namespace.manifest.yaml)")
@@ -229,7 +230,7 @@ def main(argv=None) -> int:
         if a.cmd == "registry":
             from . import registry
 
-            print(json.dumps(registry.find(a.query, kind=a.kind, max_size_mb=a.max_size_mb), indent=1))
+            print(json.dumps(registry.find(a.query, kind=a.kind, max_size_mb=a.max_size_mb, commercial_only=a.commercial_only), indent=1))
             return 0
         if a.cmd == "push":
             from .push import incompatible_vectors, push_documents, push_manifest

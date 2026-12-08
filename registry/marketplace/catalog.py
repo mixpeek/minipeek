@@ -98,7 +98,7 @@ def model_row(m: dict) -> dict:
                    + (m.get("templates") or []))
     limits = " ".join([t.get("worst_at") or "", conds, size_words(size),
                        "runs on cpu" if cpu_ok else ("hosted api" if api else "needs gpu"),
-                       f"license {lic}", "commercial use allowed" if idn.get("commercial_use") else "non-commercial restricted license",
+                       f"license {lic} licensed {lic}", "commercial use allowed" if idn.get("commercial_use") else "non-commercial restricted license",
                        {"served": "served on mixpeek self-hosted open weights", "plugin": "plugin on mixpeek self-hosted open weights",
                         "api": "provider api hosted", "not_runnable": "not runnable on mixpeek today"}.get(status, status),
                        "formats: " + " ".join(f.get("formats") or [])])
@@ -124,6 +124,51 @@ def params_text(schema: dict) -> str:
     return " ".join(out)[:3000]
 
 
+# What each stage does, in the words a caller uses (12-08). The discovery API gives a stage one terse line, so a question
+# phrased as the job ("one hit per product", "per day", "second pass") found nothing to match. Written from each stage's
+# description and parameters, before any held-out question was read.
+STAGE_WORDS = {
+    "api_call": "call an external http rest api webhook for each result and attach the response",
+    "cross_compare": "compare match each result against a reference set of protected assets copyright infringement lookalikes",
+    "json_transform": "reshape rename drop flatten fields template response format output shape smaller record",
+    "rag_prepare": "prepare context for an llm prompt token budget chunk truncate pack documents",
+    "external_reverse_image": "reverse image search on the web where else does this picture appear google lens",
+    "sql_lookup": "join each result with rows from a sql database postgres mysql table lookup prices inventory",
+    "traverse_edge": "follow relationships links edges between objects graph hop from one document to related ones",
+    "unwind": "explode expand an array or list field into one result per element",
+    "external_web_search": "web search results from the internet about each result exa fresh news",
+    "agentic_enrich": "multi step reasoning agent with tools enriches each result taxonomy lookup",
+    "classify": "classify label each result categories safe unsafe moderation sentiment",
+    "code_execution": "run custom python code script sandbox on each result",
+    "document_enrich": "join enrich with fields from documents in another collection lookup by id",
+    "llm_enrich": "llm writes a new field per result extract summarize tag with a prompt",
+    "subscribed_listing": "screen results against a marketplace listing you subscribe to",
+    "taxonomy_enrich": "tag results with taxonomy labels categories hierarchy",
+    "web_scrape": "fetch download the full page html text content of each url",
+    "agent_search": "agent searches iteratively calling search and filter stages as tools multi turn",
+    "attribute_filter": "filter restrict by metadata field value category brand customer date range equals where clause",
+    "feature_search": "search query vector semantic similarity embeddings bm25 keyword lexical text image hybrid first stage",
+    "llm_filter": "llm judges each result relevant or not and drops irrelevant ones",
+    "query_expand": "rewrite the query into variations synonyms raise recall fuse results",
+    "aggregate": "count sum average min max group totals statistics over matched results",
+    "cluster": "group results into clusters topics themes by similarity",
+    "deduplicate": "remove duplicates near duplicates collapse results that share the same field url hash",
+    "group_by": "one result per document product video parent collapse chunks group by field top hit per group",
+    "limit": "top n results truncate cap count offset pagination page",
+    "moment_group": "merge adjacent video segments clips into moments time ranges intervals",
+    "sample": "random sample stratified subset of results",
+    "score_threshold": "drop results below a minimum score cutoff confidence threshold",
+    "summarize": "llm writes one summary answer from all retrieved results",
+    "temporal": "time series per day per week per month trend histogram counts over time by date",
+    "sort_attribute": "sort order by a field price date newest oldest ascending descending",
+    "maxsim_rerank": "late interaction colbert multi vector maxsim rerank per token page vectors",
+    "mmr": "diversify results maximal marginal relevance less redundancy variety",
+    "sort_relevance": "sort by relevance score descending",
+    "rerank": "rerank second pass precision cross encoder reorder top candidates",
+    "score_normalize": "normalize scores to a common range min max z score before fusing",
+}
+
+
 def stage_row(s: dict) -> dict:
     uses = [u if isinstance(u, str) else json.dumps(u) for u in s.get("common_use_cases") or []]
     sid = s["stage_id"]
@@ -131,7 +176,8 @@ def stage_row(s: dict) -> dict:
             "category": s.get("category") or "", "modalities_in": [], "modalities_out": [], "license": "", "commercial_use": True,
             "size_mb": None, "params_m": None, "cpu_ok": True, "recommended": False,
             "summary": (s.get("description") or "")[:200], "name_text": f"{sid} {sid.replace('_', ' ')} stage",
-            "task_text": f"retriever stage {s.get('category') or ''} {s.get('description') or ''}", "use_text": " ".join(uses),
+            "task_text": f"retriever stage {s.get('category') or ''} {s.get('description') or ''} {STAGE_WORDS.get(sid, '')}",
+            "use_text": " ".join(uses),
             "limits_text": "", "evidence_text": "", "evidence": [], "params_text": params_text(s.get("parameter_schema") or {})}
 
 

@@ -8,7 +8,8 @@
  "inputs": {
   "query": "words (required)",
   "kind": "'model' or 'stage' (optional)",
-  "max_size_mb": "number (optional)"
+  "max_size_mb": "number (optional)",
+  "commercial_only": "true: only models whose licence allows commercial use (optional)"
  },
  "free": true,
  "tiers": [

@@ -1,0 +1,130 @@
+{
+ "note": "scripts/agent_trial.py, 2026-12-08: the same two prompts through Claude Code (sonnet), Gemini CLI (gemini-3.1-pro-preview on Vertex) and Codex (gpt-6-luna), each with only minipeek's MCP server. One shot: the agent's first minipeek call is explore, explore builds a winner, and no other minipeek call follows (a client's housekeeping, ToolSearch or update_topic, is not a minipeek call). Grok (Grok Build 2.0.15) is installed but not run: the xAI key was turned off on 11-23 and there is no grok login on this machine.",
+ "trials": [
+  {
+   "trial": "claude-1",
+   "agent": "claude",
+   "model": "sonnet",
+   "scenario": "12 notes, no examples",
+   "prompt": "Use minipeek to make my notes in ~/.amux/tmp/mxp-decomp/scn-noex/samples searchable by meaning.",
+   "calls": [
+    "ToolSearch",
+    "explore"
+   ],
+   "explore_first": true,
+   "explore_ok": true,
+   "one_shot": true,
+   "turns": 4,
+   "seconds": 60.6,
+   "cost_usd": 0.0538262,
+   "tokens": null,
+   "final": "Your 12 notes are now searchable by meaning, saved in minipeek as the namespace `make-notes-searchable-meaning`. To search them:\n\n```\nminipeek search make-notes-searchable-meaning search \"what you're looking for\"\n```\n\nYou can also browse the run at http://127.0.0.1:8088/#/explore/make-notes-searchable-meaning-20261207-234346\n\n**Setup:** each note is embedded whole with the e5 model. Adding keyword search or a reranker, or switching to the smaller MiniLM model, didn't improve the score.\n\n**What the test shows:** you didn't give example searches, so minipeek made 12 from the notes' own wording. All 12 found the right note, and NDCG@10 on the 8 tuning queries was 1.000, meaning it ranked first. The F2 of 0.556 looks low, but it's the maximum when each search has one right note and 5 results are counted.\n\n**What it doesn't show:** how well search works when you phrase things differently from the note. Queries built from the notes' own words are easy, which is probably why all seven setups tied. So the test doesn't show that e5 is better than the others for your notes.\n\n**To test it properly:** send me a few searches the way you'd actually type them, with the note each one should find. I'll re-run the comparison against those.\n\nNothing was sent to Mixpeek. The exported manifest is in a temporary folder (`/private/var/folders/\u2026/T/tmp.q8iZ7ujpY3/experiments/`), so copy it elsewhere if you want to keep it."
+  },
+  {
+   "trial": "claude-2",
+   "agent": "claude",
+   "model": "sonnet",
+   "scenario": "CSV catalog rows pointing at product images",
+   "prompt": "With minipeek, make the products in ~/.amux/tmp/mxp-decomp/scn-csv/samples/catalog.csv findable by description.",
+   "calls": [
+    "ToolSearch",
+    "explore"
+   ],
+   "explore_first": true,
+   "explore_ok": true,
+   "one_shot": true,
+   "turns": 4,
+   "seconds": 761.5,
+   "cost_usd": 0.0623386,
+   "tokens": null,
+   "final": "Your products are now searchable by description, saved locally in the minipeek namespace `make-products-findable-description` (retriever `search`).\n\n**What worked best:** image search (SigLIP) plus keyword search over each product's text, with the top results re-sorted by a second model (`bge-reranker-v2-m3`).\n\n| Check | Image search only | Chosen setup |\n|---|---|---|\n| F2 at top 5, on 17 searches held back from tuning (higher is better) | 0.597 | **0.713** |\n\nOn those 17 searches it did better on 7, worse on none and the same on 10.\n\nAcross all the examples, 43 of the 44 searches that have a right answer found one in the top 5. That count includes the searches used for tuning, so it's likely optimistic. The miss was \"a small lamp standing on a round side table beside a sofa\", which returned the globe and mercury lamps instead of the cognac one.\n\n**Before you rely on it**\n- **No \"nothing found\":** the 7 searches that should return nothing still return results, because there is no score cutoff.\n- **Speed:** the re-sorting step is slow. The chosen setup measured about 1.4 s per query, and timings for re-sorting varied widely between runs. Keyword plus image search without it took about 14 ms, but scored lower on the tuning searches (0.590 against 0.646).\n- **Your `examples.json`:** minipeek found it next to the catalog and scored against it.\n  - Two entries name samples that don't exist: `orphan-globe-pendant-room` and `orphan-wingback-room`.\n  - Two searches look mislabelled "
+  },
+  {
+   "trial": "codex-1",
+   "agent": "codex",
+   "model": "gpt-6-luna",
+   "scenario": "12 notes, no examples",
+   "prompt": "Use minipeek to make my notes in ~/.amux/tmp/mxp-decomp/scn-noex/samples searchable by meaning.",
+   "calls": [
+    "explore"
+   ],
+   "explore_first": true,
+   "explore_ok": true,
+   "one_shot": true,
+   "turns": 2,
+   "seconds": 51.5,
+   "cost_usd": null,
+   "tokens": [
+    67132,
+    634
+   ],
+   "final": "Your notes are now searchable by meaning in the Minipeek namespace `make-notes-searchable-meaning`, using text embeddings with E5.\n\nMinipeek indexed 12 notes and found a relevant file in the top 5 for all 12 self-check searches. These checks used each note\u2019s own text, so they\u2019re a useful baseline rather than a measure against your real search queries.\n\nSearch with:\n\n```bash\nminipeek search make-notes-searchable-meaning search \"your question\"\n```\n\n[Open the Minipeek results](http://127.0.0.1:8088/#/explore/make-notes-searchable-meaning-20261207-235752)"
+  },
+  {
+   "trial": "codex-2",
+   "agent": "codex",
+   "model": "gpt-6-luna",
+   "scenario": "CSV catalog rows pointing at product images",
+   "prompt": "With minipeek, make the products in ~/.amux/tmp/mxp-decomp/scn-csv/samples/catalog.csv findable by description.",
+   "calls": [
+    "explore"
+   ],
+   "explore_first": true,
+   "explore_ok": true,
+   "one_shot": true,
+   "turns": 4,
+   "seconds": 544.9,
+   "cost_usd": null,
+   "tokens": [
+    191568,
+    1373
+   ],
+   "final": "The catalog is searchable by description in the local namespace `make-products-catalog`, using retriever `search_tuned`.\n\nMinipeek indexed 51 products and selected a setup combining product images with their descriptions. On held-out queries, it scored F2 0.722 versus 0.558 for the baseline; 39 of 44 labeled searches returned a relevant product in the top five.\n\nSearch with: `minipeek search make-products-catalog search_tuned \"your product description\"`.\n\nTwo example labels didn\u2019t match any catalog item, and two others were flagged as likely mislabeled and excluded from the held-out audit."
+  },
+  {
+   "trial": "gemini-1",
+   "agent": "gemini",
+   "model": "gemini-3.1-pro-preview",
+   "scenario": "12 notes, no examples",
+   "prompt": "Use minipeek to make my notes in ~/.amux/tmp/mxp-decomp/scn-noex/samples searchable by meaning.",
+   "calls": [
+    "update_topic",
+    "explore"
+   ],
+   "explore_first": true,
+   "explore_ok": true,
+   "one_shot": true,
+   "turns": 0,
+   "seconds": 36.1,
+   "cost_usd": 0.0525,
+   "tokens": [
+    23449,
+    468
+   ],
+   "final": "I have successfully set up your notes to be searchable by meaning using `minipeek`.\n\nHere is a summary of the exploration process:\n* **Analysis**: `minipeek` processed your 12 text notes and generated self-check test queries to determine the most effective indexing and retrieval strategy.\n* **Testing**: It tested 7 different decompositions, including semantic models (e5, MiniLM), keyword search (BM25), and cross-encoder reranking. \n* **Winner**: The fast **baseline (text with e5)** model performed identically to the more complex combinations (12 out of 12 searches found the right file in the top 5), so it was selected as the winner, eliminating unnecessary complexity and indexing overhead. \n\nThe results have been saved locally as the namespace **`make-notes-searchable-meaning`**.\n\nYou can now search these notes using the following command:\n```bash\nminipeek search make-notes-searchable-meaning search \"YOUR_SEARCH_QUERY\"\n```\n\nOr, view the full experiment details and try it out in your local browser interface:\n[http://127.0.0.1:8088/#/explore/make-notes-searchable-meaning-20261208-000820](http://127.0.0.1:8088/#/explore/make-notes-searchable-meaning-20261208-000820)"
+  },
+  {
+   "trial": "gemini-2",
+   "agent": "gemini",
+   "model": "gemini-3.1-pro-preview",
+   "scenario": "CSV catalog rows pointing at product images",
+   "prompt": "With minipeek, make the products in ~/.amux/tmp/mxp-decomp/scn-csv/samples/catalog.csv findable by description.",
+   "calls": [
+    "update_topic",
+    "explore",
+    "update_topic"
+   ],
+   "explore_first": true,
+   "explore_ok": true,
+   "one_shot": true,
+   "turns": 0,
+   "seconds": 528.0,
+   "cost_usd": 0.0874,
+   "tokens": [
+    39854,
+    637
+   ],
+   "final": "I have successfully run minipeek's exploration over your product catalog. \n\nHere are the results of the completed search tuning:\n\n**Winner: `bm25+rerank`**\nThe best configuration combines image embeddings (SigLIP) with a BM25 keyword search over text, then reranks the top results using a cross-encoder (`bge-reranker-v2-m3`). \n\n**Performance:**\n- **Tuning F2:** Improved from `0.554` (baseline) to `0.666`\n- **Held-out F2:** `0.672` (vs baseline `0.519`)\n- 43 out of 44 searches successfully find a correct file in the top 5 results.\n\n**Warnings & Audit:**\n- Two examples expect files that don't exist in the catalog (`orphan-globe-pendant-room`, `orphan-wingback-room`).\n- Two labeled searches were flagged as potentially mislabeled (e.g., \"an orange throw on a leather sectional\" mapping to a rug image) and set aside during tuning. \n\n**Next Steps:**\nYour optimized search index has been saved locally as the namespace `products-description` (retriever: `search`). \n\n- **View the breakdown:** http://127.0.0.1:8088/#/explore/products-description-20261208-000954\n- **Search locally:** `minipeek search products-description search \"...\"`\n- **Deploy to Mixpeek:** `minipeek push products-description --api https://api.mixpeek.com`"
+  }
+ ]
+}

@@ -1,5 +1,5 @@
 {
- "about": "Agent-turn questions for the model and stage registry: what minipeek's explore and a coding agent ask while building a decomposition, each with the registry subjects that answer it (model:<catalog id>, stage:<stage_id>). Written by mxp-decomp 2026-12-06 from the catalog's own records (task, modalities, use cases, best_at); registry/eval.py holds out a third by hash. A question may have several right answers; any of them in the top 3 counts. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass.",
+ "about": "Agent-turn questions for the model and stage registry: what minipeek's explore and a coding agent ask while building a decomposition, each with the registry subjects that answer it (model:<catalog id>, stage:<stage_id>). Written by mxp-decomp 2026-12-06 from the catalog's own records (task, modalities, use cases, best_at); registry/eval.py holds out a third by hash. A question may have several right answers; any of them in the top 3 counts. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass. Families: agent_turn (the first 60), task_modality, size_cpu, licence, pairs_with, stage_choice (registry/marketplace/make_evals.py; truth computed from cards.jsonl or written from the catalog's own statements). inputs are the structured arguments an agent's tool call would pass.",
  "questions": [
   {
    "q": "multilingual text embedder for transcripts and OCR text",
@@ -1100,6 +1100,267 @@
    ]
   },
   {
+   "q": "compact sentence embedding model below 500 MB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 500
+   },
+   "expect": [
+    "model:all-minilm-l6-v2",
+    "model:bge-small-en-v1-5",
+    "model:colbertv2-0",
+    "model:jina-embeddings-v2-base-code"
+   ]
+  },
+  {
+   "q": "text embedder small enough for a CPU-only server",
+   "family": "size_cpu",
+   "inputs": {
+    "cpu_only": true
+   },
+   "expect": [
+    "model:all-minilm-l6-v2",
+    "model:bge-small-en-v1-5",
+    "model:colbertv2-0",
+    "model:jina-embeddings-v2-base-code",
+    "model:multilingual-e5-large-instruct",
+    "model:qwen3-embedding-0-6b"
+   ]
+  },
+  {
+   "q": "photo similarity embedder under 1 GB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 1000
+   },
+   "expect": [
+    "model:clip-vit-b-16-laion2b-s34b-b88k",
+    "model:clip-vit-b-32-laion2b-s34b-b79k",
+    "model:clip-vit-base-patch16",
+    "model:clip-vit-base-patch32",
+    "model:dinov2-base",
+    "model:fashion-clip",
+    "model:marqo-fashionclip",
+    "model:marqo-fashionsiglip",
+    "model:siglip-base-patch16-224",
+    "model:siglip-base-patch16-384"
+   ]
+  },
+  {
+   "q": "image embedding without a GPU",
+   "family": "size_cpu",
+   "inputs": {
+    "cpu_only": true
+   },
+   "expect": [
+    "model:clip-vit-b-16-laion2b-s34b-b88k",
+    "model:clip-vit-b-32-laion2b-s34b-b79k",
+    "model:clip-vit-base-patch16",
+    "model:clip-vit-base-patch32",
+    "model:clip-vit-l-14-laion2b-s32b-b82k",
+    "model:clip-vit-large-patch14",
+    "model:colqwen2-v1-0-merged",
+    "model:dinov2-base",
+    "model:fashion-clip",
+    "model:marqo-fashionclip",
+    "model:marqo-fashionsiglip",
+    "model:siglip-base-patch16-224",
+    "model:siglip-base-patch16-256-multilingual",
+    "model:siglip-base-patch16-384",
+    "model:siglip2-base-patch16-224",
+    "model:siglip2-base-patch16-naflex"
+   ]
+  },
+  {
+   "q": "text to image search model I can run on CPU under 1 GB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 1000,
+    "cpu_only": true
+   },
+   "expect": [
+    "model:clip-vit-b-16-laion2b-s34b-b88k",
+    "model:clip-vit-b-32-laion2b-s34b-b79k",
+    "model:clip-vit-base-patch16",
+    "model:clip-vit-base-patch32",
+    "model:fashion-clip",
+    "model:marqo-fashionclip",
+    "model:marqo-fashionsiglip",
+    "model:siglip-base-patch16-224",
+    "model:siglip-base-patch16-384"
+   ]
+  },
+  {
+   "q": "bounding box detector below 200 MB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 200
+   },
+   "expect": [
+    "model:d-fine-l-coco",
+    "model:rf-detr-base",
+    "model:rtdetr-r50vd",
+    "model:rtdetr-v2-r50vd"
+   ]
+  },
+  {
+   "q": "object detection model for a CPU box under 500 MB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 500,
+    "cpu_only": true
+   },
+   "expect": [
+    "model:d-fine-l-coco",
+    "model:rf-detr-base",
+    "model:rtdetr-r50vd",
+    "model:rtdetr-v2-r50vd"
+   ]
+  },
+  {
+   "q": "open vocabulary or COCO detector that needs no GPU",
+   "family": "size_cpu",
+   "inputs": {
+    "cpu_only": true
+   },
+   "expect": [
+    "model:d-fine-l-coco",
+    "model:grounding-dino-tiny",
+    "model:rf-detr-base",
+    "model:rtdetr-r50vd",
+    "model:rtdetr-v2-r50vd",
+    "model:yolox-s"
+   ]
+  },
+  {
+   "q": "mask segmentation model small enough for CPU",
+   "family": "size_cpu",
+   "inputs": {
+    "cpu_only": true
+   },
+   "expect": [
+    "model:sam2-1-hiera-tiny"
+   ]
+  },
+  {
+   "q": "segment anything style model under 1 GB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 1000
+   },
+   "expect": [
+    "model:sam2-1-hiera-large",
+    "model:sam2-1-hiera-tiny"
+   ]
+  },
+  {
+   "q": "face embedding model below 500 MB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 500
+   },
+   "expect": [
+    "model:auraface-v1",
+    "model:insightface-buffalo-l",
+    "model:insightface-buffalo-sc"
+   ]
+  },
+  {
+   "q": "face detection and matching without a GPU under 1 GB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 1000,
+    "cpu_only": true
+   },
+   "expect": [
+    "model:auraface-v1",
+    "model:insightface-buffalo-l",
+    "model:insightface-buffalo-sc"
+   ]
+  },
+  {
+   "q": "image classification model under 1 GB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 1000
+   },
+   "expect": [
+    "model:nsfw-image-detection"
+   ]
+  },
+  {
+   "q": "nsfw image classifier that runs on CPU",
+   "family": "size_cpu",
+   "inputs": {
+    "cpu_only": true
+   },
+   "expect": [
+    "model:nsfw-image-detection"
+   ]
+  },
+  {
+   "q": "speech recognition model under 2 GB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 2000
+   },
+   "expect": [
+    "model:whisper-large-v3-turbo"
+   ]
+  },
+  {
+   "q": "cross-encoder that runs on CPU",
+   "family": "size_cpu",
+   "inputs": {
+    "cpu_only": true
+   },
+   "expect": [
+    "model:bge-reranker-v2-m3"
+   ]
+  },
+  {
+   "q": "audio embedding model that runs on CPU",
+   "family": "size_cpu",
+   "inputs": {
+    "cpu_only": true
+   },
+   "expect": [
+    "model:clap-htsat-tiny"
+   ]
+  },
+  {
+   "q": "video embedder under 1 GB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 1000
+   },
+   "expect": [
+    "model:xclip-base-patch16",
+    "model:xclip-base-patch32"
+   ]
+  },
+  {
+   "q": "video clip embedding model for CPU",
+   "family": "size_cpu",
+   "inputs": {
+    "cpu_only": true
+   },
+   "expect": [
+    "model:xclip-base-patch16",
+    "model:xclip-base-patch32"
+   ]
+  },
+  {
+   "q": "PDF page embedding model that fits in 2 GB",
+   "family": "size_cpu",
+   "inputs": {
+    "max_size_mb": 2000
+   },
+   "expect": [
+    "model:siglip2-base-patch16-naflex"
+   ]
+  },
+  {
    "q": "commercially usable image embedding model",
    "family": "licence",
    "inputs": {
@@ -1401,6 +1662,115 @@
    ]
   },
   {
+   "q": "open source detector that is not AGPL",
+   "family": "licence",
+   "inputs": {
+    "commercial_only": true
+   },
+   "expect": [
+    "model:d-fine-l-coco",
+    "model:grounding-dino-tiny",
+    "model:rf-detr-base",
+    "model:rtdetr-r50vd",
+    "model:rtdetr-v2-r50vd",
+    "model:yolox-s"
+   ]
+  },
+  {
+   "q": "Apache licensed text embedding model",
+   "family": "licence",
+   "inputs": {},
+   "expect": [
+    "model:all-minilm-l6-v2",
+    "model:jina-embeddings-v2-base-code",
+    "model:qwen3-embedding-0-6b"
+   ]
+  },
+  {
+   "q": "MIT licensed image model",
+   "family": "licence",
+   "inputs": {},
+   "expect": [
+    "model:clip-vit-b-16-laion2b-s34b-b88k",
+    "model:clip-vit-b-32-laion2b-s34b-b79k",
+    "model:clip-vit-base-patch16",
+    "model:clip-vit-base-patch32",
+    "model:clip-vit-bigg-14-laion2b-39b-b160k",
+    "model:clip-vit-h-14-laion2b-s32b-b79k",
+    "model:clip-vit-l-14-laion2b-s32b-b82k",
+    "model:clip-vit-large-patch14",
+    "model:fashion-clip"
+   ]
+  },
+  {
+   "q": "Apache-2.0 face recognition model",
+   "family": "licence",
+   "inputs": {},
+   "expect": [
+    "model:auraface-v1"
+   ]
+  },
+  {
+   "q": "transcription with an open license I can ship",
+   "family": "licence",
+   "inputs": {
+    "commercial_only": true
+   },
+   "expect": [
+    "model:whisper-1",
+    "model:whisper-large-v3-turbo"
+   ]
+  },
+  {
+   "q": "video embedder allowed in a commercial product",
+   "family": "licence",
+   "inputs": {
+    "commercial_only": true
+   },
+   "expect": [
+    "model:gemini-embedding-2",
+    "model:multimodalembedding",
+    "model:vjepa2-vitg-fpc64-256",
+    "model:vjepa2-vitl-fpc64-256",
+    "model:xclip-base-patch16",
+    "model:xclip-base-patch32",
+    "model:xclip-large-patch14"
+   ]
+  },
+  {
+   "q": "Apache 2.0 reranker",
+   "family": "licence",
+   "inputs": {},
+   "expect": [
+    "model:bge-reranker-v2-m3"
+   ]
+  },
+  {
+   "q": "document page embedder with a commercial license",
+   "family": "licence",
+   "inputs": {
+    "commercial_only": true
+   },
+   "expect": [
+    "model:colqwen2-v1-0-merged",
+    "model:gemini-embedding-2",
+    "model:siglip2-base-patch16-naflex",
+    "model:siglip2-so400m-patch16-naflex"
+   ]
+  },
+  {
+   "q": "runnable models whose license is non-commercial only",
+   "family": "licence",
+   "inputs": {},
+   "expect": [
+    "model:dfn2b-clip-vit-l-14",
+    "model:dfn5b-clip-vit-h-14",
+    "model:insightface-buffalo-l",
+    "model:insightface-buffalo-sc",
+    "model:metaclip-h14-fullcc2-5b"
+   ]
+  },
+  {
    "q": "what should I pair with multilingual E5 for exact keyword and id matches",
    "family": "pairs_with",
    "expect": [
@@ -1564,6 +1934,67 @@
     "stage:llm_enrich",
     "stage:llm_filter",
     "stage:summarize"
+   ]
+  },
+  {
+   "q": "BM25 alongside E5 for SKUs and exact names",
+   "family": "pairs_with",
+   "expect": [
+    "stage:feature_search"
+   ]
+  },
+  {
+   "q": "audio search finds the music but not what people say; add what",
+   "family": "pairs_with",
+   "expect": [
+    "model:whisper-large-v3-turbo",
+    "model:whisper-1",
+    "model:multilingual-e5-large-instruct"
+   ]
+  },
+  {
+   "q": "open-vocabulary detector to find logos before a SigLIP or CLIP embedder",
+   "family": "pairs_with",
+   "expect": [
+    "model:grounding-dino-tiny"
+   ]
+  },
+  {
+   "q": "which stages use gemini flash lite by default",
+   "family": "pairs_with",
+   "expect": [
+    "stage:llm_enrich",
+    "stage:llm_filter",
+    "stage:summarize"
+   ]
+  },
+  {
+   "q": "which stage would I run colbertv2 vectors through",
+   "family": "pairs_with",
+   "expect": [
+    "stage:maxsim_rerank"
+   ]
+  },
+  {
+   "q": "which stage uses the typesafe jev model",
+   "family": "pairs_with",
+   "expect": [
+    "stage:rerank",
+    "stage:classify"
+   ]
+  },
+  {
+   "q": "model for query expansion variations",
+   "family": "pairs_with",
+   "expect": [
+    "model:gpt-4o-mini"
+   ]
+  },
+  {
+   "q": "what model does the agentic enrichment stage default to",
+   "family": "pairs_with",
+   "expect": [
+    "model:claude-sonnet-4-5"
    ]
   },
   {
@@ -1855,6 +2286,206 @@
    "family": "stage_choice",
    "expect": [
     "stage:agent_search"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "only return results whose score is above 0.7",
+   "family": "stage_choice",
+   "expect": [
+    "stage:score_threshold"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "one best hit per document instead of many chunks from it",
+   "family": "stage_choice",
+   "expect": [
+    "stage:group_by"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "collapse results that share the same url",
+   "family": "stage_choice",
+   "expect": [
+    "stage:deduplicate"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "more varied results, less redundancy in the top 10",
+   "family": "stage_choice",
+   "expect": [
+    "stage:mmr"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "second pass precision ranking of the first 50 hits",
+   "family": "stage_choice",
+   "expect": [
+    "stage:rerank"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "late interaction rerank with ColBERT style multi-vector embeddings",
+   "family": "stage_choice",
+   "expect": [
+    "stage:maxsim_rerank"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "restrict search to documents from one customer or brand",
+   "family": "stage_choice",
+   "expect": [
+    "stage:attribute_filter"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "semantic search over image embeddings with a text query",
+   "family": "stage_choice",
+   "expect": [
+    "stage:feature_search"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "pull pricing for each result from an external SQL table",
+   "family": "stage_choice",
+   "expect": [
+    "stage:sql_lookup"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "rename and drop fields in the response",
+   "family": "stage_choice",
+   "expect": [
+    "stage:json_transform"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "paginate results with an offset",
+   "family": "stage_choice",
+   "expect": [
+    "stage:limit"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "order results newest first",
+   "family": "stage_choice",
+   "expect": [
+    "stage:sort_attribute"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "turn adjacent matching clips into one time range",
+   "family": "stage_choice",
+   "expect": [
+    "stage:moment_group"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "average rating of the matched products",
+   "family": "stage_choice",
+   "expect": [
+    "stage:aggregate"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "how many matches per day over the last month",
+   "family": "stage_choice",
+   "expect": [
+    "stage:temporal"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "classify each result as safe or unsafe",
+   "family": "stage_choice",
+   "expect": [
+    "stage:classify"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "run my own python code on each result",
+   "family": "stage_choice",
+   "expect": [
+    "stage:code_execution"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "fetch the full page text for each result url",
+   "family": "stage_choice",
+   "expect": [
+    "stage:web_scrape"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "find where an image appears elsewhere on the internet",
+   "family": "stage_choice",
+   "expect": [
+    "stage:external_reverse_image"
+   ],
+   "inputs": {
+    "kind": "stage"
+   }
+  },
+  {
+   "q": "add fresh web search results about each hit",
+   "family": "stage_choice",
+   "expect": [
+    "stage:external_web_search"
    ],
    "inputs": {
     "kind": "stage"
