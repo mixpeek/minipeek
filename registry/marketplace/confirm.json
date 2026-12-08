@@ -2,21 +2,21 @@
  "namespace": "mixpeek-operations",
  "namespace_id": "ns_3b0e7e91fa",
  "retriever": "model_registry_search",
- "date": "2026-12-08T20:06:18Z",
+ "date": "2026-12-08T21:39:32Z",
  "n": 257,
- "same_top1": 0.9533,
- "same_top3": 0.8249,
- "same_order": 0.5875,
+ "same_top1": 0.9494,
+ "same_top3": 0.8405,
+ "same_order": 0.6148,
  "models_used": [],
- "p50_ms": 1862,
- "p95_ms": 2218,
+ "p50_ms": 1868,
+ "p95_ms": 2081,
  "mixpeek_tune": {
-  "hit3": 0.8735,
-  "mrr": 0.7632,
-  "recall10": 0.7746,
-  "f1_5": 0.3809,
-  "f2_5": 0.5247,
-  "tokens": 730.3554,
+  "hit3": 0.8675,
+  "mrr": 0.7536,
+  "recall10": 0.7636,
+  "f1_5": 0.378,
+  "f2_5": 0.519,
+  "tokens": 800.2861,
   "n": 166
  },
  "mixpeek_heldout": {
@@ -25,7 +25,7 @@
   "recall10": 0.8083,
   "f1_5": 0.3999,
   "f2_5": 0.5473,
-  "tokens": 724.0137,
+  "tokens": 796.0357,
   "n": 91
  },
  "mixpeek_families_heldout": {
@@ -35,7 +35,7 @@
    "recall10": 0.9271,
    "f1_5": 0.4256,
    "f2_5": 0.6157,
-   "tokens": 712.0781,
+   "tokens": 788.6719,
    "n": 16
   },
   "licence": {
@@ -44,7 +44,7 @@
    "recall10": 0.5808,
    "f1_5": 0.4056,
    "f2_5": 0.4639,
-   "tokens": 742.5385,
+   "tokens": 802.3654,
    "n": 13
   },
   "pairs_with": {
@@ -53,7 +53,7 @@
    "recall10": 0.8889,
    "f1_5": 0.369,
    "f2_5": 0.5539,
-   "tokens": 728.1944,
+   "tokens": 800.8889,
    "n": 9
   },
   "size_cpu": {
@@ -62,7 +62,7 @@
    "recall10": 0.746,
    "f1_5": 0.3777,
    "f2_5": 0.5124,
-   "tokens": 760.7857,
+   "tokens": 818.1964,
    "n": 14
   },
   "stage_choice": {
@@ -71,7 +71,7 @@
    "recall10": 0.95,
    "f1_5": 0.3286,
    "f2_5": 0.5385,
-   "tokens": 668.75,
+   "tokens": 762.05,
    "n": 20
   },
   "task_modality": {
@@ -80,7 +80,7 @@
    "recall10": 0.771,
    "f1_5": 0.5341,
    "f2_5": 0.6308,
-   "tokens": 745.3167,
+   "tokens": 807.6167,
    "n": 15
   },
   "use": {
@@ -89,17 +89,17 @@
    "recall10": 0.5417,
    "f1_5": 0.2798,
    "f2_5": 0.3821,
-   "tokens": 769.875,
+   "tokens": 842.9375,
    "n": 4
   }
  },
  "mixpeek_use_all": {
-  "hit3": 0.5294,
-  "mrr": 0.4402,
-  "recall10": 0.5294,
-  "f1_5": 0.2873,
-  "f2_5": 0.3823,
-  "tokens": 760.5294,
+  "hit3": 0.4706,
+  "mrr": 0.4059,
+  "recall10": 0.4118,
+  "f1_5": 0.2481,
+  "f2_5": 0.317,
+  "tokens": 838.1471,
   "n": 17
  },
  "mixpeek_synthetic_heldout": {
@@ -108,7 +108,7 @@
   "recall10": 0.8206,
   "f1_5": 0.4054,
   "f2_5": 0.5548,
-  "tokens": 721.9052,
+  "tokens": 793.8793,
   "n": 87
  },
  "differences": [
@@ -131,7 +131,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8792
+   "response_bytes": 9015
   },
   {
    "q": "small fast English text embedder for short notes on CPU",
@@ -152,7 +152,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8603
+   "response_bytes": 8817
   },
   {
    "q": "cross-encoder to rerank the top results of a text search",
@@ -173,28 +173,28 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8141
+   "response_bytes": 8382
   },
   {
-   "q": "find logos and brand marks in frames from a text prompt",
+   "q": "flag nudity or unsafe images",
    "local": [
-    "model:grounding-dino-tiny",
-    "model:siglip2-so400m-patch14-384",
-    "stage:llm_enrich",
-    "model:xclip-large-patch14",
-    "model:xclip-base-patch16"
+    "stage:classify",
+    "model:nsfw-image-detection",
+    "model:distilbert-nsfw-text-classifier",
+    "model:typesafe-jev",
+    "model:sam2-1-hiera-large"
    ],
    "mixpeek": [
-    "model:grounding-dino-tiny",
-    "model:siglip2-so400m-patch14-384",
-    "stage:llm_enrich",
-    "model:xclip-base-patch16",
-    "model:xclip-large-patch14"
+    "stage:classify",
+    "model:nsfw-image-detection",
+    "model:distilbert-nsfw-text-classifier",
+    "model:typesafe-jev",
+    "model:dinov2-base"
    ],
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8535
+   "response_bytes": 8728
   },
   {
    "q": "search scanned document pages without OCR, by their picture",
@@ -208,14 +208,14 @@
    "mixpeek": [
     "model:colqwen2-v1-0-merged",
     "stage:group_by",
-    "stage:feature_search",
+    "model:multilingual-e5-large-instruct",
     "model:gemini-3-flash-preview",
     "model:gemini-3-6-flash"
    ],
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8240
+   "response_bytes": 8629
   },
   {
    "q": "caption images and videos with a vision language model",
@@ -236,28 +236,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8500
-  },
-  {
-   "q": "answer questions about what happens in a long video",
-   "local": [
-    "model:gemini-3-1-flash-lite",
-    "model:gemini-2-5-flash",
-    "model:gemini-3-8-flash",
-    "model:gemini-3-flash-preview",
-    "model:gemini-3-6-flash"
-   ],
-   "mixpeek": [
-    "model:gemini-3-1-flash-lite",
-    "model:gemini-3-8-flash",
-    "model:gemini-2-5-flash",
-    "model:gemini-3-flash-preview",
-    "model:gemini-3-6-flash"
-   ],
-   "same_top1": true,
-   "same_top3": true,
-   "same_order": false,
-   "response_bytes": 8464
+   "response_bytes": 8713
   },
   {
    "q": "action recognition embeddings for video clips",
@@ -269,16 +248,16 @@
     "model:xclip-base-patch32"
    ],
    "mixpeek": [
-    "model:vjepa2-vitl-fpc64-256",
     "model:vjepa2-vitg-fpc64-256",
-    "model:xclip-base-patch16",
+    "model:vjepa2-vitl-fpc64-256",
+    "model:xclip-base-patch32",
     "model:xclip-large-patch14",
-    "model:xclip-base-patch32"
+    "model:xclip-base-patch16"
    ],
-   "same_top1": true,
+   "same_top1": false,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8530
+   "response_bytes": 8752
   },
   {
    "q": "visual similarity between images without text, self-supervised",
@@ -290,16 +269,16 @@
     "model:dinov2-base"
    ],
    "mixpeek": [
-    "model:vjepa2-vitl-fpc64-256",
     "model:vjepa2-vitg-fpc64-256",
+    "model:vjepa2-vitl-fpc64-256",
     "stage:web_scrape",
     "model:jina-embeddings-v2-base-code",
     "model:nsfw-image-detection"
    ],
-   "same_top1": true,
+   "same_top1": false,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8504
+   "response_bytes": 8751
   },
   {
    "q": "text embedder with an ONNX export that runs locally",
@@ -314,13 +293,13 @@
     "model:bge-small-en-v1-5",
     "model:siglip-base-patch16-224",
     "model:colbertv2-0",
-    "model:marqo-fashionclip",
+    "model:marqo-fashionsiglip",
     "model:jina-embeddings-v2-base-code"
    ],
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8648
+   "response_bytes": 8881
   },
   {
    "q": "classify short texts into custom labels",
@@ -336,12 +315,33 @@
     "stage:taxonomy_enrich",
     "model:typesafe-jev",
     "model:distilbert-nsfw-text-classifier",
-    "model:xclip-base-patch32"
+    "model:xclip-large-patch14"
    ],
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8413
+   "response_bytes": 8660
+  },
+  {
+   "q": "keyword match on ids and exact numbers that dense vectors miss",
+   "local": [
+    "model:multilingual-e5-large-instruct",
+    "stage:deduplicate",
+    "stage:cross_compare",
+    "stage:feature_search",
+    "model:colqwen2-v1-0-merged"
+   ],
+   "mixpeek": [
+    "model:multilingual-e5-large-instruct",
+    "stage:deduplicate",
+    "stage:feature_search",
+    "stage:cross_compare",
+    "model:colqwen2-v1-0-merged"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 8721
   },
   {
    "q": "keep only results from one brand or category field",
@@ -362,7 +362,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8322
+   "response_bytes": 8651
   },
   {
    "q": "rewrite the query into variations and fuse the results",
@@ -383,7 +383,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8042
+   "response_bytes": 8296
   },
   {
    "q": "add LLM generated fields like a summary or tags to each result",
@@ -404,7 +404,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8160
+   "response_bytes": 8581
   },
   {
    "q": "prepare retrieved chunks for an LLM context window within a token budget",
@@ -425,7 +425,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8175
+   "response_bytes": 8667
   },
   {
    "q": "count results by a field, like how many per brand",
@@ -446,7 +446,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8146
+   "response_bytes": 8385
   },
   {
    "q": "take only the top 10 results",
@@ -467,28 +467,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8085
-  },
-  {
-   "q": "look up extra fields for each result in a Postgres table",
-   "local": [
-    "stage:sql_lookup",
-    "stage:group_by",
-    "stage:feature_search",
-    "stage:moment_group",
-    "stage:json_transform"
-   ],
-   "mixpeek": [
-    "stage:sql_lookup",
-    "stage:group_by",
-    "stage:moment_group",
-    "stage:feature_search",
-    "stage:json_transform"
-   ],
-   "same_top1": true,
-   "same_top3": false,
-   "same_order": false,
-   "response_bytes": 8259
+   "response_bytes": 8320
   },
   {
    "q": "run custom python code on each result",
@@ -509,7 +488,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8277
+   "response_bytes": 8530
   },
   {
    "q": "compare each result against a reference set step by step",
@@ -530,7 +509,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8313
+   "response_bytes": 8561
   },
   {
    "q": "vector search over a collection's embeddings",
@@ -545,13 +524,13 @@
     "stage:cross_compare",
     "model:bge-small-en-v1-5",
     "model:siglip-base-patch16-224",
-    "model:qwen3-embedding-0-6b",
-    "model:siglip2-base-patch16-naflex"
+    "model:siglip2-base-patch16-naflex",
+    "model:siglip2-so400m-patch16-naflex"
    ],
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8676
+   "response_bytes": 8902
   },
   {
    "q": "text embedding model for semantic search over documents",
@@ -564,15 +543,15 @@
    ],
    "mixpeek": [
     "model:bge-small-en-v1-5",
-    "stage:feature_search",
     "model:dinov2-base",
+    "model:siglip2-base-patch16-naflex",
     "model:siglip2-so400m-patch16-naflex",
-    "model:siglip2-base-patch16-naflex"
+    "stage:feature_search"
    ],
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8524
+   "response_bytes": 8756
   },
   {
    "q": "embed plain text passages so I can search them by meaning",
@@ -593,7 +572,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8556
+   "response_bytes": 8791
   },
   {
    "q": "embed product photos for visual similarity search",
@@ -607,14 +586,14 @@
    "mixpeek": [
     "model:siglip2-large-patch16-384",
     "model:siglip-base-patch16-384",
-    "model:siglip-large-patch16-384",
+    "model:siglip-so400m-patch14-384",
     "model:siglip2-giant-opt-patch16-384",
-    "model:siglip-so400m-patch14-384"
+    "model:siglip-large-patch16-384"
    ],
    "same_top1": true,
-   "same_top3": false,
+   "same_top3": true,
    "same_order": false,
-   "response_bytes": 8492
+   "response_bytes": 8740
   },
   {
    "q": "image embedder for text-to-image search",
@@ -635,7 +614,7 @@
    "same_top1": false,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8436
+   "response_bytes": 8680
   },
   {
    "q": "image-to-image near duplicate search embedding",
@@ -656,7 +635,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8332
+   "response_bytes": 8561
   },
   {
    "q": "embedding model for video clips",
@@ -669,57 +648,15 @@
    ],
    "mixpeek": [
     "model:gemini-3-5-flash-lite",
-    "model:vjepa2-vitg-fpc64-256",
     "model:vjepa2-vitl-fpc64-256",
+    "model:vjepa2-vitg-fpc64-256",
     "model:gemini-2-5-flash",
     "model:insightface-buffalo-sc"
    ],
    "same_top1": false,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8899
-  },
-  {
-   "q": "search inside videos with a text query using one vector space",
-   "local": [
-    "model:multilingual-e5-large-instruct",
-    "model:gemini-embedding-2",
-    "stage:group_by",
-    "model:multimodalembedding",
-    "model:siglip-base-patch16-224"
-   ],
-   "mixpeek": [
-    "model:multilingual-e5-large-instruct",
-    "model:gemini-embedding-2",
-    "stage:feature_search",
-    "stage:group_by",
-    "model:multimodalembedding"
-   ],
-   "same_top1": true,
-   "same_top3": false,
-   "same_order": false,
-   "response_bytes": 8532
-  },
-  {
-   "q": "embed pdf pages and slides for retrieval",
-   "local": [
-    "model:colqwen2-v1-0-merged",
-    "model:siglip2-so400m-patch16-naflex",
-    "model:siglip2-base-patch16-naflex",
-    "model:gemini-embedding-2",
-    "model:gemini-2-5-flash"
-   ],
-   "mixpeek": [
-    "model:colqwen2-v1-0-merged",
-    "model:siglip2-base-patch16-naflex",
-    "model:siglip2-so400m-patch16-naflex",
-    "model:gemini-embedding-2",
-    "model:gemini-2-5-flash"
-   ],
-   "same_top1": true,
-   "same_top3": true,
-   "same_order": false,
-   "response_bytes": 8794
+   "response_bytes": 9124
   },
   {
    "q": "object detector for video frames",
@@ -740,49 +677,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8538
-  },
-  {
-   "q": "find logos or products in a photo by drawing boxes",
-   "local": [
-    "model:siglip-base-patch16-224",
-    "model:grounding-dino-tiny",
-    "model:bge-reranker-v2-m3",
-    "model:multilingual-e5-large-instruct",
-    "stage:llm_filter"
-   ],
-   "mixpeek": [
-    "model:grounding-dino-tiny",
-    "model:siglip-base-patch16-224",
-    "model:bge-reranker-v2-m3",
-    "stage:llm_filter",
-    "stage:rerank"
-   ],
-   "same_top1": false,
-   "same_top3": true,
-   "same_order": false,
-   "response_bytes": 8389
-  },
-  {
-   "q": "face recognition embeddings to match people across photos",
-   "local": [
-    "model:insightface-buffalo-l",
-    "model:auraface-v1",
-    "model:insightface-buffalo-sc",
-    "model:xclip-large-patch14",
-    "model:xclip-base-patch16"
-   ],
-   "mixpeek": [
-    "model:insightface-buffalo-l",
-    "model:auraface-v1",
-    "model:insightface-buffalo-sc",
-    "model:xclip-base-patch32",
-    "model:xclip-base-patch16"
-   ],
-   "same_top1": true,
-   "same_top3": true,
-   "same_order": false,
-   "response_bytes": 8783
+   "response_bytes": 8744
   },
   {
    "q": "vision language model that answers questions about images",
@@ -803,7 +698,7 @@
    "same_top1": false,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8574
+   "response_bytes": 8796
   },
   {
    "q": "cross-encoder reranker for search results",
@@ -824,7 +719,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8140
+   "response_bytes": 8390
   },
   {
    "q": "fast object detection under 300 MB",
@@ -845,7 +740,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9287
+   "response_bytes": 9478
   },
   {
    "q": "detector that runs on CPU without a GPU",
@@ -861,12 +756,12 @@
     "model:vjepa2-vitl-fpc64-256",
     "model:rf-detr-base",
     "model:rtdetr-r50vd",
-    "stage:group_by"
+    "model:yolox-s"
    ],
    "same_top1": false,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8404
+   "response_bytes": 8653
   },
   {
    "q": "image classifier under 400 MB on CPU",
@@ -887,7 +782,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9373
+   "response_bytes": 9589
   },
   {
    "q": "speech to text I can self-host instead of an API",
@@ -908,7 +803,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8467
+   "response_bytes": 8683
   },
   {
    "q": "small segmentation model under 200 MB for video frames",
@@ -929,7 +824,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9465
+   "response_bytes": 9667
   },
   {
    "q": "image embedder under 600 MB",
@@ -950,7 +845,28 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9431
+   "response_bytes": 9639
+  },
+  {
+   "q": "embedding model that runs on CPU for text and images",
+   "local": [
+    "model:bge-small-en-v1-5",
+    "model:siglip-base-patch16-256-multilingual",
+    "stage:rerank",
+    "stage:llm_enrich",
+    "model:siglip2-base-patch16-naflex"
+   ],
+   "mixpeek": [
+    "model:bge-small-en-v1-5",
+    "model:siglip-base-patch16-256-multilingual",
+    "stage:llm_enrich",
+    "stage:rerank",
+    "model:siglip2-base-patch16-naflex"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 8654
   },
   {
    "q": "text embedder small enough for a CPU-only server",
@@ -971,7 +887,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8465
+   "response_bytes": 8694
   },
   {
    "q": "open vocabulary or COCO detector that needs no GPU",
@@ -984,36 +900,15 @@
    ],
    "mixpeek": [
     "model:yolox-s",
-    "model:vjepa2-vitl-fpc64-256",
     "model:vjepa2-vitg-fpc64-256",
+    "model:vjepa2-vitl-fpc64-256",
     "model:dfn2b-clip-vit-l-14",
     "model:d-fine-l-coco"
    ],
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8437
-  },
-  {
-   "q": "speech recognition model under 2 GB",
-   "local": [
-    "model:whisper-large-v3-turbo",
-    "model:auraface-v1",
-    "model:xclip-base-patch16",
-    "model:xclip-base-patch32",
-    "model:insightface-buffalo-sc"
-   ],
-   "mixpeek": [
-    "model:whisper-large-v3-turbo",
-    "model:auraface-v1",
-    "model:xclip-base-patch32",
-    "model:xclip-base-patch16",
-    "model:insightface-buffalo-sc"
-   ],
-   "same_top1": true,
-   "same_top3": false,
-   "same_order": false,
-   "response_bytes": 9610
+   "response_bytes": 8646
   },
   {
    "q": "cross-encoder that runs on CPU",
@@ -1034,7 +929,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8306
+   "response_bytes": 8523
   },
   {
    "q": "audio embedding model that runs on CPU",
@@ -1048,14 +943,14 @@
    "mixpeek": [
     "model:bge-small-en-v1-5",
     "model:clap-htsat-tiny",
-    "stage:rerank",
     "stage:llm_filter",
-    "model:whisper-large-v3-turbo"
+    "model:whisper-large-v3-turbo",
+    "model:siglip-base-patch16-256-multilingual"
    ],
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8384
+   "response_bytes": 8776
   },
   {
    "q": "object detector with a license that allows commercial use",
@@ -1076,7 +971,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9295
+   "response_bytes": 9476
   },
   {
    "q": "face recognition model I can use commercially",
@@ -1092,12 +987,12 @@
     "stage:llm_enrich",
     "stage:agent_search",
     "model:gemini-2-5-flash",
-    "model:xclip-base-patch32"
+    "model:xclip-base-patch16"
    ],
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9599
+   "response_bytes": 10065
   },
   {
    "q": "segmentation model with a commercial-friendly license",
@@ -1118,7 +1013,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9153
+   "response_bytes": 9376
   },
   {
    "q": "commercial use image classifier",
@@ -1139,7 +1034,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9463
+   "response_bytes": 9686
   },
   {
    "q": "Apache-2.0 licensed object detector",
@@ -1160,7 +1055,28 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8332
+   "response_bytes": 8519
+  },
+  {
+   "q": "Apache 2.0 image embedding model",
+   "local": [
+    "model:siglip-base-patch16-256-multilingual",
+    "model:siglip-so400m-patch14-384",
+    "model:siglip2-so400m-patch16-naflex",
+    "model:siglip2-base-patch16-naflex",
+    "model:qwen3-embedding-0-6b"
+   ],
+   "mixpeek": [
+    "model:siglip-base-patch16-256-multilingual",
+    "model:siglip-so400m-patch14-384",
+    "model:siglip2-base-patch16-naflex",
+    "model:siglip2-so400m-patch16-naflex",
+    "model:qwen3-embedding-0-6b"
+   ],
+   "same_top1": true,
+   "same_top3": false,
+   "same_order": false,
+   "response_bytes": 8942
   },
   {
    "q": "MIT license text embedder",
@@ -1173,15 +1089,15 @@
    ],
    "mixpeek": [
     "model:bge-small-en-v1-5",
-    "model:xclip-base-patch32",
-    "model:xclip-base-patch16",
     "model:xclip-large-patch14",
+    "model:xclip-base-patch16",
+    "model:xclip-base-patch32",
     "model:vjepa2-vitl-fpc64-256"
    ],
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8520
+   "response_bytes": 8743
   },
   {
    "q": "AGPL detectors I should avoid in closed source",
@@ -1202,7 +1118,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8394
+   "response_bytes": 8817
   },
   {
    "q": "which face models are non-commercial research only",
@@ -1223,7 +1139,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8768
+   "response_bytes": 9246
   },
   {
    "q": "open weights video embedding with a permissive license",
@@ -1237,14 +1153,14 @@
    "mixpeek": [
     "model:d-fine-l-coco",
     "model:xclip-large-patch14",
-    "model:xclip-base-patch32",
-    "model:vjepa2-vitg-fpc64-256",
-    "model:vjepa2-vitl-fpc64-256"
+    "model:xclip-base-patch16",
+    "model:vjepa2-vitl-fpc64-256",
+    "model:xclip-base-patch32"
    ],
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9469
+   "response_bytes": 9638
   },
   {
    "q": "speech to text model with a permissive license",
@@ -1265,28 +1181,7 @@
    "same_top1": false,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9449
-  },
-  {
-   "q": "Apache-2.0 segmentation model",
-   "local": [
-    "model:sam2-1-hiera-tiny",
-    "model:sam2-1-hiera-large",
-    "model:siglip-base-patch16-256-multilingual",
-    "model:siglip-so400m-patch14-384",
-    "model:siglip2-so400m-patch16-naflex"
-   ],
-   "mixpeek": [
-    "model:sam2-1-hiera-tiny",
-    "model:sam2-1-hiera-large",
-    "model:siglip-base-patch16-256-multilingual",
-    "model:siglip-so400m-patch14-384",
-    "model:siglip2-base-patch16-naflex"
-   ],
-   "same_top1": true,
-   "same_top3": true,
-   "same_order": false,
-   "response_bytes": 8552
+   "response_bytes": 9654
   },
   {
    "q": "CC0 or public domain model",
@@ -1307,7 +1202,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8324
+   "response_bytes": 8551
   },
   {
    "q": "Apache licensed text embedding model",
@@ -1322,13 +1217,13 @@
     "model:siglip-base-patch16-256-multilingual",
     "model:siglip-so400m-patch14-384",
     "model:qwen3-embedding-0-6b",
-    "model:siglip2-so400m-patch16-naflex",
-    "model:siglip2-base-patch16-naflex"
+    "model:siglip2-base-patch16-naflex",
+    "model:siglip2-so400m-patch16-naflex"
    ],
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8678
+   "response_bytes": 8942
   },
   {
    "q": "transcription with an open license I can ship",
@@ -1349,7 +1244,28 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9403
+   "response_bytes": 9646
+  },
+  {
+   "q": "Apache 2.0 reranker",
+   "local": [
+    "model:bge-reranker-v2-m3",
+    "stage:rerank",
+    "model:rf-detr-base",
+    "model:rtdetr-r50vd",
+    "model:yolox-s"
+   ],
+   "mixpeek": [
+    "model:bge-reranker-v2-m3",
+    "stage:rerank",
+    "model:rf-detr-base",
+    "model:yolox-s",
+    "model:rtdetr-r50vd"
+   ],
+   "same_top1": true,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 8502
   },
   {
    "q": "document page embedder with a commercial license",
@@ -1363,14 +1279,14 @@
    "mixpeek": [
     "model:colqwen2-v1-0-merged",
     "stage:maxsim_rerank",
-    "stage:cross_compare",
     "model:gemini-2-5-flash",
+    "stage:cross_compare",
     "stage:web_scrape"
    ],
    "same_top1": true,
-   "same_top3": false,
+   "same_top3": true,
    "same_order": false,
-   "response_bytes": 9418
+   "response_bytes": 9656
   },
   {
    "q": "runnable models whose license is non-commercial only",
@@ -1391,7 +1307,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8576
+   "response_bytes": 8999
   },
   {
    "q": "detector to crop logos before scoring them with SigLIP",
@@ -1412,7 +1328,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8374
+   "response_bytes": 8612
   },
   {
    "q": "which embedder turns whisper transcripts into searchable vectors",
@@ -1433,7 +1349,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8726
+   "response_bytes": 9201
   },
   {
    "q": "which transcription model works with the multimodal extractor's embeddings",
@@ -1454,7 +1370,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8696
+   "response_bytes": 8915
   },
   {
    "q": "what transcribes speech alongside gemini-embedding-2 video vectors",
@@ -1475,7 +1391,7 @@
    "same_top1": false,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8553
+   "response_bytes": 8770
   },
   {
    "q": "which LLM describes video segments next to the vertex multimodal embedding",
@@ -1496,7 +1412,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8784
+   "response_bytes": 9005
   },
   {
    "q": "which model runs the llm_filter and summarize stages",
@@ -1517,7 +1433,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8486
+   "response_bytes": 8969
   },
   {
    "q": "default model behind llm_enrich",
@@ -1538,7 +1454,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8630
+   "response_bytes": 8856
   },
   {
    "q": "which model does query_expand use to write query variations",
@@ -1554,12 +1470,12 @@
     "model:gpt-4o-mini",
     "stage:rerank",
     "stage:external_reverse_image",
-    "model:claude-sonnet-4-5"
+    "stage:feature_search"
    ],
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8314
+   "response_bytes": 8424
   },
   {
    "q": "what model does agentic_enrich run by default",
@@ -1580,7 +1496,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8435
+   "response_bytes": 8677
   },
   {
    "q": "which model gives yes/no relevance probabilities for rerank",
@@ -1601,7 +1517,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8314
+   "response_bytes": 8539
   },
   {
    "q": "which stage scores colbert per-token vectors",
@@ -1622,28 +1538,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8071
-  },
-  {
-   "q": "I index pdf pages with colqwen; which stage ranks them",
-   "local": [
-    "stage:maxsim_rerank",
-    "model:colqwen2-v1-0-merged",
-    "stage:rerank",
-    "stage:unwind",
-    "stage:classify"
-   ],
-   "mixpeek": [
-    "stage:maxsim_rerank",
-    "stage:rerank",
-    "model:colqwen2-v1-0-merged",
-    "stage:unwind",
-    "stage:classify"
-   ],
-   "same_top1": true,
-   "same_top3": true,
-   "same_order": false,
-   "response_bytes": 8117
+   "response_bytes": 8293
   },
   {
    "q": "what late interaction models work with maxsim_rerank",
@@ -1664,7 +1559,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8436
+   "response_bytes": 8663
   },
   {
    "q": "which model fills closed-set fields with text_extractor embeddings",
@@ -1679,13 +1574,13 @@
     "model:typesafe-jev",
     "model:gemini-2-5-flash",
     "stage:llm_enrich",
-    "model:bge-small-en-v1-5",
-    "stage:classify"
+    "stage:feature_search",
+    "model:bge-small-en-v1-5"
    ],
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8532
+   "response_bytes": 8775
   },
   {
    "q": "which stage does bge-reranker run in",
@@ -1706,7 +1601,7 @@
    "same_top1": false,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8322
+   "response_bytes": 8821
   },
   {
    "q": "I use gemini-3.5-flash-lite; which stages call it",
@@ -1727,7 +1622,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8398
+   "response_bytes": 8634
   },
   {
    "q": "audio search finds the music but not what people say; add what",
@@ -1742,13 +1637,13 @@
     "model:gemini-3-6-flash",
     "model:gemini-3-flash-preview",
     "model:gemini-3-8-flash",
-    "model:gemini-3-1-flash-lite",
-    "model:gemini-2-5-flash-lite"
+    "model:gemini-2-5-flash-lite",
+    "model:gemini-3-1-flash-lite"
    ],
    "same_top1": false,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8326
+   "response_bytes": 8546
   },
   {
    "q": "open-vocabulary detector to find logos before a SigLIP or CLIP embedder",
@@ -1763,13 +1658,13 @@
     "model:grounding-dino-tiny",
     "model:clip-vit-large-patch14",
     "model:siglip-base-patch16-224",
-    "model:xclip-base-patch16",
-    "model:xclip-large-patch14"
+    "model:xclip-large-patch14",
+    "model:xclip-base-patch16"
    ],
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8561
+   "response_bytes": 8790
   },
   {
    "q": "which stages use gemini flash lite by default",
@@ -1790,7 +1685,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8549
+   "response_bytes": 9040
   },
   {
    "q": "return at most one result per video or per product",
@@ -1811,7 +1706,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9054
+   "response_bytes": 9477
   },
   {
    "q": "rerank the top candidates with a cross-encoder for precision",
@@ -1832,7 +1727,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8850
+   "response_bytes": 9100
   },
   {
    "q": "reshape each result into a smaller json record",
@@ -1853,7 +1748,28 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8991
+   "response_bytes": 9238
+  },
+  {
+   "q": "generate query variations to raise recall",
+   "local": [
+    "stage:query_expand",
+    "stage:code_execution",
+    "stage:sql_lookup",
+    "stage:external_web_search",
+    "stage:external_reverse_image"
+   ],
+   "mixpeek": [
+    "stage:query_expand",
+    "stage:code_execution",
+    "stage:sql_lookup",
+    "stage:external_web_search",
+    "stage:feature_search"
+   ],
+   "same_top1": true,
+   "same_top3": true,
+   "same_order": false,
+   "response_bytes": 9419
   },
   {
    "q": "use an LLM to discard irrelevant results",
@@ -1874,7 +1790,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9062
+   "response_bytes": 9558
   },
   {
    "q": "add an LLM-written field to each result",
@@ -1895,7 +1811,7 @@
    "same_top1": false,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9063
+   "response_bytes": 9310
   },
   {
    "q": "expand an array field into one document per element",
@@ -1916,7 +1832,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9050
+   "response_bytes": 9312
   },
   {
    "q": "random sample of results for an A/B test",
@@ -1937,7 +1853,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9031
+   "response_bytes": 9288
   },
   {
    "q": "second pass precision ranking of the first 50 hits",
@@ -1958,7 +1874,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9029
+   "response_bytes": 9357
   },
   {
    "q": "late interaction rerank with ColBERT style multi-vector embeddings",
@@ -1979,49 +1895,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 8871
-  },
-  {
-   "q": "semantic search over image embeddings with a text query",
-   "local": [
-    "stage:feature_search",
-    "stage:maxsim_rerank",
-    "stage:external_web_search",
-    "stage:llm_filter",
-    "stage:cross_compare"
-   ],
-   "mixpeek": [
-    "stage:feature_search",
-    "stage:maxsim_rerank",
-    "stage:external_web_search",
-    "stage:llm_filter",
-    "stage:rerank"
-   ],
-   "same_top1": true,
-   "same_top3": true,
-   "same_order": false,
-   "response_bytes": 8894
-  },
-  {
-   "q": "average rating of the matched products",
-   "local": [
-    "stage:aggregate",
-    "stage:traverse_edge",
-    "stage:limit",
-    "stage:classify",
-    "stage:unwind"
-   ],
-   "mixpeek": [
-    "stage:aggregate",
-    "stage:rerank",
-    "stage:feature_search",
-    "stage:traverse_edge",
-    "stage:limit"
-   ],
-   "same_top1": true,
-   "same_top3": false,
-   "same_order": false,
-   "response_bytes": 9026
+   "response_bytes": 9113
   },
   {
    "q": "how many matches per day over the last month",
@@ -2042,7 +1916,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9064
+   "response_bytes": 9318
   },
   {
    "q": "find where an image appears elsewhere on the internet",
@@ -2063,7 +1937,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8975
+   "response_bytes": 9243
   },
   {
    "q": "embedding model to search audios: find the meeting where something was said",
@@ -2084,28 +1958,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9588
-  },
-  {
-   "q": "embedding model to search audios: find the part of a meeting where something was discussed",
-   "local": [
-    "model:bge-reranker-v2-m3",
-    "model:auraface-v1",
-    "model:clap-htsat-tiny",
-    "model:gemini-embedding-2",
-    "model:siglip2-so400m-patch16-naflex"
-   ],
-   "mixpeek": [
-    "model:bge-reranker-v2-m3",
-    "model:auraface-v1",
-    "model:clap-htsat-tiny",
-    "model:gemini-embedding-2",
-    "model:siglip2-base-patch16-naflex"
-   ],
-   "same_top1": true,
-   "same_top3": true,
-   "same_order": false,
-   "response_bytes": 9678
+   "response_bytes": 9797
   },
   {
    "q": "embedding model to search images, texts: find products from a shopper's description",
@@ -2119,14 +1972,14 @@
    "mixpeek": [
     "model:siglip-base-patch16-224",
     "model:bge-small-en-v1-5",
+    "model:multilingual-e5-large-instruct",
     "model:siglip2-so400m-patch16-naflex",
-    "model:siglip2-base-patch16-naflex",
-    "model:multilingual-e5-large-instruct"
+    "model:siglip2-base-patch16-naflex"
    ],
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9569
+   "response_bytes": 9821
   },
   {
    "q": "embedding model to search images, texts: rank products by how well they match a shopper's description",
@@ -2147,7 +2000,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9624
+   "response_bytes": 9848
   },
   {
    "q": "embedding model to search images: find the page of a report or tax table that answers a question",
@@ -2168,28 +2021,28 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9486
+   "response_bytes": 9731
   },
   {
-   "q": "embedding model to search texts: find the report that mentions a survey",
+   "q": "embedding model to search texts: find the document that answers a question",
    "local": [
     "model:bge-small-en-v1-5",
-    "model:clip-vit-large-patch14",
-    "model:clip-vit-base-patch16",
-    "model:clip-vit-base-patch32",
-    "model:siglip2-so400m-patch16-naflex"
+    "model:siglip2-so400m-patch16-naflex",
+    "model:siglip2-base-patch16-naflex",
+    "model:gemini-3-8-flash",
+    "model:siglip-base-patch16-224"
    ],
    "mixpeek": [
     "model:bge-small-en-v1-5",
-    "model:clip-vit-large-patch14",
-    "model:clip-vit-base-patch32",
-    "model:clip-vit-base-patch16",
-    "model:siglip2-so400m-patch16-naflex"
+    "model:siglip2-base-patch16-naflex",
+    "model:siglip2-so400m-patch16-naflex",
+    "model:gemini-3-8-flash",
+    "model:siglip-base-patch16-224"
    ],
    "same_top1": true,
-   "same_top3": false,
+   "same_top3": true,
    "same_order": false,
-   "response_bytes": 9426
+   "response_bytes": 9724
   },
   {
    "q": "embedding model to search videos: find clips by the colours in them",
@@ -2205,12 +2058,12 @@
     "model:auraface-v1",
     "model:insightface-buffalo-sc",
     "model:siglip-base-patch16-224",
-    "model:bge-small-en-v1-5"
+    "model:multilingual-e5-large-instruct"
    ],
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9634
+   "response_bytes": 9906
   },
   {
    "q": "embedding model to search videos: find clips by their colours or by what a sign in them says",
@@ -2231,7 +2084,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9531
+   "response_bytes": 9760
   },
   {
    "q": "embedding model to search videos: find the newsreel story that shows something",
@@ -2252,7 +2105,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9561
+   "response_bytes": 9773
   },
   {
    "q": "find products from a shopper's description (images, texts)",
@@ -2266,14 +2119,14 @@
    "mixpeek": [
     "stage:attribute_filter",
     "stage:llm_enrich",
-    "stage:rerank",
     "stage:cross_compare",
-    "stage:classify"
+    "stage:classify",
+    "stage:llm_filter"
    ],
    "same_top1": false,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9034
+   "response_bytes": 9303
   },
   {
    "q": "find the meeting where something was said (audios)",
@@ -2294,7 +2147,7 @@
    "same_top1": true,
    "same_top3": false,
    "same_order": false,
-   "response_bytes": 9281
+   "response_bytes": 9966
   },
   {
    "q": "find the page of a report or tax table that answers a question (images)",
@@ -2315,7 +2168,7 @@
    "same_top1": true,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 8982
+   "response_bytes": 9220
   },
   {
    "q": "rank products by how well they match a shopper's description (images, texts)",
@@ -2330,13 +2183,13 @@
     "stage:sql_lookup",
     "stage:cross_compare",
     "stage:llm_enrich",
-    "stage:rerank",
-    "stage:feature_search"
+    "stage:maxsim_rerank",
+    "stage:summarize"
    ],
    "same_top1": false,
    "same_top3": true,
    "same_order": false,
-   "response_bytes": 9181
+   "response_bytes": 9536
   }
  ]
 }

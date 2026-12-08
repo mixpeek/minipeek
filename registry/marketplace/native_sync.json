@@ -47,7 +47,8 @@
     "limits_text": "limits_text",
     "pairs_text": "pairs_text",
     "evidence_text": "evidence_text",
-    "params_text": "params_text"
+    "params_text": "params_text",
+    "url": "url"
    }
   },
   {
@@ -64,7 +65,8 @@
     "subject_id": "stage_id",
     "name": "stage_id",
     "category": "category",
-    "summary": "description"
+    "summary": "description",
+    "url": "url"
    },
    "constants": {
     "kind": "stage",

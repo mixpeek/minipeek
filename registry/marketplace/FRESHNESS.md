@@ -49,9 +49,17 @@ natural-language filter, a sync on another URL: each is caught). Live on 12-08: 
 when `_cards.py` differs from mixpeek main's `cards.py`, or when what discovery serves differs from what the copy
 derives. The `registry-fresh` workflow runs it daily at 09:23 UTC.
 
-## Switching over
+## Switched over (12-08, 21:00Z)
 
-The cards in the bucket today were written by `sync.py`. Once the mixpeek change is deployed:
+The two syncs run on Mixpeek (connections mixpeek-discovery-model-cards and mixpeek-discovery-stage-cards, daily).
+Their first run wrote 135 cards beside the 135 `sync.py` had written: the bucket's unique key on `key` did not merge
+them, and the public listing returned each result twice for about ten minutes, until `--retire-hand-written` deleted
+the old ones (reported to mixpeek-frustrations). Re-confirmed on Mixpeek after: synthetic held-out hit@3 0.919, MRR
+0.829, F2@5 0.555, unchanged; real use hit@3 0.471 against 0.529 before. That one question of 17 is the cost of the
+stage cards losing minipeek's measured sentence (stage runs have no catalog record to write back to). A stage
+write-back slot in the catalog would bring it back.
+
+The commands, for a rerun:
 
 ```bash
 MIXPEEK_API_KEY=... python3 registry/marketplace/native_sync.py            # connections and syncs

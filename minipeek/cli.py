@@ -128,6 +128,7 @@ def main(argv=None) -> int:
                    help="start mvs-format's mvs-postgres on this store (Docker) and print its connection string")
     s.add_argument("--port", type=int, default=5433)
     s.add_argument("--rebuild", action="store_true", help="rebuild the mvs-postgres image from mvs-format main")
+    s.add_argument("--parquet", metavar="DIR", help="write each collection and bucket of NAMESPACE as DIR/<table>.parquet")
     a = ap.parse_args(argv)
     if a.cmd is None:
         a = ap.parse_args(["up"] + (argv or sys.argv[1:]))
@@ -303,6 +304,12 @@ def main(argv=None) -> int:
                     print(f"  {name:<28} schema {schema}")
                 print("  Every collection is a view in its namespace's schema; SELECT * FROM mvs.columns describes them.")
                 print("  Trino, ClickHouse, DuckDB and postgres_fdw connect the same way: mvs-format docs/sql/.")
+                return 0
+            if a.parquet and a.namespace:
+                from .sql import to_parquet
+
+                for t, rows in to_parquet(svc.ns(a.namespace), a.parquet).items():
+                    print(f"  {a.parquet}/{t}.parquet  {rows} rows")
                 return 0
             if not (a.namespace and a.query):
                 print("minipeek sql NAMESPACE QUERY, or minipeek sql --postgres", file=sys.stderr)

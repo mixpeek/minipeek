@@ -87,7 +87,8 @@ def objects(api, key, ns, bucket):
 
 
 def synced(o: dict) -> bool:
-    return bool((o.get("_internal") or {}).get("source_provider") or o.get("source_details"))
+    """Written by a bucket sync: the object list marks it source storage_sync, with the sync's connection."""
+    return o.get("source") == "storage_sync" or bool(o.get("connection_id"))
 
 
 def main(argv=None) -> int:

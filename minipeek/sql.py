@@ -71,6 +71,27 @@ def connect(ns):
     return con
 
 
+def to_parquet(ns, out_dir) -> dict[str, int]:
+    """Each collection (and bucket) as a Parquet file, <out_dir>/<table>.parquet, with the same columns the SQL tables
+    have (vectors as lists of floats). Returns {table: rows}."""
+    from pathlib import Path
+
+    import pyarrow.parquet as pq
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    n = {}
+    for c in ns.list("collections"):
+        t = _table(ns.rows("collections", c["collection_id"]), ("document_id", "collection_id"))
+        pq.write_table(t, out / f"{c['collection_name']}.parquet")
+        n[c["collection_name"]] = t.num_rows
+    for b in ns.list("buckets"):
+        t = _table(ns.rows("buckets", b["bucket_id"]), ("object_id", "bucket_id"))
+        pq.write_table(t, out / f"bucket_{b['bucket_name']}.parquet")
+        n[f"bucket_{b['bucket_name']}"] = t.num_rows
+    return n
+
+
 _open: list = []
 
 
