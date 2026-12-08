@@ -204,6 +204,19 @@ def from_mvs(root, namespace: str | None = None, **kw) -> tuple[list[dict], dict
     return ex, rep
 
 
+def from_namespace(ns, **kw) -> tuple[list[dict], dict]:
+    """Examples from a local minipeek namespace's own signal collections (signal_store), the same rules as from_mvs."""
+    from .signal_store import ANNOTATIONS, INTERACTIONS, is_system
+
+    content = {str(r.get("document_id")): r for c in ns.list("collections") if not is_system(c)
+               for r in ns.rows("collections", c["collection_id"])}
+    from .signal_store import rows as srows
+
+    ex, rep = build(srows(ns, INTERACTIONS), [], srows(ns, ANNOTATIONS), content, **kw)
+    rep["source"] = f"minipeek namespace {ns.name}"
+    return ex, rep
+
+
 def from_api(api: str, namespace: str, key: str | None = None, **kw) -> tuple[list[dict], dict]:
     """Examples from a live Mixpeek namespace through its existing list APIs (interactions, annotations, documents)."""
     from .push import _req

@@ -56,12 +56,23 @@ def main(argv=None) -> int:
     s.add_argument("--confirm-on", metavar="API", help="a Mixpeek API (MIXPEEK_API_KEY) to confirm the finalists on: the "
                                                       "winner is picked on Mixpeek's scores and left there as a namespace")
     s = sub.add_parser("import-signals", help="Mixpeek interactions and annotations (a .mvs export, or mixpeek://NS) as examples.json")
-    s.add_argument("source", help="a .mvs export directory, or mixpeek://NAMESPACE (with --api and MIXPEEK_API_KEY)")
+    s.add_argument("source", help="a .mvs export directory, local:NAMESPACE (this store's own signals), or mixpeek://NAMESPACE "
+                                  "(with --api and MIXPEEK_API_KEY)")
     s.add_argument("--api", default="https://api.mixpeek.com")
     s.add_argument("--namespace", help="which ns/<id> in the export, when it holds several")
     s.add_argument("--relevance-field", default="source", help="the content field that names a sample (default source)")
     s.add_argument("--min-interactions", type=int, default=1)
+    s.add_argument("--into", metavar="NAMESPACE", help="SOURCE is an interaction or annotation export (JSONL or JSON): "
+                                                   "write it into this namespace's signal collections")
     s.add_argument("--out", default="examples.json")
+    s = sub.add_parser("simulate", help="a simulated user searches a retriever and clicks or annotates, recorded as signals")
+    s.add_argument("namespace")
+    s.add_argument("retriever")
+    s.add_argument("--questions", required=True, help="JSON: [{query, expect: [sample names]}], or queries alone with --judge")
+    s.add_argument("--k", type=int, default=10)
+    s.add_argument("--field", default="source", help="the result field that names a sample")
+    s.add_argument("--annotate", action="store_true", help="also annotate every shown result relevant or irrelevant")
+    s.add_argument("--judge", metavar="CRITERIA", help="an LLM decides relevance (bills the configured provider)")
     s = sub.add_parser("up", help="start the API, the UI and print the MCP command (the default)")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8088)
@@ -274,11 +285,33 @@ def main(argv=None) -> int:
 
             print(json.dumps(import_dataset(a.dir, a.api, target=a.target, manifest=a.manifest, namespace=a.namespace), indent=1))
             return 0
+        if a.cmd == "simulate":
+            from . import simulate
+
+            qs = json.load(open(a.questions))
+            judge = None
+            if a.judge:
+                from pathlib import Path
+
+                from .judge import Judge
+
+                judge = Judge(a.judge, a.judge, {}, Path(svc.store.root) / "judge")
+            print(json.dumps(simulate.run(svc, svc.ns(a.namespace), a.retriever, qs, a.k, a.field, a.annotate, judge)))
+            return 0
         if a.cmd == "import-signals":
             from . import signals
 
             kw = {"relevance_field": a.relevance_field, "min_interactions": a.min_interactions}
-            if a.source.startswith("mixpeek://"):
+            if a.into:
+                from .simulate import import_rows
+
+                text = open(a.source).read().strip()
+                rows = json.loads(text) if text.startswith("[") else [json.loads(x) for x in text.splitlines() if x.strip()]
+                print(json.dumps({**import_rows(svc.ns(a.into), rows), "into": a.into}))
+                return 0
+            if a.source.startswith("local:"):
+                ex, rep = signals.from_namespace(svc.ns(a.source[len("local:"):]), **kw)
+            elif a.source.startswith("mixpeek://"):
                 ex, rep = signals.from_api(a.api, a.source[len("mixpeek://"):], **kw)
             else:
                 ex, rep = signals.from_mvs(a.source, a.namespace, **kw)

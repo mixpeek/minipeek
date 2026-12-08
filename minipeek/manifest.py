@@ -278,8 +278,12 @@ def export(svc, ns, seed: bool = True) -> str:
 
     name = lambda kind, rid: ns.get(kind, rid)[{"buckets": "bucket_name", "collections": "collection_name",  # noqa: E731
                                                "retrievers": "retriever_name", "taxonomies": "taxonomy_name"}[kind]]
+    from .signal_store import is_system
+
     fes = []
     for c in ns.list("collections"):
+        if is_system(c):  # signal collections: Mixpeek makes its own
+            continue
         fe = c.get("feature_extractor") or {}
         key = {"name": fe.get("feature_extractor_name"), "version": fe.get("version", "v1")}
         if key not in fes:
@@ -310,6 +314,8 @@ def export(svc, ns, seed: bool = True) -> str:
         m["taxonomies"].append(spec)
     m["collections"] = []
     for c in ns.list("collections"):
+        if is_system(c):
+            continue
         src = c["source"]
         source = {"type": "bucket", "bucket": name("buckets", src["bucket_ids"][0])} if src["type"] == "bucket" else \
             {"type": "collection", "collection": name("collections", src["collection_ids"][0])}

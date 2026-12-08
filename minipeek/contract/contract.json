@@ -94,6 +94,18 @@
   ],
   [
    "POST",
+   "/v1/annotations"
+  ],
+  [
+   "POST",
+   "/v1/annotations/bulk"
+  ],
+  [
+   "POST",
+   "/v1/annotations/list"
+  ],
+  [
+   "POST",
    "/v1/batches/list"
   ],
   [
@@ -191,6 +203,18 @@
   [
    "POST",
    "/v1/retrievers"
+  ],
+  [
+   "POST",
+   "/v1/retrievers/interactions"
+  ],
+  [
+   "POST",
+   "/v1/retrievers/interactions/bulk"
+  ],
+  [
+   "POST",
+   "/v1/retrievers/interactions/list"
   ],
   [
    "POST",

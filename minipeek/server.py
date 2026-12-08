@@ -245,6 +245,59 @@ def create_app(store: Store | None = None) -> FastAPI:
     def delete_retriever(r: str, x_namespace: str = NS):
         return {"deleted": svc.ns(x_namespace).delete("retrievers", r)["retriever_id"]}
 
+    # signals: as Mixpeek keeps them, rows in the namespace's mxp_ collections (signal_store)
+    @app.post("/v1/retrievers/interactions")
+    def create_interaction(body: dict = Body(...), x_namespace: str = NS):
+        from . import signal_store as ss
+
+        try:
+            [iid] = ss.create_interactions(svc.ns(x_namespace), [body])
+        except ss.SignalError as e:
+            raise ApiError(422, str(e)) from None
+        return {"interaction_id": iid, "status": "recorded"}
+
+    @app.post("/v1/retrievers/interactions/bulk")
+    def create_interactions(body: dict = Body(...), x_namespace: str = NS):
+        from . import signal_store as ss
+
+        try:
+            ids = ss.create_interactions(svc.ns(x_namespace), body.get("interactions") or [])
+        except ss.SignalError as e:
+            raise ApiError(422, str(e)) from None
+        return {"interaction_ids": ids, "count": len(ids)}
+
+    @app.post("/v1/retrievers/interactions/list")
+    def list_interactions(body: dict = Body(default={}), x_namespace: str = NS):
+        from . import signal_store as ss
+
+        return ss.listing(svc.ns(x_namespace), ss.INTERACTIONS, body)
+
+    @app.post("/v1/annotations")
+    def create_annotation(body: dict = Body(...), x_namespace: str = NS):
+        from . import signal_store as ss
+
+        try:
+            [row] = ss.create_annotations(svc.ns(x_namespace), [body])
+        except ss.SignalError as e:
+            raise ApiError(422, str(e)) from None
+        return row
+
+    @app.post("/v1/annotations/bulk")
+    def create_annotations(body: dict = Body(...), x_namespace: str = NS):
+        from . import signal_store as ss
+
+        try:
+            rows = ss.create_annotations(svc.ns(x_namespace), body.get("annotations") or [])
+        except ss.SignalError as e:
+            raise ApiError(422, str(e)) from None
+        return {"annotations": rows, "count": len(rows)}
+
+    @app.post("/v1/annotations/list")
+    def list_annotations(body: dict = Body(default={}), x_namespace: str = NS):
+        from . import signal_store as ss
+
+        return ss.listing(svc.ns(x_namespace), ss.ANNOTATIONS, body)
+
     @app.post("/v1/retrievers/{r}/execute")
     def execute(r: str, body: dict = Body(default={}), x_namespace: str = NS):
         return svc.execute(svc.ns(x_namespace), r, body)

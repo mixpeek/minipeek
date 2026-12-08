@@ -384,7 +384,11 @@ class Service:
         out = [public(d, bool(body.get("return_vectors"))) for d in docs]
         events.emit("execute", ns.name, retriever=r["retriever_name"], inputs=inputs, results=len(out),
                     ms=round((time.perf_counter() - t_all) * 1000, 2))
-        return {"retriever_id": r["retriever_id"], "execution_id": new_id("executions"), "status": "completed",
+        exe = new_id("executions")
+        from .signal_store import remember_execution
+
+        remember_execution(exe, r["retriever_id"], inputs)
+        return {"retriever_id": r["retriever_id"], "execution_id": exe, "status": "completed",
                 "documents": out, "results": out, "pagination": {"total": len(out)},
                 "stage_statistics": {"stages": stats, "total_duration_ms": round((time.perf_counter() - t_all) * 1000, 2)},
                 "warnings": ctx.warnings, "budget": {}, "degraded": []}

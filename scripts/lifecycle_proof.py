@@ -119,14 +119,20 @@ def main() -> int:
         rows = []
         for t in hold:
             got = [d.get("source") for d in svc.execute(ns, retr, {"inputs": {"query": t["query"]}})["documents"]]
-            rows.append(score_query(got, set(t["expect"]), k))
+            rows.append({**score_query(got, set(t["expect"]), k), "ms": 0.0})  # _agg reads a latency per row
         return round(_agg(rows)["ndcg10"], 4)
 
     target = None
     try:
         # 1-4: round 1 with the registry on and confirm-on
-        r1 = ex.explore(svc, goal, str(samples), None, name="round1", k=k, criteria=crit, max_rounds=a.rounds,
-                        mixpeek_api=a.api)
+        done1 = [json.loads(f.read_text()) for f in sorted((work / "home" / "experiments").glob("round1-*.json"))] if a.work else []
+        done1 = [d for d in done1 if d.get("status") == "done" and d.get("namespace")]
+        if done1:  # --work: round 1 (and its confirm-on) already ran in this store; resume after it
+            r1 = done1[-1]
+            rec["round1_reused"] = r1.get("id")
+        else:
+            r1 = ex.explore(svc, goal, str(samples), None, name="round1", k=k, criteria=crit, max_rounds=a.rounds,
+                            mixpeek_api=a.api)
         reg = r1.get("registry") or {}
         stage("registry", reg.get("source") == "registry" and reg.get("text_models"),
               source=reg.get("source"), query=reg.get("query"), listing_models=reg.get("models"),

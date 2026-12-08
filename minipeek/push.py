@@ -226,5 +226,8 @@ def push_documents(svc: Service, ns_name: str, api: str, key: str | None = None,
     ns = svc.ns(ns_name)
     tns = _req(api, key, None, "GET", f"/v1/namespaces/{target or ns.name}")
     tid = tns.get("namespace_id") or tns.get("namespace", {}).get("namespace_id")
-    groups = {c["collection_name"]: ns.rows("collections", c["collection_id"]) for c in ns.list("collections")}
+    from .signal_store import is_system
+
+    groups = {c["collection_name"]: ns.rows("collections", c["collection_id"]) for c in ns.list("collections")
+              if not is_system(c)}  # signal collections stay: Mixpeek keeps its own
     return {"namespace_id": tid, "collections": upsert_collections(api, key, tid, groups, f"minipeek://{ns.name}", names, batch)}
