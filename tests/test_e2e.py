@@ -482,3 +482,64 @@ retrievers:
     assert kf and all(d.get("thumbnail_url") and "no image" not in str(d.get("_internal")) for d in kf), kf[:1]
     r = c.post("/v1/retrievers/nearest-references/execute", json={"inputs": {"query": kf[0]["thumbnail_url"]}}, headers=H)
     assert r.status_code == 200 and r.json()["documents"][0]["label"] == "real", r.text
+
+
+def test_a_retriever_whose_collections_name_a_bucket_reads_its_objects(home):
+    """MF-5253: Mixpeek lets a retriever's collections name a bucket (rtsp-live-monitoring's match-monitor reads
+    bucket camera-segments) and reads its objects; minipeek refused it, "collection 'camera-segments' not found"."""
+    man = """version: '1.0'
+namespaces:
+  - name: cams
+buckets:
+  - name: camera-segments
+    namespace: cams
+    schema: {properties: {camera: {type: string}, matched: {type: boolean}}}
+retrievers:
+  - name: match-monitor
+    namespace: cams
+    collections: [camera-segments]
+    stages:
+      - stage_name: matched
+        stage_id: attribute_filter
+        parameters: {field: matched, operator: eq, value: true}
+"""
+    svc = minipeek.local()
+    r = svc.apply_manifest(man)
+    assert r["success"], r["errors"]
+    ns = svc.ns("cams")
+    svc.create_object(ns, "camera-segments", {"camera": "gate", "matched": True})
+    svc.create_object(ns, "camera-segments", {"camera": "lobby", "matched": False})
+    docs = svc.execute(ns, "match-monitor", {"inputs": {}})["documents"]
+    assert [d["camera"] for d in docs] == ["gate"]
+    assert docs[0]["document_id"].startswith("obj")  # the object, read as a document
+    exported = yaml.safe_load(svc.export_manifest(ns, seed=False))
+    assert exported["retrievers"][0]["collections"] == ["camera-segments"]
+    # A name that is neither a collection nor a bucket is still refused, naming both.
+    try:
+        svc.create_retriever(ns, {"retriever_name": "x", "collections": ["nope"],
+                                  "stages": [{"stage_id": "attribute_filter", "stage_name": "f",
+                                              "parameters": {"field": "camera", "operator": "eq", "value": "x"}}]})
+        raise AssertionError("an unknown scope was accepted")
+    except minipeek.service.ApiError as e:
+        assert "collection or bucket 'nope' not found" in str(e)
+
+
+def test_inference_answers_a_realtime_embedding_as_mixpeek_does(home):
+    """MF-5253: ux-session-analysis's acceptance step query-embedding-served posts to /v1/inference, which minipeek
+    answered 404. It answers the vector under data.embedding, as run_acceptance.py reads it."""
+    from fastapi.testclient import TestClient
+
+    from minipeek.server import create_app
+    from minipeek.store import Store
+
+    c = TestClient(create_app(Store()))
+    H = {"Authorization": "Bearer local"}
+    body = {"feature_uri": "mixpeek://text_extractor@v1",
+            "inputs": {"text": "the participant could not find the checkout button"}}
+    r = c.post("/v1/inference", json=body, headers=H)
+    assert r.status_code == 200, r.text
+    vec = r.json()["data"]["embedding"]
+    assert isinstance(vec, list) and len(vec) > 1 and all(isinstance(x, float) for x in vec)
+    assert c.post("/v1/inference", json=body, headers=H).json()["data"]["embedding"] == vec
+    r = c.post("/v1/inference", json={"feature_uri": "mixpeek://text_extractor@v1", "inputs": {}}, headers=H)
+    assert r.status_code == 422 and "inputs" in r.text

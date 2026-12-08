@@ -312,7 +312,12 @@ class Service:
 
     # ---- retrievers ------------------------------------------------------------------------------------------
     def create_retriever(self, ns: Namespace, body: dict) -> dict:
-        cols = [self._get(ns, "collections", c)["collection_id"] for c in body.get("collection_identifiers") or body.get("collections") or []]
+        from .stages import scope_id
+
+        try:  # a collection, or a bucket read as its objects, as Mixpeek allows a retriever's collections to name
+            cols = [scope_id(ns, c) for c in body.get("collection_identifiers") or body.get("collections") or []]
+        except NotFound as e:
+            raise ApiError(404, str(e)) from None
         for i, s in enumerate(body.get("stages") or []):
             if not s.get("stage_id"):
                 raise ApiError(422, f"stage {i} ({s.get('stage_name') or 'unnamed'}) has no stage_id; each stage needs stage_id "

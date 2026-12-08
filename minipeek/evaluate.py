@@ -113,9 +113,11 @@ def _run(svc, ns, retriever, inputs) -> dict:
 
 
 def _body(svc, ns, name: str) -> dict:
+    from .stages import scope_name
+
     r = ns.get("retrievers", name)
     return {"retriever_name": r["retriever_name"], "description": r.get("description"),
-            "collection_identifiers": [ns.get("collections", c)["collection_name"] for c in r["collection_ids"]],
+            "collection_identifiers": [scope_name(ns, c) for c in r["collection_ids"]],
             "stages": copy.deepcopy(r["stages"]), "input_schema": r.get("input_schema") or {}}
 
 

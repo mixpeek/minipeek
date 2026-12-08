@@ -248,6 +248,8 @@ def export(svc, ns, seed: bool = True) -> str:
     """The namespace as a Mixpeek manifest. Blob references that are local files can't travel: they are listed in
     the header comment, and the seed keeps only objects whose blobs are URLs."""
     P = "${{ params.namespace }}"
+    from .stages import scope_name
+
     name = lambda kind, rid: ns.get(kind, rid)[{"buckets": "bucket_name", "collections": "collection_name",  # noqa: E731
                                                "retrievers": "retriever_name", "taxonomies": "taxonomy_name"}[kind]]
     fes = []
@@ -287,7 +289,7 @@ def export(svc, ns, seed: bool = True) -> str:
                                               "execution_mode": a.get("execution_mode", "materialize")} for a in c["taxonomy_applications"]]
         m["collections"].append(spec)
     m["retrievers"] = [{"name": r["retriever_name"], "namespace": P, **({"description": r["description"]} if r.get("description") else {}),
-                        "collections": [name("collections", cid) for cid in r["collection_ids"]],
+                        "collections": [scope_name(ns, cid) for cid in r["collection_ids"]],
                         "input_schema": r.get("input_schema") or {}, "stages": r["stages"]} for r in ns.list("retrievers")]
     m["clusters"] = [{"name": cl["cluster_name"], "namespace": P, "source_collections": [name("collections", c) for c in cl["collection_ids"]],
                       "feature_uri": cl["vector_config"].get("feature_uri"),

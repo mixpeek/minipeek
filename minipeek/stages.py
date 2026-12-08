@@ -29,6 +29,7 @@ from pathlib import Path
 
 from . import embed, llm, media
 from .filters import get, matches
+from .store import NotFound
 
 
 class StageError(ValueError):
@@ -60,11 +61,43 @@ class Ctx:
     def pool(self) -> list[dict]:
         out = []
         for cid in self.collection_ids:
-            out.extend(self.ns.rows("collections", cid))
+            out.extend(scope_rows(self.ns, cid))
         return out
 
     def collection_id(self, ident: str) -> str:
-        return self.ns.get("collections", ident)["collection_id"]
+        return scope_id(self.ns, ident)
+
+
+#: A retriever scope naming a bucket, which Mixpeek allows: it reads the bucket's objects as its documents.
+BUCKET_SCOPE = "bucket:"
+
+
+def scope_id(ns, ident: str) -> str:
+    """A retriever scope's id: the collection's, else ``bucket:<bucket_id>`` for a bucket (as Mixpeek reads a
+    bucket named in a retriever's collections), else a not-found naming both."""
+    c = ns.find("collections", ident)
+    if c is not None:
+        return c["collection_id"]
+    b = ns.find("buckets", ident)
+    if b is not None:
+        return BUCKET_SCOPE + b["bucket_id"]
+    raise NotFound("collection or bucket", ident)
+
+
+def scope_rows(ns, cid: str) -> list[dict]:
+    """The documents a scope id reads: a collection's rows, or a bucket's objects with their object_id as
+    document_id and the scope id as collection_id."""
+    if cid.startswith(BUCKET_SCOPE):
+        return [{**o, "document_id": o["object_id"], "collection_id": cid}
+                for o in ns.rows("buckets", cid[len(BUCKET_SCOPE):])]
+    return ns.rows("collections", cid)
+
+
+def scope_name(ns, cid: str) -> str:
+    """The name a manifest uses for a scope id: the collection's, or the bucket's."""
+    if cid.startswith(BUCKET_SCOPE):
+        return ns.get("buckets", cid[len(BUCKET_SCOPE):])["bucket_name"]
+    return ns.get("collections", cid)["collection_name"]
 
 
 def _content_vec(ref: str, e) -> np.ndarray:

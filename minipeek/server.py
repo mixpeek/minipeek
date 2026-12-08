@@ -87,6 +87,24 @@ def create_app(store: Store | None = None) -> FastAPI:
     def delete_bucket(b: str, x_namespace: str = NS):
         return {"deleted": svc.ns(x_namespace).delete("buckets", b)["bucket_id"]}
 
+    @app.post("/v1/inference")
+    def inference(body: dict = Body(...), x_namespace: str = NS):
+        """Realtime embedding, as Mixpeek's POST /v1/inference: a feature_uri (or inference_name) and inputs, answered
+        with the vector under data.embedding. Each input is read as Mixpeek reads a content query: text, or a URL,
+        path or data URI embedded as a picture or a video frame."""
+        from . import embed
+        from .stages import _content_vec
+
+        uri = body.get("feature_uri") or body.get("inference_name")
+        if not uri:
+            raise ApiError(422, "POST /v1/inference needs feature_uri (e.g. mixpeek://text_extractor@v1) and inputs")
+        values = [v for v in (body.get("inputs") or {}).values() if isinstance(v, str) and v]
+        if not values:
+            raise ApiError(422, "POST /v1/inference needs inputs with a text, URL or path to embed (e.g. {'text': '...'})")
+        e = embed.embedder(embed.parse_uri(uri)[2])
+        vec = _content_vec(values[0], e)
+        return {"success": True, "feature_uri": uri, "data": {"embedding": [float(x) for x in vec]}}
+
     @app.post("/v1/buckets/{b}/objects")
     def create_object(b: str, body: dict = Body(...), auto_process: bool = Query(False), x_namespace: str = NS):
         """auto_process=true, as on Mixpeek: the object goes into a batch of its own, submitted in the same call (here
