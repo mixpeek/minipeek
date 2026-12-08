@@ -207,10 +207,6 @@
   [
    "POST",
    "/v1/taxonomies/{t}/execute"
-  ],
-  [
-   "PUT",
-   "/v1/buckets/{b}/uploads/{uid}/content"
   ]
  ],
  "manifests": [

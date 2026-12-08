@@ -2,7 +2,7 @@
 
 On Mixpeek, POST /v1/buckets/{b}/uploads returns a presigned S3 URL; the client PUTs the file there and then confirms,
 which creates the bucket object and can submit its batch. Here the "presigned" URL is this server's own
-PUT /v1/buckets/{b}/uploads/{id}/content, the file lands under the namespace's directory, and confirm does the rest
+PUT /minipeek/uploads/{b}/{id}/content, the file lands under the namespace's directory, and confirm does the rest
 in the same process. The request and response fields are Mixpeek's (`CreateUploadRequest`, `UploadResponse`,
 `ConfirmUploadRequest`, `ConfirmUploadResponse`), so a client written for one works on the other.
 """
@@ -82,7 +82,7 @@ def create(svc, ns: Namespace, bucket_ident: str, body: dict, base_url: str) -> 
     created = datetime.now(timezone.utc)
     rec = {"upload_id": uid, "bucket_id": b["bucket_id"], "filename": filename, "content_type": content_type,
            "file_size_bytes": body.get("file_size_bytes"),
-           "presigned_url": f"{base_url.rstrip('/')}/v1/buckets/{b['bucket_id']}/uploads/{uid}/content"
+           "presigned_url": f"{base_url.rstrip('/')}/minipeek/uploads/{b['bucket_id']}/{uid}/content"
                             f"?namespace={ns.record['namespace_id']}",
            "presigned_url_expiration": exp, "s3_key": f"uploads/{uid}/{filename}", "status": "PENDING",
            "metadata": body.get("metadata") or {}, "create_object_on_confirm": body.get("create_object_on_confirm", True),

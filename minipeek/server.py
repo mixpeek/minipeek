@@ -140,7 +140,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     def create_upload(b: str, request: Request, body: dict = Body(...), x_namespace: str = NS):
         return uploads.create(svc, svc.ns(x_namespace), b, body, str(request.base_url))
 
-    @app.put("/v1/buckets/{b}/uploads/{uid}/content", include_in_schema=False)  # plays S3: not a Mixpeek route
+    @app.put("/minipeek/uploads/{b}/{uid}/content", include_in_schema=False)  # plays S3 for a presigned PUT: outside /v1, Mixpeek has no such route
     async def put_upload(b: str, uid: str, request: Request, namespace: str | None = Query(None), x_namespace: str = NS):
         return uploads.write(svc.ns(x_namespace or namespace), uid, await request.body())
 
