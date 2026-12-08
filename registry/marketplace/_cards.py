@@ -1,0 +1,267 @@
+"""Search cards for the model registry: one flat record per model and stage.
+
+The marketplace listing ``mixpeek-models`` (namespace ``mixpeek-operations``,
+retriever ``model_registry_search``) answers an agent's "which model or stage
+fits this goal" with BM25 over each card's ``search_text`` and filters on its
+flat fields. No model runs anywhere on that path: this module is plain string
+work over the catalog, so the same input always gives the same card.
+
+Moved here from minipeek's ``registry/marketplace/catalog.py`` (12-08) so the
+derivation has one home. ``build.py`` writes each model's card into
+``generated/models.json``; ``GET /v1/discovery/models?view=card`` and
+``GET /v1/discovery/stages?view=card`` serve them flat, which is the shape an
+``http_api`` bucket sync maps (it reads an item's top-level fields only).
+
+The words below were chosen on minipeek's eval set (registry/evals.json in
+github.com/mixpeek/minipeek): plain words for size and licence, and for each
+stage's job (``STAGE_WORDS``). Change them there first, against the scores.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+from typing import Any
+
+# Pairings the catalog states in words (a card's best_at or worst_at names the
+# partner), each way round. Models wired into one extractor pair too; those come
+# from mixpeek_wiring.
+STATED: tuple[tuple[str, str, str], ...] = (
+    ("model:multilingual-e5-large-instruct", "stage:feature_search", "exact keyword, id and number matches: pair E5 with BM25 (a lexical feature_search)"),
+    ("model:clap-htsat-tiny", "model:whisper-large-v3-turbo", "speech content: use whisper + E5 beside CLAP"),
+    ("model:clap-htsat-tiny", "model:whisper-1", "speech content: use whisper + E5 beside CLAP"),
+    ("model:clap-htsat-tiny", "model:multilingual-e5-large-instruct", "speech content: use whisper + E5 beside CLAP"),
+    ("model:grounding-dino-tiny", "model:siglip-base-patch16-224", "crop a photo to its logos, then score the crops with SigLIP base"),
+    ("model:grounding-dino-tiny", "model:clip-vit-large-patch14", "crop a photo to its logos, then score the crops with CLIP L/14"),
+    ("model:gemini-3-5-flash-lite", "stage:llm_enrich", "the default LLM of llm_enrich"),
+    ("model:gemini-3-5-flash-lite", "stage:llm_filter", "the default LLM of llm_filter"),
+    ("model:gemini-3-5-flash-lite", "stage:summarize", "the default LLM of summarize"),
+    ("model:gpt-4o-mini", "stage:query_expand", "query_expand's default expansion model"),
+    ("model:claude-sonnet-4-5", "stage:agentic_enrich", "agentic_enrich's default model"),
+    ("model:typesafe-jev", "stage:rerank", "yes/no relevance probabilities for rerank"),
+    ("model:typesafe-jev", "stage:classify", "label probabilities for classify"),
+    ("model:bge-reranker-v2-m3", "stage:rerank", "the cross-encoder the rerank stage runs"),
+    ("model:colbertv2-0", "stage:maxsim_rerank", "late-interaction MaxSim over its per-token vectors"),
+    ("model:colqwen2-v1-0-merged", "stage:maxsim_rerank", "late-interaction MaxSim over its page vectors"),
+)
+
+# An extractor that can run any of its models on a page: its models are not a pairing.
+BROAD = frozenset({"web_scraper@v1"})
+
+MOD_WORDS = {
+    "text": "text texts words sentences documents",
+    "image": "image images photo photos picture pictures visual",
+    "video": "video videos clips footage frames",
+    "audio": "audio audios sound sounds speech podcast music",
+    "document": "document documents pdf pdfs pages",
+    "vector": "vector vectors embedding embeddings",
+    "structured": "structured json fields",
+}
+CAT_WORDS = {
+    "embedding": "embedding embedder embed vectors similarity search retrieval",
+    "detection": "detection detector detect locate objects boxes bounding",
+    "segmentation": "segmentation segment masks pixel outlines",
+    "generation": "generation llm vlm generate language model chat write fields answer questions",
+    "video_qa": "video question answering qa understand what happens",
+    "classification": "classification classifier classify labels tags moderation safety screening flag",
+    "face": "face faces identity recognition people match",
+    "transcription": "transcription transcribe speech to text asr spoken words",
+    "reranking": "reranking reranker rerank cross-encoder precision",
+}
+STATUS_WORDS = {
+    "served": "served on mixpeek self-hosted open weights",
+    "plugin": "plugin on mixpeek self-hosted open weights",
+    "api": "provider api hosted",
+    "not_runnable": "not runnable on mixpeek today",
+}
+
+# What each stage does, in the words a caller uses. The discovery API gives a
+# stage one terse line, so a question phrased as the job ("one hit per
+# product", "per day", "second pass") found nothing to match.
+STAGE_WORDS = {
+    "api_call": "call an external http rest api webhook for each result and attach the response",
+    "cross_compare": "compare match each result against a reference set of protected assets copyright infringement lookalikes",
+    "json_transform": "reshape rename drop flatten fields template response format output shape smaller record",
+    "rag_prepare": "prepare context for an llm prompt token budget chunk truncate pack documents",
+    "external_reverse_image": "reverse image search on the web where else does this picture appear google lens",
+    "sql_lookup": "join each result with rows from a sql database postgres mysql table lookup prices inventory",
+    "traverse_edge": "follow relationships links edges between objects graph hop from one document to related ones",
+    "unwind": "explode expand an array or list field into one result per element",
+    "external_web_search": "web search results from the internet about each result exa fresh news",
+    "agentic_enrich": "multi step reasoning agent with tools enriches each result taxonomy lookup",
+    "classify": "classify label each result categories safe unsafe moderation sentiment",
+    "code_execution": "run custom python code script sandbox on each result",
+    "document_enrich": "join enrich with fields from documents in another collection lookup by id",
+    "llm_enrich": "llm writes a new field per result extract summarize tag with a prompt",
+    "subscribed_listing": "screen results against a marketplace listing you subscribe to",
+    "taxonomy_enrich": "tag results with taxonomy labels categories hierarchy",
+    "web_scrape": "fetch download the full page html text content of each url",
+    "agent_search": "agent searches iteratively calling search and filter stages as tools multi turn",
+    "attribute_filter": "filter restrict by metadata field value category brand customer date range equals where clause",
+    "feature_search": "search query vector semantic similarity embeddings bm25 keyword lexical text image hybrid first stage",
+    "llm_filter": "llm judges each result relevant or not and drops irrelevant ones",
+    "query_expand": "rewrite the query into variations synonyms raise recall fuse results",
+    "aggregate": "count sum average min max group totals statistics over matched results",
+    "cluster": "group results into clusters topics themes by similarity",
+    "deduplicate": "remove duplicates near duplicates collapse results that share the same field url hash",
+    "group_by": "one result per document product video parent collapse chunks group by field top hit per group",
+    "limit": "top n results truncate cap count offset pagination page",
+    "moment_group": "merge adjacent video segments clips into moments time ranges intervals",
+    "sample": "random sample stratified subset of results",
+    "score_threshold": "drop results below a minimum score cutoff confidence threshold",
+    "summarize": "llm writes one summary answer from all retrieved results",
+    "temporal": "time series per day per week per month trend histogram counts over time by date",
+    "sort_attribute": "sort order by a field price date newest oldest ascending descending",
+    "maxsim_rerank": "late interaction colbert multi vector maxsim rerank per token page vectors",
+    "mmr": "diversify results maximal marginal relevance less redundancy variety",
+    "sort_relevance": "sort by relevance score descending",
+    "rerank": "rerank second pass precision cross encoder reorder top candidates",
+    "score_normalize": "normalize scores to a common range min max z score before fusing",
+}
+
+#: The text fields of a card, in the order search_text joins them.
+TEXT_FIELDS = ("name_text", "task_text", "use_text", "limits_text", "pairs_text", "evidence_text", "measured_text",
+               "params_text")
+SEARCH_TEXT_MAX = 8000
+
+
+def size_words(mb: float | None) -> str:
+    if mb is None:
+        return "hosted api no download"
+    if mb < 100:
+        return "tiny small lightweight under 100 MB"
+    if mb < 500:
+        return "small compact under 500 MB"
+    if mb < 2000:
+        return "medium size"
+    return "large heavy"
+
+
+def model_card(m: dict[str, Any]) -> dict[str, Any]:
+    """A published model record (generated/models.json) as a card, before pairs."""
+    t, idn, f, run = m.get("task") or {}, m.get("identity") or {}, m.get("facets") or {}, m.get("run") or {}
+    status = run.get("status") or f.get("status") or ""
+    size = f.get("size_on_disk_mb") or run.get("size_on_disk_mb")
+    gpus = f.get("num_gpus")
+    api = status == "api"
+    cpu_ok = bool(f.get("cpu_fallback")) and not api and not (isinstance(gpus, (int, float)) and gpus >= 1)
+    mi, mo = list(t.get("modalities_in") or []), list(t.get("modalities_out") or [])
+    cat = t.get("category") or ""
+    uses = [u if isinstance(u, str) else (u.get("id") or u.get("name") or "") for u in m.get("use_cases") or []]
+    rec = m.get("recommended") or {}
+    conds = "; ".join(f"{c.get('note') or ''}" for c in t.get("conditions") or [])
+    lic = idn.get("license") or ""
+    names = " ".join(dict.fromkeys(
+        x for x in [idn.get("display_name"), m["id"], m["id"].replace("-", " "), idn.get("family"),
+                    (idn.get("hub_id") or "").split("/")[-1], idn.get("api_name")] if x))
+    task = " ".join([cat, CAT_WORDS.get(cat, ""), "in: " + " ".join(MOD_WORDS.get(x, x) for x in mi),
+                     "out: " + " ".join(MOD_WORDS.get(x, x) for x in mo), t.get("best_at") or ""])
+    use = " ".join(uses + [u.replace("-", " ") for u in uses] + list(rec.get("for") or []) + [rec.get("reason") or ""]
+                   + list(m.get("templates") or []))
+    limits = " ".join([t.get("worst_at") or "", conds, size_words(size),
+                       "runs on cpu" if cpu_ok else ("hosted api" if api else "needs gpu"),
+                       f"license {lic} licensed {lic}",
+                       "commercial use allowed" if idn.get("commercial_use") else "non-commercial restricted license",
+                       STATUS_WORDS.get(status, status), "formats: " + " ".join(f.get("formats") or [])])
+    items = (m.get("evidence") or {}).get("items") or []
+    ev = [e for e in items if e.get("kind") != "minipeek_matrix"]
+    evidence = "; ".join(f"{e.get('dataset')} {e.get('metric')} {e.get('score')}" for e in ev)[:2000]
+    # minipeek's runs (catalog/evidence/minipeek, written back from its matrix): one sentence, so a goal about
+    # product photos finds the model that won on them
+    runs = [e for e in items if e.get("kind") == "minipeek_matrix"]
+    won = sorted({str(e.get("dataset_id") or e.get("dataset")) for e in runs if e.get("won")})
+    measured = (f"Measured by minipeek: won over round 0 on {len(won)} of {len(runs)} runs"
+                + (f" ({', '.join(won)})" if won else "") + "." if runs else "")
+    return {"key": f"model:{m['id']}", "kind": "model", "subject_id": m["id"], "name": idn.get("display_name") or m["id"],
+            "availability": status, "runnable": status != "not_runnable", "category": cat, "modalities_in": mi,
+            "modalities_out": mo, "license": lic, "commercial_use": bool(idn.get("commercial_use")),
+            "size_mb": float(size) if size else None, "params_m": f.get("params_millions"), "cpu_ok": cpu_ok,
+            "recommended": bool(rec.get("value")), "summary": (t.get("best_at") or "").split(". ")[0][:200],
+            "name_text": names, "task_text": task, "use_text": use, "limits_text": limits, "evidence_text": evidence,
+            "measured_text": measured, "params_text": "", "runs": len(runs), "wins": sum(bool(e.get("won")) for e in runs),
+            "losses": sum(not e.get("won") for e in runs)}
+
+
+def params_text(schema: dict[str, Any] | None) -> str:
+    """A stage's parameters in words: each name and the first sentence or two of its description."""
+    out = []
+    for k, v in ((schema or {}).get("properties") or {}).items():
+        d = re.sub(r"\s+", " ", (v.get("description") or "")).replace("OPTIONAL.", "").replace("REQUIRED.", "").strip()
+        first = " ".join(re.split(r"(?<=[.])\s", d)[:2])[:300]
+        out.append(f"{k.replace('_', ' ')}: {first}")
+    return " ".join(out)[:3000]
+
+
+def stage_card(s: dict[str, Any]) -> dict[str, Any]:
+    """A stage as /v1/discovery/stages lists it, as a card, before pairs."""
+    uses = [u if isinstance(u, str) else json.dumps(u) for u in s.get("common_use_cases") or []]
+    sid = s["stage_id"]
+    return {"key": f"stage:{sid}", "kind": "stage", "subject_id": sid, "name": sid, "availability": "stage", "runnable": True,
+            "category": s.get("category") or "", "modalities_in": [], "modalities_out": [], "license": "",
+            "commercial_use": True, "size_mb": None, "params_m": None, "cpu_ok": True, "recommended": False,
+            "summary": (s.get("description") or "")[:200], "name_text": f"{sid} {sid.replace('_', ' ')} stage",
+            "task_text": f"retriever stage {s.get('category') or ''} {s.get('description') or ''} {STAGE_WORDS.get(sid, '')}",
+            "use_text": " ".join(uses), "limits_text": "", "evidence_text": "", "measured_text": "",
+            "params_text": params_text(s.get("parameter_schema")), "runs": 0, "wins": 0, "losses": 0}
+
+
+def _pairs(models: list[dict[str, Any]], cards: dict[str, dict[str, Any]],
+           stage_ids: set[str] | None) -> dict[str, list[tuple[str, str]]]:
+    out: dict[str, dict[str, str]] = defaultdict(dict)
+    wired: dict[str, set[str]] = defaultdict(set)
+    for m in models:
+        for e in (m.get("mixpeek_wiring") or {}).get("extractors") or []:
+            if e.get("extractor"):
+                wired[e["extractor"]].add(f"model:{m['id']}")
+    # sorted, so the extractor a pair names does not depend on set order (hash seed)
+    for ex, ks in sorted(wired.items()):
+        if ex in BROAD:
+            continue
+        for a in sorted(ks):
+            for b in sorted(ks - {a}):
+                # two models of one category in one extractor are alternatives (E5 or MiniLM), not partners
+                if a in cards and b in cards and cards[a]["category"] != cards[b]["category"]:
+                    out[a].setdefault(b, f"both run in {ex}")
+
+    def known(k: str) -> bool:
+        if k in cards:
+            return True
+        # build.py has no stage registry: a stated stage counts unless a list says otherwise
+        return k.startswith("stage:") and (stage_ids is None or k.split(":", 1)[1] in stage_ids)
+
+    for a, b, why in STATED:
+        if known(a) and known(b):
+            out[a][b] = why
+            out[b][a] = why
+    return {k: sorted(v.items()) for k, v in out.items()}
+
+
+def _name(k: str, cards: dict[str, dict[str, Any]]) -> str:
+    return cards[k]["name"] if k in cards else k.split(":", 1)[1]
+
+
+def finish(cards: dict[str, dict[str, Any]], models: list[dict[str, Any]], stage_ids: set[str] | None = None) -> None:
+    """Fill pairs, pairs_text, search_text and id on each card, in place."""
+    pr = _pairs(models, cards, stage_ids)
+    for k, c in cards.items():
+        ps = pr.get(k, [])
+        c["pairs"] = [p for p, _ in ps]
+        c["pairs_text"] = "; ".join(f"pairs with {_name(p, cards)} ({p.split(':', 1)[1]}): {why}" for p, why in ps)
+        c["search_text"] = " ".join(c[f] for f in TEXT_FIELDS if c.get(f))[:SEARCH_TEXT_MAX]
+        c["id"] = k  # the item id an http_api sync keys on; key stays a field it can map
+
+
+def model_cards(models: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Every model's card, keyed by model id (build.py's input: the published records)."""
+    cards = {f"model:{m['id']}": model_card(m) for m in models}
+    finish(cards, models)
+    return {c["subject_id"]: c for c in cards.values()}
+
+
+def stage_cards(stages: list[dict[str, Any]], models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every stage's card; models are the published records, for what pairs with each stage."""
+    cards = {f"model:{m['id']}": model_card(m) for m in models}
+    cards.update({f"stage:{s['stage_id']}": stage_card(s) for s in stages})
+    finish(cards, models, {s["stage_id"] for s in stages})
+    return [cards[f"stage:{s['stage_id']}"] for s in stages]

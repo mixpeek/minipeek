@@ -1,50 +1,63 @@
 # Keeping the registry cards current on Mixpeek itself
 
-Ethan, 12-08 08:13: keep the models in the retriever up to date with the registry using Mixpeek's own platform
-rather than `sync.py` run by hand or an outside cron. This note covers what Mixpeek can do today, the one piece it
-can't, and the choice that needs Ethan.
+Ethan, 12-08 08:13: keep the models in the retriever up to date with the registry using Mixpeek's own platform.
+Ethan, 12-08 11:47, picking option 1 below: "Ok do that - also there shouldn't be any inference here".
 
-## Checkable now
+## How it works
 
-`tests/test_registry_fresh.py` rebuilds every card from the catalog and fails on any card whose model differs:
-a licence, a size, a status, or a model added or dropped. It checks against the live discovery API and, when a
-mixpeek checkout is present (`MIXPEEK_REPO`), against `server/shared/inference/catalog/generated/models.json`.
-The fields minipeek's evidence decides (wins, losses, runs, the measured sentence) are left out. The
-`registry-fresh` workflow runs the test daily at 09:23 UTC. A wrong licence on one card fails both checks (tried
-12-08).
+1. **The catalog writes the cards.** `server/shared/inference/catalog/cards.py` in mixpeek is the one derivation:
+   size and licence words, the plain words for each stage's job (`STAGE_WORDS`), what pairs with what, and the
+   "Measured by minipeek" sentence. It is standard-library string work, so the same catalog gives the same bytes
+   (checked across hash seeds). `build.py` writes each model's `card` and `search_text` into
+   `generated/models.json`. `registry/marketplace/_cards.py` here is a byte-for-byte copy for offline builds.
+2. **Discovery serves them flat.** `GET /v1/discovery/models?view=card` returns one flat card per model, and each
+   item of `GET /v1/discovery/stages` carries `key` and `search_text`. They are flat because an `http_api` sync maps
+   an item's top-level fields and drops nested objects.
+3. **Two http_api bucket syncs carry them into the listing** (`native_sync.py`, spec in `native_sync.json`). Each
+   maps the card's fields onto the bucket `model_registry_cards` and `search_text` onto `card`, the field the
+   retriever searches. They poll daily with `reconcile` `on_update`, `on_delete` and `re_extract_on_update`, so a
+   changed card is rewritten and its document re-processed, and a model that leaves the catalog leaves the listing.
+   `re_extract_on_update` is the re-processing, so no separate trigger is needed.
+4. **minipeek's runs enter through the catalog's write-back.** `writeback.py` turns the registry's evidence bucket
+   into `catalog/evidence/minipeek/<model_id>.json` (kind `minipeek_matrix`, aggregate scores only), the slot
+   f021f1beb49 made for it. Without the measured sentence, real-use hit@3 fell from 0.47 to 0.41 locally. Stage
+   runs (feature_search, rerank) stay in the bucket, since the catalog holds records for models only. Dropping them
+   from the stage cards changed no score.
 
-## What Mixpeek already has
+The catalog changes when a server image ships, so a card reaches the listing at most a day after its deploy.
 
-- **Watching the catalog.** A bucket sync with the `http_api` provider polls a JSON endpoint and makes one object per
-  item (`items_path`, `item_id_field`), with optional paging. Pointed at
-  `GET /v1/discovery/models?view=full&limit=500` (items `models`, id `id`) and `GET /v1/discovery/stages`, it
-  watches the catalog. The catalog changes only when a server image ships, since `generated/models.json` is built
-  into it. With `reconcile.on_update`, `on_delete` and `re_extract_on_update` set, a changed or removed item flows
-  through to the collections the bucket feeds. Not yet tried: whether `on_update` notices a changed body for
-  `http_api` (it sets no `md5_hash` and no modified time unless `item_modified_field` names one).
-- **Re-processing.** Triggers can re-process a collection from its sources (`collection_trigger`) on cron or interval,
-  or when documents are added or updated (`event`).
-- **Evidence.** minipeek writes run evidence as bucket objects (`minipeek.registry.record`), so a new run is already
-  a platform event.
+## The gap on_update had
 
-## What it doesn't have
+`reconcile.on_update` never noticed a changed body on an `http_api` sync. With no `item_modified_field`, both sides'
+modified time is None, which the sync reads as unchanged; it then compares source metadata, and http_api items had
+none, so it compared `{}` with `{}` and skipped the item on every pass. Fixed in the same mixpeek change: each item
+now carries `metadata.http_api_item_sha256`, the hash of its body, so a changed body is a changed hash
+(`clients/providers/http_api/sync_provider.py`, with tests). An existing http_api sync with `on_update` set refreshes
+its metadata once on its next pass.
 
-A card is a catalog record with search text derived from it: size words ("under 100 MB, small, tiny"), licence words
-("licensed apache-2.0, commercial use"), the plain words for each stage's job (`STAGE_WORDS`), and what pairs with
-what (each stage's models). The climb's scores depend on these: the stage words took stage choice from 0.80 to 0.95
-hit@3 on 12-08. A passthrough extraction copies fields. It can't compute that text, and no existing extractor or
-mapping can. So the sync can bring in raw catalog records, but not cards.
+## No inference on the path
 
-## The choice (needs Ethan: new capability in the platform needs his approval)
+`no_inference.py` checks the listing's manifest, `native_sync.json` and, with a key, what Mixpeek runs for the
+listing: no extractor but passthrough, only lexical and filter stages, no config key naming a model, a serve app or
+an LLM, sync sources on `/v1/discovery/` only and mapped from the item. `tests/test_registry_no_inference.py` runs
+it with negative controls (a text extractor, a rerank stage, a dense search, an `inference_name`, a
+natural-language filter, a sync on another URL: each is caught). Live on 12-08: no problems.
 
-1. **The catalog carries the card text.** Mixpeek's catalog build (`build.py`, which writes `generated/models.json`)
-   writes a `search_text` field per model and stage, using the same derivation as `catalog.py`. Discovery serves it
-   with `view=full`, the `http_api` sync maps it onto the card, and passthrough indexes it. No new endpoint or
-   primitive: one more field in an existing response, in a module owned by the catalog's owner. **Recommended.**
-2. **A card extractor.** A `registry_card` extractor in `engine/extractors/` computes the text at ingest. This is a
-   new extractor in the engine.
-3. **Raw fields only.** Climb again over the discovery API's own fields, with no derived text. This needs nothing new,
-   but it gives up most of what the card words gained, which I'd expect to cost 0.05 to 0.10 hit@3 (not measured).
+## Checkable
 
-Whichever is chosen, evidence (wins and losses) stays with `sync.py` until it can join the cards on Mixpeek. Until
-then, the daily test makes staleness visible.
+`tests/test_registry_fresh.py` fails when a card differs from the live discovery API or from `generated/models.json`,
+when `_cards.py` differs from mixpeek main's `cards.py`, or when what discovery serves differs from what the copy
+derives. The `registry-fresh` workflow runs it daily at 09:23 UTC.
+
+## Switching over
+
+The cards in the bucket today were written by `sync.py`. Once the mixpeek change is deployed:
+
+```bash
+MIXPEEK_API_KEY=... python3 registry/marketplace/native_sync.py            # connections and syncs
+MIXPEEK_API_KEY=... python3 registry/marketplace/native_sync.py --status   # synced vs hand-written cards
+MIXPEEK_API_KEY=... python3 registry/marketplace/native_sync.py --retire-hand-written
+MIXPEEK_API_KEY=... python3 registry/marketplace/publish.py --confirm-only # scores on Mixpeek
+```
+
+After that, `sync.py` is retired for cards. `writeback.py` then a catalog build carries new runs.

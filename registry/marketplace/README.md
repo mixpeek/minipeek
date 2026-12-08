@@ -127,8 +127,10 @@ Compared with this morning's version, synthetic hit@3 is unchanged and MRR is up
 three-result cut tied on hit@3 and lost F2@5 on real use. Explore reads up to eight models from a lookup, so the
 fuller answer is the one kept. No model runs at ingest or at query time.
 
-Freshness is in `FRESHNESS.md`: a daily test that fails when a card no longer matches Mixpeek's catalog, and the
-one decision needed to keep cards current on Mixpeek itself.
+Freshness is in `FRESHNESS.md`. Since 12-08 the cards are derived in Mixpeek's catalog build
+(`server/shared/inference/catalog/cards.py`; `_cards.py` here is a copy), served flat by the discovery API, and
+carried into the listing by two `http_api` bucket syncs. `no_inference.py` checks that nothing on that path runs a
+model, live included.
 
 ## 12-08: SQL on the same cards
 
@@ -195,12 +197,14 @@ cards current from the discovery API and the evidence bucket.
 ## Rerun
 
 ```bash
-python3 registry/marketplace/catalog.py              # cards (MIXPEEK_REGISTRY_KEY adds the evidence)
+MIXPEEK_REGISTRY_KEY=... python3 registry/marketplace/writeback.py --mixpeek ~/Dev/mixpeek   # runs -> the catalog
+python3 registry/marketplace/catalog.py              # cards (discovery's view=card once deployed; else derived here)
 python3 registry/marketplace/make_evals.py           # the eval set
 python3 registry/marketplace/use_evals.py MATRIX.json ...   # real-use questions from explore's logged lookups
 python3 registry/marketplace/climb.py                # explore, models: none -> iterations.json, manifest.yaml
 MIXPEEK_API_KEY=... python3 registry/marketplace/finalists.py --apply   # pick on Mixpeek's tuning scores
 MIXPEEK_API_KEY=... python3 registry/marketplace/publish.py --no-seed   # push the configuration, confirm
-MIXPEEK_API_KEY=... python3 registry/marketplace/sync.py                # cards changed: rewrite them
+MIXPEEK_API_KEY=... python3 registry/marketplace/native_sync.py         # the http_api syncs that keep cards current
+MIXPEEK_API_KEY=... python3 registry/marketplace/no_inference.py        # nothing on the path runs a model
 python3 registry/marketplace/check.py                # the six steps
 ```

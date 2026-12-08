@@ -68,3 +68,44 @@ def test_cards_match_generated_models_json():
     stale = [s for s in _stale(catalog.build(models, stages, []), {"model"})
              if not skip or not set(s.split(": ", 1)[1].split(" differ")[0].split(", ")) <= skip]
     assert not stale, f"{len(stale)} stale cards ({p}):\n" + "\n".join(stale[:30])
+
+
+# ---- one derivation (12-08): Mixpeek's catalog writes the cards; minipeek keeps a byte-for-byte copy -----------------
+
+import subprocess  # noqa: E402
+
+import _cards as derive  # noqa: E402
+
+
+def test_vendored_derivation_is_mixpeeks():
+    """registry/marketplace/_cards.py is server/shared/inference/catalog/cards.py as committed on mixpeek's main."""
+    repo = Path(os.environ.get("MIXPEEK_REPO", Path.home() / "Dev" / "mixpeek"))
+    if not (repo / ".git").exists():
+        pytest.skip(f"no mixpeek checkout at {repo} (set MIXPEEK_REPO)")
+    r = subprocess.run(["git", "-C", str(repo), "show", "origin/main:server/shared/inference/catalog/cards.py"],
+                       capture_output=True)
+    if r.returncode:
+        pytest.skip("cards.py is not on mixpeek's origin/main yet")
+    assert (ROOT / "registry" / "marketplace" / "_cards.py").read_bytes() == r.stdout, \
+        "copy server/shared/inference/catalog/cards.py from mixpeek's main to registry/marketplace/_cards.py"
+
+
+def test_served_cards_are_the_derivation():
+    """What discovery serves (view=card, and each stage's search_text) is what the copy derives from the same records."""
+    import urllib.error
+
+    try:
+        served = catalog._get("/v1/discovery/models?view=card&limit=500")
+        models, stages = catalog.load(None)
+    except urllib.error.HTTPError as e:
+        if e.code == 422:
+            pytest.skip("discovery does not serve view=card yet (the catalog change is not deployed)")
+        raise
+    except OSError as e:
+        pytest.skip(f"discovery API unreachable: {e}")
+    derived = derive.model_cards([{k: v for k, v in m.items() if k not in ("card", "search_text")} for m in models])
+    bad = [c["key"] for c in served["models"] if derived.get(c["subject_id"]) != c]
+    assert not bad, f"served cards differ from the derivation: {bad[:10]}"
+    by = {c["key"]: c for c in derive.stage_cards(stages, models)}
+    bad = [s["stage_id"] for s in stages if s.get("search_text") != by[f"stage:{s['stage_id']}"]["search_text"]]
+    assert not bad, f"served stage search_text differs from the derivation: {bad[:10]}"

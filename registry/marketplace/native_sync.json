@@ -1,0 +1,87 @@
+{
+ "about": "The registry's cards synced from Mixpeek's discovery API into the listing's bucket (native_sync.py). Read by tests/test_registry_no_inference.py: only http_api sources on /v1/discovery, only metadata field mappings, passthrough downstream.",
+ "api": "https://api.mixpeek.com",
+ "bucket": "model_registry_cards",
+ "polling_interval_seconds": 86400,
+ "reconcile": {
+  "on_update": true,
+  "on_delete": true,
+  "on_filter_drift": false,
+  "re_extract_on_update": true
+ },
+ "sources": [
+  {
+   "connection_name": "mixpeek-discovery-model-cards",
+   "description": "registry cards: models (discovery view=card)",
+   "path": "/v1/discovery/models?view=card&limit=500",
+   "provider_config": {
+    "items_path": "models",
+    "item_id_field": "id",
+    "request_timeout": 60
+   },
+   "fields": {
+    "key": "key",
+    "card": "search_text",
+    "kind": "kind",
+    "subject_id": "subject_id",
+    "name": "name",
+    "availability": "availability",
+    "runnable": "runnable",
+    "category": "category",
+    "license": "license",
+    "commercial_use": "commercial_use",
+    "size_mb": "size_mb",
+    "cpu_ok": "cpu_ok",
+    "summary": "summary",
+    "modalities_in": "modalities_in",
+    "modalities_out": "modalities_out",
+    "pairs": "pairs",
+    "params_m": "params_m",
+    "recommended": "recommended",
+    "runs": "runs",
+    "wins": "wins",
+    "losses": "losses",
+    "name_text": "name_text",
+    "task_text": "task_text",
+    "use_text": "use_text",
+    "limits_text": "limits_text",
+    "pairs_text": "pairs_text",
+    "evidence_text": "evidence_text",
+    "params_text": "params_text"
+   }
+  },
+  {
+   "connection_name": "mixpeek-discovery-stage-cards",
+   "description": "registry cards: retriever stages (discovery)",
+   "path": "/v1/discovery/stages",
+   "provider_config": {
+    "items_path": "",
+    "item_id_field": "key",
+    "request_timeout": 60
+   },
+   "fields": {
+    "card": "search_text",
+    "subject_id": "stage_id",
+    "name": "stage_id",
+    "category": "category",
+    "summary": "description"
+   },
+   "constants": {
+    "kind": "stage",
+    "availability": "stage",
+    "runnable": true,
+    "commercial_use": true,
+    "cpu_ok": true,
+    "license": "",
+    "recommended": false,
+    "runs": 0,
+    "wins": 0,
+    "losses": 0
+   },
+   "regex": {
+    "key": "^(.+)\\.json$"
+   },
+   "note": "the item id (key) is not among an item's mapped fields, so key comes back from the object name, <id>.json"
+  }
+ ]
+}
