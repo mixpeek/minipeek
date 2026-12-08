@@ -170,6 +170,10 @@
   ],
   [
    "POST",
+   "/v1/inference"
+  ],
+  [
+   "POST",
    "/v1/manifest/apply"
   ],
   [
