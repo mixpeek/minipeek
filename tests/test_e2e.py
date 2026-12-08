@@ -35,8 +35,12 @@ def test_apply_decomposes_every_layer(home, videos):
     for d in ns.rows("collections", "ad_segments"):  # lineage: every segment's root is its ad's object
         assert d["root_object_id"] == whole[d["asset_id"]]["root_object_id"]
         assert d["_internal"]["embedder"] == "hash"
-    tones = {d["asset_id"]: d["tone"]["label"] for d in ns.rows("collections", "ad_titles")}
-    assert tones == {"A": "offer", "B": "story"}
+    titles = ns.rows("collections", "ad_titles")
+    # As Mixpeek stores a flat taxonomy: the label string at its target field, the score on its assignment.
+    assert {d["asset_id"]: d["tone"] for d in titles} == {"A": "offer", "B": "story"}
+    for d in titles:
+        (a,) = d["enrichments"]["taxonomies"]
+        assert a["label"] == d["tone"] and isinstance(a["score"], float)
 
 
 def test_retrievers_answer_across_layers(home, videos):

@@ -196,6 +196,10 @@ def feature_search(docs, p, ctx):
             cand = [d for d in pool if (d.get("_vectors") or {}).get(out) is not None]
             m = np.asarray([d["_vectors"][out] for d in cand], dtype=np.float32) if cand else None
         if not cand:
+            if pool:  # documents are here and none carries this feature's vector: minipeek did not embed it (MF-5253)
+                ctx.warnings.append(f"feature_search: no document in this retriever's collections carries a vector "
+                                    f"for {s['feature_uri']}; minipeek did not embed that feature, so this search "
+                                    f"returned nothing")
             lists.append([])
             weights.append(float(s.get("weight") or 1.0))
             continue
@@ -1330,7 +1334,7 @@ def taxonomy_enrich(docs, p, ctx):
                     {"taxonomy_id": t["taxonomy_id"], "label": t["labels"][i]["label"], "score": float(sc[i])} for i in order)
                 if order:
                     top = t["labels"][order[0]]
-                    r[t.get("target_field") or "taxonomy"] = {"label": top["label"], "score": float(sc[order[0]])}
+                    r[t.get("target_field") or "taxonomy"] = top["label"]  # the label string, as Mixpeek stores it
                     for f in p.get("fields") or []:
                         name = f if isinstance(f, str) else f.get("field_path") or f.get("name")
                         if name in top:

@@ -216,3 +216,16 @@ def test_lexical_search_is_bm25_and_fuses_with_dense():
     assert set(ids(out)) == {"d1", "d2", "d3"}
     with pytest.raises(StageError, match="lexical_field"):
         run("feature_search", {"searches": [{**dense, "lexical_field": "brand"}]}, docs)
+
+
+def test_a_feature_no_document_carries_is_named_not_answered_empty():
+    """MF-5253: a template's gemini-embedding-2 search answered 200 with 0 results and no warning, read as "nothing
+    matched". When the collections hold documents and none carries the feature's vector, the search says so."""
+    q = {"input_mode": "vector", "value": [1.0, 0.0]}
+    docs, ctx = run("feature_search", {"searches": [
+        {"feature_uri": "mixpeek://multimodal_extractor@v2/gemini-embedding-2", "query": q, "top_k": 5}]})
+    assert docs == []
+    assert any("gemini-embedding-2" in w and "did not embed" in w for w in ctx.warnings), ctx.warnings
+    # Control: a feature the documents carry answers and adds no warning.
+    docs, ctx = run("feature_search", {"searches": [{"feature_uri": "mixpeek://x@v1/v", "query": q, "top_k": 5}]})
+    assert ids(docs)[0] == "d1" and not ctx.warnings

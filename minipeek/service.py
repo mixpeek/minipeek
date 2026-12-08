@@ -419,7 +419,11 @@ class Service:
                     continue
                 sc = lv @ np.asarray(v, dtype=np.float32)
                 i = int(np.argmax(sc))
-                d[field] = {"label": tax["labels"][i]["label"], "score": float(sc[i])}
+                # As Mixpeek stores it: the label string at the target field, its score on the taxonomy's assignment
+                # under enrichments.taxonomies, so a filter or an acceptance step on product_category reads the label.
+                d[field] = tax["labels"][i]["label"]
+                d.setdefault("enrichments", {}).setdefault("taxonomies", []).append(
+                    {"taxonomy_id": tax["taxonomy_id"], "label": tax["labels"][i]["label"], "score": float(sc[i])})
                 n += 1
         else:
             cfg = tax["config"]
