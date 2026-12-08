@@ -2,7 +2,8 @@
 """Is mxp-decomp's goal met? Ethan's asks to this worker, 12-03 to 12-07, as eight steps that can each be measured.
 
   MSG-126496  a local client's agent one-shots a state-of-the-art decomposition and stops at diminishing returns
-  MSG-128099  bring your own coding agent: tested with Gemini, Claude, Codex and Grok
+  MSG-128099  bring your own coding agent: tested with Gemini, Claude and Codex (Grok dropped
+              by Ethan 12-06 15:20: "Forget xAI"; untested)
   MSG-126609  users give eval criteria; Mixpeek signals and annotations exported as .mvs feed minipeek's next round
   MSG-126809, MSG-127012  as little drift as possible between minipeek, Mixpeek and mvs-format
   MSG-129752/54/56  a searchable model registry hosted on Mixpeek, used by minipeek, good at stage discovery (F1/F2)
@@ -12,7 +13,7 @@ Steps (each reads committed files or a public endpoint; nothing here needs a sec
 1. drift-mixpeek: the latest nightly "minipeek in step with this repo" job on mixpeek/mixpeek passed.
 2. drift-mvs: minipeek/_mvs_wal.py is byte-for-byte mvs-format main's python/mvs/wal.py.
 3. agents: the newest docs/agent-trials-*.json has a one-shot trial (first minipeek call is explore, and it finished
-   with a winner not worse than round 0) for each of claude, gemini, codex and grok.
+   with a winner not worse than round 0) for each of claude, gemini and codex.
 4. matrix: every entry-point matrix row finishes in one explore call (manifest-evo-check.sh reads N of N).
 5. signals: the newest docs/signals-roundtrip-*.json is a live Mixpeek round trip (export as .mvs, import, explore
    again) whose second round is not worse than the first on held-out questions, from at least 20 signal examples.
@@ -33,7 +34,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-AGENTS = ("claude", "gemini", "codex", "grok")
+AGENTS = ("claude", "gemini", "codex")  # Grok dropped 12-06 ("Forget xAI"), untested
 
 
 def _get(url: str, headers: dict | None = None, timeout: int = 30) -> bytes:

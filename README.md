@@ -46,7 +46,7 @@ Any coding agent that speaks MCP works the same way: Claude Code, Gemini CLI (`m
 long enough for a run). `scripts/agent_trial.py --agent claude|gemini|codex` runs the same prompt through each and
 records whether `explore` was the first call and finished. On 12-08 all three did, on both prompts tried (notes
 with no examples, and a CSV catalog pointing at images): [`docs/agent-trials-2026-12-08.json`](docs/agent-trials-2026-12-08.json).
-Grok Build is not tested yet.
+Grok Build is untested: Ethan dropped xAI on 12-06 ("Forget xAI"). `--agent grok` exists in the script.
 
 **What it reports besides the winner.**
 - *Evidence*: on the held-out third, how many questions the winner is better, worse and the same on against round
