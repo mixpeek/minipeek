@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/mixpeek/minipeek/actions/workflows/test.yml"><img src="https://github.com/mixpeek/minipeek/actions/workflows/test.yml/badge.svg" alt="tests"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0%20%2B%20Commons%20Clause-blue" alt="Apache-2.0 with Commons Clause"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/stages-38%2F38-22c55e" alt="38 of 38 Mixpeek retriever stages">
 </p>
@@ -475,4 +475,6 @@ print(svc.execute(ns, "search", {"inputs": {"query": "baking bread"}})["document
 
 ## License
 
-Apache-2.0. Made by [Mixpeek](https://mixpeek.com).
+Apache-2.0 with the [Commons Clause](https://commonsclause.com). You can use, modify and redistribute minipeek, including at work. You can't sell it: that covers charging for minipeek itself, or for hosting, support or a product whose value comes entirely or substantially from minipeek. Releases 0.1.0 and 0.1.1 stay under plain Apache-2.0.
+
+"Mixpeek" and "minipeek" are trademarks of Mixpeek, Inc., and the license grants no right to use them. Made by [Mixpeek](https://mixpeek.com).
