@@ -63,7 +63,7 @@ jobs:
         with: {python-version: "3.12"}
       - name: ffmpeg
         uses: FedericoCarboni/setup-ffmpeg@v3
-      - run: pip install -e .
+      - run: pip install -e . pillow  # synth_deep_videos draws its frames (matrix/build.py)
       - name: the fixed set, end to end
         run: |
           if [ -f docs/bench-baseline.json ]; then
@@ -86,7 +86,7 @@ jobs:
         with: {python-version: "3.12"}
       - name: ffmpeg
         uses: FedericoCarboni/setup-ffmpeg@v3
-      - run: pip install -e .
+      - run: pip install -e . pillow  # synth_deep_videos draws its frames (matrix/build.py)
       - name: the CI rows of the matrix
         run: python scripts/matrix.py --ci --data "$RUNNER_TEMP/matrix-data" --out matrix-ci.json --md matrix-ci.md --check matrix/ci-baseline.json
         env: {MINIPEEK_EMBEDDINGS: hash}
