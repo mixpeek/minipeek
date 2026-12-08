@@ -1,0 +1,61 @@
+{
+ "dataset": "scifact",
+ "goal": "find the abstracts that support or refute a scientific claim",
+ "source": "mixpeek",
+ "api": "https://api.mixpeek.com",
+ "questions": 60,
+ "heldout_questions": 21,
+ "signal_questions": 39,
+ "metric": "ndcg10",
+ "k": 10,
+ "round1_reused": "round1-20261208-004946",
+ "round1": {
+  "winner": "baseline",
+  "self_check": true,
+  "seconds": 5575.7,
+  "heldout": 0.718
+ },
+ "namespace": "signals-roundtrip-1796714809",
+ "deploy": {
+  "seconds": 28.4,
+  "documents": {
+   "text_e5": {
+    "collection_id": "col_cd45407ac6",
+    "documents": 1500,
+    "vector_names": {
+     "multilingual_e5_large_instruct_v1": "multilingual_e5_large_instruct_v1"
+    }
+   }
+  }
+ },
+ "use": {
+  "searches": 39,
+  "clicks": 40,
+  "executions_with_id": 39
+ },
+ "export": {
+  "collections": {
+   "text_e5": 1500,
+   "mvs_bucket_bkt_7fba5360": 0,
+   "mxp_retriever_interactions": 40,
+   "mxp_retriever_queries": 39,
+   "mxp_retriever_executions": 39
+  }
+ },
+ "signals": {
+  "interactions": 40,
+  "annotations": 0,
+  "unmapped_documents": 0,
+  "queries_without_text": 0,
+  "examples": 35
+ },
+ "examples": 35,
+ "examples_from_heldout": 0,
+ "round2": {
+  "winner": "baseline",
+  "seconds": 1465.9,
+  "heldout": 0.718
+ },
+ "namespace_deleted": true,
+ "seconds": 1569.4
+}

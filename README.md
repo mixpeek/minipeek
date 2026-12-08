@@ -86,6 +86,13 @@ folder, and pass it: `minipeek explore GOAL ./samples --examples ./export`, or `
 use. `--examples mixpeek://NAMESPACE` reads them from a live namespace instead (`MIXPEEK_API_KEY`, and `MIXPEEK_API_URL`
 when it isn't api.mixpeek.com).
 
+Measured on a live Mixpeek, 12-08 ([`docs/signals-roundtrip-2026-12-08.json`](docs/signals-roundtrip-2026-12-08.json),
+`scripts/signals_roundtrip.py`): SciFact, 60 claims over 1,500 abstracts. Round 1 with no examples, the winner pushed to a
+fresh namespace, 39 claims searched there and the right results clicked (40 interactions), every collection exported
+as .mvs, 35 examples read back, round 2 on them. Held-out NDCG@10 (21 claims neither round saw): 0.718 and 0.718. The
+signals confirmed round 1's decomposition; the one change they suggested (keep only the top result) raised F2 and
+lowered NDCG@10, so explore refused it.
+
 An `examples.json` in the folder (a search and the files it should find) is picked up on its own. Without one,
 each sample is checked against its own words and the result says so. On five kinds of samples, each agent run
 was one `explore` call and a finished answer

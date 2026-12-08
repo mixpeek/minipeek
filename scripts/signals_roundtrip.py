@@ -26,6 +26,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -51,6 +52,7 @@ def main() -> int:
     ap.add_argument("--out", default=str(REPO / "docs" / f"signals-roundtrip-{dt.date.today()}.json"))
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--rounds", type=int, default=6)
+    ap.add_argument("--work", help="a working directory to reuse (its store keeps the vectors already built)")
     a = ap.parse_args()
     key = os.environ["MIXPEEK_API_KEY"]
 
@@ -64,9 +66,10 @@ def main() -> int:
     def call(method, path, body=None, ns=None):
         return push._req(a.api, key, ns, method, path, body)
 
-    work = Path(tempfile.mkdtemp(prefix="signals-roundtrip-"))
+    work = Path(a.work) if a.work else Path(tempfile.mkdtemp(prefix="signals-roundtrip-"))
+    print("work", work, flush=True)
     t0 = time.time()
-    truth = mb.build(a.dataset, work / "data")
+    truth = mb.build(a.dataset, work / "data")  # seeded: the same claims and abstracts on a rerun
     samples = work / "data" / "samples"
     goal = GOALS.get(a.dataset, a.dataset)
     k, crit = 10, {"metric": "ndcg10", "k": 10, "max_minutes": 60}
@@ -79,14 +82,25 @@ def main() -> int:
 
     def score(ns_name: str, retr: str) -> float:
         ns = svc.ns(ns_name)
-        rows = [score_query([d.get("source") for d in svc.execute(ns, retr, {"inputs": {"query": t["query"]}})["documents"]],
-                            set(t["expect"]), k) for t in hold]
+        rows = []
+        for t in hold:
+            t4 = time.time()
+            got = [d.get("source") for d in svc.execute(ns, retr, {"inputs": {"query": t["query"]}})["documents"]]
+            rows.append({**score_query(got, set(t["expect"]), k), "ms": (time.time() - t4) * 1000})
         return round(_agg(rows)["ndcg10"], 4)
 
     # 2. round 1, no examples
     t1 = time.time()
-    r1 = ex.explore(svc, goal, str(samples), None, name="round1", k=k, criteria=crit, max_rounds=a.rounds)
-    rec["round1"] = {"winner": r1["winner"], "self_check": r1.get("self_check"), "seconds": round(time.time() - t1, 1),
+    done1 = sorted((work / "home" / "experiments").glob("round1-*.json")) if a.work else []
+    done1 = [json.loads(f.read_text()) for f in done1]
+    done1 = [d for d in done1 if d.get("status") == "done" and d.get("namespace")]
+    if done1:  # --work: round 1 already ran in this store; its winner is reused, not explored again
+        r1 = done1[-1]
+        rec["round1_reused"] = r1.get("id")
+    else:
+        r1 = ex.explore(svc, goal, str(samples), None, name="round1", k=k, criteria=crit, max_rounds=a.rounds)
+    rec["round1"] = {"winner": r1["winner"], "self_check": r1.get("self_check"),
+                     "seconds": r1.get("seconds") or round(time.time() - t1, 1),
                      "heldout": score(r1["namespace"], r1["retriever"])}
     print("round 1", rec["round1"], flush=True)
 
@@ -124,6 +138,7 @@ def main() -> int:
 
         # 5. export every collection as .mvs (signal collections are written asynchronously: wait for the clicks)
         exp = work / "export"
+        shutil.rmtree(exp, ignore_errors=True)  # a reused --work holds the last run's export
         exp.mkdir()
         deadline = time.time() + 900
         while True:
@@ -141,7 +156,13 @@ def main() -> int:
         for name, cid in names.items():
             if name.startswith("mxp_") and name not in signals.SIGNALS:
                 continue  # audit, platform events: not examples
-            e = call("POST", f"/v1/collections/{cid}/export", {"format": "mvs", "include_vectors": False}, ns=target)
+            try:
+                e = call("POST", f"/v1/collections/{cid}/export", {"format": "mvs", "include_vectors": False}, ns=target)
+            except push.PushError as err:
+                if "No documents found" in str(err):  # an empty collection (a signal kind nobody produced): nothing to export
+                    exported[name] = 0
+                    continue
+                raise
             exported[name] = e.get("document_count")
             if e.get("download_url"):
                 with urllib.request.urlopen(e["download_url"], timeout=300) as f:
