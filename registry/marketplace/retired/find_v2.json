@@ -1,0 +1,157 @@
+{
+ "retriever_id": "ret_edb85885920b55",
+ "retriever_name": "find_v2",
+ "description": "For an agent's turn - the five models or stages that fit a goal, runnable on Mixpeek today, as short records (kind, id, status, one-line summary, minipeek's wins and losses)",
+ "collection_ids": [
+  "col_b7fbed56df"
+ ],
+ "stages": [
+  {
+   "stage_name": "find",
+   "stage_type": "filter",
+   "config": {
+    "stage_id": "feature_search",
+    "parameters": {
+     "searches": [
+      {
+       "feature_uri": "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1",
+       "query": {
+        "input_mode": "text",
+        "value": "{{INPUT.query}}"
+       },
+       "top_k": 50
+      },
+      {
+       "feature_uri": "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1",
+       "lexical": true,
+       "lexical_field": "card",
+       "query": {
+        "input_mode": "text",
+        "value": "{{INPUT.query}}"
+       },
+       "top_k": 50
+      }
+     ],
+     "fusion": "rrf",
+     "final_top_k": 30
+    }
+   },
+   "batch_size": null,
+   "description": null,
+   "on_error": null,
+   "output_alias": null,
+   "parameters": {
+    "searches": [
+     {
+      "feature_uri": "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1",
+      "query": {
+       "input_mode": "text",
+       "value": "{{INPUT.query}}"
+      },
+      "top_k": 50
+     },
+     {
+      "feature_uri": "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1",
+      "lexical": true,
+      "lexical_field": "card",
+      "query": {
+       "input_mode": "text",
+       "value": "{{INPUT.query}}"
+      },
+      "top_k": 50
+     }
+    ],
+    "fusion": "rrf",
+    "final_top_k": 30
+   }
+  },
+  {
+   "stage_name": "runnable",
+   "stage_type": "filter",
+   "config": {
+    "stage_id": "attribute_filter",
+    "parameters": {
+     "field": "availability",
+     "operator": "ne",
+     "value": "not_runnable"
+    }
+   },
+   "batch_size": null,
+   "description": null,
+   "on_error": null,
+   "output_alias": null,
+   "parameters": {
+    "field": "availability",
+    "operator": "ne",
+    "value": "not_runnable"
+   }
+  },
+  {
+   "stage_name": "top",
+   "stage_type": "reduce",
+   "config": {
+    "stage_id": "limit",
+    "parameters": {
+     "limit": 5
+    }
+   },
+   "batch_size": null,
+   "description": null,
+   "on_error": null,
+   "output_alias": null,
+   "parameters": {
+    "limit": 5
+   }
+  },
+  {
+   "stage_name": "short",
+   "stage_type": "apply",
+   "config": {
+    "stage_id": "json_transform",
+    "parameters": {
+     "template": "{\"kind\": \"{{ DOC.kind }}\", \"subject_id\": \"{{ DOC.subject_id }}\", \"name\": \"{{ DOC.name }}\", \"availability\": \"{{ DOC.availability }}\", \"summary\": {{ DOC.summary | tojson }}, \"wins\": \"{{ DOC.wins }}\", \"losses\": \"{{ DOC.losses }}\"}"
+    }
+   },
+   "batch_size": null,
+   "description": null,
+   "on_error": null,
+   "output_alias": null,
+   "parameters": {
+    "template": "{\"kind\": \"{{ DOC.kind }}\", \"subject_id\": \"{{ DOC.subject_id }}\", \"name\": \"{{ DOC.name }}\", \"availability\": \"{{ DOC.availability }}\", \"summary\": {{ DOC.summary | tojson }}, \"wins\": \"{{ DOC.wins }}\", \"losses\": \"{{ DOC.losses }}\"}"
+   }
+  }
+ ],
+ "input_schema": {
+  "query": {
+   "type": "text",
+   "default": null,
+   "items": null,
+   "properties": null,
+   "examples": null,
+   "description": null,
+   "enum": null,
+   "required": true
+  }
+ },
+ "budget_limits": {
+  "max_credits": null,
+  "max_time_ms": null
+ },
+ "feature_dependencies": null,
+ "tags": [],
+ "metadata": {},
+ "planner": null,
+ "read_consistency": null,
+ "display_config": null,
+ "version": 2,
+ "created_at": "2026-12-06T23:40:59.221000Z",
+ "updated_at": "2026-12-07T00:12:12.727000Z",
+ "created_by": null,
+ "updated_by": null,
+ "is_published": true,
+ "marketplace_listing_id": null,
+ "fusion": "rrf",
+ "collection_identifiers": [
+  "col_b7fbed56df"
+ ]
+}

@@ -58,8 +58,9 @@ one-page PDFs (rendered now); a macOS tar's AppleDouble files broke a row's samp
 
 explore asks a registry hosted as a Mixpeek namespace (model-registry, Ethan's personal org) which models and stages fit
 a goal, and writes each run's held-out result back as evidence. 97 models and 38 stages come from the public discovery
-API; 49 evidence rows came from this matrix. The retriever an agent calls, find_v2, is published at
-https://mxp.co/r/mixpeek-model-registry and behind mixpeek.com/models' search. On 60 agent-turn questions
+API; 49 evidence rows came from this matrix. The retriever an agent called, find_v2, was published at
+mxp.co/r/mixpeek-model-registry until 2026-12-08, when the zero-model listing
+https://mxp.co/r/mixpeek-models replaced it (registry/marketplace/). On 60 agent-turn questions
 (registry/evals.json; registry/scores-*.json), against the 50-card first version: held-out hit@3 0.938 (same),
 tuning hit@3 0.864 against 0.796, 1,850 tokens a turn against 47,000, p50 about 150 ms. The rerank stage's card now
 reads 7 wins and 0 losses. A daily sync folds new evidence into the cards.

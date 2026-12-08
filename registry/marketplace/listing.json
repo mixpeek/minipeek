@@ -34,7 +34,7 @@
  "retriever_id": "ret_4bf62f60ff2928",
  "writes": "the listing only searches; evidence is written with the org key (minipeek.registry.record, registry/marketplace/sync.py)",
  "published_at": "2026-12-07T21:00:52Z",
- "replaces": "mixpeek-model-registry (find_v2 in the model-registry namespace: E5 dense + BM25, a Ray Serve embed per query); kept until its readers move",
+ "replaces": "mixpeek-model-registry (find_v2 in the model-registry namespace: E5 dense + BM25, a Ray Serve embed per query). Retired 2026-12-08 after mixpeek.com/models moved to this listing (live bundle Models-Cs5yImS3.js); it had 0 subscribers. Listing and retriever configs kept in retired/.",
  "told_seo": {
   "when": "2026-12-07",
   "how": "amux send mixpeek-seo: switch the /models panel from mixpeek-model-registry to mixpeek-models"

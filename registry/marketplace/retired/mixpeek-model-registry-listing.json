@@ -1,0 +1,391 @@
+{
+ "listing_id": "mkt_ac0290aabb6928",
+ "namespace_id": "ns_6f19b80674",
+ "retriever_id": "ret_edb85885920b55",
+ "title": "find_v2",
+ "description": "For an agent's turn - the five models or stages that fit a goal, runnable on Mixpeek today, as short records (kind, id, status, one-line summary, minipeek's wins and losses)",
+ "public_name": "mixpeek-model-registry",
+ "category": null,
+ "groups": [],
+ "tags": [],
+ "logo_url": null,
+ "app_url": null,
+ "icon_base64": null,
+ "available_tiers": [
+  {
+   "tier": "free",
+   "price_per_month": 0.0,
+   "limits": {
+    "requests_per_minute": null,
+    "requests_per_hour": null,
+    "requests_per_day": null,
+    "requests_per_month": null
+   },
+   "features": [],
+   "stripe_price_id": null,
+   "price_per_call_credits": 0
+  }
+ ],
+ "display_config": {
+  "title": "Mixpeek model and stage registry",
+  "description": "The models and retriever stages Mixpeek runs, for a goal: five short records each with minipeek's measured wins and losses.",
+  "logo_url": null,
+  "icon_base64": null,
+  "seo": null,
+  "markdowns": [],
+  "theme": {
+   "primary_color": "#007AFF",
+   "secondary_color": null,
+   "font_family": "system-ui, -apple-system, sans-serif",
+   "background_color": "#FFFFFF",
+   "text_color": "#374151",
+   "heading_font_family": null,
+   "surface_color": null,
+   "muted_color": null,
+   "border_color": null,
+   "border_radius": "12px",
+   "card_style": "elevated",
+   "card_hover_effect": "lift"
+  },
+  "inputs": [
+   {
+    "field_name": "query",
+    "field_schema": {
+     "type": "text",
+     "required": true
+    },
+    "input_type": "text",
+    "label": "What do you need?",
+    "placeholder": "OCR for page images on CPU"
+   }
+  ],
+  "layout": {
+   "mode": "grid",
+   "columns": 3,
+   "gap": "16px",
+   "full_width": false
+  },
+  "exposed_fields": [
+   "kind",
+   "subject_id",
+   "name",
+   "availability",
+   "summary",
+   "wins",
+   "losses"
+  ],
+  "components": {
+   "show_hero": true,
+   "show_search": true,
+   "show_filters": false,
+   "show_results_header": true,
+   "result_layout": "grid",
+   "result_card": {
+    "layout": "vertical",
+    "show_thumbnail": true,
+    "thumbnail_aspect_ratio": "16/9",
+    "thumbnail_fit": "cover",
+    "show_score": false,
+    "truncate_title": null,
+    "truncate_description": null,
+    "field_order": [],
+    "show_find_similar": false,
+    "card_click_action": "viewDetails",
+    "thumbnail_field": null,
+    "title_field": null,
+    "card_fields": null,
+    "modal_fields": null,
+    "card_style": "default"
+   }
+  },
+  "field_config": {},
+  "custom_cta": null,
+  "external_links": [],
+  "template_type": null,
+  "field_mappings": null,
+  "extensions": null,
+  "retriever_config": {
+   "retriever_name": "find_v2",
+   "stages": [
+    {
+     "stage_name": "find",
+     "stage_type": "filter",
+     "config": {
+      "stage_id": "feature_search",
+      "parameters": {
+       "searches": [
+        {
+         "feature_uri": "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1",
+         "query": {
+          "input_mode": "text",
+          "value": "{{INPUT.query}}"
+         },
+         "top_k": 50
+        },
+        {
+         "feature_uri": "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1",
+         "lexical": true,
+         "lexical_field": "card",
+         "query": {
+          "input_mode": "text",
+          "value": "{{INPUT.query}}"
+         },
+         "top_k": 50
+        }
+       ],
+       "fusion": "rrf",
+       "final_top_k": 30
+      }
+     },
+     "batch_size": null,
+     "description": null,
+     "on_error": null,
+     "output_alias": null,
+     "parameters": {
+      "searches": [
+       {
+        "feature_uri": "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1",
+        "query": {
+         "input_mode": "text",
+         "value": "{{INPUT.query}}"
+        },
+        "top_k": 50
+       },
+       {
+        "feature_uri": "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1",
+        "lexical": true,
+        "lexical_field": "card",
+        "query": {
+         "input_mode": "text",
+         "value": "{{INPUT.query}}"
+        },
+        "top_k": 50
+       }
+      ],
+      "fusion": "rrf",
+      "final_top_k": 30
+     }
+    },
+    {
+     "stage_name": "runnable",
+     "stage_type": "filter",
+     "config": {
+      "stage_id": "attribute_filter",
+      "parameters": {
+       "field": "availability",
+       "operator": "ne",
+       "value": "not_runnable"
+      }
+     },
+     "batch_size": null,
+     "description": null,
+     "on_error": null,
+     "output_alias": null,
+     "parameters": {
+      "field": "availability",
+      "operator": "ne",
+      "value": "not_runnable"
+     }
+    },
+    {
+     "stage_name": "top",
+     "stage_type": "reduce",
+     "config": {
+      "stage_id": "limit",
+      "parameters": {
+       "limit": 5
+      }
+     },
+     "batch_size": null,
+     "description": null,
+     "on_error": null,
+     "output_alias": null,
+     "parameters": {
+      "limit": 5
+     }
+    },
+    {
+     "stage_name": "short",
+     "stage_type": "apply",
+     "config": {
+      "stage_id": "json_transform",
+      "parameters": {
+       "template": "{\"kind\": \"{{ DOC.kind }}\", \"subject_id\": \"{{ DOC.subject_id }}\", \"name\": \"{{ DOC.name }}\", \"availability\": \"{{ DOC.availability }}\", \"summary\": {{ DOC.summary | tojson }}, \"wins\": \"{{ DOC.wins }}\", \"losses\": \"{{ DOC.losses }}\"}"
+      }
+     },
+     "batch_size": null,
+     "description": null,
+     "on_error": null,
+     "output_alias": null,
+     "parameters": {
+      "template": "{\"kind\": \"{{ DOC.kind }}\", \"subject_id\": \"{{ DOC.subject_id }}\", \"name\": \"{{ DOC.name }}\", \"availability\": \"{{ DOC.availability }}\", \"summary\": {{ DOC.summary | tojson }}, \"wins\": \"{{ DOC.wins }}\", \"losses\": \"{{ DOC.losses }}\"}"
+     }
+    }
+   ],
+   "feature_extractors": [
+    {
+     "feature_extractor_name": "text_extractor",
+     "version": "v1",
+     "params": null,
+     "parameters": null,
+     "input_mappings": {
+      "text": "card"
+     },
+     "field_passthrough": [
+      {
+       "source_path": "key",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "kind",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "subject_id",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "name",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "availability",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "summary",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "category",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "modalities_in",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "modalities_out",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "card",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "local_onnx",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "commercial_use",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "rank_score",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "runs",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "wins",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "losses",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "best_delta",
+       "target_path": null,
+       "default": null,
+       "required": false
+      },
+      {
+       "source_path": "evidence",
+       "target_path": null,
+       "default": null,
+       "required": false
+      }
+     ],
+     "include_all_source_fields": false,
+     "feature_extractor_id": "text_extractor_v1",
+     "collection_id": "col_b7fbed56df",
+     "collection_name": "registry_cards"
+    }
+   ],
+   "input_schema": {
+    "query": {
+     "type": "text",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": true
+    }
+   }
+  }
+ },
+ "status": "published",
+ "visibility": "unlisted",
+ "is_active": true,
+ "featured_rank": null,
+ "created_at": "2026-12-07T00:46:44.329000Z",
+ "updated_at": "2026-12-07T01:18:54.672000Z",
+ "published_at": "2026-12-07T00:46:44.328000Z",
+ "total_subscribers": 0,
+ "total_queries": 0,
+ "input_schema": {
+  "type": "object",
+  "properties": {
+   "query": {
+    "x-mixpeek-type": "text",
+    "type": "string"
+   }
+  },
+  "required": [
+   "query"
+  ]
+ },
+ "example_request": null,
+ "anonymous_rate_limit": {
+  "requests": 10,
+  "period_seconds": 60,
+  "scope": "per IP address per listing"
+ }
+}
