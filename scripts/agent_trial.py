@@ -1,12 +1,13 @@
 """Give a coding agent a goal and sample files, with minipeek's MCP server, and measure how directly it gets there.
 
-    python scripts/agent_trial.py "PROMPT" --home DIR [--agent claude|gemini|codex] [--model M] [--out trial.json]
+    python scripts/agent_trial.py "PROMPT" --home DIR [--agent claude|gemini|codex|grok] [--model M] [--out trial.json]
 
-Any agent that speaks MCP can drive minipeek; this runs one of three headless:
+Any agent that speaks MCP can drive minipeek; this runs one of four headless:
 
 - claude: `claude -p`, minipeek's tools only (--strict-mcp-config, --allowedTools mcp__minipeek__*)
 - gemini: `gemini -p` with a project .gemini/settings.json naming minipeek (trusted), shell and edits left unapproved
 - codex:  `codex exec --json` with minipeek under mcp_servers, a read-only sandbox, no approvals
+- grok:   `grok -p` (Grok Build) with minipeek in .grok/config.toml; shell, edits and web refused
 
 It reports the calls in order, whether `explore` was the first call to minipeek and whether it succeeded, turns,
 wall time, tokens or cost, and the answer. One shot means the agent's first call is `explore`, explore builds a winner,
@@ -142,17 +143,54 @@ def run_codex(a, work: Path, cmd: list[str], env: dict) -> dict:
             "tokens": [usage.get("input_tokens"), usage.get("output_tokens")], "rc": p.returncode, "stderr": p.stderr}
 
 
+def run_grok(a, work: Path, cmd: list[str], env: dict) -> dict:
+    """Grok Build (xAI's `grok`): minipeek in the project's .grok/config.toml, headless with streaming JSON.
+    Needs `grok login` or XAI_API_KEY. Shell, edits and the web are refused, so minipeek's tools are what it has."""
+    q = lambda v: json.dumps(v)  # noqa: E731  (a JSON string or list is valid TOML here)
+    (work / ".grok").mkdir(exist_ok=True)
+    (work / ".grok" / "config.toml").write_text(
+        "[mcp_servers.minipeek]\n" f"command = {q(cmd[0])}\n" f"args = {q(cmd[1:])}\n"
+        "env = {" + ", ".join(f"{k} = {q(v)}" for k, v in env.items()) + "}\n"
+        f"startup_timeout_sec = 120\ntool_timeout_sec = {a.timeout}\n")
+    args = [a.grok or shutil.which("grok") or os.path.expanduser("~/.local/bin/grok"), "-p", a.prompt,
+            "--output-format", "streaming-json", "--no-auto-update", "--always-approve", "--max-turns", "30",
+            "--disallowed-tools", "run_terminal_cmd,search_replace,write,edit_file,delete_file,web_search,web_fetch,Agent"]
+    if a.model:
+        args += ["-m", a.model]
+    p = subprocess.run(args, cwd=work, capture_output=True, text=True, timeout=a.timeout)
+    calls, ids, final, turns, usage, cost = [], {}, [], 0, {}, None
+    for line in p.stdout.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        t = m.get("type")
+        if t == "tool_call":
+            name = (m.get("toolName") or "").removeprefix("minipeek__")
+            ids[m.get("toolCallId")] = len(calls)
+            calls.append({"tool": name, "args": json.dumps(m.get("rawInput"))[:300]})
+        elif t == "tool_call_update" and m.get("toolCallId") in ids and m.get("status") in ("completed", "failed"):
+            calls[ids[m["toolCallId"]]]["ok"] = m["status"] == "completed"
+        elif t == "text":
+            final.append(m.get("data") or "")
+        elif t == "end":
+            turns, usage, cost = m.get("num_turns") or 0, m.get("usage") or {}, m.get("total_cost_usd")
+    return {"calls": calls, "turns": turns, "final": "".join(final), "cost_usd": cost,
+            "tokens": [usage.get("input_tokens"), usage.get("output_tokens")], "rc": p.returncode, "stderr": p.stderr}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("prompt")
     ap.add_argument("--home", required=True)
-    ap.add_argument("--agent", default="claude", choices=("claude", "gemini", "codex"))
+    ap.add_argument("--agent", default="claude", choices=("claude", "gemini", "codex", "grok"))
     ap.add_argument("--model", default=None)
     ap.add_argument("--python", default=sys.executable, help="the Python that runs minipeek's MCP server")
     ap.add_argument("--out")
     ap.add_argument("--max-usd", type=float, default=1.0)
     ap.add_argument("--timeout", type=int, default=3600)
     ap.add_argument("--codex", default=None, help="the codex binary")
+    ap.add_argument("--grok", default=None, help="the grok binary (Grok Build)")
     ap.add_argument("--gcp-project", default=os.environ.get("GOOGLE_CLOUD_PROJECT", ""))
     ap.add_argument("--gcp-location", default=os.environ.get("GOOGLE_CLOUD_LOCATION", "global"))
     a = ap.parse_args()
@@ -165,7 +203,7 @@ def main() -> int:
     cmd = server_cmd(a.python, a.home)
     t0 = time.time()
     try:
-        r = {"claude": run_claude, "gemini": run_gemini, "codex": run_codex}[a.agent](a, work, cmd, env)
+        r = {"claude": run_claude, "gemini": run_gemini, "codex": run_codex, "grok": run_grok}[a.agent](a, work, cmd, env)
     except subprocess.TimeoutExpired:
         r = {"calls": [], "turns": 0, "final": "", "cost_usd": None, "rc": None, "stderr": f"timed out after {a.timeout} s"}
     mine = [c for c in r["calls"] if c["tool"] not in HOUSEKEEPING]
