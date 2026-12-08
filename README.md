@@ -19,8 +19,8 @@ stages, and stores every namespace in [.mvs](https://github.com/mixpeek/mvs-form
 vector store writes. There is no Ray, no database and no queue: one Python process, and ffmpeg for video.
 
 ```bash
-pip install "minipeek[server] @ git+https://github.com/mixpeek/minipeek"
-minipeek --example          # API, UI and MCP on http://127.0.0.1:8088, with a small example namespace
+pip install minipeek
+minipeek up --example       # API, UI and MCP on http://127.0.0.1:8088, with a small example namespace
 ```
 
 ### Tell an agent what you want, get the best decomposition

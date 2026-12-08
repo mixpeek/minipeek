@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "minipeek"
-version = "0.1.0"
+version = "0.1.1"
 description = "Iterate fast, then scale with Mixpeek: a local, single-process Mixpeek to decompose, cluster, classify and search multimodal data with the same API, manifests and .mvs files."
 readme = "README.md"
 license = "Apache-2.0"
@@ -21,11 +21,13 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Database :: Database Engines/Servers",
 ]
-dependencies = ["numpy>=1.24", "pyyaml>=6", "msgpack>=1.0", "xxhash>=3.0", "zstandard>=0.21"]
+# the server is core: a bare `minipeek` starts it, so `pip install minipeek` must be enough to run it.
+# opentelemetry-api<1.46: fastapi 0.160+ telemetry calls _logs.get_logger with arguments 1.46 refuses (TypeError on every request)
+dependencies = ["numpy>=1.24", "pyyaml>=6", "msgpack>=1.0", "xxhash>=3.0", "zstandard>=0.21",
+                "fastapi>=0.110", "opentelemetry-api<1.46", "uvicorn>=0.27", "python-multipart>=0.0.9"]
 
 [project.optional-dependencies]
-# opentelemetry-api<1.46: fastapi 0.160+ telemetry calls _logs.get_logger with arguments 1.46 refuses (TypeError on every request)
-server = ["fastapi>=0.110", "opentelemetry-api<1.46", "uvicorn>=0.27", "python-multipart>=0.0.9"]
+server = []  # kept so `minipeek[server]` still resolves; the server's dependencies are core since 0.1.1
 models = ["onnxruntime>=1.17", "tokenizers>=0.15", "huggingface_hub>=0.20", "pillow>=10"]
 torch = ["sentence-transformers>=2.6", "transformers>=4.40", "torch>=2.1", "pillow>=10"]
 sql = ["duckdb>=1.0", "pyarrow>=14"]
