@@ -99,3 +99,16 @@ def test_a_vector_with_no_index_on_mixpeek_is_refused_not_dropped(monkeypatch):
     with pytest.raises(push.PushError, match="unknown_vec maps to no vector index"):
         push.upsert_collections("https://api", "k", "ns_1", groups, "minipeek://ns")
     assert not api.bodies
+
+
+def test_fields_mixpeek_did_not_keep_are_reported(monkeypatch):
+    class Api(_Api):
+        def __call__(self, api, key, ns, method, path, body=None, **kw):
+            if method == "POST" and path.endswith("/documents/upsert"):
+                return {"inserted": 1, "dropped_payload_fields": {"source_video_url": "not a URL"}}
+            return super().__call__(api, key, ns, method, path, body, **kw)
+
+    monkeypatch.setattr(push, "_req", Api({"notes": {"multilingual_e5_large_instruct_v1": 1024}}))
+    groups = {"notes": [_doc(1, {"multilingual_e5_large_instruct_v1": [0.1] * 1024}, "e5 (onnx)")]}
+    out = push.upsert_collections("https://api", "k", "ns_1", groups, "minipeek://ns")
+    assert out["notes"]["dropped_payload_fields"] == {"source_video_url": "not a URL"}

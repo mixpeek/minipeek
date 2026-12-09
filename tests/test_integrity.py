@@ -75,3 +75,14 @@ def test_a_null_vector_column_is_no_vector():
     assert integrity.doc_digest(a) == integrity.doc_digest(b)
     c = {"document_id": "d1", "t": "x", "_vectors": {"e5": [0.1, 0.2]}}
     assert integrity.doc_digest(a) != integrity.doc_digest(c)
+
+
+def test_media_locations_are_not_data():
+    """A document's media location differs by side (a local file here, object storage on Mixpeek): 12-09 audio proof,
+    76 documents 'fields differ' on source_video_url alone."""
+    from minipeek import integrity
+
+    a = {"document_id": "d1", "transcript": "hello", "source_video_url": "/tmp/x.wav"}
+    b = {"document_id": "d1", "transcript": "hello", "source_video_url": None}
+    assert integrity.doc_digest(a) == integrity.doc_digest(b)
+    assert integrity.doc_digest(a) != integrity.doc_digest({**a, "transcript": "bye"})

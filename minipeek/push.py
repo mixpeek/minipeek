@@ -226,11 +226,16 @@ def upsert_collections(api: str, key: str, tid: str, groups: dict[str, list[dict
                          "source_type": "collection" if lin.get("source_document_id") else "bucket",
                          "root_object_id": lin.get("root_object_id"), "source_object_id": lin.get("source_object_id"),
                          "source_document_id": lin.get("source_document_id")})
-        sent = 0
+        sent, dropped = 0, {}
         for i in range(0, len(docs), batch):
-            _req(api, key, tid, "POST", f"/v1/namespaces/{tid}/documents/upsert", {"collection_id": cid, "documents": docs[i: i + batch]})
+            r = _req(api, key, tid, "POST", f"/v1/namespaces/{tid}/documents/upsert",
+                     {"collection_id": cid, "documents": docs[i: i + batch]})
             sent += len(docs[i: i + batch])
-        out[cname] = {"collection_id": cid, "documents": sent, "vector_names": vmap}
+            # Mixpeek reports the payload fields it did not keep; carried into the result so a drop is seen
+            for field, why in ((r or {}).get("dropped_payload_fields") or {}).items():
+                dropped.setdefault(field, why)
+        out[cname] = {"collection_id": cid, "documents": sent, "vector_names": vmap,
+                      **({"dropped_payload_fields": dropped} if dropped else {})}
     return out
 
 

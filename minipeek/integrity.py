@@ -26,7 +26,10 @@ SYSTEM = {"document_id", "collection_id", "score", "_internal", "_vectors", "vec
           "error", "document_count", "consistency", "edges", "blobs", "last_accessed_at", "lifecycle_state",
           "soft_delete", "bucket_id", "object_id", "_score", "payload",
           # lineage: minipeek keeps it beside the fields, Mixpeek under _internal; it is each side's own bookkeeping
-          "root_object_id", "source_object_id", "source_collection_id", "root_bucket_id", "source_bucket_id"}
+          "root_object_id", "source_object_id", "source_collection_id", "root_bucket_id", "source_bucket_id",
+          # where each side keeps the media a document came from (a local file here, object storage on Mixpeek):
+          # locations, not data, and never equal across the two (12-09 audio proof)
+          "source_video_url", "video_segment_url", "thumbnail_url"}
 
 
 def _canon(v: Any) -> Any:
