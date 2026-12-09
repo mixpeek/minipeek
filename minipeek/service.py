@@ -449,20 +449,47 @@ class Service:
         else:
             cfg = tax["config"]
             ret = cfg.get("retriever_id") or cfg.get("retriever")
+            top_k = int(cfg.get("top_k") or 1)
+            prefix = re.sub(r"[^a-z0-9]+", "_", (tax["taxonomy_id"][4:] if tax["taxonomy_id"].startswith("tax_")
+                                                 else tax["taxonomy_id"]).lower()).strip("_") or "taxonomy"
+            base = f"_taxonomy_{prefix}_"
             for d in sel:
                 inputs = {}
                 for m in cfg.get("input_mappings") or []:
-                    inputs[m["input_key"]] = get(d, m.get("path")) if m.get("source_type", "payload") == "payload" else \
-                        (d.get("_vectors") or {}).get(m.get("path"))
-                res = self.execute(ns, ret, {"inputs": inputs, "limit": int(cfg.get("top_k") or 1)})["documents"]
-                if res:
-                    top = res[0]
-                    fields = (cfg.get("source_collection") or {}).get("enrichment_fields")
-                    names = [f if isinstance(f, str) else f.get("field_path") for f in fields] if fields else None
-                    d[field] = {k: top.get(k) for k in names} if names else {k: v for k, v in top.items() if not k.startswith("_")}
-                    n += 1
+                    st = m.get("source_type", "payload")
+                    inputs[m["input_key"]] = (m.get("override") if st == "literal" else
+                                              (d.get("_vectors") or {}).get(m.get("path")) if st == "vector" else get(d, m.get("path")))
+                res = self.execute(ns, ret, {"inputs": inputs, "limit": top_k})["documents"]
+                if not res:
+                    continue
+                top = res[0]
+                fields = (cfg.get("source_collection") or {}).get("enrichment_fields")
+                names = [f if isinstance(f, str) else f.get("field_path") for f in fields] if fields else None
+                d[field] = {k: top.get(k) for k in names} if names else {k: v for k, v in top.items() if not k.startswith("_")}
+                # As Mixpeek materialises a flat taxonomy (engine/taxonomies/processors.materialized_assignment_fields):
+                # the best match under _internal._taxonomy_<prefix>_*, and with top_k above 1 every kept match, ranked
+                label = lambda x: x.get("label") or x.get("name") or x.get("title")  # noqa: E731
+                it = d.setdefault("_internal", {})
+                it.update({f"{base}taxonomy_id": tax["taxonomy_id"], f"{base}id": top.get("document_id"),
+                           f"{base}label": label(top), f"{base}score": top.get("score"),
+                           f"{base}source_document_id": d.get("document_id")})
+                if top_k > 1:
+                    it[f"{base}assignments"] = [{"id": x.get("document_id"), "label": label(x), "score": x.get("score")}
+                                                for x in res[:top_k]]
+                n += 1
         ns.write_rows("collections", c["collection_id"], rows)
-        return {"taxonomy_id": tax["taxonomy_id"], "collection_id": c["collection_id"], "documents_enriched": n}
+        out = {"taxonomy_id": tax["taxonomy_id"], "collection_id": c["collection_id"], "documents_enriched": n}
+        cfg = tax.get("config") or {}
+        ret = cfg.get("retriever_id") or cfg.get("retriever")
+        if ret and not tax.get("labels"):
+            st = (ns.find("retrievers", ret) or {}).get("stages") or []
+            searches = sum(len((x.get("parameters") or {}).get("searches") or []) for x in st if x.get("stage_id") == "feature_search")
+            if len(st) > 1 or searches > 1:
+                # docs/PARITY.md, known divergences: Mixpeek Cloud matches a taxonomy with one vector search on one
+                # index (engine/taxonomies/services.py), so this retriever's other stages and searches don't run there
+                out["warning"] = ("Mixpeek Cloud matches a taxonomy with a single vector search; this retriever's "
+                                  f"{len(st)} stages and {searches} searches run here but not there")
+        return out
 
     # ---- clusters --------------------------------------------------------------------------------------------
     def create_cluster(self, ns: Namespace, body: dict) -> dict:

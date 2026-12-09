@@ -88,3 +88,12 @@ datasources and datasinks, `map/map_batches` (with `ActorPoolStrategy`), `filter
 2. Spike: run Mixpeek's real text_extractor and one retriever stage under miniray inside minipeek; list everything
    else they import (Mongo, Redis, object storage, settings). That list decides how much of the hand-written
    minipeek is replaced by Mixpeek's code.
+
+## Known divergences (minipeek vs Mixpeek Cloud), each closed by the shared core or named here until it is
+
+| found | what | minipeek | Cloud | closes when |
+|---|---|---|---|---|
+| 12-08 | taxonomy matching | runs the taxonomy's whole retriever (stages, fusion, rerank) | one vector search on one index (engine/taxonomies/services.py) | Ethan decides whether Cloud runs the retriever (asked via mxp-presales, Primis flag); minipeek warns on apply meanwhile |
+| 12-08 | stages, manifest, extractors | minipeek's own implementations | Mixpeek's | the shared core replaces them (DESIGN.md steps 4-6) |
+| 12-08 | training (teacher to student) | minipeek.train | weight training only (fusion, rerank blend) | the training kinds move into the core and Mixpeek's auto-evaluation dispatch |
+| 12-08 | rerankers | any local ONNX cross-encoder by inference_name | served rerankers only; relevance_criteria read by decision models only | a model is served on Cloud (backend) |
