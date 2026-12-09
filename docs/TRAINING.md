@@ -42,7 +42,16 @@ trained ranker loses at this data size. Everything runs through Mixpeek's existi
 ## Status
 
 - Done (minipeek.flag, train.flag_run): two gated teachers and the consensus rule; features from taxonomy assignments; the logistic flag, cross-validated over queries with three truths; deployment as json_transform (features computed in the template from the stored assignments, checked equal to the model under Jinja's sandbox) plus score_threshold. Acceptance on mxp-presales' local features: every configuration within 1.5 points (docs/primis-flag-acceptance-2026-12-08.json).
-- Open: the teacher calls themselves (rubric, Opus and Gemini providers, speech in the candidate text), out-of-fold student reranker scores, a CLI for flag_run.
+- Fixed after mxp-presales' review of fccf6b0: agreement compares a shared key (each taxonomy's ranked vid list from
+  enrichment_fields with merge_mode append; `keys`), because assignment ids are each collection's own document ids;
+  the IAB match compares the article's label with the top video's (the rank taxonomy's replace enrichment;
+  `matches`); the CV cutoff spread is recorded beside the in-sample deploy cutoff.
+- Read path, existing stages only, tested in tests/test_flag_lifecycle.py: attribute_filter fetches the article,
+  json_transform writes p_match, score_threshold drops a no-match article, unwind expands its ranked vids,
+  document_enrich (strategy join) brings each video's live fields from the videos collection. Not yet run on Cloud.
+- Teachers (minipeek/teachers.py): the rubric with criteria as a parameter, claude-cli / gemini / anthropic
+  providers, speech in the candidate text, a resumable cache in mxp-presales' teacher.jsonl format.
+- Open: out-of-fold student reranker scores, a CLI for flag_run, and running the read path on Cloud.
 
 ## Gaps in minipeek train (160e0e5) against this spec, as reported
 

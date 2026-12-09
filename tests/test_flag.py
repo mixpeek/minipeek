@@ -59,3 +59,21 @@ def test_cv_fit_and_deployed_stages_agree():
     assert out[0]["document_id"] == "d0" and "_internal" in out[0]
     kept = score_threshold(out, st[1]["parameters"], ctx)
     assert {d["document_id"] for d in kept} == {f"d{i}" for i in range(n) if 1 / (1 + np.exp(-z[i])) >= m["cutoff"]}
+
+
+def test_teacher_label_caches_and_drops_invented_ids(tmp_path):
+    from minipeek import teachers
+
+    seen = []
+
+    def fake(p):
+        seen.append(p)
+        return {"best": "c1", "relevant": ["c1", "made-up"]}
+
+    items = [{"id": "q1", "query": "a story", "candidates": [("c1", teachers.candidate_text(
+        {"title": "T", "description": "D", "transcription": "one two three"})), ("c2", "x")]}]
+    got = teachers.label(items, "fake:m", tmp_path / "t.jsonl", "same story", ask=fake, log=None)
+    assert got["q1"]["best"] == "c1" and got["q1"]["relevant"] == ["c1"]
+    assert "speech: one two three" in seen[0] and "same story" in seen[0]
+    teachers.label(items, "fake:m", tmp_path / "t.jsonl", "same story", ask=fake, log=None)
+    assert len(seen) == 1  # resumed from the cache

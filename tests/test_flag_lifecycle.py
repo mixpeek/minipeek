@@ -1,0 +1,88 @@
+"""The Primis flag on real minipeek primitives (mxp-presales' review of fccf6b0): each signal is a flat taxonomy over
+its OWN collection, so assignment ids differ across signals and agreement must compare a shared key (the vid lists the
+taxonomies' append enrichment writes); the IAB match compares the article's label with the top video's (the rank
+taxonomy's replace enrichment). Then the read path, existing stages only: the article document, json_transform
+(p_match), score_threshold, unwind the ranked vids, document_enrich from the videos collection."""
+from minipeek import flag
+from minipeek.service import Service
+
+URI = "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1"
+
+
+def _ret(name, col):
+    return (f"- {{name: {name}, namespace: tx, collections: [{col}], input_schema: {{query: {{type: text}}}}, stages: "
+            f"[{{stage_name: s, stage_id: feature_search, stage_type: filter, parameters: {{final_top_k: 5, searches: "
+            f"[{{feature_uri: '{URI}', query: {{input_mode: text, value: '{{{{INPUT.query}}}}'}}, top_k: 5}}]}}}}]}}\n")
+
+
+M = """version: '1.0'
+namespaces: [{name: tx, feature_extractors: [{name: text_extractor, version: v1}]}]
+buckets:
+- {name: videos, namespace: tx, schema: {properties: {title: {type: text}, vid: {type: text}, iab1: {type: text}}}}
+- {name: articles, namespace: tx, schema: {properties: {text: {type: text}, url: {type: text}, iab1: {type: text}}}}
+collections:
+- {name: meta, namespace: tx, source: {type: bucket, bucket: videos}, feature_extractor: {feature_extractor_name: text_extractor,
+   version: v1, input_mappings: {text: title}, field_passthrough: [{source_path: title}, {source_path: vid}, {source_path: iab1}]}}
+- {name: speech, namespace: tx, source: {type: bucket, bucket: videos}, feature_extractor: {feature_extractor_name: text_extractor,
+   version: v1, input_mappings: {text: title}, field_passthrough: [{source_path: vid}]}}
+retrievers:
+""" + _ret("by_meta", "meta") + _ret("by_speech", "speech")
+
+VIDEOS = [("v1", "dog training tips", "pets"), ("v2", "stock market news", "finance"), ("v3", "cooking pasta", "food")]
+
+
+def test_shared_keys_iab_match_and_the_read_path(home):
+    svc = Service()
+    assert svc.apply_manifest(M)["success"]
+    ns = svc.ns("tx")
+    svc.create_objects(ns, "videos", [{"vid": v, "title": t, "iab1": i} for v, t, i in VIDEOS])
+    svc.create_batch(ns, "videos", {"auto_submit": True})
+
+    def tax(name, ret, col, enrich):
+        return svc.create_taxonomy(ns, {"taxonomy_name": name, "config": {
+            "taxonomy_type": "flat", "retriever_id": ret, "top_k": 3,
+            "input_mappings": [{"input_key": "query", "source_type": "payload", "path": "text"}],
+            "source_collection": {"collection_id": col, "enrichment_fields": enrich}}})["taxonomy_id"]
+
+    t_rank = tax("rank", "by_meta", "meta", [{"field_path": "vid", "target_field": "rank_vids", "merge_mode": "append"},
+                                              {"field_path": "iab1", "target_field": "top_iab1"}])
+    t_sp = tax("sp", "by_speech", "speech", [{"field_path": "vid", "target_field": "sp_vids", "merge_mode": "append"}])
+    svc.create_collection(ns, {"collection_name": "arts", "source": {"type": "bucket", "bucket": "articles"},
+                               "feature_extractor": {"feature_extractor_name": "passthrough_extractor", "version": "v1"},
+                               "taxonomy_applications": [{"taxonomy_id": t, "execution_mode": "materialize"} for t in (t_rank, t_sp)]})
+    svc.create_objects(ns, "articles", [{"text": "how to train your dog", "url": "a1", "iab1": "pets"}])
+    svc.create_batch(ns, "articles", {"auto_submit": True})
+    [doc] = svc.list_documents(ns, "arts", {"limit": 5})["results"]
+    pr, ps = t_rank[4:].lower(), t_sp[4:].lower()
+    assert doc["rank_vids"][0] == "v1" and doc["sp_vids"][0] == "v1" and doc["top_iab1"] == "pets"
+    # the bug the review found: assignment ids are each collection's own document ids, so they never agree
+    assert flag.assignments(doc, pr)[0]["id"] != flag.assignments(doc, ps)[0]["id"]
+    assert flag.features(doc, pr, [ps])[f"{ps}.agrees"] == 0.0
+    keys = {pr: "rank_vids", ps: "sp_vids"}
+    spec = {"rank": pr, "signals": [ps], "rerankers": [], "fields": [], "matches": [["iab1", "top_iab1"]], "keys": keys}
+    f = flag.features(doc, pr, [ps], [], [], [("iab1", "top_iab1")], keys)
+    assert f[f"{ps}.agrees"] == 1.0 and f["agree_count"] == 1 and f["match:iab1=top_iab1"] == 1.0
+    assert f[f"{ps}.top_minus_max"] == 0.0
+
+    names = list(f)
+    model = {"spec": spec, "features": names, "mean": [0.0] * len(names), "sd": [1.0] * len(names),
+             "weights": [0.0] * len(names), "intercept": 0.0, "cutoff": 0.5}
+    model["weights"][names.index("agree_count")] = 2.0  # p_match = sigmoid(2 * agree_count) = 0.88 here
+    st = flag.stages(model)
+    read = [{"stage_name": "article", "stage_id": "attribute_filter", "stage_type": "filter",
+             "parameters": {"conditions": {"field": "url", "operator": "eq", "value": "{{INPUT.url}}"}}}, *st,
+            {"stage_name": "candidates", "stage_id": "unwind", "stage_type": "apply",
+             "parameters": {"field": "rank_vids", "output_field": "vid", "include_array_index": "rank"}},
+            {"stage_name": "videos", "stage_id": "document_enrich", "stage_type": "enrich",
+             "parameters": {"target_collection_id": "meta", "source_field": "vid", "target_field": "vid",
+                            "fields_to_merge": ["title"], "strategy": "join"}}]
+    svc.create_retriever(ns, {"retriever_name": "playlist", "collection_identifiers": ["arts"], "stages": read,
+                              "input_schema": {"url": {"type": "string"}}})
+    out = svc.execute(ns, "playlist", {"inputs": {"url": "a1"}})["documents"]
+    assert [d["vid"] for d in out][:1] == ["v1"] and out[0]["title"] == "dog training tips"
+    assert abs(out[0]["p_match"] - 1 / (1 + 2.718281828459045 ** -2)) < 1e-9 and len(out) == 3
+    # the flag drops the article (no candidates served) when the cutoff is above p_match
+    model["cutoff"] = 0.95
+    svc.create_retriever(ns, {"retriever_name": "playlist2", "collection_identifiers": ["arts"],
+                              "stages": [read[0], *flag.stages(model), *read[3:]], "input_schema": {"url": {"type": "string"}}})
+    assert svc.execute(ns, "playlist2", {"inputs": {"url": "a1"}})["documents"] == []

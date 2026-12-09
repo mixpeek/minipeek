@@ -26,6 +26,33 @@ def assignments(doc: dict, prefix: str) -> list[dict]:
             or doc.get(f"_taxonomy_{prefix}_assignments") or [])
 
 
+def path(doc: dict, p: str):
+    v = doc
+    for part in p.split("."):
+        v = v.get(part) if isinstance(v, dict) else None
+    return v
+
+
+def key_path(keys, prefix: str) -> str | None:
+    """keys: a template ("{prefix}_vids") or {prefix: field}; -> the field holding prefix's ranked shared keys."""
+    if not keys:
+        return None
+    return keys.get(prefix) if isinstance(keys, dict) else keys.format(prefix=prefix)
+
+
+def keys_of(doc: dict, prefix: str, keys) -> list:
+    """The ranked shared keys of a taxonomy's matches. Each signal is its own taxonomy over its own collection, so an
+    assignment's id (that collection's document_id) never matches across signals. `keys` names the document field
+    holding the ranked shared key (a template like "{prefix}_vids", written by the taxonomy's enrichment_fields
+    {field_path: vid, target_field: <prefix>_vids, merge_mode: append}); without it, assignment ids are used, which
+    is right only when every signal searches the same collection."""
+    kp = key_path(keys, prefix)
+    if not kp:
+        return [x.get("id") for x in assignments(doc, prefix)]
+    v = path(doc, kp)
+    return list(v) if isinstance(v, list) else ([] if v is None else [v])
+
+
 def shape(scores: list[float]) -> list[float]:
     """top, top1-top2, top1-top5, top1-mean of top 10, spread of top 10 (a short list is padded with its last score)."""
     s = sorted((float(x) for x in scores if x is not None), reverse=True) or [0.0]
@@ -37,34 +64,41 @@ SHAPE = ("top", "gap2", "gap5", "gap_mean10", "std10")
 
 
 def features(doc: dict, rank: str, signals: Iterable[str] = (), rerankers: Iterable[str] = (),
-             fields: Iterable[str] = ()) -> dict[str, float]:
+             fields: Iterable[str] = (), matches: Iterable[tuple[str, str]] = (), keys=None) -> dict[str, float]:
     """rank: the taxonomy prefix whose top pick is served. signals: other taxonomies (score shape, whether their top
-    pick agrees with rank's, and rank-top's score minus their max). rerankers: taxonomies whose retriever reranks (max,
-    and rank-top's score). fields: numeric document fields taken as they are (an IAB match, say)."""
+    pick is rank's top, and rank-top's score in them minus their max). rerankers: taxonomies whose retriever reranks
+    (max, and rank-top's score). fields: numeric document fields as they are. matches: (a, b) field pairs, 1 when
+    equal (the article's IAB tier-1 against the top video's, which the rank taxonomy's enrichment_fields with
+    merge_mode replace writes on the article). keys: see keys_of."""
     r = assignments(doc, rank)
-    top = r[0]["id"] if r else None
+    rk = keys_of(doc, rank, keys)
+    top = rk[0] if rk else None
     f = {f"{rank}.{k}": v for k, v in zip(SHAPE, shape([a.get("score") for a in r]))}
+
+    def mine(sc, ks):
+        if top in ks and ks.index(top) < len(sc):
+            return sc[ks.index(top)]
+        return min(sc) if sc else 0.0
+
     agree = 0
     for s in signals:
-        a = assignments(doc, s)
-        sc = [x.get("score") or 0.0 for x in a]
+        sc = [x.get("score") or 0.0 for x in assignments(doc, s)]
+        ks = keys_of(doc, s, keys)
         f.update({f"{s}.{k}": v for k, v in zip(SHAPE, shape(sc))})
-        same = float(bool(a) and a[0]["id"] == top)
+        same = float(bool(ks) and top is not None and ks[0] == top)
         agree += same
         f[f"{s}.agrees"] = same
-        mine = next((x.get("score") for x in a if x["id"] == top), min(sc) if sc else 0.0)
-        f[f"{s}.top_minus_max"] = (mine or 0.0) - (max(sc) if sc else 0.0)
+        f[f"{s}.top_minus_max"] = mine(sc, ks) - (max(sc) if sc else 0.0)
     f["agree_count"] = agree
     for s in rerankers:
-        a = assignments(doc, s)
-        sc = [x.get("score") or 0.0 for x in a]
+        sc = [x.get("score") or 0.0 for x in assignments(doc, s)]
         f[f"{s}.max"] = max(sc) if sc else 0.0
-        f[f"{s}.top"] = next((x.get("score") or 0.0 for x in a if x["id"] == top), min(sc) if sc else 0.0)
+        f[f"{s}.top"] = mine(sc, keys_of(doc, s, keys))
     for k in fields:
-        v = doc
-        for part in k.split("."):
-            v = v.get(part) if isinstance(v, dict) else None
-        f[k] = float(v or 0.0)
+        f[k] = float(path(doc, k) or 0.0)
+    for x, y in matches:
+        vx, vy = path(doc, x), path(doc, y)
+        f[f"match:{x}={y}"] = float(vx is not None and vx == vy)
     return f
 
 
@@ -140,6 +174,7 @@ def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on: str, C: fl
     out: dict[str, Any] = {}
     rows = {name: [] for name in truths}
     sub = {f"{name}@{s}": [] for name in truths for s in (subsets or {})}
+    cuts = []
     for tr, te in splits(match_t, reps, seed):
         if raw is None:
             if len(set(hit_t[tr])) < 2:
@@ -149,6 +184,7 @@ def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on: str, C: fl
         else:
             p = raw
         cut = best_cut(p, hit_t, match_t, tr)
+        cuts.append(cut)
         for name, (h, mt) in truths.items():
             rows[name].append(contract(p, cut, h, mt, te))
             for s, members in (subsets or {}).items():
@@ -158,6 +194,9 @@ def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on: str, C: fl
     for k, v in {**rows, **sub}.items():
         if v:
             out[k] = {"pass_rate": round(float(np.mean(v)), 4), "sd": round(float(np.std(v)), 4), "folds": len(v)}
+    if cuts:  # how stable the threshold is across training folds, beside the in-sample deploy cutoff
+        out["cutoff"] = {"mean": round(float(np.mean(cuts)), 6), "sd": round(float(np.std(cuts)), 6),
+                         "min": round(float(np.min(cuts)), 6), "max": round(float(np.max(cuts)), 6)}
     return out
 
 
@@ -173,10 +212,18 @@ def fit(X: np.ndarray, names: list[str], hit: np.ndarray, match: np.ndarray, C: 
             "cutoff": round(float(cut), 8), "C": C, "train_contract": round(contract(p, cut, hit, match, range(len(X))), 4)}
 
 
+def _jpath(p: str) -> str:
+    out = "DOC"
+    for part in p.split("."):
+        out = f"(({out} or {{}}).get({part!r}))"
+    return out
+
+
 def _jinja_features(spec: dict) -> tuple[str, dict[str, str]]:
-    """Jinja that computes features() from the document's taxonomy assignments, and each feature's expression."""
+    """Jinja that computes features() from the document's stored taxonomy fields, and each feature's expression."""
     rank, signals = spec["rank"], list(spec.get("signals") or [])
     rerankers, fields = list(spec.get("rerankers") or []), list(spec.get("fields") or [])
+    keys = spec.get("keys")
     pre, ex = [], {}
     for i, pfx in enumerate([rank] + signals + rerankers):
         key = f"_taxonomy_{pfx}_assignments"
@@ -186,22 +233,32 @@ def _jinja_features(spec: dict) -> tuple[str, dict[str, str]]:
                    f"{{% set P{i} = R{i} | sort(reverse=true) %}}{{% set P{i} = P{i}[:10] + [P{i}[:10][-1]] * (10 - (P{i}[:10] | length)) %}}"
                    f"{{% set M{i} = (P{i} | sum) / 10 %}}{{% set V{i} = namespace(x=0.0) %}}"
                    f"{{% for q in P{i} %}}{{% set V{i}.x = V{i}.x + (q - M{i}) ** 2 %}}{{% endfor %}}")
+        if key_path(keys, pfx):
+            kp = _jpath(key_path(keys, pfx))
+            pre.append(f"{{% set K{i} = {kp} %}}{{% set K{i} = (K{i} if K{i} is sequence and K{i} is not string "
+                       f"else ([] if K{i} is none else [K{i}])) | list %}}")
+        else:
+            pre.append(f"{{% set K{i} = A{i} | map(attribute='id') | list %}}")
         if i == 0:
-            pre.append("{% set TOP = A0[0].id if A0 else none %}")
+            pre.append("{% set TOP = K0[0] if K0 else none %}")
         shape = {"top": f"P{i}[0]", "gap2": f"(P{i}[0] - P{i}[1])", "gap5": f"(P{i}[0] - P{i}[4])",
                  "gap_mean10": f"(P{i}[0] - M{i})", "std10": f"((V{i}.x / 10) ** 0.5)"}
-        mine = f"(A{i} | selectattr('id', 'equalto', TOP) | map(attribute='score') | map('float') | first | default(R{i} | min))"
-        if i == 0 or pfx in signals and i <= len(signals):
+        raw = "(A{i} | map(attribute='score') | map('float') | list)".format(i=i)
+        mine = (f"({raw}[K{i}.index(TOP)] if (TOP is not none and TOP in K{i} and K{i}.index(TOP) < ({raw} | length)) "
+                f"else (R{i} | min))")
+        if i == 0 or 1 <= i <= len(signals):
             ex.update({f"{pfx}.{k}": v for k, v in shape.items()})
         if 1 <= i <= len(signals):
-            ex[f"{pfx}.agrees"] = f"(1.0 if (A{i} and A{i}[0].id == TOP) else 0.0)"
+            ex[f"{pfx}.agrees"] = f"(1.0 if (K{i} and TOP is not none and K{i}[0] == TOP) else 0.0)"
             ex[f"{pfx}.top_minus_max"] = f"({mine} - (R{i} | max))"
         if i > len(signals):
             ex[f"{pfx}.max"] = f"(R{i} | max)"
             ex[f"{pfx}.top"] = mine
     ex["agree_count"] = "(" + " + ".join(ex[f"{x}.agrees"] for x in signals) + ")" if signals else "0"
     for k in fields:
-        ex[k] = "((DOC" + "".join(f"[{part!r}]" for part in k.split(".")) + ") | float)"
+        ex[k] = f"({_jpath(k)} | float)"
+    for x, y in spec.get("matches") or []:
+        ex[f"match:{x}={y}"] = f"(1.0 if ({_jpath(x)} is not none and {_jpath(x)} == {_jpath(y)}) else 0.0)"
     return "".join(pre), ex
 
 

@@ -231,7 +231,8 @@ def load_answers(path: str | Path) -> dict[str, dict]:
 
 
 def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], rerankers: list[str] | None = None,
-             fields: list[str] | None = None, teachers: dict[str, dict], gold: dict[str, set],
+             fields: list[str] | None = None, matches: list | None = None, keys=None,
+             teachers: dict[str, dict], gold: dict[str, set],
              given: dict[str, set] | None = None, id_field: str = "document_id", C: float = 0.1,
              reps: int = 25) -> dict[str, Any]:
     """Every document of `collection` is a query; its taxonomy assignments are the features. Teachers that fail the
@@ -249,10 +250,13 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     if not kept:
         return {"error": "no teacher passed the gate", "gates": gates}
     cons = flag.consensus(kept, ids)
-    feats = [flag.features(r, rank, signals, rerankers or [], fields or []) for r in rows]
+    spec = {"rank": rank, "signals": signals, "rerankers": rerankers or [], "fields": fields or [],
+            "matches": [list(m) for m in matches or []], "keys": keys}
+    feats = [flag.features(r, rank, signals, rerankers or [], fields or [], [tuple(m) for m in matches or []], keys)
+             for r in rows]
     names = list(feats[0])
     X = np.array([[f[n] for n in names] for f in feats], dtype=float)
-    top = [(flag.assignments(r, rank) or [{}])[0].get("id") for r in rows]
+    top = [(flag.keys_of(r, rank, keys) or [None])[0] for r in rows]
 
     def truth(lab):
         return (np.array([top[i] in lab.get(ids[i], set()) for i in range(len(ids))]),
@@ -266,8 +270,9 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
                            "disagreements": cons["disagreements"], "features": names}
     rec["baseline"] = flag.cross_validate(None, truths, "consensus", reps=reps, subsets=subsets, raw=X[:, 0])
     rec["cv"] = flag.cross_validate(X, truths, "consensus", C=C, reps=reps, subsets=subsets)
-    model = flag.fit(X, names, *truths["consensus"], C=C, spec={"rank": rank, "signals": signals,
-                                                                 "rerankers": rerankers or [], "fields": fields or []})
+    rec["cutoff_cv"] = rec["cv"].pop("cutoff", None)
+    rec["baseline"].pop("cutoff", None)
+    model = flag.fit(X, names, *truths["consensus"], C=C, spec=spec)
     rec["model"] = model
     rec["stages"] = flag.stages(model)
     rec["kept"] = rec["cv"]["consensus"]["pass_rate"] > rec["baseline"]["consensus"]["pass_rate"]
