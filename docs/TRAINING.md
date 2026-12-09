@@ -1,0 +1,56 @@
+# minipeek train: the Primis spec
+
+Source: mxp-presales, 12-08 (Ethan: build minipeek's training to mxp-presales' Primis requirements and coordinate with
+them). Their code is in mixpeek `customers/primis/manifest-opt/` (TRAINING-STRATEGY.md, ITERATIONS.md rounds 6-14).
+To port: teacher.py, teacher_check.py, round10_flag.py, round13_parity.py, round14_distil.py. Not round8_matcher.py: a
+trained ranker loses at this data size. Everything runs through Mixpeek's existing APIs and stores its record in MVS.
+
+## Steps
+
+1. **Teachers.** Opus 5.5 and Gemini 4 Neon. Each sees an article and its top 20 candidates (title, description, 50
+   words of speech) and answers best, relevant[] or none.
+   - Gate per teacher on the human-gold articles: best is gold-relevant on at least 18 of 20, and "none" on at most 1.
+   - Consensus for unlabelled articles: no match when both say none. Otherwise relevant is the union of both
+     teachers' relevant and best picks. Match-or-none disagreements keep the union and are listed in the run record.
+   - With grade_many's 0 to 3 scale, relevant means grade >= 2.
+2. **Features, all written at ingest from primitives.**
+   - Ranking: MiniLM over title and description, one index.
+   - Flat taxonomies, top_k 20, one index each: meta MiniLM, meta e5, speech MiniLM, SigLIP frame (text to image),
+     concat MiniLM. Score shape per signal: top, top1-top2, top1-top5, top1-mean10, std10.
+   - Agreement: per signal, whether its top pick equals the ranking's top (flags and their count), and the top
+     video's score minus that signal's max.
+   - IAB: tier-1 and tier-2 match between the article's labels and the top video's.
+   - Reranker: max over the top 20 and the top video's score, from a pluggable reranker (Qwen3-Reranker-0.6B or the
+     distilled student). No entities.
+3. **Flag.** Logistic regression, C=0.1, on standardised features. The cutoff is picked on training folds only, and
+   reranker features are out of fold.
+   - Gate: 50 folds (2-fold x 25, stratified by match and no match). Report three truths: consensus on every
+     article (the decision number), the human-gold subset, and the given October truth.
+   - Acceptance tests on consensus truth, tolerance 1.5 points:
+     | configuration | pass rate |
+     |---|---|
+     | MiniLM, raw threshold | 78.3% |
+     | Cloud-parity flag, no reranker | 77.0% (without frames and concat) to 79.6% (with them) |
+     | MiniLM plus the full flag with Qwen features | 86.2% |
+4. **Deploy.** A json_transform computes p_match = sigmoid(b + sum w_k (x_k - mean_k) / sd_k) from the stored fields,
+   then score_threshold(score_field=p_match, min_score=cutoff). all_below_threshold is the "fewer than N" flag. The
+   flag is per article, so every candidate carries the article's p_match. Trimming the playlist tail stays a plain
+   score_threshold on the candidate score.
+5. **Reranker distillation**, now: a MiniLM-L6 cross-encoder on the teacher targets 1, 0.5 and 0 (BCE, or MSE on
+   grade/3). No embedder fine-tune yet.
+
+## Gaps in minipeek train (160e0e5) against this spec
+
+- fit_flag fits one cutoff on the top score. Needs the multi-feature logistic flag over the taxonomy features.
+- The gate scores one fit on the human labels. Needs CV over articles and the three truth sets.
+- One teacher per run. Needs two teachers, the per-teacher gate and the consensus rule.
+- with_students puts rerank in the read-time retriever. For Primis the rerank runs at ingest inside the taxonomy
+  (Cloud gap #1); the read path is json_transform plus score_threshold only.
+- The flag must fit on out-of-fold student reranker scores.
+- The judge's candidate text needs speech, not only the source field.
+
+## Data (Primis, local only, never sent outside)
+
+67 articles: 20 Spicy pages with Primis human gold (`rebuild/eval/playlists_all.json`) and 47 Daily Record Main
+Course. 694 videos from `rebuild/cache/all_items.json`. Speech: the first 60 s, faster-whisper base. Frames at 3, 12
+and 30 s.
