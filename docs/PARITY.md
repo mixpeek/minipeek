@@ -112,6 +112,8 @@ datasources and datasinks, `map/map_batches` (with `ActorPoolStrategy`), `filter
 | 12-08 | collection export names | export writes the namespace manifest beside the data | the export named its folder by collection id only | fixed in Mixpeek (exists.json carries collection_name), landing 12-08 |
 | 12-08 | cluster triggers: cron and interval | due triggers fire at the next batch completion (no scheduler process) | a scheduler fires them on time | minipeek gets a scheduler, or stays: staging runs are driven by batches |
 | 12-08 | taxonomy drift (js_divergence) | not evaluated | label distribution vs baseline from ClickHouse | needs the taxonomy label baseline locally (mxp_ signals) |
+| 12-09 | taxonomy names in a manifest | resolved to ids at creation (a bad name fails at apply) | the manifest path keeps names, and the engine then enriches zero documents | Cloud resolves names on apply (mxp-presales filed it with mixpeek-frustrations) |
+| 12-09 | seed order across taxonomies | seed batches index synchronously, in manifest order | a later seed's taxonomy can run before an earlier seed's collection is searchable, and nothing re-runs it | Cloud orders or re-runs; meanwhile seed the searched collections first |
 
 ## Work state (kept here: the board is off for this lane)
 
