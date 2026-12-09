@@ -330,6 +330,17 @@ def create_app(store: Store | None = None) -> FastAPI:
 
         return ss.listing(svc.ns(x_namespace), ss.ANNOTATIONS, body)
 
+    @app.post("/v1/retrievers/execute")
+    def execute_adhoc(body: dict = Body(...), x_namespace: str = NS):
+        return svc.execute_adhoc(svc.ns(x_namespace), body)
+
+    @app.get("/v1/events")
+    def list_events(event_type: str | None = Query(None), limit: int = Query(100), cursor: str | None = Query(None),
+                    x_namespace: str = NS):
+        from . import platform_events
+
+        return platform_events.listing(svc.ns(x_namespace), event_type, limit, cursor)
+
     @app.post("/v1/retrievers/{r}/execute")
     def execute(r: str, body: dict = Body(default={}), x_namespace: str = NS):
         return svc.execute(svc.ns(x_namespace), r, body)

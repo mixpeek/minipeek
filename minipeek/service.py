@@ -348,7 +348,26 @@ class Service:
             raise ApiError(409, str(e)) from None
 
     def execute(self, ns: Namespace, ret_ident: str, body: dict) -> dict:
-        r = self._get(ns, "retrievers", ret_ident)
+        return self._run(ns, self._get(ns, "retrievers", ret_ident), body)
+
+    def execute_adhoc(self, ns: Namespace, body: dict) -> dict:
+        """POST /v1/retrievers/execute: stages, collections and inputs given in the call, nothing saved (Mixpeek's ad hoc
+        execute, which replays an execution from its resource.executed event)."""
+        from .stages import scope_id
+
+        try:
+            cols = [scope_id(ns, c) for c in body.get("collection_identifiers") or body.get("collections") or []]
+        except NotFound as e:
+            raise ApiError(404, str(e)) from None
+        flat = []
+        for st in body.get("stages") or []:
+            cfg = st.get("config") if isinstance(st.get("config"), dict) else {}
+            flat.append({**{k: v for k, v in st.items() if k != "config"}, **{k: v for k, v in cfg.items() if k not in st}})
+        r = {"retriever_id": "adhoc", "retriever_name": "adhoc", "collection_ids": cols, "stages": flat,
+             "input_schema": body.get("input_schema") or {}}
+        return self._run(ns, r, body)
+
+    def _run(self, ns: Namespace, r: dict, body: dict) -> dict:
         inputs = dict(body.get("inputs") or {})
         for k, spec in (r.get("input_schema") or {}).items():
             if k not in inputs and isinstance(spec, dict) and "default" in spec:
@@ -400,6 +419,10 @@ class Service:
         from .signal_store import remember_execution
 
         remember_execution(exe, r["retriever_id"], inputs)
+        if r["retriever_id"] != "adhoc":
+            from . import platform_events
+
+            platform_events.executed(ns, r, exe, inputs, [d.get("document_id") for d in out])
         return {"retriever_id": r["retriever_id"], "execution_id": exe, "status": "completed",
                 "documents": out, "results": out, "pagination": {"total": len(out)},
                 "stage_statistics": {"stages": stats, "total_duration_ms": round((time.perf_counter() - t_all) * 1000, 2)},

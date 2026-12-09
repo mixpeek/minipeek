@@ -72,6 +72,78 @@
     "peak_mb": 3165.5,
     "wall_s": 668.755
    }
+  },
+  {
+   "date": "2026-12-09T01:58:30Z",
+   "sha": "7081a98",
+   "note": "12-08 late: local signals, training, integrity, cluster->taxonomy, flat taxonomy, Tasks/healthz/REST-stage parity fixes",
+   "parity": {
+    "routes_served": 62,
+    "routes_in_scope": 418,
+    "route_share": 0.1483,
+    "e2e_steps": 7,
+    "e2e_failed": 1,
+    "e2e_failed_at": {
+     "dev_e2e_test.py": "Replay the execution from its pinned revision --"
+    },
+    "e2e_seconds": 61.0
+   },
+   "speed": {
+    "import_core_s": 0.848,
+    "import_core_peak_mb": 47.7,
+    "import_server_s": 2.647,
+    "import_server_peak_mb": 69.0,
+    "cold_start_s": 0.953,
+    "idle_server_mb": 76.7,
+    "stop_s": 0.234
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.947,
+     "texts_per_s": 940.3,
+     "peak_mb": 311.6,
+     "wall_s": 1.15
+    },
+    "e5": {
+     "load_s": 7.811,
+     "texts_per_s": 32.1,
+     "peak_mb": 1768.0,
+     "wall_s": 9.941
+    },
+    "siglip": {
+     "load_s": 1.218,
+     "texts_per_s": 14.5,
+     "peak_mb": 864.8,
+     "wall_s": 5.995
+    },
+    "bge_reranker": {
+     "load_s": 15.541,
+     "pairs_per_s": 18.1,
+     "peak_mb": 1617.4,
+     "wall_s": 19.528
+    }
+   },
+   "retrieval": {
+    "documents": 500,
+    "index_texts_per_s": 120.0,
+    "query_p50_ms": 4.14,
+    "query_p95_ms": 4.61,
+    "peak_mb": 361.9,
+    "wall_s": 5.106
+   },
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 16.39,
+    "explore_s": 540.8,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 4020.0,
+    "wall_s": 541.01
+   }
   }
  ]
 }

@@ -57,12 +57,26 @@ def free_port() -> int:
 
 def speed() -> dict:
     out = {}
+    import statistics
+
     for name, mod in (("import_core", "minipeek.service"), ("import_server", "minipeek.server")):
-        r = _child(f"import {mod}\nout={{}}")
-        out[f"{name}_s"] = r.get("wall_s")
-        out[f"{name}_peak_mb"] = r.get("peak_mb")
+        rs = [_child(f"import {mod}\nout={{}}") for _ in range(3)]  # median of 3: a shared machine is noisy
+        out[f"{name}_s"] = statistics.median(r.get("wall_s") or 0 for r in rs)
+        out[f"{name}_peak_mb"] = statistics.median(r.get("peak_mb") or 0 for r in rs)
+    starts, stops = [], []
+    for _ in range(3):
+        st, sp, mb = _server_once()
+        starts.append(st)
+        stops.append(sp)
+        out["idle_server_mb"] = mb
+    out["cold_start_s"], out["stop_s"] = statistics.median(starts), statistics.median(stops)
+    return out
+
+
+def _server_once() -> tuple[float, float, float | None]:
     home = tempfile.mkdtemp(prefix="sb-")
     port = free_port()
+    out = {}
     t0 = time.time()
     p = subprocess.Popen([PY, "-m", "minipeek.cli", "serve", "--port", str(port)], cwd=ROOT,
                          env={**os.environ, "MINIPEEK_HOME": home, "MINIPEEK_REGISTRY": "off"},
@@ -85,7 +99,7 @@ def speed() -> dict:
     p.send_signal(signal.SIGTERM)
     p.wait(timeout=30)
     out["stop_s"] = round(time.time() - t1, 3)
-    return out
+    return out["cold_start_s"], out["stop_s"], out.get("idle_server_mb")
 
 
 def deps() -> dict:
