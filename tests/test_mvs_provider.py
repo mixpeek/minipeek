@@ -24,9 +24,9 @@ collections:
     ns = svc.ns("pv")
     c1, c2 = (ns.get("collections", n)["collection_id"] for n in ("c1", "c2"))
     pv = LocalVectorStoreProvider(svc.store)
-    pts = [Point(id="d1", vectors={"v": [1, 0, 0]}, payload={"collection_id": c1, "text": "red apple pie", "kind": "fruit"}),
-           Point(id="d2", vectors={"v": [0.9, 0.1, 0]}, payload={"collection_id": c1, "text": "green apple", "kind": "fruit"}),
-           Point(id="d3", vectors={"v": [0, 1, 0]}, payload={"collection_id": c2, "text": "blue car", "kind": "vehicle"})]
+    pts = [Point(id="d1", vectors={"v": [1, 0, 0]}, payload={"collection_id": c1, "text": "red apple pie", "kind": "fruit", "n": 1}),
+           Point(id="d2", vectors={"v": [0.9, 0.1, 0]}, payload={"collection_id": c1, "text": "green apple", "kind": "fruit", "n": 5}),
+           Point(id="d3", vectors={"v": [0, 1, 0]}, payload={"collection_id": c2, "text": "blue car", "kind": "vehicle", "n": 12}),]
     assert run(pv.upsert(ns.id, pts, internal_id="org")).count == 3
     assert run(pv.namespace_exists(ns.id)) and run(pv.count(ns.id)) == 3
     assert run(pv.count(ns.id, filter_={"must": [{"key": "kind", "match": {"value": "fruit"}}]})) == 2
@@ -47,6 +47,14 @@ collections:
                                                "sort_within_group": {"document_id": "desc"}}))
     assert [(x.key, x.count, [d["id"] for d in x.documents]) for x in g.groups] == [("fruit", 2, ["d2"]), ("vehicle", 1, ["d3"])]
     assert g.total_groups == 2
+    agg = run(pv.aggregate(ns.id, aggregations=[{"type": "terms", "field": "kind"}, {"type": "count", "field": None},
+                                                  {"type": "stats", "field": "n"}, {"type": "histogram", "field": "n", "interval": 5}]))
+    a = agg.aggregations
+    assert a["count"] == 3 and a["terms_kind"] == [{"value": "fruit", "count": 2}, {"value": "vehicle", "count": 1}]
+    assert a["stats_n"] == {"count": 3, "min": 1.0, "max": 12.0, "avg": 6.0, "sum": 18.0}
+    assert a["histogram_n"] == [{"bucket": 0, "count": 1}, {"bucket": 5, "count": 1}, {"bucket": 10, "count": 1}]
+    with pytest.raises(NotImplementedError, match="date_histogram"):
+        run(pv.aggregate(ns.id, aggregations=[{"type": "date_histogram", "field": "n"}]))
     with pytest.raises(NotImplementedError, match="aggregations"):
         run(pv.scroll_grouped(ns.id, group_by={"field": "kind"}, aggregations=[{"type": "count", "field": "kind"}]))
     assert run(pv.update_payload(ns.id, "d2", {"kind": "veg"})) and run(pv.get_by_id(ns.id, "d2")).payload["kind"] == "veg"

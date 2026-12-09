@@ -8,7 +8,7 @@ Mixpeek's AND / OR). Search is exact (a matrix product) where the shard runs ANN
 differ only on near ties.
 
 The core methods are implemented: namespaces, upsert, get_by_id, get_many, update_payload, delete, delete_by_filter,
-count, search_dense, search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), facet. The others raise
+count, search_dense, search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), aggregate (count, terms, stats, histogram), facet. The others raise
 NotImplementedError naming the method,
 and land as Mixpeek's e2e reach them through this port.
 """
@@ -20,8 +20,8 @@ from typing import Any
 import numpy as np
 
 try:  # Mixpeek's own types when its server package is importable (the shared core); the same fields otherwise
-    from mvs.mvs_types import (FacetValue, Group, GroupedScrollResult, Point, ScoredPoint, ScrollResult, SearchResult,
-                               UpsertResult, VectorQuery)
+    from mvs.mvs_types import (AggregateResult, FacetValue, Group, GroupedScrollResult, Point, ScoredPoint,
+                               ScrollResult, SearchResult, UpsertResult, VectorQuery)
 except Exception:  # noqa: BLE001
     @dataclass
     class Point:  # type: ignore[no-redef]
@@ -79,6 +79,10 @@ except Exception:  # noqa: BLE001
         count: int
         aggregates: dict[str, Any] = field(default_factory=dict)
         documents: list = field(default_factory=list)
+
+    @dataclass
+    class AggregateResult:  # type: ignore[no-redef]
+        aggregations: dict[str, Any] = field(default_factory=dict)
 
     @dataclass(frozen=True)
     class GroupedScrollResult:  # type: ignore[no-redef]
@@ -309,6 +313,60 @@ class LocalVectorStoreProvider:
                              documents=[{"id": d.get("document_id"), **self._payload(d)} for d in docs[:per]]))
         return GroupedScrollResult(groups=out, total_groups=len(keys),
                                    next_cursor=str(off + limit) if off + limit < len(keys) else None)
+
+    async def aggregate(self, namespace_id: str, *, internal_id: str = "", filter_: dict | None = None,
+                        aggregations: list | None = None) -> AggregateResult:
+        """As Mixpeek's Python shard computes it (mvs/shard/actor.py aggregate): "count", and per spec a key
+        "<type>_<field>": count, terms ({value, count} most common first, list values counted per element, capped at
+        size), stats ({count, min, max, avg, sum}, zeros when nothing is numeric) or histogram ({bucket, count} by
+        interval, default 10). date_histogram is refused: the reference has no branch for it."""
+        from collections import Counter
+
+        from .filters import get
+
+        rows = self._filtered(self._docs(self._ns(namespace_id)), filter_)
+        out: dict[str, Any] = {"count": len(rows)}
+        for spec in aggregations or []:
+            sget = (lambda k, d=None: getattr(spec, k, d)) if not isinstance(spec, dict) else (lambda k, d=None: spec.get(k, d))
+            typ = sget("type")
+            typ = getattr(typ, "value", typ)
+            fld = sget("field")
+            key = f"{typ}_{fld}" if fld else typ
+            if typ == "count":
+                out[key] = len(rows)
+            elif typ == "terms":
+                c: Counter = Counter()
+                for d in rows:
+                    v = get(d, fld)
+                    if v is not None:
+                        for x in (v if isinstance(v, list) else [v]):
+                            c[str(x)] += 1
+                out[key] = [{"value": v, "count": n} for v, n in c.most_common(sget("size") or 100)]
+            elif typ == "stats":
+                vals = []
+                for d in rows:
+                    v = get(d, fld)
+                    if v is not None:
+                        try:
+                            vals.append(float(v))
+                        except (TypeError, ValueError):
+                            pass
+                out[key] = ({"count": len(vals), "min": min(vals), "max": max(vals), "avg": sum(vals) / len(vals),
+                             "sum": sum(vals)} if vals else {"count": 0, "min": 0, "max": 0, "avg": 0, "sum": 0})
+            elif typ == "histogram":
+                interval = sget("interval") or 10
+                b: Counter = Counter()
+                for d in rows:
+                    v = get(d, fld)
+                    if v is not None:
+                        try:
+                            b[int(float(v) // interval) * int(interval)] += 1
+                        except (TypeError, ValueError):
+                            pass
+                out[key] = sorted([{"bucket": k, "count": n} for k, n in b.items()], key=lambda x: x["bucket"])
+            else:
+                raise NotImplementedError(f"LocalVectorStoreProvider.aggregate: {typ} is not implemented yet")
+        return AggregateResult(aggregations=out)
 
     async def facet(self, namespace_id: str, field_name: str, *, internal_id: str = "", filter_: dict | None = None,
                     limit: int = 100) -> list:
