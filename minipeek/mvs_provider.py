@@ -9,7 +9,7 @@ differ only on near ties.
 
 The core methods are implemented: namespaces, upsert, get_by_id, get_many, update_payload, delete, delete_by_filter,
 count, search_dense, search_sparse, search_multi (MaxSim), search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), aggregate (count, terms, stats, histogram), batch_update,
-enrich, cluster_vectors (k-means), clone_namespace, the history read from the
+enrich, cluster_vectors (k-means), tree_traversal, clone_namespace, the history read from the
 .mvs log (get_document_versions, restore_document_version, search_at_timestamp), evict, rehydrate,
 get_index_suggestions, the four index calls (exact scans need no index), facet. The others raise
 NotImplementedError naming the method,
@@ -24,6 +24,7 @@ import numpy as np
 
 try:  # Mixpeek's own types when its server package is importable (the shared core); the same fields otherwise
     from mvs.mvs_types import (AggregateResult, BatchUpdateResult, ClusterAssignment, ClusterResult, DocumentVersion,
+                               TreeNode, TreeResult,
                                EnrichResult, FacetValue, Group,
                                GroupedScrollResult, Point, ScoredPoint, ScrollResult, SearchResult, UpsertResult,
                                VectorQuery)
@@ -84,6 +85,18 @@ except Exception:  # noqa: BLE001
         count: int
         aggregates: dict[str, Any] = field(default_factory=dict)
         documents: list = field(default_factory=list)
+
+    @dataclass
+    class TreeNode:  # type: ignore[no-redef]
+        document_id: str
+        payload: dict = field(default_factory=dict)
+        children: list = field(default_factory=list)
+
+    @dataclass
+    class TreeResult:  # type: ignore[no-redef]
+        root: Any = None
+        nodes_visited: int = 0
+        depth_reached: int = 0
 
     @dataclass
     class DocumentVersion:  # type: ignore[no-redef]
@@ -578,6 +591,49 @@ class LocalVectorStoreProvider:
             out.append(ClusterAssignment(cluster_id=cid, centroid=np.asarray(centroids[cid]).tolist(), member_ids=members,
                                          size=len(members)))
         return ClusterResult(clusters=out, iterations=max_iterations)
+
+    async def tree_traversal(self, namespace_id: str, *, internal_id: str = "", root_id: str | None = None,
+                             root_document_id: str | None = None, parent_field: str = "parent_document_id",
+                             children_field: str | None = None, max_depth: int = 10, filter_expr: dict | None = None,
+                             filter_: dict | None = None, select_fields: list[str] | None = None,
+                             include_payload: bool = True, **_) -> TreeResult:
+        """The tree under a root document, as Mixpeek's shard walks it (mvs/shard/actor.py tree_traversal): a node's
+        children are the ids in its children_field, or, when it has none, the documents whose parent_field names it
+        (the protocol's form); each document is visited once, to max_depth, and one the filter rejects ends its
+        branch. Keyword names are Cloud's provider's (root_id, filter_expr, select_fields), with the protocol's
+        (root_document_id, filter_) accepted too."""
+        from .filters import get
+
+        root_id = root_id or root_document_id
+        flt = filter_expr or filter_
+        docs = self._docs(self._ns(namespace_id))
+        by_id = {d["document_id"]: d for d in docs}
+        kids_of: dict[str, list[str]] = {}
+        for d in docs:
+            par = get(d, parent_field) if parent_field else None
+            if par is not None:
+                kids_of.setdefault(str(par), []).append(d["document_id"])
+        visited: set[str] = set()
+        depth_seen = [0]
+        kept = [0]  # nodes in the tree, as the shard counts them (a filtered-out document is not one)
+
+        def walk(pid: str, depth: int):
+            if pid in visited or depth > max_depth:
+                return None
+            visited.add(pid)
+            d = by_id.get(pid)
+            if d is None or (flt and not self._filtered([d], flt)):
+                return None
+            depth_seen[0] = max(depth_seen[0], depth)
+            own = get(d, children_field) if children_field else None
+            child_ids = [str(c) for c in own] if isinstance(own, list) else kids_of.get(pid, [])
+            children = [c for c in (walk(cid, depth + 1) for cid in child_ids) if c]
+            pay = self._payload(d, select_fields) if include_payload else {}
+            kept[0] += 1
+            return TreeNode(document_id=pid, payload=pay, children=children)
+
+        root = walk(str(root_id), 0) if root_id else None
+        return TreeResult(root=root, nodes_visited=kept[0], depth_reached=depth_seen[0] if root else 0)
 
     # ---- history: the .mvs write-ahead log keeps every commit, with its time and the records it wrote -------------
     def _commits(self, ns):

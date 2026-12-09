@@ -107,8 +107,18 @@ collections:
     assert run(pv.delete(ns.id, ["d3"])) == 1 and run(pv.count(ns.id)) == 1
     # the documents are minipeek's own: the API reads what the provider wrote
     assert [d["document_id"] for d in svc.list_documents(ns, "c1", {})["results"]] == ["d1"]
-    with pytest.raises(NotImplementedError, match="tree_traversal"):
-        run(pv.tree_traversal(ns.id))
+    run(pv.upsert(ns.id, [Point(id="t0", payload={"collection_id": c2}),
+                          Point(id="t1", payload={"collection_id": c2, "parent_document_id": "t0"}),
+                          Point(id="t2", payload={"collection_id": c2, "parent_document_id": "t1", "hide": True}),
+                          Point(id="t3", payload={"collection_id": c2, "parent_document_id": "t0"})]))
+    tr = run(pv.tree_traversal(ns.id, root_id="t0"))
+    assert tr.root.document_id == "t0" and sorted(c.document_id for c in tr.root.children) == ["t1", "t3"]
+    assert tr.depth_reached == 2 and tr.nodes_visited == 4
+    cut = run(pv.tree_traversal(ns.id, root_id="t0", filter_expr={"must_not": [{"key": "hide", "match": {"value": True}}]}))
+    assert cut.depth_reached == 1 and cut.nodes_visited == 3 and not [c for c in cut.root.children if c.document_id == "t1"][0].children
+    assert run(pv.tree_traversal(ns.id, root_id="t0", max_depth=0)).root.children == []
+    with pytest.raises(NotImplementedError, match="interval_join"):
+        run(pv.interval_join(ns.id))
 
 
 def test_mixpeeks_feature_search_stage_runs_on_the_local_provider():
