@@ -103,7 +103,7 @@
   },
   "confirm": {
    "pass": true,
-   "note": "on Mixpeek (22 held-out searches) ndcg10: winner 0.983, round0 0.673, runner-up 0.983; winner kept",
+   "note": "on Mixpeek (22 held-out searches) ndcg10: winner 0.983, round0 0.455, runner-up 0.983; winner kept",
    "picked": "winner",
    "finalists": {
     "winner": {
@@ -117,21 +117,21 @@
       "mrr": 0.9773
      },
      "same_top_k_as_local": "13 of 22",
-     "same_order_as_local": "0 of 22",
+     "same_order_as_local": "1 of 22",
      "error": null
     },
     "round0": {
      "id": "baseline",
      "score": {
-      "f1": 0.157,
-      "f2": 0.3084,
-      "precision": 0.0864,
-      "recall": 0.8636,
-      "ndcg10": 0.6729,
-      "mrr": 0.6098
+      "f1": 0.0826,
+      "f2": 0.1623,
+      "precision": 0.0455,
+      "recall": 0.4545,
+      "ndcg10": 0.4545,
+      "mrr": 0.4545
      },
-     "same_top_k_as_local": "21 of 22",
-     "same_order_as_local": "20 of 22",
+     "same_top_k_as_local": "2 of 22",
+     "same_order_as_local": "1 of 22",
      "error": null
     },
     "runner-up": {
@@ -150,13 +150,13 @@
     }
    },
    "error": null,
-   "namespace": "round1-015340-winner"
+   "namespace": "round1-030845-winner"
   },
   "mvs": {
    "pass": true,
-   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-products-672nuz8n/mvs/ns/ns_2f239af2dd",
+   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-products-v6tf05jf/mvs/ns/ns_7538a7f0d3",
    "commits": 5,
-   "bytes": 382777,
+   "bytes": 382737,
    "manifest_extractors": []
   },
   "parquet": {
@@ -182,32 +182,32 @@
    },
    "sample": [
     [
-     "doc_32c080c34a",
+     "doc_f67b1d375f",
      "lamp-ravenna-mercury"
     ],
     [
-     "doc_1b7d6f3b3a",
+     "doc_cfa3046d98",
      "lamp-ravenna-globe"
     ]
    ]
   },
   "integrity_local": {
-   "pass": false,
-   "digest": "9bf51481e632ec59",
+   "pass": true,
+   "digest": "cec45f5e57f66e1a",
    "mvs": {
     "ok": true,
     "documents": 118,
     "difference_count": 0
    },
    "parquet": {
-    "ok": false,
+    "ok": true,
     "documents": 118,
-    "difference_count": 25
+    "difference_count": 0
    }
   },
   "integrity_cloud": {
    "pass": true,
-   "namespace": "proof-int-1796799898",
+   "namespace": "proof-int-1796804645",
    "documents": 118,
    "difference_count": 0,
    "first": []
@@ -250,7 +250,7 @@
   "heldout": 0.7397
  },
  "namespace_deleted": true,
- "seconds": 1000.3,
+ "seconds": 1289.8,
  "passed": [
   "registry",
   "outside",
@@ -258,11 +258,10 @@
   "confirm",
   "mvs",
   "parquet",
+  "integrity_local",
   "integrity_cloud",
   "signals",
   "round2"
  ],
- "failed": [
-  "integrity_local"
- ]
+ "failed": []
 }
