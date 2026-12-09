@@ -57,6 +57,10 @@ collections:
         run(pv.aggregate(ns.id, aggregations=[{"type": "date_histogram", "field": "n"}]))
     with pytest.raises(NotImplementedError, match="aggregations"):
         run(pv.scroll_grouped(ns.id, group_by={"field": "kind"}, aggregations=[{"type": "count", "field": "kind"}]))
+    cl = run(pv.cluster_vectors(ns.id, vector_field="v", k=2, max_iterations=20))
+    groups = sorted(sorted(c.member_ids) for c in cl.clusters)
+    assert groups == [["d1", "d2"], ["d3"]] and sum(c.size for c in cl.clusters) == 3
+    assert len(run(pv.cluster_vectors(ns.id, vector_field="v", k=5)).clusters) == 3  # fewer vectors than k
     fruit = {"must": [{"key": "kind", "match": {"value": "fruit"}}]}
     b = run(pv.batch_update(ns.id, filter_=fruit, operations=[{"op": "$inc", "field": "n", "value": 1},
                                                                {"op": "$addToSet", "field": "tags", "value": "ripe"}]))

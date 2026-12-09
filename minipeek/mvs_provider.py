@@ -9,7 +9,7 @@ differ only on near ties.
 
 The core methods are implemented: namespaces, upsert, get_by_id, get_many, update_payload, delete, delete_by_filter,
 count, search_dense, search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), aggregate (count, terms, stats, histogram), batch_update,
-enrich, the four index calls (exact scans need no index), facet. The others raise
+enrich, cluster_vectors (k-means), the four index calls (exact scans need no index), facet. The others raise
 NotImplementedError naming the method,
 and land as Mixpeek's e2e reach them through this port.
 """
@@ -21,7 +21,8 @@ from typing import Any
 import numpy as np
 
 try:  # Mixpeek's own types when its server package is importable (the shared core); the same fields otherwise
-    from mvs.mvs_types import (AggregateResult, BatchUpdateResult, EnrichResult, FacetValue, Group,
+    from mvs.mvs_types import (AggregateResult, BatchUpdateResult, ClusterAssignment, ClusterResult, EnrichResult,
+                               FacetValue, Group,
                                GroupedScrollResult, Point, ScoredPoint, ScrollResult, SearchResult, UpsertResult,
                                VectorQuery)
 except Exception:  # noqa: BLE001
@@ -81,6 +82,18 @@ except Exception:  # noqa: BLE001
         count: int
         aggregates: dict[str, Any] = field(default_factory=dict)
         documents: list = field(default_factory=list)
+
+    @dataclass
+    class ClusterAssignment:  # type: ignore[no-redef]
+        cluster_id: int
+        centroid: list
+        member_ids: list = field(default_factory=list)
+        size: int = 0
+
+    @dataclass
+    class ClusterResult:  # type: ignore[no-redef]
+        clusters: list = field(default_factory=list)
+        iterations: int = 0
 
     @dataclass
     class BatchUpdateResult:  # type: ignore[no-redef]
@@ -440,6 +453,40 @@ class LocalVectorStoreProvider:
             changed.append({**d, **sf})
         self._rewrite(ns, changed)
         return EnrichResult(matched=len(docs), modified=len(changed), already_tagged=already)
+
+    async def cluster_vectors(self, namespace_id: str, *, internal_id: str = "", filter_: dict | None = None,
+                              algorithm: str = "kmeans", vector_field: str = "text_embedding", k: int = 10,
+                              max_iterations: int = 50) -> ClusterResult:
+        """k-means over one vector index, as Mixpeek's Python shard does it (mvs/shard/actor.py cluster_vectors):
+        fewer vectors than k gives one cluster per vector; otherwise k-means and an assignment, with Mixpeek's own
+        mvs.kmeans when it is importable and minipeek's otherwise. iterations reports max_iterations, as the shard
+        does."""
+        if algorithm != "kmeans":
+            raise NotImplementedError(f"LocalVectorStoreProvider.cluster_vectors: {algorithm} is not implemented")
+        docs = [d for d in self._filtered(self._docs(self._ns(namespace_id)), filter_)
+                if (d.get("_vectors") or {}).get(vector_field) is not None]
+        ids = [d["document_id"] for d in docs]
+        vecs = [np.asarray(d["_vectors"][vector_field], dtype=np.float32) for d in docs]
+        if len(vecs) < k:
+            return ClusterResult(clusters=[ClusterAssignment(cluster_id=i, centroid=vecs[i].tolist(), member_ids=[ids[i]],
+                                                             size=1) for i in range(len(vecs))], iterations=0)
+        mat = np.vstack(vecs)
+        try:
+            from mvs.kmeans import assign_clusters
+            from mvs.kmeans import kmeans as mx_kmeans
+
+            centroids = mx_kmeans(mat, k, max_iter=max_iterations)
+            labels = assign_clusters(mat, centroids)
+        except Exception:  # noqa: BLE001 - no Mixpeek here: minipeek's k-means++ and Lloyd
+            from .service import kmeans as mp_kmeans
+
+            labels, centroids = mp_kmeans(mat, k, max_iterations)
+        out = []
+        for cid in range(k):
+            members = [ids[i] for i in range(len(ids)) if labels[i] == cid]
+            out.append(ClusterAssignment(cluster_id=cid, centroid=np.asarray(centroids[cid]).tolist(), member_ids=members,
+                                         size=len(members)))
+        return ClusterResult(clusters=out, iterations=max_iterations)
 
     # Indexes: this store answers every filter and search by an exact scan, so there is no index to build or drop;
     # the calls succeed and the results are the same with or without one.
