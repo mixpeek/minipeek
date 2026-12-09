@@ -190,7 +190,8 @@ def main(argv=None) -> int:
   OpenAPI   {url}/openapi.json   docs {url}/docs
   MCP       claude mcp add minipeek -- minipeek --home {store.root} mcp
 """, flush=True)
-        uvicorn.run(create_app(store), host=a.host, port=a.port, log_level="warning", timeout_graceful_shutdown=3)
+        uvicorn.run(create_app(store), host=a.host, port=a.port, log_level="warning", timeout_graceful_shutdown=3,
+                    timeout_keep_alive=int(os.environ.get("MINIPEEK_KEEP_ALIVE_S", "75")))
         return 0
 
     if a.cmd == "serve":
@@ -199,7 +200,11 @@ def main(argv=None) -> int:
         from .server import create_app
 
         uvicorn.run(create_app(Store(a.home)), host=a.host, port=a.port,
-                    log_level=os.environ.get("MINIPEEK_LOG_LEVEL", "warning"), timeout_graceful_shutdown=3)
+                    log_level=os.environ.get("MINIPEEK_LOG_LEVEL", "warning"), timeout_graceful_shutdown=3,
+                    # an idle connection stays open longer than uvicorn's 5 s default: a client reusing a pooled
+                    # connection as the server closes it gets a reset (httpx.ReadError), which a slow host (CI at nice
+                    # 19, a batch thread busy) made frequent in Mixpeek's staging job, 12-09
+                    timeout_keep_alive=int(os.environ.get("MINIPEEK_KEEP_ALIVE_S", "75")))
         return 0
     if a.cmd == "mcp":
         from .mcp import serve
