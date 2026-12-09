@@ -1,0 +1,203 @@
+{
+ "dataset": "scifact",
+ "data_type": "text",
+ "goal": "find the abstracts that support or refute a scientific claim",
+ "api": "https://api.mixpeek.com",
+ "questions": 60,
+ "heldout_questions": 21,
+ "signal_questions": 39,
+ "metric": "ndcg10",
+ "k": 10,
+ "registry_env": "on",
+ "registry_catalog": "discovery API",
+ "stages": {
+  "registry": {
+   "pass": true,
+   "source": "registry",
+   "query": "embedding model to search texts: find the abstracts that support or refute a scientific claim",
+   "listing_models": [
+    "bge-small-en-v1-5",
+    "colbertv2-0",
+    "siglip2-base-patch16-naflex",
+    "siglip2-so400m-patch16-naflex",
+    "siglip-base-patch16-224"
+   ],
+   "candidates": {
+    "embed:text": [
+     "bge-small-en-v1-5"
+    ]
+   },
+   "text_models": [
+    "e5",
+    "minilm",
+    "bge-small-en-v1-5"
+   ],
+   "added": [
+    "bge-small-en-v1-5"
+   ]
+  },
+  "outside": {
+   "pass": true,
+   "models": [
+    "bge-small-en-v1-5"
+   ],
+   "variants": [
+    {
+     "id": "bgesmallen",
+     "round": 1,
+     "tuning": 0.9739,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+bm25",
+     "round": 2,
+     "tuning": 0.9901,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    }
+   ]
+  },
+  "winner": {
+   "pass": true,
+   "winner": "bm25",
+   "tree": "texts > text_e5",
+   "stop": "the climb's share of the 60-minute budget was spent in round 2 (the rest, 0 min, is for building the winner on every sample and checking it); the best decomposition measured so far is kept",
+   "heldout_local": 0.7506
+  },
+  "confirm": {
+   "pass": true,
+   "note": "on Mixpeek (500 held-out searches) ndcg10: winner 0.996, round0 0.995, runner-up 0.999; winner kept",
+   "picked": "winner",
+   "finalists": {
+    "winner": {
+     "id": "bm25",
+     "score": {
+      "f1": 0.1818,
+      "f2": 0.3571,
+      "precision": 0.1,
+      "recall": 1.0,
+      "ndcg10": 0.9956,
+      "mrr": 0.9943
+     },
+     "same_top_k_as_local": "306 of 500",
+     "same_order_as_local": "212 of 500",
+     "error": null
+    },
+    "round0": {
+     "id": "baseline",
+     "score": {
+      "f1": 0.1815,
+      "f2": 0.3564,
+      "precision": 0.0998,
+      "recall": 0.998,
+      "ndcg10": 0.9949,
+      "mrr": 0.994
+     },
+     "same_top_k_as_local": "500 of 500",
+     "same_order_as_local": "498 of 500",
+     "error": null
+    },
+    "runner-up": {
+     "id": "words200+dbsf+bm25",
+     "score": {
+      "f1": 0.1818,
+      "f2": 0.3571,
+      "precision": 0.1,
+      "recall": 1.0,
+      "ndcg10": 0.9985,
+      "mrr": 0.998
+     },
+     "same_top_k_as_local": "375 of 500",
+     "same_order_as_local": "271 of 500",
+     "error": null
+    }
+   },
+   "error": null,
+   "namespace": "round1-155543-winner"
+  },
+  "mvs": {
+   "pass": true,
+   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-scifact-d3kizwji/mvs/ns/ns_fe171104cc",
+   "commits": 3,
+   "bytes": 7997963,
+   "manifest_extractors": []
+  },
+  "parquet": {
+   "pass": true,
+   "parquet_rows": {
+    "text_e5": 1500,
+    "mxp_retriever_interactions": 37,
+    "bucket_texts": 1500
+   },
+   "read_back": {
+    "text_e5": 1500,
+    "mxp_retriever_interactions": 37,
+    "bucket_texts": 1500
+   },
+   "sql_over_namespace": {
+    "text_e5": 1500,
+    "mxp_retriever_interactions": 37
+   },
+   "sample": [
+    [
+     "doc_13d4cfb16e",
+     "10010651"
+    ],
+    [
+     "doc_8cc1e79bdd",
+     "10029970"
+    ]
+   ]
+  },
+  "signals": {
+   "pass": true,
+   "where": "minipeek (local)",
+   "searches": 39,
+   "clicks": 37,
+   "annotations": 0,
+   "by": "labels",
+   "examples": 33,
+   "from_heldout": 0,
+   "report": {
+    "interactions": 74,
+    "annotations": 0,
+    "unmapped_documents": 0,
+    "queries_without_text": 0,
+    "examples": 33
+   }
+  },
+  "round2": {
+   "pass": true,
+   "round1": 0.7506,
+   "round2": 0.7506,
+   "winner": "bm25"
+  }
+ },
+ "round1_reused": "round1-20261208-155543",
+ "round1": {
+  "winner": "bm25",
+  "heldout": 0.7506,
+  "registry_picked": [
+   "model:multilingual-e5-large-instruct",
+   "stage:feature_search"
+  ]
+ },
+ "round2": {
+  "winner": "bm25",
+  "heldout": 0.7506
+ },
+ "namespace_deleted": "failed: DELETE /v1/namespaces/round1-155543-winner -> 404: {\"success\":false,\"status\":404,\"error\":{\"message\":\"Namespace round1-155543-winner not found\",\"type\":\"NotFoundError\",\"details\":{\"request_id\":\"c47dd84ad1114195859cdb245dba1787\"},\"code\":\"not_found_error\",\"help_url\":\"https://mixpeek.com/docs/resources/errors#not-found-error\"}}",
+ "seconds": 3028.4,
+ "passed": [
+  "registry",
+  "outside",
+  "winner",
+  "confirm",
+  "mvs",
+  "parquet",
+  "signals",
+  "round2"
+ ],
+ "failed": []
+}
