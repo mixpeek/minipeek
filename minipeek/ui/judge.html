@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minipeek · judge</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --fg:#e2e8f0; --mut:#94a3b8; --ok:#22c55e; --no:#ef4444; --best:#f59e0b; --line:#334155; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f8fafc; --card:#fff; --fg:#0f172a; --mut:#64748b; --line:#e2e8f0; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { position:sticky; top:0; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 20px; display:flex; gap:16px; align-items:center; z-index:2; }
+  header .prog { color:var(--mut); }
+  header button { margin-left:auto; }
+  main { max-width:980px; margin:0 auto; padding:20px; }
+  .instr { color:var(--mut); margin-bottom:16px; white-space:pre-wrap; }
+  .article { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .article h2 { margin:0 0 8px; font-size:19px; }
+  .article .text { white-space:pre-wrap; max-height:220px; overflow:auto; color:var(--fg); }
+  .cand { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; display:grid; grid-template-columns:1fr auto; gap:6px 14px; }
+  .cand.relevant { border-color:var(--ok); } .cand.not_relevant { border-color:var(--no); opacity:.75; } .cand.best { box-shadow:0 0 0 2px var(--best); }
+  .cand h3 { margin:0; font-size:15px; } .cand .text { color:var(--mut); font-size:13px; white-space:pre-wrap; }
+  .cand .notes { color:var(--best); font-size:12px; }
+  .btns { display:flex; gap:6px; align-items:start; grid-row:span 3; }
+  button { font:inherit; padding:6px 10px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--fg); cursor:pointer; }
+  button.on.r { background:var(--ok); color:#000; } button.on.n { background:var(--no); color:#fff; } button.on.b { background:var(--best); color:#000; }
+  .none { margin:14px 0; } .none button.on { background:var(--no); color:#fff; }
+  .nav { display:flex; gap:10px; margin-top:18px; align-items:center; } .nav .msg { color:var(--mut); }
+  .done { color:var(--ok); }
+</style>
+</head>
+<body>
+<header><strong>Judge</strong><span class="prog" id="prog"></span><select id="jump"></select><button id="export">Download verdicts</button></header>
+<main>
+  <div class="instr" id="instr"></div>
+  <div id="task"></div>
+  <div class="nav"><button id="prev">← Previous</button><button id="save">Save and next →</button><span class="msg" id="msg"></span></div>
+</main>
+<script>
+// Each task: a query (an article) and candidates (videos). Mark each candidate relevant or not, star the best one,
+// or say none fits. Save writes one Mixpeek annotation per candidate plus one for the task, through POST /v1/annotations/bulk.
+const S = { data:null, i:0, v:{} };   // v[taskId] = {cands:{id:'relevant'|'not_relevant'}, best:id|null, none:bool, saved:bool}
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const actor = new URLSearchParams(location.search).get("actor") || "owner";
+
+async function api(path, body) {
+  const r = await fetch(path, { method:"POST", headers:{ "Content-Type":"application/json", "X-Namespace":S.data.namespace }, body:JSON.stringify(body) });
+  if (!r.ok) throw new Error(r.status + " " + await r.text());
+  return r.json();
+}
+
+async function load() {
+  const r = await fetch("/ui/judge/tasks");
+  if (!r.ok) { $("task").textContent = await r.text(); return; }
+  S.data = await r.json();
+  $("instr").textContent = S.data.instructions || "";
+  for (const t of S.data.tasks) S.v[t.id] = { cands:{}, best:null, none:false, saved:false };
+  try {  // earlier verdicts by this actor: the latest annotation per target wins
+    const prior = await api("/v1/annotations/list", { limit:100000 });
+    for (const a of (prior.results || []).filter(a => a.actor_id === actor).sort((x, y) => x.created_at < y.created_at ? -1 : 1)) {
+      const tid = a.metadata && a.metadata.task_id; const st = S.v[tid]; if (!st) continue;
+      if (a.metadata.kind === "task") { st.none = a.label === "none_fits"; st.best = a.payload && a.payload.best || null; st.saved = true; }
+      else st.cands[a.target_document_id] = a.label;
+    }
+  } catch (e) { $("msg").textContent = "could not read earlier verdicts: " + e.message; }
+  S.i = Math.max(0, S.data.tasks.findIndex(t => !S.v[t.id].saved));
+  render();
+}
+
+function render() {
+  const t = S.data.tasks[S.i], st = S.v[t.id];
+  const done = S.data.tasks.filter(x => S.v[x.id].saved).length;
+  $("prog").textContent = `${S.i + 1} of ${S.data.tasks.length} · ${done} saved`;
+  $("jump").innerHTML = S.data.tasks.map((x, k) => `<option value="${k}" ${k === S.i ? "selected" : ""}>${S.v[x.id].saved ? "✓ " : ""}${esc(x.id)}: ${esc(x.title).slice(0, 60)}</option>`).join("");
+  $("task").innerHTML = `
+    <div class="article"><h2>${esc(t.title)}</h2>${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noopener">open article</a>` : ""}<div class="text">${esc(t.text)}</div></div>
+    ${t.candidates.map(c => `
+      <div class="cand ${st.cands[c.id] || ""} ${st.best === c.id ? "best" : ""}">
+        <div><h3>${esc(c.title)}</h3></div>
+        <div class="btns">
+          <button class="r ${st.cands[c.id] === "relevant" ? "on" : ""}" data-c="${esc(c.id)}" data-l="relevant">Relevant</button>
+          <button class="n ${st.cands[c.id] === "not_relevant" ? "on" : ""}" data-c="${esc(c.id)}" data-l="not_relevant">Not</button>
+          <button class="b ${st.best === c.id ? "on" : ""}" data-best="${esc(c.id)}">★ Best</button>
+        </div>
+        <div class="text">${esc(c.text)}</div>
+        ${c.notes ? `<div class="notes">${esc(c.notes)}</div>` : ""}
+      </div>`).join("")}
+    <div class="none"><button class="${st.none ? "on" : ""}" id="none">None of these fit the article</button></div>`;
+  for (const b of document.querySelectorAll("[data-l]")) b.onclick = () => { st.cands[b.dataset.c] = st.cands[b.dataset.c] === b.dataset.l ? undefined : b.dataset.l; if (b.dataset.l === "relevant") st.none = false; render(); };
+  for (const b of document.querySelectorAll("[data-best]")) b.onclick = () => { const id = b.dataset.best; st.best = st.best === id ? null : id; if (st.best) { st.cands[id] = "relevant"; st.none = false; } render(); };
+  $("none").onclick = () => { st.none = !st.none; if (st.none) { st.best = null; for (const c of t.candidates) st.cands[c.id] = "not_relevant"; } render(); };
+}
+
+async function save() {
+  const t = S.data.tasks[S.i], st = S.v[t.id];
+  const open = t.candidates.filter(c => !st.cands[c.id]);
+  if (!st.none && !st.best && open.length) { $("msg").textContent = "Mark every video, star the best, or pick 'None fit'."; return; }
+  const meta = { task_id: t.id };
+  const anns = t.candidates.filter(c => st.cands[c.id]).map(c => ({ document_id: c.id, label: st.cands[c.id], actor_id: actor, actor_type: "user",
+    metadata: { ...meta, kind: "candidate" }, payload: { query_id: t.id, best: st.best === c.id } }));
+  anns.push({ document_id: t.id, label: st.none ? "none_fits" : (st.best ? "best_chosen" : "judged"), actor_id: actor, actor_type: "user",
+    metadata: { ...meta, kind: "task" }, payload: { best: st.best, relevant: Object.keys(st.cands).filter(k => st.cands[k] === "relevant") } });
+  try { await api("/v1/annotations/bulk", { annotations: anns }); } catch (e) { $("msg").textContent = "save failed: " + e.message; return; }
+  st.saved = true; $("msg").innerHTML = `<span class="done">saved ${esc(t.id)}</span>`;
+  if (S.i < S.data.tasks.length - 1) S.i++;
+  render();
+}
+
+$("save").onclick = save;
+$("prev").onclick = () => { if (S.i > 0) { S.i--; render(); } };
+$("jump").onchange = e => { S.i = +e.target.value; render(); };
+$("export").onclick = () => {
+  const out = S.data.tasks.map(t => ({ id: t.id, none_fits: S.v[t.id].none, best: S.v[t.id].best,
+    relevant: Object.keys(S.v[t.id].cands).filter(k => S.v[t.id].cands[k] === "relevant"), saved: S.v[t.id].saved }));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type:"application/json" }));
+  a.download = "verdicts.json"; a.click();
+};
+load();
+</script>
+</body>
+</html>

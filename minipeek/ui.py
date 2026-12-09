@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import urllib.request
 from pathlib import Path
 
@@ -90,6 +91,8 @@ def mount(app: FastAPI, svc: Service) -> None:
     @app.get("/", include_in_schema=False)
     def root(request: Request):
         q = request.url.query  # keep ?manifest=... on the way to the page
+        if os.environ.get("MINIPEEK_JUDGE_TASKS") and not q:  # started to judge: open on the judge page
+            return RedirectResponse("/ui/judge")
         return RedirectResponse("/ui/" + ("?" + q if q else ""))
 
     @app.get("/ui/manifest", include_in_schema=False)
@@ -135,6 +138,20 @@ def mount(app: FastAPI, svc: Service) -> None:
         if "/" in eid or ".." in eid or not f.exists():
             raise HTTPException(404, f"no experiment {eid}")
         return json.loads(f.read_text())
+
+    @app.get("/ui/judge", include_in_schema=False)
+    def judge_page():
+        """A page for a person to judge query/candidate pairs; each verdict is a POST /v1/annotations (Mixpeek's call)."""
+        return FileResponse(UI / "judge.html")
+
+    @app.get("/ui/judge/tasks", include_in_schema=False)
+    def judge_tasks():
+        """The tasks the judge page shows, from the JSON file named by MINIPEEK_JUDGE_TASKS:
+        {"namespace": ..., "instructions": ..., "tasks": [{"id", "title", "text", "candidates": [{"id", "title", "text", "notes"}]}]}"""
+        path = os.environ.get("MINIPEEK_JUDGE_TASKS")
+        if not path or not Path(path).is_file():
+            raise HTTPException(404, "no judge tasks: start minipeek with MINIPEEK_JUDGE_TASKS=<tasks.json>")
+        return json.loads(Path(path).read_text())
 
     @app.get("/ui/app.js", include_in_schema=False)
     def js():
