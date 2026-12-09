@@ -60,7 +60,11 @@ class Ctx:
 
     def pool(self) -> list[dict]:
         out = []
-        for cid in self.collection_ids:
+        # a retriever naming no collections reads every collection of the namespace (Mixpeek: a standalone namespace's
+        # documents, written by documents/upsert, have no collection a caller names)
+        ids = self.collection_ids or [c["collection_id"] for c in self.ns.list("collections")
+                                       if (c.get("source") or {}).get("type") not in ("system", "cluster")]
+        for cid in ids:
             out.extend(scope_rows(self.ns, cid))
         return out
 
@@ -128,6 +132,12 @@ def _query_vec(q: dict, out: str, ctx: Ctx) -> np.ndarray | None:
         value = c.get("url") or (("data:;base64," + c["base64"]) if c.get("base64") else None)
     if value in (None, "", []):
         return None
+    if mode == "vector":  # a raw query vector: nothing to embed
+        if isinstance(value, str):
+            import json as _json
+
+            value = _json.loads(value)
+        return np.asarray(value, dtype=np.float32)
     e = embed.embedder(out)
     if mode == "text":
         return e.text([str(value)], role="query")[0]

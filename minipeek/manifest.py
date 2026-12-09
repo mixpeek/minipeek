@@ -282,7 +282,7 @@ def export(svc, ns, seed: bool = True) -> str:
 
     fes = []
     for c in ns.list("collections"):
-        if is_system(c):  # signal collections: Mixpeek makes its own
+        if is_system(c) or (c.get("source") or {}).get("type") == "direct":  # Mixpeek makes its own
             continue
         fe = c.get("feature_extractor") or {}
         key = {"name": fe.get("feature_extractor_name"), "version": fe.get("version", "v1")}
@@ -314,7 +314,7 @@ def export(svc, ns, seed: bool = True) -> str:
         m["taxonomies"].append(spec)
     m["collections"] = []
     for c in ns.list("collections"):
-        if is_system(c):
+        if is_system(c) or (c.get("source") or {}).get("type") == "direct":
             continue
         src = c["source"]
         source = {"type": "bucket", "bucket": name("buckets", src["bucket_ids"][0])} if src["type"] == "bucket" else \

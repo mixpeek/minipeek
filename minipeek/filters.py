@@ -118,10 +118,49 @@ def condition(doc: dict, c: dict) -> bool:
     raise FilterError(op)
 
 
+def _mvs_cond(doc: dict, c: dict) -> bool:
+    """One condition in MVS's native filter form: {key, match: {value | any | except}} or {key, range: {gt, gte, lt,
+    lte}}, as Mixpeek's retriever execute and the shard take it. A list field matches a value it contains."""
+    v = get(doc, c["key"])
+    if "match" in c:
+        m = c["match"] or {}
+        vals = v if isinstance(v, list) else [v]
+        if "value" in m:
+            return m["value"] in vals
+        if "any" in m:
+            return any(x in vals for x in m["any"] or [])
+        if "except" in m:
+            return not any(x in vals for x in m["except"] or [])
+        if "text" in m:
+            return str(m["text"]).lower() in str(v or "").lower()
+        return False
+    if "range" in c:
+        if not isinstance(v, (int, float)) or isinstance(v, bool):
+            return False
+        r = c["range"] or {}
+        return all(op(v, r[k]) for k, op in (("gt", lambda a, b: a > b), ("gte", lambda a, b: a >= b),
+                                             ("lt", lambda a, b: a < b), ("lte", lambda a, b: a <= b)) if r.get(k) is not None)
+    if "is_null" in c or "is_empty" in c:
+        return v in (None, [], "")
+    raise FilterError(f"unknown MVS condition {sorted(c)}")
+
+
+def _mvs(doc: dict, f: dict) -> bool:
+    def one(x):
+        return _mvs(doc, x) if any(k in x for k in ("must", "should", "must_not")) else _mvs_cond(doc, x)
+    ok = all(one(x) for x in f.get("must") or [])
+    if f.get("should"):
+        ok = ok and any(one(x) for x in f["should"])
+    return ok and not any(one(x) for x in f.get("must_not") or [])
+
+
 def matches(doc: dict, f: dict | None) -> bool:
-    """True when the document meets the filter. None or {} matches everything."""
+    """True when the document meets the filter. None or {} matches everything. Mixpeek's form (AND/OR/NOT of
+    {field, operator, value}) and MVS's native form (must/should/must_not of {key, match|range}) are both taken."""
     if not f:
         return True
+    if any(k in f for k in ("must", "should", "must_not")):
+        return _mvs(doc, f)
     if "field" in f:
         return condition(doc, f)
     ok = True

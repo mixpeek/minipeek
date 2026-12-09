@@ -55,8 +55,28 @@ def create_app(store: Store | None = None) -> FastAPI:
         rows = [n.record for n in svc.store.namespaces()]
         return {"results": rows, "pagination": {"total": len(rows)}}
 
+    @app.post("/v1/namespaces/standalone")
+    def create_standalone_namespace(body: dict = Body(default={})):
+        """A namespace written directly (documents/upsert with your own vectors) and searched by retrievers, as
+        Mixpeek's standalone MVS namespace: its id is the one given."""
+        nid = body.get("namespace_id") or body.get("namespace_name")
+        if not nid:
+            raise ApiError(422, "namespace_id is required")
+        return svc.create_namespace({"namespace_name": nid, "namespace_id": nid, "mode": "standalone",
+                                     "description": body.get("description")})
+
     @app.get("/v1/namespaces/{ident}")
     def get_namespace(ident: str):
+        return svc.ns(ident).record
+
+    @app.patch("/v1/namespaces/{ident}")
+    def update_namespace(ident: str, body: dict = Body(default={})):
+        """description, feature_extractors, payload_indexes; spend_budget is kept on the record and not enforced
+        (minipeek bills nothing: docs/PARITY.md, auth and billing are no-ops)."""
+        ns = svc.ns(ident)
+        keep = {k: body[k] for k in ("description", "feature_extractors", "payload_indexes", "spend_budget", "metadata")
+                if k in body}
+        svc.store.update_namespace(ns, keep)
         return svc.ns(ident).record
 
     @app.delete("/v1/namespaces/{ident}")
@@ -66,8 +86,26 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/v1/namespaces/{ident}/documents/upsert")
     def byo_upsert(ident: str, body: dict = Body(...)):
+        """Documents with your own vectors. With no collection_id they go to the namespace's direct-upsert collection,
+        as Mixpeek's do; a document's payload fields are its fields (filters and results read them by name)."""
         ns = svc.ns(ident)
-        return svc.upsert_documents(ns, body.get("collection_id"), body.get("documents") or [])
+        cid = body.get("collection_id")
+        if not cid:
+            have = ns.find("collections", "_direct_upsert")
+            if have is None:
+                have = ns.put("collections", {"collection_name": "_direct_upsert", "source": {"type": "direct"},
+                                              "feature_extractor": {"feature_extractor_name": "passthrough_extractor",
+                                                                    "version": "v1"},
+                                              "taxonomy_applications": [], "metadata": {}, "enabled": True,
+                                              "vector_indexes": []})
+                ns.write_rows("collections", have["collection_id"], [])
+            cid = have["collection_id"]
+        docs = []
+        for d in body.get("documents") or []:
+            pay = d.get("payload") if isinstance(d.get("payload"), dict) else {}
+            docs.append({**{k: v for k, v in d.items() if k != "payload"}, **pay})
+        r = svc.upsert_documents(ns, cid, docs)
+        return {**r, "inserted": r.get("upserted", 0)}
 
     # buckets and objects
     @app.post("/v1/buckets")

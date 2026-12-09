@@ -177,7 +177,10 @@ def feature_search(docs, p, ctx):
             continue
         if s.get("lexical_field"):
             raise StageError("lexical_field names the BM25 text field of a lexical search; set lexical=true")
-        out = embed.parse_uri(s["feature_uri"])[2]  # a lexical search's feature_uri only scopes, so only a dense one parses
+        # a lexical search's feature_uri only scopes, so only a dense one parses; a bare name ("embed") is a vector
+        # index written by documents/upsert, searched with a vector query (standalone MVS namespaces)
+        fu = s["feature_uri"]
+        out = embed.parse_uri(fu)[2] if str(fu).startswith("mixpeek://") else str(fu)
         from .stages import _query_vec
 
         qv = _query_vec(q, out, ctx)
