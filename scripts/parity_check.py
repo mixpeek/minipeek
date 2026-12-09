@@ -141,7 +141,10 @@ def run_e2e(repo: Path) -> dict:
             src = (repo / "server" / "scripts" / "e2e" / s).read_text()
             extra = []
             if s == "dev_e2e_test.py":
-                extra = ["--no-cleanup", "--batch-timeout", "120", "--cluster-timeout", "60"]
+                # 360 s: CI embeds the 100 objects with E5-large on one thread at nice 19 beside the merge queue,
+                # and 120 s ran out mid-batch with the server answering every poll (run 48263310079, 12-09)
+                extra = ["--no-cleanup", "--batch-timeout", os.environ.get("PARITY_BATCH_TIMEOUT_S", "360"),
+                         "--cluster-timeout", "60"]
             elif '"--namespace"' in src:
                 # each script's own namespace, created first (Mixpeek's e2e assume it exists on the target)
                 nsn = ("e2e-" + s[:-3]).replace("_", "-")
