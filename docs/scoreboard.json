@@ -295,6 +295,78 @@
     "peak_mb": 4130.5,
     "wall_s": 589.092
    }
+  },
+  {
+   "date": "2026-12-09T09:56:43Z",
+   "sha": "39c9548",
+   "note": "run 5: async batches, keep-alive, storage port, shared stages",
+   "parity": {
+    "routes_served": 86,
+    "routes_in_scope": 418,
+    "route_share": 0.2057,
+    "invented_routes": 0,
+    "e2e_scripts": 4,
+    "e2e_steps": 11,
+    "e2e_failed": 0,
+    "e2e_failed_at": {},
+    "e2e_seconds": 44.6
+   },
+   "speed": {
+    "import_core_s": 0.184,
+    "import_core_peak_mb": 46.7,
+    "import_server_s": 0.549,
+    "import_server_peak_mb": 68.3,
+    "idle_server_mb": 76.4,
+    "cold_start_s": 0.725,
+    "stop_s": 0.24
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.912,
+     "texts_per_s": 944.1,
+     "peak_mb": 302.5,
+     "wall_s": 1.11
+    },
+    "e5": {
+     "load_s": 2.277,
+     "texts_per_s": 33.1,
+     "peak_mb": 1764.5,
+     "wall_s": 4.365
+    },
+    "siglip": {
+     "load_s": 0.79,
+     "texts_per_s": 14.2,
+     "peak_mb": 861.0,
+     "wall_s": 5.419
+    },
+    "bge_reranker": {
+     "load_s": 6.393,
+     "pairs_per_s": 21.3,
+     "peak_mb": 1626.3,
+     "wall_s": 8.031
+    }
+   },
+   "retrieval": {
+    "documents": 500,
+    "index_texts_per_s": 129.8,
+    "query_p50_ms": 14.99,
+    "query_p95_ms": 48.22,
+    "peak_mb": 362.0,
+    "wall_s": 6.094
+   },
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 17.7,
+    "explore_s": 584.0,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 4649.0,
+    "wall_s": 584.315
+   }
   }
  ]
 }
