@@ -46,6 +46,7 @@ def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
         out.append((name, "created", None))
     return out
 BUCKET_RESERVED = ("blobs", "texts")
+SEED_FIELD_TYPES = ("string", "text", "integer", "number", "boolean", "array", "object")
 
 
 def _subst(x: Any, params: dict) -> Any:
@@ -98,6 +99,9 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
     unknown = sorted(set(m) - known)
     if unknown:  # a misspelled section ("seeds") would otherwise do nothing, silently
         raise ApiError(422, f"unknown manifest section(s) {', '.join(unknown)}; the sections are {', '.join(sorted(known))}")
+    seed_errors = check_seeds(m)
+    if seed_errors:
+        raise ApiError(422, "; ".join(seed_errors[:10]))
     for sec in SKIPPED_SECTIONS:
         for item in m.get(sec) or []:
             res(sec.rstrip("s"), item.get("name") or item.get("bucket") or "?", item.get("namespace"), "skipped",
@@ -234,6 +238,31 @@ def _translate_update(kind, rec, ns, svc) -> dict:
     return out
 
 
+def check_seeds(m: dict) -> list[str]:
+    """Mixpeek's seed check (shared/manifest/models.py MixpeekManifest): a bucket of rows (every property a plain field
+    type, none text or media) takes objects that are fields alone; any other needs blobs or texts, and texts name only
+    text properties. Checked before anything is created, as Mixpeek checks the manifest."""
+    errors = []
+    buckets = {b.get("name"): b for b in m.get("buckets") or []}
+    for s in m.get("seed") or []:
+        b = buckets.get(s.get("bucket"))
+        props = ((b or {}).get("schema") or {}).get("properties") or {}
+        if not props:
+            continue  # a bucket this manifest does not declare: object create checks it
+        types = {k: (v.get("type") if isinstance(v, dict) else v) for k, v in props.items()}
+        rows_only = all(t in SEED_FIELD_TYPES and t != "text" for t in types.values())
+        for i, o in enumerate(s.get("objects") or []):
+            where = f"seed for bucket '{s['bucket']}': objects[{i}]"
+            if not o.get("blobs") and not o.get("texts") and not rows_only:
+                errors.append(f"{where}: a seed object needs a blob under blobs or inline text under texts; bucket "
+                              f"'{s['bucket']}' has media or text properties, so a row of fields alone isn't one")
+            for k in o.get("texts") or {}:
+                if types.get(k) != "text":
+                    errors.append(f"{where}.texts.{k}: inline text needs a text property of bucket '{s['bucket']}'"
+                                  + (f"; '{k}' is {types[k]}" if k in types else ""))
+    return errors
+
+
 def _summary(results, warnings, dry_run, seed_batches) -> dict:
     count = lambda s: sum(1 for r in results if r["status"] == s)  # noqa: E731
     return {"success": not any(r["status"] == "failed" for r in results), "resources": results,
@@ -349,6 +378,11 @@ def export(svc, ns, seed: bool = True) -> str:
                     continue
                 flat = {k: v for k, v in o.items() if k not in ("object_id", "bucket_id", "blobs", "edges", "metadata", "created_at")
                         and k not in blobs and k not in texts and not k.startswith("_")}
+                # a text property's value goes under texts, as Mixpeek's seed takes it: a bucket with a text property
+                # refuses an object of flat fields alone (mxp-presales on Cloud, 12-09)
+                types = svc._schema_types(b)
+                for k in [k for k in flat if types.get(k) == "text" and isinstance(flat[k], str) and flat[k].strip()]:
+                    texts[k] = flat.pop(k)
                 objs.append({**({"blobs": blobs} if blobs else {}), **({"texts": texts} if texts else {}), **flat})
             # Mixpeek bounds a seed block at max_objects (default 50, at most 500) and refuses a bigger one, so a
             # bucket with more objects goes as several blocks, each declaring its size

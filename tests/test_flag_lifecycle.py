@@ -70,7 +70,7 @@ def test_shared_keys_iab_match_and_the_read_path(home):
     model["weights"][names.index("agree_count")] = 2.0  # p_match = sigmoid(2 * agree_count) = 0.88 here
     st = flag.stages(model)
     read = [{"stage_name": "article", "stage_id": "attribute_filter", "stage_type": "filter",
-             "parameters": {"conditions": {"field": "url", "operator": "eq", "value": "{{INPUT.url}}"}}}, *st,
+             "parameters": {"field": "url", "operator": "eq", "value": "{{INPUT.url}}"}}, *st,
             {"stage_name": "candidates", "stage_id": "unwind", "stage_type": "apply",
              "parameters": {"field": "rank_vids", "output_field": "vid", "include_array_index": "rank"}},
             {"stage_name": "videos", "stage_id": "document_enrich", "stage_type": "enrich",
@@ -79,6 +79,15 @@ def test_shared_keys_iab_match_and_the_read_path(home):
     svc.create_retriever(ns, {"retriever_name": "playlist", "collection_identifiers": ["arts"], "stages": read,
                               "input_schema": {"url": {"type": "string"}}})
     out = svc.execute(ns, "playlist", {"inputs": {"url": "a1"}})["documents"]
+    # a bare condition under conditions is refused, as Mixpeek refuses it
+    import pytest
+
+    from minipeek.service import ApiError
+
+    with pytest.raises(ApiError, match="LogicalOperator"):
+        svc.create_retriever(ns, {"retriever_name": "bad", "collection_identifiers": ["arts"], "stages": [
+            {"stage_name": "a", "stage_id": "attribute_filter", "stage_type": "filter",
+             "parameters": {"conditions": {"field": "url", "operator": "eq", "value": "x"}}}]})
     assert [d["vid"] for d in out][:1] == ["v1"] and out[0]["title"] == "dog training tips"
     assert abs(out[0]["p_match"] - 1 / (1 + 2.718281828459045 ** -2)) < 1e-9 and len(out) == 3
     # the flag drops the article (no candidates served) when the cutoff is above p_match
@@ -86,3 +95,30 @@ def test_shared_keys_iab_match_and_the_read_path(home):
     svc.create_retriever(ns, {"retriever_name": "playlist2", "collection_identifiers": ["arts"],
                               "stages": [read[0], *flag.stages(model), *read[3:]], "input_schema": {"url": {"type": "string"}}})
     assert svc.execute(ns, "playlist2", {"inputs": {"url": "a1"}})["documents"] == []
+
+
+def test_seed_rules_and_taxonomy_names_match_mixpeek(home):
+    import pytest
+    import yaml
+
+    from minipeek.service import ApiError
+
+    svc = Service()
+    assert svc.apply_manifest(M)["success"]
+    ns = svc.ns("tx")
+    svc.create_objects(ns, "videos", [{"vid": v, "title": t, "iab1": i} for v, t, i in VIDEOS])
+    # export: a text property's value goes under texts (Mixpeek refuses flat fields alone on a bucket with text)
+    m = yaml.safe_load(svc.export_manifest(ns))
+    objs = next(s for s in m["seed"] if s["bucket"] == "videos")["objects"]
+    assert all(set(o["texts"]) == {"title", "vid", "iab1"} for o in objs)
+    # apply refuses the flat form before creating anything, as Mixpeek's manifest check does
+    bad = M.replace("namespaces: [{name: tx", "namespaces: [{name: tx2").replace("namespace: tx,", "namespace: tx2,") + \
+        "seed:\n- {bucket: videos, namespace: tx2, objects: [{title: dog, vid: v9, iab1: pets}]}\n"
+    with pytest.raises(ApiError, match="inline text under texts"):
+        svc.apply_manifest(bad)
+    # a taxonomy names its retriever and source collection by name; they are stored as ids
+    t = svc.create_taxonomy(ns, {"taxonomy_name": "byname", "config": {"taxonomy_type": "flat", "retriever_id": "by_meta",
+                                                                       "source_collection": {"collection_id": "meta"}}})
+    assert t["config"]["retriever_id"].startswith("ret_") and t["config"]["source_collection"]["collection_id"].startswith("col_")
+    with pytest.raises(ApiError):
+        svc.create_taxonomy(ns, {"taxonomy_name": "missing", "config": {"retriever_id": "nope"}})
