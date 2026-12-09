@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from . import __version__, plugins
@@ -197,7 +198,8 @@ def main(argv=None) -> int:
 
         from .server import create_app
 
-        uvicorn.run(create_app(Store(a.home)), host=a.host, port=a.port, log_level="warning", timeout_graceful_shutdown=3)
+        uvicorn.run(create_app(Store(a.home)), host=a.host, port=a.port,
+                    log_level=os.environ.get("MINIPEEK_LOG_LEVEL", "warning"), timeout_graceful_shutdown=3)
         return 0
     if a.cmd == "mcp":
         from .mcp import serve

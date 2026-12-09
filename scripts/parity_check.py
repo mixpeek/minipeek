@@ -107,7 +107,8 @@ def warm(env: dict) -> dict:
 def run_e2e(repo: Path) -> dict:
     home = tempfile.mkdtemp(prefix="parity-")
     port = free_port()
-    env = {**os.environ, "MINIPEEK_HOME": home, "MINIPEEK_REGISTRY": "off", "MINIPEEK_EMBEDDINGS": "onnx"}
+    env = {**os.environ, "MINIPEEK_HOME": home, "MINIPEEK_REGISTRY": "off", "MINIPEEK_EMBEDDINGS": "onnx",
+           "MINIPEEK_LOG_LEVEL": os.environ.get("MINIPEEK_LOG_LEVEL", "info")}  # the access log: which request failed
     warmed = warm(env)
     print(f"models warmed before the e2e scripts (seconds): {json.dumps(warmed)}", file=sys.stderr)
     log_path = Path(home) / "server.log"  # kept: a script's 500 is explained only by the server's traceback
@@ -164,11 +165,11 @@ def run_e2e(repo: Path) -> dict:
                 log_fh.flush()
                 lines = log_path.read_text(errors="replace").splitlines()
                 tb = [i for i, ln in enumerate(lines) if ln.startswith(("Traceback", "unhandled error"))]
-                server_tail = lines[tb[-1]:][-30:] if tb else lines[-15:]
+                server_tail = lines[tb[-1]:][-30:] if tb else lines[-25:]
             res[s] = {"pass": p.returncode == 0, "seconds": round(time.time() - t, 1), "server_tail": server_tail,
                       "server_alive": alive, **({} if alive else {"server_exit": srv.returncode}),
                       "steps_passed": len(steps) - (1 if failed_at else 0), "failed_at": failed_at,
-                      "tail": (p.stdout + p.stderr).strip().splitlines()[-6:]}
+                      "tail": (p.stdout + p.stderr).strip().splitlines()[-40:]}
         return res
     finally:
         srv.terminate()
