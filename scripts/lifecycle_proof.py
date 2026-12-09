@@ -80,6 +80,7 @@ def main() -> int:
     ap.add_argument("--work")
     ap.add_argument("--cloud-signals", dest="local_signals", action="store_false",
                     help="record the signals on Mixpeek (the confirmed namespace) instead of minipeek")
+    ap.add_argument("--skip-cloud-integrity", action="store_true")
     ap.add_argument("--llm", action="store_true", help="let minipeek call an LLM (off: local models only, 0 USD)")
     a = ap.parse_args()
     key = os.environ["MIXPEEK_API_KEY"]
@@ -225,6 +226,46 @@ def main() -> int:
 
             return examples
 
+        # integrity (Ethan 12-08): the digests survive the local .mvs and Parquet round trips, and a push to Mixpeek
+        # Cloud read back as Cloud's own .mvs export
+        from minipeek import integrity
+
+        want = integrity.of_namespace(ns)
+        integrity.write(work / "mvs" / "integrity.json", want)
+        rl = {"mvs": integrity.verify(want, integrity.manifest(integrity.read_mvs(d))),
+              "parquet": integrity.verify(want, integrity.manifest(integrity.read_parquet(work / "parquet")))}
+        stage("integrity_local", all(v["ok"] for v in rl.values()), digest=want["digest"][:16],
+              **{k: {kk: v[kk] for kk in ("ok", "documents", "difference_count")} for k, v in rl.items()})
+        if not a.skip_cloud_integrity:
+            t2 = f"proof-int-{int(time.time())}"
+            try:
+                push.push_manifest(svc, r1["namespace"], a.api, key, target=t2, seed=False, carry=True)
+                push.push_documents(svc, r1["namespace"], a.api, key, target=t2)
+                cdir = work / "cloud-export"
+                shutil.rmtree(cdir, ignore_errors=True)
+                cdir.mkdir()
+                time.sleep(15)
+                cols = {c["collection_name"]: c["collection_id"]
+                        for c in call("POST", "/v1/collections/list", {"limit": 100}, ns=t2).get("results") or []}
+                for name in want["collections"]:
+                    if name not in cols:
+                        continue
+                    e = call("POST", f"/v1/collections/{cols[name]}/export", {"format": "mvs", "include_vectors": True}, ns=t2)
+                    if e.get("download_url"):
+                        with urllib.request.urlopen(e["download_url"], timeout=600) as f:
+                            tarfile.open(fileobj=io.BytesIO(f.read())).extractall(cdir / name, filter="data")
+                got = {}
+                for name in want["collections"]:
+                    rows = [r for rs in integrity.read_mvs(cdir / name).values() for r in rs] if (cdir / name).exists() else []
+                    got[name] = rows
+                rc = integrity.verify(want, integrity.manifest(got))
+                stage("integrity_cloud", rc["ok"], namespace=t2, documents=rc["documents"],
+                      difference_count=rc["difference_count"], first=rc["differences"][:5])
+            finally:
+                try:
+                    call("DELETE", f"/v1/namespaces/{t2}")
+                except Exception:  # noqa: BLE001
+                    pass
         # 7 (local, the default since 12-08): a simulated user on minipeek's own namespace; its signals exported as .mvs
         if a.local_signals:
             from minipeek import simulate
@@ -262,7 +303,8 @@ def main() -> int:
                 rec["namespace_deleted"] = f"failed: {e}"
         rec["seconds"] = round(time.time() - t0, 1)
         rec["passed"] = [s for s, v in stages.items() if v["pass"]]
-        rec["failed"] = [s for s in ("registry", "outside", "winner", "confirm", "mvs", "parquet", "signals", "round2")
+        rec["failed"] = [s for s in ("registry", "outside", "winner", "confirm", "mvs", "parquet", "integrity_local",
+                                     "integrity_cloud", "signals", "round2")
                          if not stages.get(s, {}).get("pass")]
         out.write_text(json.dumps(rec, indent=1, default=str) + "\n")
         print("wrote", out, "passed", rec["passed"], "failed", rec["failed"])

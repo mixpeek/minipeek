@@ -24,7 +24,9 @@ import numpy as np
 SYSTEM = {"document_id", "collection_id", "score", "_internal", "_vectors", "vectors", "metadata", "created_at",
           "updated_at", "provenance", "source_details", "source_type", "source_document_id", "lineage", "status",
           "error", "document_count", "consistency", "edges", "blobs", "last_accessed_at", "lifecycle_state",
-          "soft_delete", "bucket_id", "object_id", "_score", "payload"}
+          "soft_delete", "bucket_id", "object_id", "_score", "payload",
+          # lineage: minipeek keeps it beside the fields, Mixpeek under _internal; it is each side's own bookkeeping
+          "root_object_id", "source_object_id", "source_collection_id", "root_bucket_id", "source_bucket_id"}
 
 
 def _canon(v: Any) -> Any:
