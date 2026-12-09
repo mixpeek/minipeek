@@ -38,6 +38,20 @@ def create_app(store: Store | None = None) -> FastAPI:
     async def _nf(_req: Request, e: NotFound):
         return JSONResponse({"success": False, "status": 404, "error": {"message": str(e)}}, status_code=404)
 
+    @app.exception_handler(Exception)
+    async def _unhandled(req: Request, e: Exception):
+        """An error minipeek did not expect: the traceback goes to stderr (the server's log) and the answer names the
+        error, instead of a bare "Internal Server Error" (Mixpeek's staging job, 12-09, could not tell a 500's cause)."""
+        import sys
+        import traceback
+
+        print(f"unhandled error on {req.method} {req.url.path}:", file=sys.stderr)
+        traceback.print_exception(e, file=sys.stderr)
+        sys.stderr.flush()
+        return JSONResponse({"success": False, "status": 500,
+                             "error": {"message": f"{type(e).__name__}: {e}"[:1000], "type": "InternalError"}},
+                            status_code=500)
+
     NS = Header(None, alias="X-Namespace")
 
     @app.get("/v1/health")

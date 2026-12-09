@@ -86,10 +86,30 @@ def preflight(py: str) -> list[str]:
         return list(PARITY_NEEDS)
 
 
+WARM = ("multilingual_e5_large_instruct_v1", "all_minilm_l6_v2_v1")  # the text models Mixpeek's e2e scripts use
+
+
+def warm(env: dict) -> dict:
+    """Download and load the e2e scripts' models before any script runs, outside their timers. On a cold cache the
+    first batch otherwise spends its whole timeout downloading E5 (Mixpeek's staging job and a cold local run, 12-09:
+    dev_e2e timed out at 120 s and edge_lineage's connection reset mid-download). -> {model: seconds or error}."""
+    code = ("import json,sys,time\nfrom minipeek import embed\nout={}\nfor m in sys.argv[1:]:\n    t=time.time()\n"
+            "    try:\n        embed.embedder(m).text(['warm'], role='query'); out[m]=round(time.time()-t,1)\n"
+            "    except Exception as e:\n        out[m]=f'{type(e).__name__}: {e}'[:200]\nprint(json.dumps(out))")
+    p = subprocess.run([sys.executable, "-c", code, *WARM], cwd=ROOT, env=env, capture_output=True, text=True,
+                       timeout=3600)
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"error": p.stderr[-400:]}
+
+
 def run_e2e(repo: Path) -> dict:
     home = tempfile.mkdtemp(prefix="parity-")
     port = free_port()
     env = {**os.environ, "MINIPEEK_HOME": home, "MINIPEEK_REGISTRY": "off", "MINIPEEK_EMBEDDINGS": "onnx"}
+    warmed = warm(env)
+    print(f"models warmed before the e2e scripts (seconds): {json.dumps(warmed)}", file=sys.stderr)
     log_path = Path(home) / "server.log"  # kept: a script's 500 is explained only by the server's traceback
     log_fh = open(log_path, "w")
     srv = subprocess.Popen([sys.executable, "-m", "minipeek.cli", "serve", "--port", str(port)], cwd=ROOT, env=env,
@@ -139,13 +159,14 @@ def run_e2e(repo: Path) -> dict:
             log = p.stdout + p.stderr
             steps = [ln[3:].strip() for ln in log.splitlines() if ln.startswith("-- ")]
             failed_at = (steps[-1] if steps else (log.strip().splitlines() or ["?"])[-1][:200]) if p.returncode else None
-            server_tail = []
+            server_tail, alive = [], srv.poll() is None
             if p.returncode:
                 log_fh.flush()
                 lines = log_path.read_text(errors="replace").splitlines()
-                tb = [i for i, ln in enumerate(lines) if ln.startswith("Traceback")]
-                server_tail = lines[tb[-1]:][-25:] if tb else lines[-10:]
+                tb = [i for i, ln in enumerate(lines) if ln.startswith(("Traceback", "unhandled error"))]
+                server_tail = lines[tb[-1]:][-30:] if tb else lines[-15:]
             res[s] = {"pass": p.returncode == 0, "seconds": round(time.time() - t, 1), "server_tail": server_tail,
+                      "server_alive": alive, **({} if alive else {"server_exit": srv.returncode}),
                       "steps_passed": len(steps) - (1 if failed_at else 0), "failed_at": failed_at,
                       "tail": (p.stdout + p.stderr).strip().splitlines()[-6:]}
         return res
