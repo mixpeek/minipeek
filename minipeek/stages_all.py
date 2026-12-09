@@ -1041,7 +1041,11 @@ def json_transform(docs, p, ctx):
     out = []
     for d in docs:
         try:
-            out.append(json.loads(t.render(DOC=d, INPUT=ctx.inputs)))
+            shaped = json.loads(t.render(DOC=d, INPUT=ctx.inputs))
+            # as Mixpeek returns it (MF-5282, 6750c70bc6c): the keys the template shaped, plus the document's id
+            if isinstance(shaped, dict) and "document_id" not in shaped and d.get("document_id") is not None:
+                shaped["document_id"] = d["document_id"]
+            out.append(shaped)
         except Exception as e:
             if p.get("fail_on_error"):
                 raise StageError(f"json_transform on {d.get('document_id')}: {e}") from None

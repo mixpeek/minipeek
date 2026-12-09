@@ -124,7 +124,8 @@ def test_run_if_skips_a_filter_and_a_missing_input_is_refused(home):
     small = svc.execute(ns, "search", {"inputs": {"query": "text embedding", "max_size_mb": 200}})
     assert [d["key"] for d in small["documents"]] == ["m:minilm"]
     assert set(small["documents"][0]) <= {"key", "kind", "subject_id", "name", "availability", "category", "summary",
-                                          "license", "size_mb", "cpu_ok", "commercial_use"}
+                                          "license", "size_mb", "cpu_ok", "commercial_use",
+                                          "document_id"}  # json_transform keeps the document's id (MF-5282)
     bad = yaml.safe_load(yaml.safe_dump(m))
     bad["retrievers"][0]["stages"][1].pop("run_if")
     bad["retrievers"][0]["name"] = "norunif"

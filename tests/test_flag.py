@@ -145,3 +145,11 @@ def test_oof_student_never_scores_a_query_it_trained_on():
     hit = np.array([i % 2 == 1 for i in range(n)])
     cv = flag.cross_validate(np.zeros((n, 1)), {"t": (hit, np.ones(n, bool))}, "t", reps=1, extra=extra)
     assert cv["t"]["folds"] == 2
+
+
+def test_json_transform_keeps_the_documents_id_and_only_the_template_keys():
+    """Mixpeek (MF-5282): a transformed document is the template's keys plus document_id; score and the other
+    platform fields come back only when the template names them."""
+    out = json_transform([{"document_id": "d1", "score": 0.9, "title": "x", "collection_id": "c"}],
+                         {"template": '{"t": "{{ DOC.title }}"}'}, types.SimpleNamespace(inputs={}))
+    assert out == [{"t": "x", "document_id": "d1"}]
