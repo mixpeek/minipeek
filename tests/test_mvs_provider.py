@@ -61,6 +61,12 @@ collections:
     groups = sorted(sorted(c.member_ids) for c in cl.clusters)
     assert groups == [["d1", "d2"], ["d3"]] and sum(c.size for c in cl.clusters) == 3
     assert len(run(pv.cluster_vectors(ns.id, vector_field="v", k=5)).clusters) == 3  # fewer vectors than k
+    assert run(pv.get_index_suggestions(ns.id)) == []
+    assert run(pv.clone_namespace(ns.id, "pv-copy", include_vectors=False))
+    assert run(pv.count("pv-copy")) == 3 and run(pv.get_by_id("pv-copy", "d1", with_vectors=True)).vectors == {}
+    assert run(pv.get_by_id(ns.id, "d1", with_vectors=True)).vectors["v"] == [1, 0, 0]  # the source is untouched
+    with pytest.raises(ValueError, match="already exists"):
+        run(pv.clone_namespace(ns.id, "pv-copy"))
     fruit = {"must": [{"key": "kind", "match": {"value": "fruit"}}]}
     b = run(pv.batch_update(ns.id, filter_=fruit, operations=[{"op": "$inc", "field": "n", "value": 1},
                                                                {"op": "$addToSet", "field": "tags", "value": "ripe"}]))

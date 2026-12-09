@@ -9,7 +9,8 @@ differ only on near ties.
 
 The core methods are implemented: namespaces, upsert, get_by_id, get_many, update_payload, delete, delete_by_filter,
 count, search_dense, search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), aggregate (count, terms, stats, histogram), batch_update,
-enrich, cluster_vectors (k-means), the four index calls (exact scans need no index), facet. The others raise
+enrich, cluster_vectors (k-means), clone_namespace,
+get_index_suggestions, the four index calls (exact scans need no index), facet. The others raise
 NotImplementedError naming the method,
 and land as Mixpeek's e2e reach them through this port.
 """
@@ -487,6 +488,36 @@ class LocalVectorStoreProvider:
             out.append(ClusterAssignment(cluster_id=cid, centroid=np.asarray(centroids[cid]).tolist(), member_ids=members,
                                          size=len(members)))
         return ClusterResult(clusters=out, iterations=max_iterations)
+
+    async def get_index_suggestions(self, namespace_id: str, *, internal_id: str = "") -> list:
+        """Mixpeek's IndexAdvisor suggests payload indexes for slow filtered reads; every read here is an exact scan
+        with nothing an index would change, so there is never a suggestion."""
+        self._ns(namespace_id)
+        return []
+
+    async def clone_namespace(self, source_namespace_id: str, target_namespace_id: str, *, internal_id: str = "",
+                              include_vectors: bool = True) -> bool:
+        """A copy of the namespace under a new name: every resource record (same ids, so references hold) and every
+        document, with its vectors unless include_vectors is false. Mixpeek clones from an object-storage snapshot;
+        here it is a copy of the .mvs rows."""
+        from .store import RESOURCE_KINDS
+
+        src = self._ns(source_namespace_id)
+        if await self.namespace_exists(target_namespace_id):
+            raise ValueError(f"namespace '{target_namespace_id}' already exists")
+        await self.create_namespace(target_namespace_id)
+        dst = self._ns(target_namespace_id)
+        for kind in RESOURCE_KINDS:
+            for rec in src.list(kind):
+                dst.put(kind, dict(rec))
+        for kind in ("buckets", "collections"):
+            idf = "bucket_id" if kind == "buckets" else "collection_id"
+            for rec in src.list(kind):
+                rows = src.rows(kind, rec[idf])
+                if not include_vectors:
+                    rows = [{k: v for k, v in r.items() if k != "_vectors"} for r in rows]
+                dst.write_rows(kind, rec[idf], rows)
+        return True
 
     # Indexes: this store answers every filter and search by an exact scan, so there is no index to build or drop;
     # the calls succeed and the results are the same with or without one.
