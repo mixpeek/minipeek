@@ -132,6 +132,11 @@ Done, 12-08 (minipeek commits on main; Mixpeek commits landed through amux land)
   json_transform plus score_threshold, read path on existing stages; acceptance within 1.5 points
 - drift and re-clustering on Mixpeek's Cluster Triggers routes (event, conditional drift and volume, cosine_drift
   against the last run's centroids), fired in process after each batch
+- shared core, design step 3 (storage port): minipeek/mvs_provider.py, a VectorStoreProvider over the .mvs store
+  (namespaces, upsert, get_by_id/get_many as Points, update_payload, delete, delete_by_filter, count, search_dense,
+  search_bm25, hybrid_search, scroll, facet). Mixpeek's own FeatureSearchStage through Mixpeek's MVSRetrieverAdapter
+  runs on it with payload hydration (tests/test_mvs_provider.py, scripts/shared_core/). Filters accept the shard's
+  field-keyed conditions. Next: step 4, Mixpeek's stages behind a flag in minipeek's retriever execute.
 - integrity: digests, .mvs/Parquet round trips, minipeek -> Cloud -> minipeek verified (docs/integrity-roundtrip-2026-12-08.json)
 - lifecycle: clusters -> taxonomies (Mixpeek's output collection + flat taxonomy over centroids); flat taxonomy
   materialisation; text lifecycle proof 8/8 (docs/lifecycle-proof-text-2026-12-08.json)

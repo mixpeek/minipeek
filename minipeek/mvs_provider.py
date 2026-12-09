@@ -1,0 +1,285 @@
+"""Mixpeek's storage port, locally: a VectorStoreProvider (mixpeek server/mvs/protocol.py) over minipeek's .mvs store.
+
+Design step 3 (mixpeek research/minipeek-parity/DESIGN.md): Mixpeek's product code (FeatureSearchStage, the document
+service) talks to storage only through VectorStoreProvider; on Cloud that is the MVS shard over gRPC, here it is this
+class over the same .mvs files minipeek already writes. As on Cloud, a provider namespace holds every collection's
+documents, each carrying collection_id in its payload, and filters are MVS's (must / should / must_not, or
+Mixpeek's AND / OR). Search is exact (a matrix product) where the shard runs ANN, so scores agree and the order can
+differ only on near ties.
+
+The core methods are implemented: namespaces, upsert, get_by_id, get_many, update_payload, delete, delete_by_filter,
+count, search_dense, search_bm25, hybrid_search, scroll, facet. The others raise NotImplementedError naming the method,
+and land as Mixpeek's e2e reach them through this port.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+
+try:  # Mixpeek's own types when its server package is importable (the shared core); the same fields otherwise
+    from mvs.mvs_types import FacetValue, Point, ScoredPoint, ScrollResult, SearchResult, UpsertResult, VectorQuery
+except Exception:  # noqa: BLE001
+    @dataclass
+    class Point:  # type: ignore[no-redef]
+        id: str
+        vectors: dict[str, list[float]] = field(default_factory=dict)
+        sparse_vectors: dict = field(default_factory=dict)
+        multi_vectors: dict = field(default_factory=dict)
+        payload: dict[str, Any] = field(default_factory=dict)
+        searchable_at_ms: int = 0
+        absent_vectors: dict[str, str] = field(default_factory=dict)
+
+    @dataclass
+    class UpsertResult:  # type: ignore[no-redef]
+        count: int
+        wal_seq: int = 0
+        history_id: str = ""
+        positions: tuple = ()
+
+    @dataclass(frozen=True)
+    class ScoredPoint:  # type: ignore[no-redef]
+        id: str
+        score: float
+        payload: dict[str, Any] = field(default_factory=dict)
+        vectors: dict[str, list[float]] | None = None
+
+    @dataclass(frozen=True)
+    class SearchResult:  # type: ignore[no-redef]
+        results: list = field(default_factory=list)
+        total: int = 0
+        next_cursor: str | None = None
+        diagnostics: dict[str, Any] | None = None
+
+    @dataclass(frozen=True)
+    class ScrollResult:  # type: ignore[no-redef]
+        documents: list = field(default_factory=list)
+        total: int = 0
+        next_cursor: str | None = None
+        warnings: list = field(default_factory=list)
+
+    @dataclass
+    class VectorQuery:  # type: ignore[no-redef]
+        index_name: str
+        vector: list[float]
+        top_k: int = 10
+        min_score: float = 0.0
+
+    @dataclass
+    class FacetValue:  # type: ignore[no-redef]
+        value: str
+        count: int
+
+
+SYSTEM = ("_vectors",)
+
+
+class LocalVectorStoreProvider:
+    """VectorStoreProvider over a minipeek Store. namespace_id is a minipeek namespace id or name."""
+
+    def __init__(self, store=None):
+        from .store import Store
+
+        self.store = store or Store()
+
+    # ---- helpers -----------------------------------------------------------------------------------------------
+    def _ns(self, namespace_id: str):
+        return self.store.namespace(namespace_id)
+
+    def _docs(self, ns) -> list[dict]:
+        """Every document, carrying _internal.collection_id as Mixpeek's documents do (minipeek keeps collection_id at
+        the top level; Mixpeek's adapter filters on _internal.collection_id)."""
+        out = []
+        for d in ns.all_documents():
+            it = d.get("_internal")
+            if not isinstance(it, dict) or it.get("collection_id") != d.get("collection_id"):
+                d = {**d, "_internal": {**(it if isinstance(it, dict) else {}), "collection_id": d.get("collection_id")}}
+            out.append(d)
+        return out
+
+    @staticmethod
+    def _payload(d: dict, select: list[str] | None = None) -> dict:
+        p = {k: v for k, v in d.items() if k not in SYSTEM}
+        if select:
+            p = {k: p[k] for k in select if k in p} | {k: p[k] for k in ("document_id", "collection_id") if k in p}
+        return p
+
+    @staticmethod
+    def _filtered(docs, filter_):
+        from .filters import matches
+
+        return [d for d in docs if matches(d, filter_)] if filter_ else list(docs)
+
+    def _collection_of(self, ns, payload: dict) -> str:
+        cid = payload.get("collection_id")
+        if not cid:
+            raise ValueError("a point's payload needs collection_id: a provider namespace holds every collection")
+        return ns.get("collections", cid)["collection_id"]
+
+    # ---- namespaces ----------------------------------------------------------------------------------------------
+    async def create_namespace(self, config, *, internal_id: str = "", **_) -> None:
+        nid = getattr(config, "namespace_id", None) or (config.get("namespace_id") if isinstance(config, dict) else config)
+        if not await self.namespace_exists(nid, internal_id=internal_id):
+            self.store.create_namespace({"namespace_name": nid, **({"namespace_id": nid} if nid.startswith("ns_") else {})})
+
+    async def delete_namespace(self, namespace_id: str, *, internal_id: str = "", **_) -> None:
+        self.store.delete_namespace(namespace_id)
+
+    async def namespace_exists(self, namespace_id: str, *, internal_id: str = "", **_) -> bool:
+        try:
+            self._ns(namespace_id)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    # ---- documents -----------------------------------------------------------------------------------------------
+    async def upsert(self, namespace_id: str, points: list, *, internal_id: str = "", wait: bool = True) -> UpsertResult:
+        ns = self._ns(namespace_id)
+        by_col: dict[str, list[dict]] = {}
+        for p in points:
+            row = {**(p.payload or {}), "document_id": str(p.id)}
+            if p.vectors:
+                row["_vectors"] = {k: list(map(float, v)) for k, v in p.vectors.items()}
+            by_col.setdefault(self._collection_of(ns, row), []).append(row)
+        for cid, rows in by_col.items():
+            ns.upsert_rows("collections", cid, rows, "document_id")
+        return UpsertResult(count=len(points))
+
+    async def get_by_id(self, namespace_id: str, document_id: str, *, internal_id: str = "", with_vectors: bool = False,
+                        select: list[str] | None = None, **_):
+        got = await self.get_many(namespace_id, [document_id], internal_id=internal_id, with_vectors=with_vectors,
+                                  select=select)
+        return got[0] if got else None
+
+    async def get_many(self, namespace_id: str, document_ids: list[str], *, internal_id: str = "",
+                       with_vectors: bool = False, select: list[str] | None = None, **_) -> list:
+        """Points (id, payload, vectors when asked), in the order asked, as the shard's provider returns them
+        (mvs/providers/mvs_provider.py; the protocol's dict annotation is not what callers receive)."""
+        want = {str(i) for i in document_ids}
+        found = {}
+        for d in self._docs(self._ns(namespace_id)):
+            if d.get("document_id") in want:
+                found[d["document_id"]] = Point(id=d["document_id"], payload=self._payload(d, select),
+                                                vectors=dict(d.get("_vectors") or {}) if with_vectors else {})
+        return [found[i] for i in map(str, document_ids) if i in found]
+
+    async def update_payload(self, namespace_id: str, document_id: str, payload: dict, *, internal_id: str = "") -> bool:
+        ns = self._ns(namespace_id)
+        for d in self._docs(ns):
+            if d.get("document_id") == document_id:
+                cid = d["collection_id"]
+                ns.upsert_rows("collections", cid, [{**d, **payload, "document_id": document_id, "collection_id": cid}],
+                               "document_id")
+                return True
+        return False
+
+    async def delete(self, namespace_id: str, document_ids: list[str], *, internal_id: str = "") -> int:
+        ns = self._ns(namespace_id)
+        gone = {str(i) for i in document_ids}
+        n = 0
+        for c in ns.list("collections"):
+            rows = ns.rows("collections", c["collection_id"])
+            keep = [r for r in rows if r.get("document_id") not in gone]
+            if len(keep) != len(rows):
+                n += len(rows) - len(keep)
+                ns.write_rows("collections", c["collection_id"], keep)
+        return n
+
+    async def delete_by_filter(self, namespace_id: str, filter_: dict, *, internal_id: str = "") -> int:
+        ids = [d["document_id"] for d in self._filtered(self._docs(self._ns(namespace_id)), filter_)]
+        return await self.delete(namespace_id, ids, internal_id=internal_id)
+
+    async def count(self, namespace_id: str, *, internal_id: str = "", filter_: dict | None = None,
+                    exact: bool = True) -> int:
+        return len(self._filtered(self._docs(self._ns(namespace_id)), filter_))
+
+    # ---- search ----------------------------------------------------------------------------------------------------
+    async def search_dense(self, namespace_id: str, index_name: str, query_vector: list[float], *, internal_id: str = "",
+                           top_k: int = 10, filter_: dict | None = None, min_score: float = 0.0,
+                           select: list[str] | None = None, cursor: str | None = None, expand=None) -> SearchResult:
+        pool = [d for d in self._filtered(self._docs(self._ns(namespace_id)), filter_)
+                if (d.get("_vectors") or {}).get(index_name) is not None]
+        if not pool:
+            return SearchResult(results=[], total=0)
+        m = np.asarray([d["_vectors"][index_name] for d in pool], dtype=np.float32)
+        q = np.asarray(query_vector, dtype=np.float32)
+        m = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
+        sc = m @ (q / max(float(np.linalg.norm(q)), 1e-12))
+        order = [i for i in np.argsort(-sc, kind="stable") if sc[i] >= min_score]
+        off = int(cursor or 0)
+        page = order[off: off + top_k]
+        res = [ScoredPoint(id=pool[i]["document_id"], score=float(sc[i]), payload=self._payload(pool[i], select))
+               for i in page]
+        nxt = str(off + top_k) if off + top_k < len(order) else None
+        return SearchResult(results=res, total=len(order), next_cursor=nxt)
+
+    async def search_bm25(self, namespace_id: str, index_name: str, query_text: str, *, internal_id: str = "",
+                          top_k: int = 10, filter_: dict | None = None) -> SearchResult:
+        from .stages_all import _bm25
+
+        pool = self._filtered(self._docs(self._ns(namespace_id)), filter_)
+        by_id = {d["document_id"]: d for d in pool}
+        hits = sorted(_bm25(pool, query_text, index_name or None), key=lambda x: -x[1])
+        return SearchResult(results=[ScoredPoint(id=i, score=float(s), payload=self._payload(by_id[i]))
+                                     for i, s in hits[:top_k]], total=len(hits))
+
+    async def hybrid_search(self, namespace_id: str, queries: list, *, internal_id: str = "", fusion: str = "rrf",
+                            rrf_k: int = 60, weights: list[float] | None = None, filter_: dict | None = None,
+                            top_k: int = 10, expand=None) -> SearchResult:
+        lists = [await self.search_dense(namespace_id, q.index_name, q.vector, internal_id=internal_id,
+                                         top_k=max(q.top_k, top_k), filter_=filter_, min_score=q.min_score)
+                 for q in queries]
+        w = weights or [1.0] * len(lists)
+        score: dict[str, float] = {}
+        payload: dict[str, dict] = {}
+        for wi, lst in zip(w, lists):
+            for rank, p in enumerate(lst.results):
+                add = wi / (rrf_k + rank + 1) if fusion == "rrf" else wi * p.score
+                score[p.id] = score.get(p.id, 0.0) + add
+                payload[p.id] = p.payload
+        best = sorted(score.items(), key=lambda kv: -kv[1])
+        return SearchResult(results=[ScoredPoint(id=i, score=s, payload=payload[i]) for i, s in best[:top_k]],
+                            total=len(best))
+
+    async def scroll(self, namespace_id: str, *, internal_id: str = "", filter_: dict | None = None,
+                     select: list[str] | None = None, sort: dict[str, str] | None = None, limit: int = 10,
+                     cursor: str | None = None, with_vectors: bool = False, **_) -> ScrollResult:
+        from .filters import get
+
+        docs = self._filtered(self._docs(self._ns(namespace_id)), filter_)
+        for f, direction in reversed(list((sort or {}).items())):
+            docs.sort(key=lambda d: (get(d, f) is None, get(d, f) if get(d, f) is not None else 0),
+                      reverse=str(direction).lower() == "desc")
+        off = int(cursor or 0)
+        page = []
+        for d in docs[off: off + limit]:
+            p = self._payload(d, select)
+            if with_vectors:
+                p["_vectors"] = d.get("_vectors") or {}
+            page.append(p)
+        return ScrollResult(documents=page, total=len(docs),
+                            next_cursor=str(off + limit) if off + limit < len(docs) else None)
+
+    async def facet(self, namespace_id: str, field_name: str, *, internal_id: str = "", filter_: dict | None = None,
+                    limit: int = 100) -> list:
+        from collections import Counter
+
+        from .filters import values_at
+
+        c: Counter = Counter()
+        for d in self._filtered(self._docs(self._ns(namespace_id)), filter_):
+            for v in values_at(d, field_name):
+                if v is not None:
+                    c[str(v)] += 1
+        return [FacetValue(value=v, count=n) for v, n in c.most_common(limit)]
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+
+        async def missing(*_a, **_k):
+            raise NotImplementedError(f"LocalVectorStoreProvider.{name} is not implemented yet (minipeek "
+                                      "mvs_provider.py lists the implemented core)")
+
+        return missing

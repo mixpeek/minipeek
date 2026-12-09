@@ -120,8 +120,12 @@ def condition(doc: dict, c: dict) -> bool:
 
 def _mvs_cond(doc: dict, c: dict) -> bool:
     """One condition in MVS's native filter form: {key, match: {value | any | except}} or {key, range: {gt, gte, lt,
-    lte}}, as Mixpeek's retriever execute and the shard take it. A list field matches a value it contains."""
-    v = get(doc, c["key"])
+    lte}}, as Mixpeek's retriever execute and the shard take it; the shard's own form names the path `field`
+    (Mixpeek's MVSRetrieverAdapter sends that). A list field matches a value it contains."""
+    path = c.get("key") if c.get("key") is not None else c.get("field")
+    if path is None:
+        raise FilterError(f"a filter condition needs key or field: {c}")
+    v = get(doc, path)
     if "match" in c:
         m = c["match"] or {}
         vals = v if isinstance(v, list) else [v]
