@@ -8,7 +8,7 @@ Mixpeek's AND / OR). Search is exact (a matrix product) where the shard runs ANN
 differ only on near ties.
 
 The core methods are implemented: namespaces, upsert, get_by_id, get_many, update_payload, delete, delete_by_filter,
-count, search_dense, search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), aggregate (count, terms, stats, histogram), batch_update,
+count, search_dense, search_sparse, search_multi (MaxSim), search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), aggregate (count, terms, stats, histogram), batch_update,
 enrich, cluster_vectors (k-means), clone_namespace,
 get_index_suggestions, the four index calls (exact scans need no index), facet. The others raise
 NotImplementedError naming the method,
@@ -118,7 +118,7 @@ except Exception:  # noqa: BLE001
         next_cursor: str | None = None
 
 
-SYSTEM = ("_vectors",)
+SYSTEM = ("_vectors", "_sparse", "_multi")  # vectors are kept beside the payload, never in it
 
 
 class LocalVectorStoreProvider:
@@ -187,6 +187,14 @@ class LocalVectorStoreProvider:
             row = {**(p.payload or {}), "document_id": str(p.id)}
             if p.vectors:
                 row["_vectors"] = {k: list(map(float, v)) for k, v in p.vectors.items()}
+            if getattr(p, "sparse_vectors", None):
+                def _sv(v):  # a SparseVector or its dict form ({"indices", "values"})
+                    ind, val = (v["indices"], v["values"]) if isinstance(v, dict) else (v.indices, v.values)
+                    return {"indices": [int(i) for i in ind], "values": [float(x) for x in val]}
+
+                row["_sparse"] = {k: _sv(v) for k, v in p.sparse_vectors.items()}
+            if getattr(p, "multi_vectors", None):
+                row["_multi"] = {k: [list(map(float, t)) for t in v] for k, v in p.multi_vectors.items()}
             by_col.setdefault(self._collection_of(ns, row), []).append(row)
         for cid, rows in by_col.items():
             ns.upsert_rows("collections", cid, rows, "document_id")
@@ -259,6 +267,50 @@ class LocalVectorStoreProvider:
                for i in page]
         nxt = str(off + top_k) if off + top_k < len(order) else None
         return SearchResult(results=res, total=len(order), next_cursor=nxt)
+
+    async def search_sparse(self, namespace_id: str, index_name: str, query_indices: list[int],
+                            query_values: list[float], *, internal_id: str = "", top_k: int = 10,
+                            filter_: dict | None = None) -> SearchResult:
+        """Dot product over the indices a document's sparse vector shares with the query (mvs/shard/search/sparse.py);
+        documents sharing none are left out."""
+        q = dict(zip((int(i) for i in query_indices), (float(v) for v in query_values)))
+        hits = []
+        for d in self._filtered(self._docs(self._ns(namespace_id)), filter_):
+            sv = (d.get("_sparse") or {}).get(index_name)
+            if not sv:
+                continue
+            shared = [q[i] * v for i, v in zip(sv["indices"], sv["values"]) if i in q]
+            if shared:
+                hits.append((sum(shared), d))
+        hits.sort(key=lambda x: -x[0])
+        return SearchResult(results=[ScoredPoint(id=d["document_id"], score=float(sc), payload=self._payload(d))
+                                     for sc, d in hits[:top_k]], total=len(hits))
+
+    async def search_multi(self, namespace_id: str, index_name: str, query_token_vecs: list[list[float]], *,
+                           internal_id: str = "", top_k: int = 10, filter_: dict | None = None,
+                           candidate_ids: list[str] | None = None, with_payload: bool = True) -> SearchResult:
+        """MaxSim (ColBERT-style late interaction), as mvs/shard/indexes/multi_vector.py scores it: query and document
+        tokens L2-normalized, each query token's best cosine over the document's tokens, summed. candidate_ids limits
+        the answer to those documents."""
+        Q = np.asarray(query_token_vecs, dtype=np.float32)
+        if Q.ndim != 2 or not len(Q):
+            return SearchResult(results=[], total=0)
+        Q = Q / np.maximum(np.linalg.norm(Q, axis=1, keepdims=True), 1e-8)
+        wanted = set(candidate_ids) if candidate_ids else None
+        hits = []
+        for d in self._filtered(self._docs(self._ns(namespace_id)), filter_):
+            if wanted is not None and d["document_id"] not in wanted:
+                continue
+            toks = (d.get("_multi") or {}).get(index_name)
+            if not toks:
+                continue
+            D = np.asarray(toks, dtype=np.float32)
+            D = D / np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-8)
+            hits.append((float((Q @ D.T).max(axis=1).sum()), d))
+        hits.sort(key=lambda x: -x[0])
+        return SearchResult(results=[ScoredPoint(id=d["document_id"], score=sc,
+                                                 payload=self._payload(d) if with_payload else {})
+                                     for sc, d in hits[:top_k]], total=len(hits))
 
     async def search_bm25(self, namespace_id: str, index_name: str, query_text: str, *, internal_id: str = "",
                           top_k: int = 10, filter_: dict | None = None) -> SearchResult:

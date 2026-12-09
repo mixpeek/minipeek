@@ -61,6 +61,20 @@ collections:
     groups = sorted(sorted(c.member_ids) for c in cl.clusters)
     assert groups == [["d1", "d2"], ["d3"]] and sum(c.size for c in cl.clusters) == 3
     assert len(run(pv.cluster_vectors(ns.id, vector_field="v", k=5)).clusters) == 3  # fewer vectors than k
+    run(pv.upsert(ns.id, [Point(id="m1", payload={"collection_id": c2, "kind": "x"},
+                                sparse_vectors={"sp": {"indices": [1, 5], "values": [1.0, 2.0]}},
+                                multi_vectors={"mv": [[1, 0], [0, 1]]}),
+                          Point(id="m2", payload={"collection_id": c2, "kind": "x"},
+                                sparse_vectors={"sp": {"indices": [5, 9], "values": [0.5, 3.0]}},
+                                multi_vectors={"mv": [[1, 1]]})]))
+    sp = run(pv.search_sparse(ns.id, "sp", [1, 5], [1.0, 1.0]))
+    assert [(p.id, p.score) for p in sp.results] == [("m1", 3.0), ("m2", 0.5)]
+    mv = run(pv.search_multi(ns.id, "mv", [[1, 0], [0, 1]]))
+    assert [p.id for p in mv.results] == ["m1", "m2"] and abs(mv.results[0].score - 2.0) < 1e-6
+    assert abs(mv.results[1].score - 2 * 0.70710678) < 1e-5
+    assert [p.id for p in run(pv.search_multi(ns.id, "mv", [[1, 0]], candidate_ids=["m2"])).results] == ["m2"]
+    assert "_sparse" not in run(pv.get_by_id(ns.id, "m1")).payload
+    assert run(pv.delete(ns.id, ["m1", "m2"])) == 2
     assert run(pv.get_index_suggestions(ns.id)) == []
     assert run(pv.clone_namespace(ns.id, "pv-copy", include_vectors=False))
     assert run(pv.count("pv-copy")) == 3 and run(pv.get_by_id("pv-copy", "d1", with_vectors=True)).vectors == {}
