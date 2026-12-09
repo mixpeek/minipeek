@@ -166,10 +166,13 @@ def _fit(X, y, C):
 
 
 def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on: str, C: float = 0.1, reps: int = 25,
-                   subsets: dict[str, list[int]] | None = None, raw: np.ndarray | None = None, seed: int = 5) -> dict:
+                   subsets: dict[str, list[int]] | None = None, raw: np.ndarray | None = None, seed: int = 5,
+                   extra=None) -> dict:
     """truths {name: (hit, match)}: hit[i] says the served top is relevant, match[i] that any candidate is. The flag
     trains on train_on's hit; the cutoff is picked on the training fold's train_on contract; every truth is scored on
-    the held-out fold (and on each subset of it). raw: a score to threshold instead of a model (the baseline)."""
+    the held-out fold (and on each subset of it). raw: a score to threshold instead of a model (the baseline).
+    extra(tr, te) -> an (n, k) array of features made for that split alone, appended to X: a student reranker's
+    scores, out of fold (train.oof_student), so the flag never fits on scores a student saw in training."""
     hit_t, match_t = truths[train_on]
     out: dict[str, Any] = {}
     rows = {name: [] for name in truths}
@@ -179,8 +182,9 @@ def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on: str, C: fl
         if raw is None:
             if len(set(hit_t[tr])) < 2:
                 continue
-            sc, m = _fit(X[tr], hit_t[tr], C)
-            p = m.predict_proba(sc.transform(X))[:, 1]
+            Xs = X if extra is None else np.hstack([X, np.asarray(extra(tr, te), dtype=float)])
+            sc, m = _fit(Xs[tr], hit_t[tr], C)
+            p = m.predict_proba(sc.transform(Xs))[:, 1]
         else:
             p = raw
         cut = best_cut(p, hit_t, match_t, tr)

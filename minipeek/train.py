@@ -234,11 +234,13 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
              fields: list[str] | None = None, matches: list | None = None, keys=None,
              teachers: dict[str, dict], gold: dict[str, set],
              given: dict[str, set] | None = None, id_field: str = "document_id", C: float = 0.1,
-             reps: int = 25) -> dict[str, Any]:
+             reps: int = 25, student=None, student_reps: int = 3) -> dict[str, Any]:
     """Every document of `collection` is a query; its taxonomy assignments are the features. Teachers that fail the
     gate on `gold` are left out of the consensus. Reports the CV contract pass rate on the consensus truth (the
     decision number), the gold subset and the `given` truth, beside the raw rank-threshold baseline; fits the flag on
-    every query, and records it with its deployable stages in mxp_training_runs."""
+    every query, and records it with its deployable stages in mxp_training_runs. student: an oof_student(...)
+    feature source; the flag with its out-of-fold scores is cross-validated too (cv_student, student_reps
+    repetitions, since each split trains three students)."""
     import numpy as np
 
     from . import flag
@@ -278,6 +280,10 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     rec["baseline"] = flag.cross_validate(None, truths, "consensus", reps=reps, subsets=subsets, raw=X[:, 0])
     rec["cv"] = flag.cross_validate(X, truths, "consensus", C=C, reps=reps, subsets=subsets)
     rec["cutoff_cv"] = rec["cv"].pop("cutoff", None)
+    if student is not None:
+        rec["cv_student"] = flag.cross_validate(X, truths, "consensus", C=C, reps=student_reps, subsets=subsets,
+                                                extra=student)
+        rec["cv_student"].pop("cutoff", None)
     rec["baseline"].pop("cutoff", None)
     model = flag.fit(X, names, *truths["consensus"], C=C, spec=spec)
     rec["model"] = model
@@ -292,3 +298,78 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
                                             "created_at": _t.time(), **rec}])
     rec["training_run_id"] = rid
     return rec
+
+
+# ---- a student reranker, out of fold (mxp-presales round 14) --------------------------------------------------------
+
+def student_target(teachers: dict[str, dict], qid: str, cid: str) -> float:
+    """The share of teachers that call cid relevant to qid (relevant or best): 1, 0.5 or 0 with two teachers."""
+    votes = [cid in set(t[qid].get("relevant") or []) | ({t[qid].get("best")} - {None}) for t in teachers.values() if qid in t]
+    return sum(votes) / len(votes) if votes else 0.0
+
+
+def torch_student(pairs: list[tuple[str, str, float]], base: str = "cross-encoder/ms-marco-MiniLM-L6-v2",
+                  epochs: int = 2, batch: int = 16, lr: float = 2e-5):
+    """A cross-encoder trained on (query, candidate text, target) with BCE on the logit; -> score(pairs) -> floats."""
+    import random
+
+    import torch
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+    torch.manual_seed(0)
+    rng = random.Random(0)
+    tok = AutoTokenizer.from_pretrained(base)
+    model = AutoModelForSequenceClassification.from_pretrained(base, num_labels=1)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr)
+    data = list(pairs)
+    model.train()
+    for _ in range(epochs):
+        rng.shuffle(data)
+        for i in range(0, len(data), batch):
+            chunk = data[i: i + batch]
+            enc = tok([p[0] for p in chunk], [p[1] for p in chunk], padding=True, truncation=True, max_length=384,
+                      return_tensors="pt")
+            y = torch.tensor([p[2] for p in chunk], dtype=torch.float32)
+            loss = torch.nn.functional.binary_cross_entropy_with_logits(model(**enc).logits.view(-1), y)
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+    model.eval()
+
+    def score(qd: list[tuple[str, str]]) -> list[float]:
+        with torch.no_grad():
+            enc = tok([q for q, _ in qd], [d for _, d in qd], padding=True, truncation=True, max_length=384,
+                      return_tensors="pt")
+            return model(**enc).logits.view(-1).tolist()
+
+    return score
+
+
+def oof_student(queries: list[dict], teachers: dict[str, dict], trainer=torch_student):
+    """queries: [{"id", "query", "candidates": [(cid, text), ...]}] in the flag's row order, candidates ranked (the
+    first is the served top). -> extra(tr, te) for flag.cross_validate: two features per query, the student's max
+    over the candidates and its score for the top. The training fold's scores come from an inner 2-fold (each half
+    scored by a student trained on the other half); the held-out fold's from a student trained on the whole training
+    fold. trainer(pairs) -> score(qd); torch_student by default."""
+    import numpy as np
+
+    def pairs(idx):
+        return [(queries[i]["query"][:800], text, student_target(teachers, queries[i]["id"], cid))
+                for i in idx for cid, text in queries[i]["candidates"]]
+
+    def feats(score, idx, out):
+        for i in idx:
+            c = queries[i]["candidates"]
+            s = score([(queries[i]["query"][:800], text) for _, text in c]) if c else [0.0]
+            out[i] = [float(np.max(s)), float(s[0])]
+
+    def extra(tr, te):
+        out: dict[int, list] = {}
+        half = len(tr) // 2
+        inner = (list(tr[:half]), list(tr[half:]))
+        for a, b in (inner, inner[::-1]):
+            feats(trainer(pairs(a)), b, out)
+        feats(trainer(pairs(tr)), te, out)
+        return np.array([out.get(i, [0.0, 0.0]) for i in range(len(queries))])
+
+    return extra

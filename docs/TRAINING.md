@@ -51,7 +51,12 @@ trained ranker loses at this data size. Everything runs through Mixpeek's existi
   document_enrich (strategy join) brings each video's live fields from the videos collection. Not yet run on Cloud.
 - Teachers (minipeek/teachers.py): the rubric with criteria as a parameter, claude-cli / gemini / anthropic
   providers, speech in the candidate text, a resumable cache in mxp-presales' teacher.jsonl format.
-- Open: out-of-fold student reranker scores, a CLI for flag_run, and running the read path on Cloud.
+- Out-of-fold student scores (train.oof_student, mxp-presales round 14): per split, the training fold is scored by
+  inner 2-fold students and the held-out fold by a student trained on the whole training fold; targets 1 / 0.5 / 0
+  by teacher votes; a torch MiniLM-L6 cross-encoder with BCE by default. flag_run(student=...) reports cv_student.
+- CLI: `minipeek train NS COLLECTION --flag --rank P --signals ... --keys '{prefix}_vids' --teacher NAME=FILE
+  --gold gold.json`.
+- Open: running the read path on Cloud (asked of mxp-presales), and a recorded student run on Primis data.
 
 ## Gaps in minipeek train (160e0e5) against this spec, as reported
 

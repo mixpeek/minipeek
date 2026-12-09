@@ -118,3 +118,30 @@ collections: [{name: arts, namespace: fl, source: {type: bucket, bucket: a},
     assert out["stages"][0]["stage_id"] == "json_transform" and set(out["cutoff_cv"]) == {"mean", "sd", "min", "max"}
     assert out["model"]["spec"]["keys"] == "{prefix}_vids" and "s.agrees" in out["features"]
     assert ns.find("collections", "mxp_training_runs") is not None
+
+
+def test_oof_student_never_scores_a_query_it_trained_on():
+    from minipeek import train
+
+    n = 24
+    queries = [{"id": f"q{i}", "query": f"query {i}", "candidates": [(f"c{i}", f"text {i}"), ("cx", "other")]} for i in range(n)]
+    teachers = {"a": {f"q{i}": {"best": f"c{i}" if i % 2 else None, "relevant": [f"c{i}"] if i % 2 else []} for i in range(n)},
+                "b": {f"q{i}": {"best": f"c{i}" if i % 4 == 1 else None, "relevant": []} for i in range(n)}}
+    assert train.student_target(teachers, "q1", "c1") == 1.0 and train.student_target(teachers, "q3", "c3") == 0.5
+    trained_on = []
+
+    def trainer(pairs):
+        seen = {p[0] for p in pairs}
+        trained_on.append(seen)
+        memo = {p[0]: p[2] for p in pairs if p[1].startswith("text")}
+        return lambda qd: [(1.0 if q in seen else -1.0) + memo.get(q, 0.0) for q, _ in qd]
+
+    extra = train.oof_student(queries, teachers, trainer)
+    tr, te = list(range(0, n, 2)), list(range(1, n, 2))
+    X = extra(tr, te)
+    assert X.shape == (n, 2) and len(trained_on) == 3
+    # every query was scored by a student that had not seen it: the fake student says -1 for unseen queries
+    assert all(X[i, 1] <= 0 for i in range(n))
+    hit = np.array([i % 2 == 1 for i in range(n)])
+    cv = flag.cross_validate(np.zeros((n, 1)), {"t": (hit, np.ones(n, bool))}, "t", reps=1, extra=extra)
+    assert cv["t"]["folds"] == 2
