@@ -220,3 +220,63 @@ def run(svc, ns, retriever: str, human: list[dict], unlabelled: list[str], judge
                                             "shipped_retriever": rec["retriever"]}])
     rec["training_run_id"] = rid
     return rec
+
+
+# ---- the Primis shape (docs/TRAINING.md): two gated teachers, consensus truth, a cross-validated logistic flag over
+# the features the collection's flat taxonomies wrote at ingest, deployed as json_transform plus score_threshold.
+
+def load_answers(path: str | Path) -> dict[str, dict]:
+    """A teacher's answers, one JSON object per line: {"id", "best", "relevant"} (mxp-presales' teacher.jsonl)."""
+    return {r["id"]: r for r in map(json.loads, open(path)) if r.get("id")}
+
+
+def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], rerankers: list[str] | None = None,
+             fields: list[str] | None = None, teachers: dict[str, dict], gold: dict[str, set],
+             given: dict[str, set] | None = None, id_field: str = "document_id", C: float = 0.1,
+             reps: int = 25) -> dict[str, Any]:
+    """Every document of `collection` is a query; its taxonomy assignments are the features. Teachers that fail the
+    gate on `gold` are left out of the consensus. Reports the CV contract pass rate on the consensus truth (the
+    decision number), the gold subset and the `given` truth, beside the raw rank-threshold baseline; fits the flag on
+    every query, and records it with its deployable stages in mxp_training_runs."""
+    import numpy as np
+
+    from . import flag
+
+    rows = svc.list_documents(ns, collection, {"limit": 1_000_000})["documents"]
+    ids = [str(r.get(id_field)) for r in rows]
+    gates = {n: flag.gate_teacher(t, gold) for n, t in teachers.items()}
+    kept = {n: t for n, t in teachers.items() if gates[n]["passed"]}
+    if not kept:
+        return {"error": "no teacher passed the gate", "gates": gates}
+    cons = flag.consensus(kept, ids)
+    feats = [flag.features(r, rank, signals, rerankers or [], fields or []) for r in rows]
+    names = list(feats[0])
+    X = np.array([[f[n] for n in names] for f in feats], dtype=float)
+    top = [(flag.assignments(r, rank) or [{}])[0].get("id") for r in rows]
+
+    def truth(lab):
+        return (np.array([top[i] in lab.get(ids[i], set()) for i in range(len(ids))]),
+                np.array([bool(lab.get(ids[i])) for i in range(len(ids))]))
+
+    truths = {"consensus": truth(cons["labels"])}
+    if given:
+        truths["given"] = truth(given)
+    subsets = {"gold": [i for i, q in enumerate(ids) if q in gold]}
+    rec: dict[str, Any] = {"queries": len(ids), "gates": gates, "teachers": sorted(kept),
+                           "disagreements": cons["disagreements"], "features": names}
+    rec["baseline"] = flag.cross_validate(None, truths, "consensus", reps=reps, subsets=subsets, raw=X[:, 0])
+    rec["cv"] = flag.cross_validate(X, truths, "consensus", C=C, reps=reps, subsets=subsets)
+    model = flag.fit(X, names, *truths["consensus"], C=C, spec={"rank": rank, "signals": signals,
+                                                                 "rerankers": rerankers or [], "fields": fields or []})
+    rec["model"] = model
+    rec["stages"] = flag.stages(model)
+    rec["kept"] = rec["cv"]["consensus"]["pass_rate"] > rec["baseline"]["consensus"]["pass_rate"]
+    import secrets
+    import time as _t
+
+    rid = f"trn_{secrets.token_hex(6)}"
+    signal_store.write(ns, TRAINING_RUNS, [{"document_id": rid, "training_run_id": rid, "kind": "flag",
+                                            "collection": collection, "signal_type": "training_run",
+                                            "created_at": _t.time(), **rec}])
+    rec["training_run_id"] = rid
+    return rec

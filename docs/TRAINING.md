@@ -39,7 +39,12 @@ trained ranker loses at this data size. Everything runs through Mixpeek's existi
 5. **Reranker distillation**, now: a MiniLM-L6 cross-encoder on the teacher targets 1, 0.5 and 0 (BCE, or MSE on
    grade/3). No embedder fine-tune yet.
 
-## Gaps in minipeek train (160e0e5) against this spec
+## Status
+
+- Done (minipeek.flag, train.flag_run): two gated teachers and the consensus rule; features from taxonomy assignments; the logistic flag, cross-validated over queries with three truths; deployment as json_transform (features computed in the template from the stored assignments, checked equal to the model under Jinja's sandbox) plus score_threshold. Acceptance on mxp-presales' local features: every configuration within 1.5 points (docs/primis-flag-acceptance-2026-12-08.json).
+- Open: the teacher calls themselves (rubric, Opus and Gemini providers, speech in the candidate text), out-of-fold student reranker scores, a CLI for flag_run.
+
+## Gaps in minipeek train (160e0e5) against this spec, as reported
 
 - fit_flag fits one cutoff on the top score. Needs the multi-feature logistic flag over the taxonomy features.
 - The gate scores one fit on the human labels. Needs CV over articles and the three truth sets.

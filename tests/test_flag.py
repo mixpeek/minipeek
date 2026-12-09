@@ -1,0 +1,61 @@
+"""minipeek.flag: teachers, consensus, the cross-validated flag, and its deployment as json_transform plus
+score_threshold (docs/TRAINING.md). Synthetic data; the Primis acceptance numbers are checked on local data only."""
+import types
+
+import numpy as np
+
+from minipeek import flag
+from minipeek.stages_all import json_transform, score_threshold
+
+
+def test_gate_and_consensus():
+    gold = {"a": {"v1"}, "b": {"v2"}, "c": set()}
+    good = {"a": {"best": "v1", "relevant": ["v1"]}, "b": {"best": "v2", "relevant": []}, "c": {"best": None}}
+    bad = {"a": {"best": None}, "b": {"best": None}, "c": {"best": None}}
+    assert flag.gate_teacher(good, gold)["passed"] and not flag.gate_teacher(bad, gold)["passed"]
+    t2 = {"a": {"best": "v3", "relevant": ["v4"]}, "b": {"best": None}, "c": {"best": None}}
+    c = flag.consensus({"x": good, "y": t2}, ["a", "b", "c"])
+    assert c["labels"] == {"a": {"v1", "v3", "v4"}, "b": {"v2"}, "c": set()} and c["disagreements"] == ["b"]
+
+
+def test_features_read_taxonomy_assignments():
+    doc = {"_internal": {"_taxonomy_rank_assignments": [{"id": "v1", "score": 0.9}, {"id": "v2", "score": 0.5}],
+                         "_taxonomy_sp_assignments": [{"id": "v1", "score": 0.7}, {"id": "v3", "score": 0.6}],
+                         "_taxonomy_rr_assignments": [{"id": "v2", "score": 0.8}, {"id": "v1", "score": 0.3}]},
+           "iab": {"t1": 1}}
+    f = flag.features(doc, "rank", ["sp"], ["rr"], ["iab.t1"])
+    assert f["rank.top"] == 0.9 and abs(f["rank.gap2"] - 0.4) < 1e-9
+    assert f["sp.agrees"] == 1.0 and f["agree_count"] == 1 and f["sp.top_minus_max"] == 0.0
+    assert f["rr.max"] == 0.8 and f["rr.top"] == 0.3 and f["iab.t1"] == 1.0
+
+
+def test_cv_fit_and_deployed_stages_agree():
+    rng = np.random.default_rng(0)
+    n = 60
+    match = np.arange(n) % 3 != 0
+    hit = match & (rng.random(n) < 0.8)
+    docs = []
+    for i in range(n):
+        top = rng.normal(0.5, 0.1) + 0.3 * hit[i]
+        rank = [{"id": "v0", "score": top}] + [{"id": f"v{j}", "score": top - 0.05 * j - rng.random() * 0.02} for j in range(1, 12)]
+        sp = [{"id": "v0" if rng.random() < 0.5 else "v9", "score": 0.6}, {"id": "v3", "score": None}]
+        rr = [{"id": "v2", "score": float(rng.random())}, {"id": "v0", "score": float(rng.random())}]
+        docs.append({"document_id": f"d{i}", "iab": {"t1": int(rng.random() < 0.5)},
+                     "_internal": {"_taxonomy_rank_assignments": rank, "_taxonomy_sp_assignments": sp,
+                                   "_taxonomy_rr_assignments": rr}})
+    spec = {"rank": "rank", "signals": ["sp"], "rerankers": ["rr"], "fields": ["iab.t1"]}
+    feats = [flag.features(d, **spec) for d in docs]
+    names = list(feats[0])
+    X = np.array([[f[k] for k in names] for f in feats])
+    cv = flag.cross_validate(X, {"t": (hit, match)}, "t", reps=5)
+    base = flag.cross_validate(None, {"t": (hit, match)}, "t", reps=5, raw=X[:, names.index("rr.max")])
+    assert cv["t"]["pass_rate"] > base["t"]["pass_rate"]
+    m = flag.fit(X, names, hit, match, spec=spec)
+    st = flag.stages(m)
+    ctx = types.SimpleNamespace(inputs={})
+    out = json_transform(docs, st[0]["parameters"], ctx)
+    z = m["intercept"] + ((X - np.array(m["mean"])) / np.array(m["sd"])) @ np.array(m["weights"])
+    assert np.allclose([d["p_match"] for d in out], 1 / (1 + np.exp(-z)), atol=1e-9)
+    assert out[0]["document_id"] == "d0" and "_internal" in out[0]
+    kept = score_threshold(out, st[1]["parameters"], ctx)
+    assert {d["document_id"] for d in kept} == {f"d{i}" for i in range(n) if 1 / (1 + np.exp(-z[i])) >= m["cutoff"]}

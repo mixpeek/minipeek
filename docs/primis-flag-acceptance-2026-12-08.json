@@ -1,0 +1,37 @@
+{
+ "about": "minipeek.flag on mxp-presales' local Primis features and teacher answers (67 articles, 694 videos; Opus 5.5 and Gemini 4 Neon, both 20/20 on human gold; 4 match-or-none disagreements kept). Pass rates are the CV contract (2-fold x25, stratified), trained on consensus truth. Acceptance: within 1.5 points of mxp-presales' round 13 numbers on consensus truth. Only aggregate rates are recorded here; the data stays on this machine.",
+ "results": {
+  "raw MiniLM threshold": {
+   "spec_consensus": 78.3,
+   "consensus": 0.7827,
+   "given": 0.7063,
+   "consensus@gold": 0.7933,
+   "given@gold": 0.8431,
+   "within_1_5": true
+  },
+  "parity flag, no frames/concat": {
+   "spec_consensus": 77.0,
+   "consensus": 0.7751,
+   "given": 0.6718,
+   "consensus@gold": 0.7773,
+   "given@gold": 0.8271,
+   "within_1_5": true
+  },
+  "parity flag, with frames/concat": {
+   "spec_consensus": 79.6,
+   "consensus": 0.8038,
+   "given": 0.7041,
+   "consensus@gold": 0.8185,
+   "given@gold": 0.8666,
+   "within_1_5": true
+  },
+  "flag + Qwen reranker features": {
+   "spec_consensus": 86.2,
+   "consensus": 0.852,
+   "given": 0.7411,
+   "consensus@gold": 0.8713,
+   "given@gold": 0.921,
+   "within_1_5": true
+  }
+ }
+}
