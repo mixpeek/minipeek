@@ -1397,12 +1397,14 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     cfg = baseline_config(objs)
     best = run_variant(cfg, 0)
     base = best
+    start_row = None
     if crit.get("start"):
         # warm start (12-08): a later round begins where the last one ended. Its winner is scored on this round's
         # questions beside round 0 and the climb goes on from the better; the held-out check still compares with round 0
         start = run_variant(_c({**cfg, **{kk: (tuple(v) if isinstance(v, list) else v) for kk, v in crit["start"].items()
                                           if kk in baseline_config({})}}), 0)
         rec["started_from"] = {"id": start["id"], "score": (start.get("score") or {}).get(metric)}
+        start_row = start
         if better(start, best):
             best = start
             cfg = _c(start["config"])
@@ -1529,9 +1531,16 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             hw0 = score(rank(svc.ns(work), best["work_retriever"], hds0))
             hb0 = score(rank(svc.ns(work), base["work_retriever"], hds0))
         if hw0[metric] + 1e-9 < hb0[metric]:
+            back = base
+            if ok(start_row) and start_row is not best and start_row is not base and start_row.get("work_retriever"):
+                # a warm start falls back to where it started (the last round's winner), when that holds up here
+                hs0 = score(rank(svc.ns(work), start_row["work_retriever"], hds0))
+                if hs0[metric] + 1e-9 >= hb0[metric]:
+                    back = start_row
             rec["reverted"] = (f"{best['id']} scored {hw0[metric]:.3f} {metric} on the {len(hds0)} held-out questions against "
-                               f"{hb0[metric]:.3f} for {base['id']}; its gain on the tuning questions did not hold, so {base['id']} is kept")
-            best = base
+                               f"{hb0[metric]:.3f} for {base['id']}; its gain on the tuning questions did not hold, so "
+                               f"{back['id']} is kept" + (" (the round this one started from)" if back is not base else ""))
+            best = back
     with profile.phase("evidence"):
         rec["evidence"] = _evidence(best, base, held, ds, metric, k, lambda r, qs: rank(svc.ns(work), r, qs),
                                     lambda q, got: score_query(got, qrels.get(q, set()), k)[metric])

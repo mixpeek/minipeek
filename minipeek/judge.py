@@ -40,6 +40,8 @@ class Judge:
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(Path(cache_dir) / "judgments.sqlite"), timeout=30, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS j (k BLOB PRIMARY KEY, rel INTEGER)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS g (k BLOB PRIMARY KEY, grade INTEGER)")  # teacher grades 0..3
+        self.db.execute("CREATE TABLE IF NOT EXISTS nf (k BLOB PRIMARY KEY, none_fit INTEGER)")  # per query and candidate set
         self.db.commit()
 
     def _key(self, query: str, source: str) -> bytes:
@@ -161,3 +163,98 @@ class Judge:
             outs[idx] |= {s for j, s in enumerate(batch) if j in yes}
         self.db.commit()
         return outs
+
+    # ---- the teacher (12-08): graded candidates and "none fit", for training students ---------------------------------
+
+    GRADES = {0: "not relevant", 1: "same broad topic only", 2: "relevant", 3: "a strong match (the same story or item)"}
+    GRADE_SCHEMA = {"type": "object", "properties": {
+        "grades": {"type": "array", "items": {"type": "object", "properties": {
+            "n": {"type": "integer"}, "grade": {"type": "integer", "minimum": 0, "maximum": 3}}, "required": ["n", "grade"]}},
+        "none_fit": {"type": "boolean"}}, "required": ["grades", "none_fit"]}
+
+    def grade_many(self, items: list[tuple[str, list[str]]], per_call: int = 20, workers: int | None = None) -> list[dict]:
+        """For each (query, candidates): {"grades": {source: 0..3}, "none_fit": bool, "judged": bool}. One call grades up to
+        `per_call` candidates and says whether none of them would satisfy the user (the no-match label). Cached like
+        relevant(); the call cap applies, and a query past it comes back with judged false."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        outs: list[dict] = [{"grades": {}, "none_fit": False, "judged": True} for _ in items]
+        plans = []
+        for idx, (query, sources) in enumerate(items):
+            srcs = list(dict.fromkeys(x for x in sources if x))[:per_call]
+            nk = hashlib.sha1(f"{self.criteria}\x00{query}\x00" .encode() + "\x01".join(sorted(srcs)).encode()).digest()
+            cached = [self.db.execute("SELECT grade FROM g WHERE k = ?", (self._key(query, x),)).fetchone() for x in srcs]
+            nf = self.db.execute("SELECT none_fit FROM nf WHERE k = ?", (nk,)).fetchone()
+            if all(c is not None for c in cached) and nf is not None:
+                outs[idx] = {"grades": {x: c[0] for x, c in zip(srcs, cached)}, "none_fit": bool(nf[0]), "judged": True}
+                continue
+            if self.calls >= self.max_calls:
+                outs[idx]["judged"] = False
+                self.unjudged += len(srcs)
+                continue
+            lines, pics = [], []
+            for j, x in enumerate(srcs):
+                ims, said = self._media(x)
+                tag = f" (picture {len(pics) + 1})" if ims else ""
+                pics += ims
+                lines.append(f"[{j}] {self._text(x) or x}{tag}" + (f" Spoken: {said}" if said else ""))
+            scale = "; ".join(f"{k} = {v}" for k, v in self.GRADES.items())
+            prompt = (f"You grade search results for training a smaller model.\nThe user's goal: {self.goal}\n"
+                      f"What counts as relevant: {self.criteria}\nSearch: {query}\n\nCandidates:\n" + "\n".join(lines) +
+                      f"\n\nGrade every candidate on this scale: {scale}. Then say none_fit: true when no candidate here "
+                      "would satisfy the user (they would rather see nothing than any of these), false otherwise.")
+            self.calls += 1
+            plans.append((idx, query, srcs, nk, prompt, pics))
+        n = workers or int(os.environ.get("MINIPEEK_JUDGE_WORKERS") or 4)
+        with ThreadPoolExecutor(max(1, n)) as pool:
+            answers = list(pool.map(lambda p: self._ask(p[4], self.GRADE_SCHEMA, p[5]), plans))
+        for (idx, query, srcs, nk, _p, _i), parsed in zip(plans, answers):
+            if parsed is None:
+                outs[idx]["judged"] = False
+                self.unjudged += len(srcs)
+                self.errors += 1
+                continue
+            g = {}
+            for row in parsed.get("grades") or []:
+                try:
+                    j, v = int(row["n"]), max(0, min(3, int(row["grade"])))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if 0 <= j < len(srcs):
+                    g[srcs[j]] = v
+            for x in srcs:
+                g.setdefault(x, 0)
+            nf = bool(parsed.get("none_fit"))
+            self.db.executemany("INSERT OR REPLACE INTO g VALUES (?, ?)", [(self._key(query, x), v) for x, v in g.items()])
+            self.db.execute("INSERT OR REPLACE INTO nf VALUES (?, ?)", (nk, int(nf)))
+            outs[idx] = {"grades": g, "none_fit": nf, "judged": True}
+        self.db.commit()
+        return outs
+
+
+def agreement(graded: list[dict], queries: list[str], human: dict[str, set], relevant_at: int = 2) -> dict:
+    """How far the teacher agrees with human labels: per candidate (grade >= relevant_at vs the human set), Cohen's kappa
+    on those yes/no calls, and the no-match call (the human set empty vs none_fit). Use a teacher only once its kappa
+    reaches what a second human would."""
+    tp = fp = fn = tn = 0
+    nf_right = nf_n = 0
+    for q, g in zip(queries, graded):
+        if not g.get("judged") or q not in human:
+            continue
+        h = set(map(str, human[q]))
+        for x, v in g["grades"].items():
+            t, y = v >= relevant_at, str(x) in h
+            tp += t and y
+            fp += t and not y
+            fn += (not t) and y
+            tn += (not t) and not y
+        nf_n += 1
+        nf_right += g["none_fit"] == (not (h & set(map(str, g["grades"]))))
+    n = tp + fp + fn + tn
+    po = (tp + tn) / n if n else 0.0
+    pe = (((tp + fp) * (tp + fn)) + ((fn + tn) * (fp + tn))) / (n * n) if n else 0.0
+    return {"pairs": n, "precision": round(tp / (tp + fp), 4) if tp + fp else None,
+            "recall": round(tp / (tp + fn), 4) if tp + fn else None,
+            "kappa": round((po - pe) / (1 - pe), 4) if n and pe < 1 else None,
+            "none_fit_accuracy": round(nf_right / nf_n, 4) if nf_n else None, "queries": nf_n}
+

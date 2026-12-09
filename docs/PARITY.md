@@ -5,6 +5,28 @@ continue iterating until its fast af and btw minipeek should also be parity of m
 we should use it for cicd and tweaking fast/improving/finding bugs". And 18:20: "minipeek should just be a minimal
 mixpeek for fast iteration".
 
+## The goal, formal (Ethan, 12-08 ~19:50)
+
+minipeek is Mixpeek core: minimal, the staging tier for CI/CD, and open source. It runs the full lifecycle (decomposition,
+clustering, promotion of clusters to taxonomies, multi-stage retrieval, training a student from a teacher as in the
+mxp-presales case, generalised), on miniature versions of Mixpeek's infrastructure: miniray, a mini MVS shard and a mini
+control plane (Mongo, Redis, Celery stand-ins). It keeps full parity with the API contracts Mixpeek Cloud and minipeek
+share, and exported data moves between the two with an integrity guarantee.
+
+Measured on `docs/scoreboard.json`, read by `scripts/parity_goal.py`, until each shows diminishing returns:
+
+| axis | measured as |
+|---|---|
+| parity (API contract) | in-scope routes served; Mixpeek's e2e scripts passing against minipeek |
+| capability (lifecycle) | lifecycle stages passing in one recorded run: ingest, decompose (explore), cluster, promote to taxonomy, multi-stage retrieve, train (teacher to student, gated), export .mvs and Parquet, import into Mixpeek Cloud, verify |
+| integrity | .mvs and Parquet round trips (minipeek to Cloud, Cloud to minipeek): every document, field and vector checksum equal |
+| speed of iteration | seconds per explore variant; cold start; import time |
+| speed of creation | seconds from a new registry model to it being tried in a climb |
+| performance | indexing texts/s; query p50/p95; model load times |
+| decomposition | held-out score of the winner on fixed sets |
+| resource use | idle and peak RSS; dependency count |
+| complexity | minipeek-only lines of code (falls as Mixpeek's core replaces it); core dependencies |
+
 ## Where it sits (Ethan, 12-08 18:49)
 
 minipeek is the staging tier: every change is built and tested there first, locally and fast. Mixpeek cloud is the

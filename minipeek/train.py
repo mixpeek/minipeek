@@ -1,0 +1,222 @@
+"""Teacher to student, locally: a strong judge labels, small models learn, and only held-out human labels decide.
+
+    minipeek train NAMESPACE RETRIEVER --dataset human.json --criteria "what relevant means" [--teacher-k 20]
+
+The inputs are Mixpeek's own, so the same run moves to Mixpeek Cloud (research/teacher-student/DESIGN.md in mixpeek):
+
+1. teach: the retriever's top `k` results for each unlabelled query are graded by the judge (judge.grade_many: a grade
+   0 to 3 per result and "none fit"), and written as annotations (POST /v1/annotations rows, mxp_document_annotations),
+   actor_type agent.
+2. students, smallest first:
+   - flag: the no-match cutoff on the retriever's top score, fitted on the teacher's none_fit calls
+     (score_threshold.min_score);
+   - reranker: a MiniLM cross-encoder distilled from the teacher's grades (MSE on grade/3), exported to ONNX and named
+     by the rerank stage's inference_name.
+3. gate: the retriever with the students is scored against the retriever without them on the human-labelled
+   evaluation dataset only; the students are kept only when they win on the contract (a relevant top result, or
+   no result when nothing fits).
+
+Nothing here bills unless the judge does (its provider and call cap are the judge's). Torch is needed for the
+reranker student only (pip install minipeek[train]).
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from . import embed, signal_store
+
+TRAINING_RUNS = "mxp_training_runs"
+
+
+def _docs(svc, ns, retriever: str, query: str, k: int) -> list[dict]:
+    return (svc.execute(ns, retriever, {"inputs": {"query": query}}).get("documents") or [])[:k]
+
+
+def _text(d: dict, field: str | None) -> str:
+    if field and d.get(field):
+        return str(d[field])
+    return " ".join(str(d.get(f)) for f in ("title", "text", "description", "transcription") if d.get(f))[:2000]
+
+
+def teach(svc, ns, retriever: str, queries: list[str], judge, k: int = 20, field: str = "source") -> list[dict]:
+    """Grade the retriever's top k for each query and record the grades as annotations. -> one row per query."""
+    shown = [(q, _docs(svc, ns, retriever, q, k)) for q in queries]
+    graded = judge.grade_many([(q, [str(d.get(field)) for d in docs]) for q, docs in shown], per_call=k)
+    ann, rows = [], []
+    for (q, docs), g in zip(shown, graded):
+        if not g.get("judged"):
+            continue
+        rows.append({"query": q, "grades": g["grades"], "none_fit": g["none_fit"],
+                     "scores": [d.get("score") for d in docs], "documents": docs})
+        for d in docs:
+            v = g["grades"].get(str(d.get(field)), 0)
+            ann.append({"document_id": d["document_id"], "label": "relevant" if v >= 2 else "irrelevant",
+                        "confidence": round(v / 3, 3), "payload": {"query_input": {"query": q}},
+                        "metadata": {"teacher_grade": v, "none_fit": g["none_fit"], "teacher": judge.criteria[:200]},
+                        "actor_id": "teacher", "actor_type": "agent"})
+    if ann:
+        signal_store.create_annotations(ns, ann, actor="teacher")
+    return rows
+
+
+def fit_flag(rows: list[dict]) -> dict:
+    """The cutoff on the top score that best separates the teacher's none_fit queries from the rest."""
+    pts = sorted((r["scores"][0] if r["scores"] and r["scores"][0] is not None else 0.0, r["none_fit"]) for r in rows)
+    if not pts:
+        return {"min_score": None, "accuracy": None}
+    best = (sum(not nf for _s, nf in pts) / len(pts), pts[0][0] - 1e-9)  # cutoff under everything: nothing flagged
+    for i in range(len(pts)):
+        cut = pts[i][0] + 1e-9  # flag every query whose top score is at or under pts[i]
+        acc = sum((s < cut) == nf for s, nf in pts) / len(pts)
+        if acc > best[0]:
+            best = (acc, cut)
+    return {"min_score": round(best[1], 6), "accuracy": round(best[0], 4), "queries": len(pts),
+            "none_fit": sum(nf for _s, nf in pts)}
+
+
+def distil_reranker(rows: list[dict], out_dir: str | Path, field: str | None = None,
+                    base: str = "cross-encoder/ms-marco-MiniLM-L6-v2", epochs: int = 2, batch: int = 16,
+                    lr: float = 2e-5, log=None) -> dict:
+    """A cross-encoder trained on the teacher's grades (MSE to grade / 3 through a sigmoid), saved as ONNX with its
+    tokenizer in out_dir, and registered so a rerank stage names it by inference_name = the folder's name. A plain
+    torch loop: no trainer, no experiment tracker; `log(epoch, loss)` receives each epoch's mean loss."""
+    import random
+
+    import torch
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+    pairs = [(r["query"], _text(d, field), r["grades"].get(str(d.get("source")), 0) / 3) for r in rows for d in r["documents"]]
+    if len(pairs) < 20:
+        return {"error": f"{len(pairs)} graded pairs; too few to train"}
+    torch.manual_seed(0)
+    rng = random.Random(0)
+    tok = AutoTokenizer.from_pretrained(base)
+    model = AutoModelForSequenceClassification.from_pretrained(base, num_labels=1)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr)
+    losses = []
+    model.train()
+    for ep in range(epochs):
+        rng.shuffle(pairs)
+        tot = 0.0
+        for i in range(0, len(pairs), batch):
+            chunk = pairs[i: i + batch]
+            enc = tok([p[0] for p in chunk], [p[1] for p in chunk], padding=True, truncation=True, max_length=256,
+                      return_tensors="pt")
+            y = torch.tensor([p[2] for p in chunk], dtype=torch.float32)
+            loss = torch.nn.functional.mse_loss(torch.sigmoid(model(**enc).logits.view(-1)), y)
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            tot += float(loss) * len(chunk)
+        losses.append(round(tot / len(pairs), 5))
+        if log:
+            log(ep, losses[-1])
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    tok.save_pretrained(str(out))
+    model.eval()
+    enc = tok(["a query"], ["a document"], return_tensors="pt")
+    names = [n for n in ("input_ids", "attention_mask", "token_type_ids") if n in enc]
+
+    class _Logits(torch.nn.Module):
+        def __init__(self, m):
+            super().__init__()
+            self.m = m
+
+        def forward(self, *args):
+            return self.m(**dict(zip(names, args))).logits
+
+    torch.onnx.export(_Logits(model), tuple(enc[n] for n in names), str(out / "model.onnx"), input_names=names,
+                      output_names=["logits"], dynamic_axes={n: {0: "b", 1: "t"} for n in names} | {"logits": {0: "b"}},
+                      opset_version=17)
+    name = out.name
+    embed.RERANKERS[name] = (str(out), ("model.onnx",), "tokenizer.json", 256)
+    embed.reranker.cache_clear()
+    meta = {"inference_name": name, "base": base, "pairs": len(pairs), "epochs": epochs, "loss_by_epoch": losses,
+            "target": "sigmoid(logit) to teacher grade / 3, MSE"}
+    (out / "minipeek.json").write_text(json.dumps(meta, indent=1))
+    return {**meta, "dir": str(out)}
+
+
+def load_students(models_dir: str | Path) -> list[str]:
+    """Register every student trained before (a folder with minipeek.json) so retrievers that name them run."""
+    names = []
+    for meta in Path(models_dir).glob("*/minipeek.json"):
+        d = meta.parent
+        embed.RERANKERS[d.name] = (str(d), ("model.onnx",), "tokenizer.json", 256)
+        names.append(d.name)
+    if names:
+        embed.reranker.cache_clear()
+    return names
+
+
+def contract(svc, ns, retriever: str, dataset: list[dict], field: str = "source") -> dict:
+    """The contract pass rate on human labels: a query passes when its top result is relevant, or when nothing is
+    relevant and nothing is returned."""
+    ok = 0
+    for q in dataset:
+        docs = svc.execute(ns, retriever, {"inputs": {"query": q["query"]}})["documents"]
+        want = set(map(str, q.get("expect") or []))
+        top = [str(d.get(field)) for d in docs[:1]]
+        ok += (bool(top) and top[0] in want) if want else not top
+    return {"pass_rate": round(ok / max(1, len(dataset)), 4), "queries": len(dataset)}
+
+
+def with_students(stages: list[dict], reranker: str | None, min_score: float | None) -> list[dict]:
+    """The retriever's stages with the students added: rerank (by the trained inference_name) before the cutoff, and
+    score_threshold at the fitted min_score. A rerank stage already there gets the student's name."""
+    out = copy.deepcopy(stages)
+    rr = next((s for s in out if s.get("stage_id") == "rerank"), None)
+    if reranker:
+        if rr:
+            rr.setdefault("parameters", {})["inference_name"] = reranker
+        else:
+            out.append({"stage_name": "student_rerank", "stage_id": "rerank", "stage_type": "sort",
+                        "parameters": {"inference_name": reranker, "top_n": 20}})
+    if min_score is not None:
+        out.append({"stage_name": "no_match_flag", "stage_id": "score_threshold", "stage_type": "reduce",
+                    "parameters": {"min_score": min_score}})
+    return out
+
+
+def run(svc, ns, retriever: str, human: list[dict], unlabelled: list[str], judge, k: int = 20,
+        field: str = "source", models_dir: str | Path | None = None, reranker: bool = True) -> dict[str, Any]:
+    """teach -> students -> gate on the human labels. Returns the record; the winning stages are applied as a new
+    retriever named <retriever>-students when the students win."""
+    rows = teach(svc, ns, retriever, unlabelled, judge, k, field)
+    rec: dict[str, Any] = {"taught": len(rows), "judge_calls": judge.calls, "unjudged": judge.unjudged}
+    rec["flag"] = fit_flag(rows)
+    name = None
+    if reranker:
+        d = Path(models_dir or Path(svc.store.root) / "models") / f"{retriever}-student"
+        rec["reranker"] = distil_reranker(rows, d, None)
+        name = rec["reranker"].get("inference_name")
+    r = svc._get(ns, "retrievers", retriever)
+    base_stages = r["stages"]
+    cand = with_students(base_stages, name, rec["flag"].get("min_score"))
+    new_name, i = f"{retriever}-students", 1
+    while ns.find("retrievers", new_name):
+        i += 1
+        new_name = f"{retriever}-students-{i}"
+    svc.create_retriever(ns, {"retriever_name": new_name, "collection_identifiers": r["collection_ids"],
+                              "stages": cand, "input_schema": r.get("input_schema") or {}})
+    rec["baseline"] = contract(svc, ns, retriever, human, field)
+    rec["students"] = contract(svc, ns, new_name, human, field)
+    rec["kept"] = rec["students"]["pass_rate"] > rec["baseline"]["pass_rate"]
+    rec["retriever"] = new_name if rec["kept"] else retriever
+    # the run's record goes into the namespace's MVS, beside the teacher's annotations (mxp_training_runs), so it is
+    # exported, queried and pushed like any collection; no outside tracker
+    import secrets
+    import time as _t
+
+    rid = f"trn_{secrets.token_hex(6)}"
+    signal_store.write(ns, TRAINING_RUNS, [{"document_id": rid, "training_run_id": rid, "retriever": retriever,
+                                            "candidate_retriever": new_name, "signal_type": "training_run",
+                                            "created_at": _t.time(), **{k: v for k, v in rec.items() if k != "retriever"},
+                                            "shipped_retriever": rec["retriever"]}])
+    rec["training_run_id"] = rid
+    return rec

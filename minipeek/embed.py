@@ -201,6 +201,8 @@ class SiglipEmbedder:
 
 def _hub(repo: str, f: str) -> str:
     """A model file at the revision the catalog pins (any cached copy when offline and that revision isn't cached)."""
+    if os.path.isdir(repo):  # a model trained here (minipeek train): its files are in a local folder
+        return os.path.join(repo, f)
     from huggingface_hub import hf_hub_download
 
     rev = REVISION.get(repo)
