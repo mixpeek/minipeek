@@ -126,6 +126,15 @@ except Exception:  # noqa: BLE001
         next_cursor: str | None = None
 
 
+def point_ids(namespace_id: str, document_id: str) -> tuple[str, str]:
+    """The two point ids Mixpeek's store keys a document by (shared/utilities/helpers.py NamespacedPointKey):
+    uuid5(NAMESPACE_DNS, document_id), the unscoped legacy id, and the namespace-scoped one."""
+    import uuid
+
+    return (str(uuid.uuid5(uuid.NAMESPACE_DNS, document_id)),
+            str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{namespace_id}\x1f{document_id}")))
+
+
 SYSTEM = ("_vectors", "_sparse", "_multi")  # vectors are kept beside the payload, never in it
 
 
@@ -158,6 +167,19 @@ class LocalVectorStoreProvider:
         if select:
             p = {k: p[k] for k in select if k in p} | {k: p[k] for k in ("document_id", "collection_id") if k in p}
         return p
+
+    @staticmethod
+    def _id_map(ns, docs, ids) -> dict[str, str]:
+        """document_id -> the form the caller named it by (its document id or either of Mixpeek's point ids)."""
+        want = {str(i) for i in ids}
+        out = {}
+        for d in docs:
+            did = d.get("document_id")
+            for form in (did, *point_ids(ns.id, did)):
+                if form in want:
+                    out[did] = form
+                    break
+        return out
 
     @staticmethod
     def _filtered(docs, filter_):
@@ -218,13 +240,16 @@ class LocalVectorStoreProvider:
                        with_vectors: bool = False, select: list[str] | None = None, **_) -> list:
         """Points (id, payload, vectors when asked), in the order asked, as the shard's provider returns them
         (mvs/providers/mvs_provider.py; the protocol's dict annotation is not what callers receive)."""
-        want = {str(i) for i in document_ids}
+        ns = self._ns(namespace_id)
+        docs = self._docs(ns)
+        named = self._id_map(ns, docs, document_ids)  # a caller may name a document by a point id, as on Cloud
         found = {}
-        for d in self._docs(self._ns(namespace_id)):
-            if d.get("document_id") in want:
+        for d in docs:
+            if d.get("document_id") in named:
                 vecs = {k: (v.tolist() if hasattr(v, "tolist") else list(v)) for k, v in (d.get("_vectors") or {}).items()
                         if v is not None} if with_vectors else {}  # list[float], as Point declares, however stored
-                found[d["document_id"]] = Point(id=d["document_id"], payload=self._payload(d, select), vectors=vecs)
+                form = named[d["document_id"]]
+                found[form] = Point(id=form, payload=self._payload(d, select), vectors=vecs)
         return [found[i] for i in map(str, document_ids) if i in found]
 
     async def update_payload(self, namespace_id: str, document_id: str, payload: dict, *, internal_id: str = "") -> bool:
@@ -305,10 +330,14 @@ class LocalVectorStoreProvider:
         if Q.ndim != 2 or not len(Q):
             return SearchResult(results=[], total=0)
         Q = Q / np.maximum(np.linalg.norm(Q, axis=1, keepdims=True), 1e-8)
-        wanted = set(candidate_ids) if candidate_ids else None
+        ns = self._ns(namespace_id)
+        docs = self._filtered(self._docs(ns), filter_)
+        # candidates may be document ids or Mixpeek's point ids (the MaxSim stage sends point ids); a hit answers
+        # in the form its candidate was named by, so the caller's own id map finds it
+        named = self._id_map(ns, docs, candidate_ids) if candidate_ids else None
         hits = []
-        for d in self._filtered(self._docs(self._ns(namespace_id)), filter_):
-            if wanted is not None and d["document_id"] not in wanted:
+        for d in docs:
+            if named is not None and d["document_id"] not in named:
                 continue
             toks = (d.get("_multi") or {}).get(index_name)
             if not toks:
@@ -317,7 +346,7 @@ class LocalVectorStoreProvider:
             D = D / np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-8)
             hits.append((float((Q @ D.T).max(axis=1).sum()), d))
         hits.sort(key=lambda x: -x[0])
-        return SearchResult(results=[ScoredPoint(id=d["document_id"], score=sc,
+        return SearchResult(results=[ScoredPoint(id=(named or {}).get(d["document_id"], d["document_id"]), score=sc,
                                                  payload=self._payload(d) if with_payload else {})
                                      for sc, d in hits[:top_k]], total=len(hits))
 

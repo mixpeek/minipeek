@@ -195,3 +195,35 @@ def test_a_retriever_routes_a_stage_through_mixpeeks_code():
     if out.get("skipped"):
         pytest.skip(out["skipped"])
     assert out.get("titles") == ["x3", "x4", "x5"], out
+
+
+def test_point_ids_are_mixpeeks():
+    """Mixpeek's store keys a document by uuid5(NAMESPACE_DNS, document_id) (its .mvs export keyed d1 this way) and a
+    namespace-scoped form; the provider answers a caller that names documents by either."""
+    from minipeek.mvs_provider import point_ids
+
+    unscoped, scoped = point_ids("ns_abc", "d1")
+    assert unscoped == "a40a7e57-4c4d-51b7-9e3e-a7b972231f5c" and scoped == "27118b26-911d-5791-9624-079ccc6b57b6"
+
+
+def test_mixpeeks_maxsim_stage_ranks_over_the_local_provider():
+    """Mixpeek's MaxSim sort stage reads token vectors through search_multi by Mixpeek's point ids; its order over
+    minipeek's store equals MaxSim computed directly (skipped without a Mixpeek checkout and its venv)."""
+    import json
+    import os
+    import subprocess
+    from pathlib import Path
+
+    repo = Path(os.environ.get("MIXPEEK_REPO", Path.home() / "Dev" / "mixpeek"))
+    py = Path(os.environ.get("MIXPEEK_PYTHON") or repo / "server" / ".venv" / "bin" / "python")
+    if not py.exists():
+        py = Path.home() / "Dev" / "mixpeek" / "server" / ".venv" / "bin" / "python"
+    if not (py.exists() and (repo / "server" / "shared" / "retrievers" / "stages" / "sort" / "maxsim").exists()):
+        pytest.skip("needs a Mixpeek checkout and its server venv (MIXPEEK_REPO, MIXPEEK_PYTHON)")
+    script = Path(__file__).resolve().parents[1] / "scripts" / "shared_core" / "maxsim_on_local_provider.py"
+    p = subprocess.run([str(py), str(script)], capture_output=True, text=True, timeout=600,
+                       env={**os.environ, "MINIPEEK_MIXPEEK_REPO": str(repo)})
+    out = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {"error": p.stderr[-1500:]}
+    if out.get("skipped"):
+        pytest.skip(out["skipped"])
+    assert out.get("ok"), out

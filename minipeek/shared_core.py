@@ -77,6 +77,10 @@ async def _run(stage_id: str, stage: dict, docs: list[dict], inputs: dict, names
         raise KeyError(f"Mixpeek's registry has no stage '{stage_id}'")
     clients = None
     if provider is not None:
+        # stages that take their provider from Mixpeek's factory (the MaxSim sort) get the local one too
+        import mvs.factory as _factory
+
+        _factory.get_vector_store_provider = lambda *_a, **_k: provider
         from mvs.providers.retriever_adapter import MVSRetrieverAdapter
 
         adapter = MVSRetrieverAdapter(provider, internal_id="local", namespace_id=namespace_id)
