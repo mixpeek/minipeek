@@ -39,3 +39,5 @@ def test_a_flat_taxonomy_materialises_ranked_matches_at_ingest(home):
     a = it[pre + "assignments"]
     assert len(a) == 3 and [x["score"] for x in a] == sorted([x["score"] for x in a], reverse=True)
     assert it[pre + "label"] == a[0]["label"] and it[pre + "score"] == a[0]["score"]
+    # enrichment fields land at the document's top level, as Mixpeek merges them (replace: the best match's value)
+    assert doc["title"] == "dog training tips"

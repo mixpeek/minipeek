@@ -487,8 +487,24 @@ class Service:
                     continue
                 top = res[0]
                 fields = (cfg.get("source_collection") or {}).get("enrichment_fields")
-                names = [f if isinstance(f, str) else f.get("field_path") for f in fields] if fields else None
-                d[field] = {k: top.get(k) for k in names} if names else {k: v for k, v in top.items() if not k.startswith("_")}
+                if fields:
+                    # as Mixpeek merges them (engine/taxonomies/modules/enrichment.merge_enrichment_fields): each field at
+                    # the document's top level under its own name or target_field; replace takes the best match's
+                    # value, append collects the values of the first top_k matches
+                    for f in fields:
+                        f = {"field_path": f} if isinstance(f, str) else f
+                        name = f.get("target_field") or f["field_path"]
+                        if (f.get("merge_mode") or "replace") == "append" and top_k > 1:
+                            vals = []
+                            for x in res[:top_k]:
+                                v = get(x, f["field_path"])
+                                if v is not None:
+                                    vals.extend(v if isinstance(v, list) else [v])
+                            d[name] = vals or None
+                        else:
+                            d[name] = get(top, f["field_path"])
+                else:
+                    d.setdefault("_internal", {})["_taxonomy_data"] = {k: v for k, v in top.items() if not k.startswith("_")}
                 # As Mixpeek materialises a flat taxonomy (engine/taxonomies/processors.materialized_assignment_fields):
                 # the best match under _internal._taxonomy_<prefix>_*, and with top_k above 1 every kept match, ranked
                 label = lambda x: x.get("label") or x.get("name") or x.get("title") or x.get("cluster_label")  # noqa: E731
