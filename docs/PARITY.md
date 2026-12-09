@@ -143,7 +143,8 @@ Done, 12-08 (minipeek commits on main; Mixpeek commits landed through amux land)
   MINIPEEK_MIXPEEK_REPO=<checkout> MINIPEEK_SHARED_STAGES=<ids|all> routes those stages in retriever execute.
   scripts/shared_core/stage_parity.py runs each transform stage both ways: 10/10 equal after two fixes it found
   (deduplicate ignored Mixpeek's singular `field` alias; sort_attribute took `sort_field`/`sort_direction`, aliases
-  Mixpeek does not have). Publishing the core so the open-source minipeek ships it is Ethan's license decision.
+  Mixpeek does not have). Publishing the core so the open-source minipeek ships it: Ethan, 12-09, "Not yet". The
+  shared stages stay opt-in (MINIPEEK_MIXPEEK_REPO): staging CI uses Mixpeek's code, open-source minipeek its own.
 - CI (12-09): Mixpeek's minipeek-staging job (schedules.yml, every 3 h, report-only until dev_e2e passes 7 days
   running) is green 4/4 from run 48265059928 (minipeek 6011577): dev_e2e 36 s, edge_lineage 8 s,
   object_edges_traverse 11 s, counts_truth 83 s. Getting there: the parity extra (bare installs had no ONNX models),
