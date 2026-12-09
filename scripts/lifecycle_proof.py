@@ -78,6 +78,8 @@ def main() -> int:
     ap.add_argument("--minutes", type=float, default=60)
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--work")
+    ap.add_argument("--cloud-signals", dest="local_signals", action="store_false",
+                    help="record the signals on Mixpeek (the confirmed namespace) instead of minipeek")
     ap.add_argument("--llm", action="store_true", help="let minipeek call an LLM (off: local models only, 0 USD)")
     a = ap.parse_args()
     key = os.environ["MIXPEEK_API_KEY"]
@@ -155,6 +157,8 @@ def main() -> int:
 
         # 5-6: .mvs, Parquet, SQL
         ns = svc.ns(r1["namespace"])
+        for sub in ("mvs", "signals-local", "parquet"):  # .mvs objects are write-once: a resumed run starts these afresh
+            shutil.rmtree(work / sub, ignore_errors=True)
         d = mvs_export(ns, svc.export_manifest(ns, seed=False), str(work / "mvs"))
         wal = sorted((Path(d) / "wal").iterdir())
         stage("mvs", len(wal) > 0, dir=str(d), commits=len(wal), bytes=sum(f.stat().st_size for f in wal),
@@ -171,58 +175,77 @@ def main() -> int:
         stage("parquet", pq == back and all(over_ns[c] == pq[c] for c in over_ns), parquet_rows=pq, read_back=back,
               sql_over_namespace=over_ns, sample=[list(map(str, r)) for r in sample])
 
-        # 7: use on Mixpeek, export its signals as .mvs, import them
-        if not target:
-            raise RuntimeError("no Mixpeek namespace kept by confirm-on")
-        rid = call("GET", "/v1/retrievers/search", ns=target).get("retriever_id")
-        clicks = 0
-        for t in pool:
-            res = call("POST", "/v1/retrievers/search/execute", {"inputs": {"query": t["query"]}}, ns=target)
-            exe = res.get("execution_id") or (res.get("execution_metadata") or {}).get("execution_id")
-            docs = res.get("documents") or res.get("results") or []
-            for pos, doc in enumerate(docs[:k]):
-                if doc.get("source") in set(t["expect"]):
-                    call("POST", "/v1/retrievers/interactions",
-                         {"feature_id": doc["document_id"], "interaction_type": ["click"], "position": pos,
-                          "execution_id": exe, "retriever_id": rid, "query_snapshot": {"query": t["query"]},
-                          "document_score": doc.get("score"), "result_set_size": len(docs)}, ns=target)
-                    clicks += 1
-        exp = work / "signals"
-        shutil.rmtree(exp, ignore_errors=True)
-        exp.mkdir()
-        deadline, names = time.time() + 900, {}
-        while True:
-            names = {c["collection_name"]: c["collection_id"]
-                     for c in call("POST", "/v1/collections/list", {"limit": 100}, ns=target).get("results") or []}
-            if "mxp_retriever_interactions" in names:
-                n = call("POST", "/v1/retrievers/interactions/list", {"limit": 1000}, ns=target)
-                if len(n.get("results") or n.get("interactions") or []) >= clicks or time.time() > deadline:
+        def _cloud_signals():
+            rid = call("GET", "/v1/retrievers/search", ns=target).get("retriever_id")
+            clicks = 0
+            for t in pool:
+                res = call("POST", "/v1/retrievers/search/execute", {"inputs": {"query": t["query"]}}, ns=target)
+                exe = res.get("execution_id") or (res.get("execution_metadata") or {}).get("execution_id")
+                docs = res.get("documents") or res.get("results") or []
+                for pos, doc in enumerate(docs[:k]):
+                    if doc.get("source") in set(t["expect"]):
+                        call("POST", "/v1/retrievers/interactions",
+                             {"feature_id": doc["document_id"], "interaction_type": ["click"], "position": pos,
+                              "execution_id": exe, "retriever_id": rid, "query_snapshot": {"query": t["query"]},
+                              "document_score": doc.get("score"), "result_set_size": len(docs)}, ns=target)
+                        clicks += 1
+            exp = work / "signals"
+            shutil.rmtree(exp, ignore_errors=True)
+            exp.mkdir()
+            deadline, names = time.time() + 900, {}
+            while True:
+                names = {c["collection_name"]: c["collection_id"]
+                         for c in call("POST", "/v1/collections/list", {"limit": 100}, ns=target).get("results") or []}
+                if "mxp_retriever_interactions" in names:
+                    n = call("POST", "/v1/retrievers/interactions/list", {"limit": 1000}, ns=target)
+                    if len(n.get("results") or n.get("interactions") or []) >= clicks or time.time() > deadline:
+                        break
+                elif time.time() > deadline:
                     break
-            elif time.time() > deadline:
-                break
-            time.sleep(20)
-        exported = {}
-        for name, cid in names.items():
-            if name.startswith("mxp_") and name not in signals.SIGNALS:
-                continue
-            try:
-                e = call("POST", f"/v1/collections/{cid}/export", {"format": "mvs", "include_vectors": False}, ns=target)
-            except push.PushError as err:
-                if "No documents found" in str(err):
-                    exported[name] = 0
+                time.sleep(20)
+            exported = {}
+            for name, cid in names.items():
+                if name.startswith("mxp_") and name not in signals.SIGNALS:
                     continue
-                raise
-            exported[name] = e.get("document_count")
-            if e.get("download_url"):
-                with urllib.request.urlopen(e["download_url"], timeout=300) as f:
-                    tarfile.open(fileobj=io.BytesIO(f.read())).extractall(exp, filter="data")
-        examples, rep = signals.from_mvs(str(exp))
-        leaked = [x for x in examples if held(x.get("query") or x.get("q") or "")]
-        stage("signals", len(examples) > 0 and not leaked, searches=len(pool), clicks=clicks, exported=exported,
-              examples=len(examples), from_heldout=len(leaked), report={kk: v for kk, v in rep.items() if kk != "source"})
+                try:
+                    e = call("POST", f"/v1/collections/{cid}/export", {"format": "mvs", "include_vectors": False}, ns=target)
+                except push.PushError as err:
+                    if "No documents found" in str(err):
+                        exported[name] = 0
+                        continue
+                    raise
+                exported[name] = e.get("document_count")
+                if e.get("download_url"):
+                    with urllib.request.urlopen(e["download_url"], timeout=300) as f:
+                        tarfile.open(fileobj=io.BytesIO(f.read())).extractall(exp, filter="data")
+            examples, rep = signals.from_mvs(str(exp))
+            leaked = [x for x in examples if held(x.get("query") or x.get("q") or "")]
+            stage("signals", len(examples) > 0 and not leaked, searches=len(pool), clicks=clicks, exported=exported,
+                  examples=len(examples), from_heldout=len(leaked), report={kk: v for kk, v in rep.items() if kk != "source"})
 
+            return examples
+
+        # 7 (local, the default since 12-08): a simulated user on minipeek's own namespace; its signals exported as .mvs
+        if a.local_signals:
+            from minipeek import simulate
+
+            use = simulate.run(svc, ns, r1["retriever"], [{"query": t["query"], "expect": t["expect"]} for t in pool], k=k)
+            d2 = mvs_export(ns, svc.export_manifest(ns, seed=False), str(work / "signals-local"))
+            examples, rep = signals.from_mvs(str(d2))
+            leaked = [x for x in examples if held(x.get("query") or x.get("q") or "")]
+            stage("signals", len(examples) > 0 and not leaked, where="minipeek (local)", **use, examples=len(examples),
+                  from_heldout=len(leaked), report={kk: v for kk, v in rep.items() if kk != "source"})
+        else:
+            examples = None
+        # 7 (cloud): use on Mixpeek, export its signals as .mvs, import them
+        if examples is None and not target:
+            raise RuntimeError("no Mixpeek namespace kept by confirm-on")
+        if examples is None:
+            examples = _cloud_signals()
         # 8: round 2 on the signals
-        r2 = ex.explore(svc, goal, str(samples), examples, name="round2", k=k, criteria=crit, max_rounds=a.rounds)
+        win1 = next((v.get("config") for v in r1["variants"] if v["id"] == r1["winner"] and v.get("config")), None)
+        r2 = ex.explore(svc, goal, str(samples), examples, name="round2", k=k,
+                        criteria={**crit, **({"start": win1} if win1 else {})}, max_rounds=a.rounds)
         h2 = score(r2["namespace"], r2["retriever"])
         rec["round2"] = {"winner": r2["winner"], "heldout": h2}
         stage("round2", h2 >= rec["round1"]["heldout"] - 1e-9, round1=rec["round1"]["heldout"], round2=h2,

@@ -73,7 +73,7 @@ def free_port() -> int:
 def run_e2e(repo: Path) -> dict:
     home = tempfile.mkdtemp(prefix="parity-")
     port = free_port()
-    env = {**os.environ, "MINIPEEK_HOME": home, "MINIPEEK_REGISTRY": "off"}
+    env = {**os.environ, "MINIPEEK_HOME": home, "MINIPEEK_REGISTRY": "off", "MINIPEEK_EMBEDDINGS": "hash"}
     srv = subprocess.Popen([sys.executable, "-m", "minipeek.cli", "serve", "--port", str(port)], cwd=ROOT, env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}"
@@ -89,9 +89,14 @@ def run_e2e(repo: Path) -> dict:
         for s in E2E:
             t = time.time()
             p = subprocess.run([str(py if py.exists() else sys.executable), f"scripts/e2e/{s}", "--base-url", url,
-                                "--api-key", "minipeek-local", "--no-cleanup"], cwd=repo / "server", capture_output=True,
+                                "--api-key", "minipeek-local", "--no-cleanup", "-n", "20", "--batch-timeout", "60"], cwd=repo / "server",
+                               capture_output=True,
                                text=True, timeout=1800)
+            log = p.stdout + p.stderr
+            steps = [ln[3:].strip() for ln in log.splitlines() if ln.startswith("-- ")]
+            failed_at = steps[-1] if p.returncode and steps else None
             res[s] = {"pass": p.returncode == 0, "seconds": round(time.time() - t, 1),
+                      "steps_passed": len(steps) - (1 if failed_at else 0), "failed_at": failed_at,
                       "tail": (p.stdout + p.stderr).strip().splitlines()[-6:]}
         return res
     finally:

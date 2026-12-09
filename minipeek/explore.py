@@ -711,7 +711,8 @@ def parse_criteria(criteria) -> dict:
     "favor recall, top 10, under 50 ms". Unknown keys are refused, so a typo can't silently change nothing."""
     out = {"metric": "f2", "k": None, "max_query_ms": None, "min_gain": 0.005, "judge": None, "max_minutes": None,
            "audit_labels": True, "models": None, "filters": None,
-           "apart_families": None}  # models: none only: example families climbed as a second set (explore_zero)
+           "apart_families": None,  # models: none only: example families climbed as a second set (explore_zero)
+           "start": None}  # a decomposition to start from (the last round's winner config), scored beside round 0
     if not criteria:
         return out
     if isinstance(criteria, str):
@@ -1396,6 +1397,15 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     cfg = baseline_config(objs)
     best = run_variant(cfg, 0)
     base = best
+    if crit.get("start"):
+        # warm start (12-08): a later round begins where the last one ended. Its winner is scored on this round's
+        # questions beside round 0 and the climb goes on from the better; the held-out check still compares with round 0
+        start = run_variant(_c({**cfg, **{kk: (tuple(v) if isinstance(v, list) else v) for kk, v in crit["start"].items()
+                                          if kk in baseline_config({})}}), 0)
+        rec["started_from"] = {"id": start["id"], "score": (start.get("score") or {}).get(metric)}
+        if better(start, best):
+            best = start
+            cfg = _c(start["config"])
     rec["rounds"] = [{"round": 0, "best": best["id"], "f2": (best.get("score") or {}).get("f2"), "f1": (best.get("score") or {}).get("f1"),
                       "value": (best.get("score") or {}).get(metric)}]
     events.emit("explore", name, phase="variant", experiment=exp_id, round=0, variant=best["id"], f2=(best.get("score") or {}).get("f2"), best=True)
