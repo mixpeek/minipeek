@@ -47,7 +47,7 @@
    "pass": true,
    "winner": "video-5s",
    "tree": "videos > video_5s",
-   "stop": "round 2: the best change gained +0.002 ndcg10 and +0.036 f2, under 0.005",
+   "stop": "round 2: the best change gained +0.003 ndcg10 and +0.036 f2, under 0.005",
    "heldout_local": 0.75
   },
   "confirm": {
@@ -60,9 +60,9 @@
   },
   "mvs": {
    "pass": true,
-   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-newsreel_stories-1we6t01f/mvs/ns/ns_59b7369313",
+   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-newsreel_stories-pmo130b5/mvs/ns/ns_51cd8bd397",
    "commits": 2,
-   "bytes": 495301,
+   "bytes": 494913,
    "manifest_extractors": []
   },
   "parquet": {
@@ -80,18 +80,18 @@
    },
    "sample": [
     [
-     "doc_deae04a5d0",
+     "doc_f388d06a2d",
      "st47-airshow.mp4"
     ],
     [
-     "doc_65bbf21482",
+     "doc_0db0683510",
      "st47-airshow.mp4"
     ]
    ]
   },
   "integrity_local": {
    "pass": true,
-   "digest": "ab6a25af17ef769f",
+   "digest": "50e5b8b2d0800c5b",
    "mvs": {
     "ok": true,
     "documents": 166,
@@ -102,6 +102,33 @@
     "documents": 166,
     "difference_count": 0
    }
+  },
+  "integrity_cloud": {
+   "pass": false,
+   "blocked_by": "push refused the documents: push --documents refused before writing any document: these vectors cannot go into the Mixpeek collections as they are.\n  collection video_5s: vector vertex_multimodal_embedding (768 dimensions) comes from a stand-in, google/siglip-base-patch16-224, for Vertex multimodal embedding (1408 dimensions, a hosted model)\n  collection video_5s: vector vertex_multimodal_embedding has 768 dimensions, Mixpee"
+  },
+  "signals": {
+   "pass": true,
+   "where": "minipeek (local)",
+   "searches": 10,
+   "clicks": 11,
+   "annotations": 0,
+   "by": "labels",
+   "examples": 9,
+   "from_heldout": 0,
+   "report": {
+    "interactions": 11,
+    "annotations": 0,
+    "unmapped_documents": 0,
+    "queries_without_text": 0,
+    "examples": 9
+   }
+  },
+  "round2": {
+   "pass": true,
+   "round1": 0.75,
+   "round2": 0.75,
+   "winner": "video-2s+10s+max"
   }
  },
  "round1": {
@@ -113,20 +140,23 @@
    "stage:feature_search"
   ]
  },
- "error": "PushError: push --documents refused before writing any document: these vectors cannot go into the Mixpeek collections as they are.\n  collection video_5s: vector vertex_multimodal_embedding (768 dimensions) comes from a stand-in, google/siglip-base-patch16-224, for Vertex multimodal embedding (1408 dimensions, a hosted model)\n  collection video_5s: vector vertex_multimodal_embedding has 768 dimensions, Mixpeek's index vertex_multimodal_embedding has 1408\nPush the manifest without --documents and let Mixpeek extract those collections.",
- "seconds": 691.0,
+ "round2": {
+  "winner": "video-2s+10s+max",
+  "heldout": 0.75
+ },
+ "seconds": 561.6,
  "passed": [
   "registry",
   "winner",
   "mvs",
   "parquet",
-  "integrity_local"
+  "integrity_local",
+  "signals",
+  "round2"
  ],
  "failed": [
   "outside",
   "confirm",
-  "integrity_cloud",
-  "signals",
-  "round2"
+  "integrity_cloud"
  ]
 }
