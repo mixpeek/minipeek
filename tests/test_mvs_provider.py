@@ -43,6 +43,12 @@ collections:
     s = run(pv.scroll(ns.id, sort={"document_id": "desc"}, limit=2))
     assert [d["document_id"] for d in s.documents] == ["d3", "d2"] and s.next_cursor == "2"
     assert {(f.value, f.count) for f in run(pv.facet(ns.id, "kind"))} == {("fruit", 2), ("vehicle", 1)}
+    g = run(pv.scroll_grouped(ns.id, group_by={"field": "kind", "limit_per_group": 1,
+                                               "sort_within_group": {"document_id": "desc"}}))
+    assert [(x.key, x.count, [d["id"] for d in x.documents]) for x in g.groups] == [("fruit", 2, ["d2"]), ("vehicle", 1, ["d3"])]
+    assert g.total_groups == 2
+    with pytest.raises(NotImplementedError, match="aggregations"):
+        run(pv.scroll_grouped(ns.id, group_by={"field": "kind"}, aggregations=[{"type": "count", "field": "kind"}]))
     assert run(pv.update_payload(ns.id, "d2", {"kind": "veg"})) and run(pv.get_by_id(ns.id, "d2")).payload["kind"] == "veg"
     assert run(pv.delete_by_filter(ns.id, {"must": [{"key": "kind", "match": {"value": "veg"}}]})) == 1
     assert run(pv.delete(ns.id, ["d3"])) == 1 and run(pv.count(ns.id)) == 1

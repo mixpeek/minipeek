@@ -8,7 +8,8 @@ Mixpeek's AND / OR). Search is exact (a matrix product) where the shard runs ANN
 differ only on near ties.
 
 The core methods are implemented: namespaces, upsert, get_by_id, get_many, update_payload, delete, delete_by_filter,
-count, search_dense, search_bm25, hybrid_search, scroll, facet. The others raise NotImplementedError naming the method,
+count, search_dense, search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), facet. The others raise
+NotImplementedError naming the method,
 and land as Mixpeek's e2e reach them through this port.
 """
 from __future__ import annotations
@@ -19,7 +20,8 @@ from typing import Any
 import numpy as np
 
 try:  # Mixpeek's own types when its server package is importable (the shared core); the same fields otherwise
-    from mvs.mvs_types import FacetValue, Point, ScoredPoint, ScrollResult, SearchResult, UpsertResult, VectorQuery
+    from mvs.mvs_types import (FacetValue, Group, GroupedScrollResult, Point, ScoredPoint, ScrollResult, SearchResult,
+                               UpsertResult, VectorQuery)
 except Exception:  # noqa: BLE001
     @dataclass
     class Point:  # type: ignore[no-redef]
@@ -70,6 +72,19 @@ except Exception:  # noqa: BLE001
     class FacetValue:  # type: ignore[no-redef]
         value: str
         count: int
+
+    @dataclass
+    class Group:  # type: ignore[no-redef]
+        key: str
+        count: int
+        aggregates: dict[str, Any] = field(default_factory=dict)
+        documents: list = field(default_factory=list)
+
+    @dataclass(frozen=True)
+    class GroupedScrollResult:  # type: ignore[no-redef]
+        groups: list = field(default_factory=list)
+        total_groups: int = 0
+        next_cursor: str | None = None
 
 
 SYSTEM = ("_vectors",)
@@ -262,6 +277,38 @@ class LocalVectorStoreProvider:
             page.append(p)
         return ScrollResult(documents=page, total=len(docs),
                             next_cursor=str(off + limit) if off + limit < len(docs) else None)
+
+    async def scroll_grouped(self, namespace_id: str, *, internal_id: str = "", filter_: dict | None = None,
+                             group_by=None, aggregations: list | None = None, limit: int = 100,
+                             cursor: str | None = None) -> GroupedScrollResult:
+        """Documents grouped by one field: each group's key, its document count and its first limit_per_group
+        documents (sorted by sort_within_group when given). Aggregations are not computed here yet: a call that asks
+        for them is refused rather than answered without them."""
+        from .filters import get
+
+        if aggregations:
+            raise NotImplementedError("LocalVectorStoreProvider.scroll_grouped: aggregations are not implemented yet")
+        f = getattr(group_by, "field", None) or (group_by or {}).get("field")
+        per = getattr(group_by, "limit_per_group", None) or (group_by or {}).get("limit_per_group") or 3
+        sort = getattr(group_by, "sort_within_group", None) or (group_by or {}).get("sort_within_group") or {}
+        groups: dict[str, list[dict]] = {}
+        for d in self._filtered(self._docs(self._ns(namespace_id)), filter_):
+            v = get(d, f)
+            if v is None:
+                continue
+            groups.setdefault(str(v), []).append(d)
+        keys = sorted(groups)
+        off = int(cursor or 0)
+        out = []
+        for k in keys[off: off + limit]:
+            docs = groups[k]
+            for sf, direction in reversed(list(sort.items())):
+                docs = sorted(docs, key=lambda d: (get(d, sf) is None, get(d, sf) if get(d, sf) is not None else 0),
+                              reverse=str(direction).lower() == "desc")
+            out.append(Group(key=k, count=len(groups[k]), aggregates={},
+                             documents=[{"id": d.get("document_id"), **self._payload(d)} for d in docs[:per]]))
+        return GroupedScrollResult(groups=out, total_groups=len(keys),
+                                   next_cursor=str(off + limit) if off + limit < len(keys) else None)
 
     async def facet(self, namespace_id: str, field_name: str, *, internal_id: str = "", filter_: dict | None = None,
                     limit: int = 100) -> list:
