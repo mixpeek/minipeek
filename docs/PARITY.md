@@ -5,6 +5,16 @@ continue iterating until its fast af and btw minipeek should also be parity of m
 we should use it for cicd and tweaking fast/improving/finding bugs". And 18:20: "minipeek should just be a minimal
 mixpeek for fast iteration".
 
+## Hard rule: no invented APIs (Ethan, 12-08 evening)
+
+minipeek exposes only Mixpeek's existing core APIs: not every Mixpeek API, the core ones the full lifecycle needs, plus
+full manifest export of every resource, rapid manifest iteration, and CI/CD coverage of that lifecycle. Every route,
+request body and response shape must exist in Mixpeek's `server/openapi.json` with the same shape. Anything with no
+Mixpeek core equivalent is removed or reworked to sit behind an existing core API. Local tools (explore, train,
+simulate, load-mvs, the UI) are clients of those APIs, not new API surface. `scripts/parity_check.py` lists any
+minipeek /v1 route Mixpeek lacks (`extra_minipeek_routes` must stay empty), and `tests/test_no_invented_routes.py`
+fails the build when a route outside Mixpeek's spec appears.
+
 ## The goal, formal (Ethan, 12-08 ~19:50)
 
 minipeek is Mixpeek core: minimal, the staging tier for CI/CD, and open source. It runs the full lifecycle (decomposition,

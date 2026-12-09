@@ -450,21 +450,8 @@ minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpe
   `execute_retriever`, `evaluate_retriever`, `tune_retriever`, `export_manifest`, `list_documents`, `run_cluster`,
   `sql`, `explore`, `import_signals`, `experiments`. Give an agent your data and your questions, and watch it
   iterate in the designer.
-- **Native API** for what Mixpeek doesn't have: `POST /minipeek/explore` (runs in the background; poll
-  `GET /minipeek/explore/{run_id}`), `GET /minipeek/experiments` and `/minipeek/experiments/{id}`, and
-  `POST /minipeek/signals/import`. They sit outside `/v1`, so a Mixpeek client sees only Mixpeek's paths.
-
-```python
-import minipeek
-
-svc = minipeek.local()                                  # the same service, in process
-svc.apply_manifest(open("examples/notes.manifest.yaml").read())
-ns = svc.ns("notes-demo")
-print(svc.execute(ns, "search", {"inputs": {"query": "baking bread"}})["documents"][0]["note_id"])
-```
-
-## Limits
-
+- **No API of its own.** minipeek serves only Mixpeek's core API, same routes and shapes (docs/PARITY.md, hard
+  rule). explore, train, simulate and load-mvs are clients of that API: the CLI, the Python library and the MCP server.
 - minipeek runs on one machine. It isn't a server for production traffic, and it has no auth: it binds to
   127.0.0.1.
 - Search is exact (a matrix product), which is right up to a few hundred thousand vectors per collection.

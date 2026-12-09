@@ -368,6 +368,44 @@ def create_app(store: Store | None = None) -> FastAPI:
 
         return ss.listing(svc.ns(x_namespace), ss.ANNOTATIONS, body)
 
+    # evaluation datasets (Mixpeek's core API; minipeek/eval_datasets.py)
+    @app.post("/v1/retrievers/evaluations/datasets")
+    def create_dataset(body: dict = Body(...), x_namespace: str = NS):
+        from . import eval_datasets as ed
+
+        try:
+            return ed.create(svc.ns(x_namespace), body)
+        except FileExistsError as e:
+            raise ApiError(409, str(e)) from None
+        except ed.DatasetError as e:
+            raise ApiError(422, str(e)) from None
+
+    @app.get("/v1/retrievers/evaluations/datasets")
+    def list_datasets(page: int = Query(1), page_size: int = Query(20), x_namespace: str = NS):
+        from . import eval_datasets as ed
+
+        return ed.listing(svc.ns(x_namespace), page, page_size)
+
+    @app.get("/v1/retrievers/evaluations/datasets/{dataset_identifier}")
+    def get_dataset(dataset_identifier: str, x_namespace: str = NS):
+        from . import eval_datasets as ed
+
+        try:
+            return ed.get(svc.ns(x_namespace), dataset_identifier)
+        except KeyError as e:
+            raise ApiError(404, str(e).strip("'")) from None
+
+    @app.post("/v1/retrievers/{retriever_id}/evaluations/generate-from-interactions")
+    def generate_from_interactions(retriever_id: str, body: dict = Body(default={}), x_namespace: str = NS):
+        from . import eval_datasets as ed
+
+        ns = svc.ns(x_namespace)
+        rid = svc._get(ns, "retrievers", retriever_id)["retriever_id"]
+        try:
+            return ed.from_interactions(ns, rid, body)
+        except ed.DatasetError as e:
+            raise ApiError(422, str(e)) from None
+
     @app.post("/v1/retrievers/execute")
     def execute_adhoc(body: dict = Body(...), x_namespace: str = NS):
         return svc.execute_adhoc(svc.ns(x_namespace), body)
@@ -420,20 +458,37 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.get("/v1/clusters/{c}")
     def get_cluster(c: str, x_namespace: str = NS):
-        """The cluster with its run state, as Mixpeek's GET answers: status, cluster_count (a run finishes inside the
-        execute call here, so it reads completed once one has run)."""
-        cl = svc._get(svc.ns(x_namespace), "clusters", c)
+        """Get Cluster: Mixpeek's ClusterMetadata fields only (status, num_clusters, last_run_id, output collections)."""
+        ns = svc.ns(x_namespace)
+        cl = svc._get(ns, "clusters", c)
         run = cl.get("last_run") or {}
         groups = run.get("groups") or []
-        return {**{k: v for k, v in cl.items() if k != "last_run"},
-                "status": (run.get("status") or "PENDING").lower(), "cluster_count": len(groups),
-                "num_clusters": len(groups), "last_execution_id": run.get("run_id"),
-                "output_collection_ids": cl.get("output_collection_ids") or []}
+        vc = cl.get("vector_config") or {}
+        return {"cluster_id": cl["cluster_id"], "cluster_name": cl.get("cluster_name"), "namespace_id": ns.id,
+                "description": cl.get("description"), "cluster_type": "vector",
+                "input_collections": cl.get("collection_ids") or [], "feature_uris": [vc.get("feature_uri")] if vc.get("feature_uri") else [],
+                "algorithm": vc.get("clustering_method") or "kmeans",
+                "algorithm_params": vc.get("kmeans_parameters") or vc.get("algorithm_params") or {},
+                "filters": cl.get("filters"), "status": (run.get("status") or "PENDING").lower(),
+                "num_clusters": len(groups) if run else None,
+                "num_documents_clustered": sum(g.get("num_members", 0) for g in groups) if run else None,
+                "last_run_id": run.get("run_id"), "last_executed_at": run.get("completed_at"),
+                "completed_at": run.get("completed_at"), "created_at": cl.get("created_at"),
+                "output_collection_ids": cl.get("output_collection_ids") or [],
+                "output_collection_names": [cl["output_collection_name"]] if cl.get("output_collection_name") else [],
+                "enrich_source": bool(cl.get("enrich_source_collection")), "metadata": cl.get("metadata") or {}}
 
     @app.get("/v1/clusters/{c}/groups")
     def cluster_groups(c: str, x_namespace: str = NS):
+        """List Cluster Groups: Mixpeek's ClusterGroupsResponse."""
         cl = svc._get(svc.ns(x_namespace), "clusters", c)
-        return {"results": (cl.get("last_run") or {}).get("groups") or []}
+        run = cl.get("last_run") or {}
+        groups = [{"cluster_id": g["cluster_id"], "label": g.get("label"), "summary": g.get("summary"),
+                   "keywords": g.get("keywords") or [], "member_count": g.get("num_members", 0)}
+                  for g in run.get("groups") or []]
+        return {"cluster_id": cl["cluster_id"], "run_id": run.get("run_id"), "total_groups": len(groups),
+                "total_documents": sum(g["member_count"] for g in groups), "member_counts_stale": False,
+                "groups": groups}
 
     # the manifest
     @app.post("/v1/manifest/apply", openapi_extra={"requestBody": {"content": {
@@ -461,92 +516,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         """A namespace as a manifest: `namespace_id` (Mixpeek's query parameter) or the X-Namespace header."""
         return svc.export_manifest(svc.ns(namespace_id or x_namespace), seed=seed)
 
-    _native(app, svc)
     from .ui import mount
 
     mount(app, svc)
     return app
 
-
-
-def _native(app: FastAPI, svc: Service) -> None:
-    """minipeek's own operations, beside Mixpeek's paths (under /minipeek, so a Mixpeek client never meets them):
-    explore runs in the background and is followed by its experiment id, as the UI follows it."""
-    import json
-    import threading
-
-    from fastapi import HTTPException
-
-    runs: dict[str, dict] = {}
-
-    @app.post("/minipeek/explore", tags=["minipeek"], summary="Find the best decomposition for a goal and sample files")
-    def explore_start(body: dict = Body(..., examples=[{"goal": "find furniture by description", "samples": "./samples",
-                                                         "criteria": "favor recall, top 10"}])):
-        """Starts explore in the background. Body: goal, samples (a path), and optionally examples (a list, a path, or a
-        .mvs export of Mixpeek signals), criteria (words or {metric, k, max_query_ms, min_gain, judge}) and name. Returns a
-        run id; follow it at GET /minipeek/explore/{run_id} and see it live at /#/explore."""
-        if not body.get("goal") or not body.get("samples"):
-            raise HTTPException(422, "goal and samples are required")
-        from .explore import explore, summary
-
-        rid = f"run_{len(runs) + 1}_{int(__import__('time').time())}"
-        runs[rid] = {"run_id": rid, "status": "running"}
-
-        def go():
-            try:
-                rec = explore(svc, body["goal"], body["samples"], body.get("examples"), body.get("name"),
-                              criteria=body.get("criteria"), mixpeek_api=body.get("mixpeek_api"))
-                runs[rid].update(status="done", experiment_id=rec["id"], summary=summary(rec), namespace=rec["namespace"],
-                                 winner=rec["winner"], winner_score=rec.get("winner_score"))
-            except Exception as e:  # reported on the run, never swallowed
-                runs[rid].update(status="failed", error=f"{type(e).__name__}: {e}")
-
-        threading.Thread(target=go, daemon=True).start()
-        return runs[rid]
-
-    @app.get("/minipeek/explore/{run_id}", tags=["minipeek"], summary="An explore run: running, done (with its summary) or failed")
-    def explore_get(run_id: str):
-        if run_id not in runs:
-            raise HTTPException(404, f"no run {run_id}")
-        return runs[run_id]
-
-    @app.get("/minipeek/experiments", tags=["minipeek"], summary="Every experiment in this store, newest first")
-    def experiments():
-        d = svc.store.root / "experiments"
-        out = []
-        for f in sorted(d.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True) if d.is_dir() else []:
-            try:
-                r = json.loads(f.read_text())
-            except ValueError:
-                continue
-            out.append({k: r.get(k) for k in ("id", "goal", "status", "winner", "winner_score", "namespace", "seconds", "criteria")})
-        return {"results": out}
-
-    @app.get("/minipeek/experiments/{experiment_id}", tags=["minipeek"], summary="One experiment's full record")
-    def experiment(experiment_id: str):
-        f = svc.store.root / "experiments" / f"{experiment_id}.json"
-        if "/" in experiment_id or ".." in experiment_id or not f.exists():
-            raise HTTPException(404, f"no experiment {experiment_id}")
-        return json.loads(f.read_text())
-
-    @app.post("/minipeek/signals/import", tags=["minipeek"], summary="Mixpeek signals and annotations as examples")
-    def signals_import(body: dict = Body(..., examples=[{"source": "./export"}, {"source": "mixpeek://my-namespace",
-                                                                                  "api": "https://api.mixpeek.com"}])):
-        """source: a .mvs export of a Mixpeek namespace, or mixpeek://NAMESPACE with api (the key from MIXPEEK_API_KEY).
-        Optional: relevance_field, min_interactions, relevant_labels, min_sources, or_reviewed, retriever_id, out (a path
-        to write examples.json). Returns the examples and a report."""
-        from . import signals
-
-        kw = {k: body[k] for k in ("relevance_field", "min_interactions", "relevant_labels", "min_sources", "or_reviewed",
-                                   "retriever_id", "source_field") if k in body}
-        src = str(body.get("source") or "")
-        if src.startswith("mixpeek://"):
-            ex, rep = signals.from_api(body.get("api") or "https://api.mixpeek.com", src[len("mixpeek://"):], **kw)
-        else:
-            ex, rep = signals.from_mvs(src, body.get("namespace"), **kw)
-        if body.get("out"):
-            __import__("pathlib").Path(body["out"]).write_text(json.dumps(ex, indent=1))
-        return {"examples": ex, "report": rep}
 
 
 class _RecordRequests:
