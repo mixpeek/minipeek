@@ -1,0 +1,268 @@
+{
+ "dataset": "products",
+ "data_type": "image",
+ "goal": "find products from a shopper's description",
+ "api": "https://api.mixpeek.com",
+ "questions": 53,
+ "heldout_questions": 16,
+ "signal_questions": 37,
+ "metric": "ndcg10",
+ "k": 10,
+ "registry_env": "on",
+ "registry_catalog": "discovery API",
+ "stages": {
+  "registry": {
+   "pass": true,
+   "source": "registry",
+   "query": "embedding model to search images, texts: find products from a shopper's description",
+   "listing_models": [
+    "siglip-base-patch16-224",
+    "multilingual-e5-large-instruct",
+    "bge-small-en-v1-5",
+    "siglip2-so400m-patch16-naflex",
+    "siglip2-base-patch16-naflex"
+   ],
+   "candidates": {
+    "embed:text": [
+     "multilingual-e5-large-instruct",
+     "bge-small-en-v1-5"
+    ]
+   },
+   "text_models": [
+    "e5",
+    "minilm",
+    "bge-small-en-v1-5"
+   ],
+   "added": [
+    "bge-small-en-v1-5"
+   ]
+  },
+  "outside": {
+   "pass": true,
+   "models": [
+    "bge-small-en-v1-5"
+   ],
+   "variants": [
+    {
+     "id": "bgesmallen",
+     "round": 1,
+     "tuning": 0.7902,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+captions",
+     "round": 2,
+     "tuning": 0.8357,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+captions+bm25",
+     "round": 3,
+     "tuning": 0.9712,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+bm25",
+     "round": 3,
+     "tuning": 0.6703,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+captions+dbsf+bm25",
+     "round": 3,
+     "tuning": 0.9712,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+captions+ocr+bm25",
+     "round": 3,
+     "tuning": 0.9712,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+captions+bm25+rerank",
+     "round": 3,
+     "tuning": 0.9626,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    }
+   ]
+  },
+  "winner": {
+   "pass": true,
+   "winner": "captions+bm25",
+   "tree": "texts > text_e5; images > image_siglip; images > image_words",
+   "stop": "round 3: the best change gained +0.003 ndcg10 and +0.000 f2, under 0.005",
+   "heldout_local": 0.7025
+  },
+  "confirm": {
+   "pass": true,
+   "note": "on Mixpeek (22 held-out searches) ndcg10: winner 0.983, round0 0.673, runner-up 0.983; winner kept",
+   "picked": "winner",
+   "finalists": {
+    "winner": {
+     "id": "captions+bm25",
+     "score": {
+      "f1": 0.1818,
+      "f2": 0.3571,
+      "precision": 0.1,
+      "recall": 1.0,
+      "ndcg10": 0.9832,
+      "mrr": 0.9773
+     },
+     "same_top_k_as_local": "13 of 22",
+     "same_order_as_local": "0 of 22",
+     "error": null
+    },
+    "round0": {
+     "id": "baseline",
+     "score": {
+      "f1": 0.157,
+      "f2": 0.3084,
+      "precision": 0.0864,
+      "recall": 0.8636,
+      "ndcg10": 0.6729,
+      "mrr": 0.6098
+     },
+     "same_top_k_as_local": "21 of 22",
+     "same_order_as_local": "20 of 22",
+     "error": null
+    },
+    "runner-up": {
+     "id": "bgesmallen+captions+dbsf+bm25",
+     "score": {
+      "f1": 0.1818,
+      "f2": 0.3571,
+      "precision": 0.1,
+      "recall": 1.0,
+      "ndcg10": 0.9832,
+      "mrr": 0.9773
+     },
+     "same_top_k_as_local": "7 of 22",
+     "same_order_as_local": "2 of 22",
+     "error": null
+    }
+   },
+   "error": null,
+   "namespace": "round1-015340-winner"
+  },
+  "mvs": {
+   "pass": true,
+   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-products-672nuz8n/mvs/ns/ns_2f239af2dd",
+   "commits": 5,
+   "bytes": 382777,
+   "manifest_extractors": []
+  },
+  "parquet": {
+   "pass": true,
+   "parquet_rows": {
+    "text_e5": 12,
+    "image_siglip": 53,
+    "image_words": 53,
+    "bucket_images": 53,
+    "bucket_texts": 12
+   },
+   "read_back": {
+    "text_e5": 12,
+    "image_siglip": 53,
+    "image_words": 53,
+    "bucket_images": 53,
+    "bucket_texts": 12
+   },
+   "sql_over_namespace": {
+    "text_e5": 12,
+    "image_siglip": 53,
+    "image_words": 53
+   },
+   "sample": [
+    [
+     "doc_32c080c34a",
+     "lamp-ravenna-mercury"
+    ],
+    [
+     "doc_1b7d6f3b3a",
+     "lamp-ravenna-globe"
+    ]
+   ]
+  },
+  "integrity_local": {
+   "pass": false,
+   "digest": "9bf51481e632ec59",
+   "mvs": {
+    "ok": true,
+    "documents": 118,
+    "difference_count": 0
+   },
+   "parquet": {
+    "ok": false,
+    "documents": 118,
+    "difference_count": 25
+   }
+  },
+  "integrity_cloud": {
+   "pass": true,
+   "namespace": "proof-int-1796799898",
+   "documents": 118,
+   "difference_count": 0,
+   "first": []
+  },
+  "signals": {
+   "pass": true,
+   "where": "minipeek (local)",
+   "searches": 37,
+   "clicks": 72,
+   "annotations": 0,
+   "by": "labels",
+   "examples": 34,
+   "from_heldout": 0,
+   "report": {
+    "interactions": 72,
+    "annotations": 0,
+    "unmapped_documents": 0,
+    "queries_without_text": 0,
+    "examples": 34
+   }
+  },
+  "round2": {
+   "pass": true,
+   "round1": 0.7025,
+   "round2": 0.7397,
+   "winner": "bgesmallen+captions+dbsf"
+  }
+ },
+ "round1": {
+  "winner": "captions+bm25",
+  "heldout": 0.7025,
+  "registry_picked": [
+   "model:multilingual-e5-large-instruct",
+   "model:siglip-base-patch16-224",
+   "stage:feature_search"
+  ]
+ },
+ "round2": {
+  "winner": "bgesmallen+captions+dbsf",
+  "heldout": 0.7397
+ },
+ "namespace_deleted": true,
+ "seconds": 1000.3,
+ "passed": [
+  "registry",
+  "outside",
+  "winner",
+  "confirm",
+  "mvs",
+  "parquet",
+  "integrity_cloud",
+  "signals",
+  "round2"
+ ],
+ "failed": [
+  "integrity_local"
+ ]
+}

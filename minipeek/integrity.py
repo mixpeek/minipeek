@@ -54,6 +54,8 @@ def vectors_of(doc: dict) -> list[str]:
     for v in vs.values():
         if isinstance(v, dict):  # {"Dense": [...]} as the WAL writes it
             v = next(iter(v.values()), [])
+        if v is None:  # a columnar copy (Parquet) carries every vector column, null where a document has none
+            continue
         a = np.asarray(v, dtype=np.float32)
         out.append(hashlib.sha256(a.tobytes()).hexdigest()[:24])
     return sorted(out)

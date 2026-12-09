@@ -63,3 +63,15 @@ def test_a_mvs_export_loads_into_minipeek_unchanged_and_searches(home, tmp_path)
     assert v["ok"], v["differences"][:3]
     hits = svc.execute(svc.ns("notes-loaded"), "search", {"inputs": {"query": "a lazy dog"}})["documents"]
     assert hits and hits[0].get("note_id")
+
+
+def test_a_null_vector_column_is_no_vector():
+    """Parquet keeps every vector column, null where a document has none (12-09 products proof: 25 documents of a
+    collection with an optional vector read back as 'vectors differ')."""
+    from minipeek import integrity
+
+    a = {"document_id": "d1", "t": "x", "_vectors": {}}
+    b = {"document_id": "d1", "t": "x", "_vectors": {"e5": None}}
+    assert integrity.doc_digest(a) == integrity.doc_digest(b)
+    c = {"document_id": "d1", "t": "x", "_vectors": {"e5": [0.1, 0.2]}}
+    assert integrity.doc_digest(a) != integrity.doc_digest(c)
