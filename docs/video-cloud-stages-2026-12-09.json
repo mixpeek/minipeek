@@ -1,0 +1,25 @@
+{
+ "dataset": "newsreel_stories",
+ "namespace": "video-cloud-1796814483",
+ "clips": 11,
+ "heldout_questions": 8,
+ "objects": 11,
+ "batch_status": "COMPLETED",
+ "extract_s": 642.9,
+ "cloud_heldout_ndcg10": 0.75,
+ "integrity_cloud_to_minipeek": {
+  "ok": true,
+  "documents": 200,
+  "difference_count": 0,
+  "vectors_per_document": [
+   0,
+   1
+  ],
+  "note": "recomputed from this run's own Cloud export and loaded copy after the comparison fix: the run compared only non-system collections, and every loaded collection is tagged loaded (system); data unchanged"
+ },
+ "ok": true,
+ "namespace_deleted": true,
+ "seconds": 678.2,
+ "date": "2026-12-09T11:19:21.482466Z",
+ "local_heldout_ndcg10": 0.75
+}
