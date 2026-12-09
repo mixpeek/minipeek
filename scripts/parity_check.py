@@ -88,13 +88,28 @@ def run_e2e(repo: Path) -> dict:
         py = repo / "server" / ".venv" / "bin" / "python"
         for s in E2E:
             t = time.time()
+            src = (repo / "server" / "scripts" / "e2e" / s).read_text()
+            extra = []
+            if s == "dev_e2e_test.py":
+                extra = ["--no-cleanup", "--batch-timeout", "120", "--cluster-timeout", "60"]
+            elif '"--namespace"' in src:
+                # each script's own namespace, created first (Mixpeek's e2e assume it exists on the target)
+                nsn = ("e2e-" + s[:-3]).replace("_", "-")
+                for n in (nsn, "edges-e2e"):
+                    req = urllib.request.Request(url + "/v1/namespaces", data=json.dumps({"namespace_name": n}).encode(),
+                                                 headers={"Content-Type": "application/json"}, method="POST")
+                    try:
+                        urllib.request.urlopen(req, timeout=10)
+                    except Exception:
+                        pass
+                extra = ["--namespace", nsn]
             p = subprocess.run([str(py if py.exists() else sys.executable), f"scripts/e2e/{s}", "--base-url", url,
-                                "--api-key", "minipeek-local", "--no-cleanup", "--batch-timeout", "120", "--cluster-timeout", "60"], cwd=repo / "server",
+                                "--api-key", "minipeek-local", *extra], cwd=repo / "server",
                                capture_output=True,
                                text=True, timeout=1800)
             log = p.stdout + p.stderr
             steps = [ln[3:].strip() for ln in log.splitlines() if ln.startswith("-- ")]
-            failed_at = steps[-1] if p.returncode and steps else None
+            failed_at = (steps[-1] if steps else (log.strip().splitlines() or ["?"])[-1][:200]) if p.returncode else None
             res[s] = {"pass": p.returncode == 0, "seconds": round(time.time() - t, 1),
                       "steps_passed": len(steps) - (1 if failed_at else 0), "failed_at": failed_at,
                       "tail": (p.stdout + p.stderr).strip().splitlines()[-6:]}
