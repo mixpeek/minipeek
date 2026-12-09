@@ -38,18 +38,18 @@
   },
   "winner": {
    "pass": true,
-   "winner": "audio-60s+bm25",
-   "tree": "audios > audio_60s",
-   "stop": "round 2: the best change gained -0.067 ndcg10 and -0.024 f2, under 0.005",
-   "heldout_local": 0.4741
+   "winner": "bm25+rerank",
+   "tree": "audios > audio_30s",
+   "stop": "the climb's share of the 30.0-minute budget was spent in round 3 (the rest, 8 min, is for building the winner on every sample and checking it); the best decomposition measured so far is kept",
+   "heldout_local": 0.511
   },
   "confirm": {
    "pass": true,
-   "note": "on Mixpeek (8 held-out searches) ndcg10: winner 0.843, round0 0.578, runner-up 0.866; runner-up (audio-60s+bm25) beat the local winner there and is kept",
-   "picked": "runner-up",
+   "note": "on Mixpeek (8 held-out searches) ndcg10: winner 0.843, round0 0.578, runner-up 0.843; winner kept",
+   "picked": "winner",
    "finalists": {
     "winner": {
-     "id": "bm25",
+     "id": "bm25+rerank",
      "score": {
       "f1": 0.1818,
       "f2": 0.3571,
@@ -58,8 +58,8 @@
       "ndcg10": 0.8433,
       "mrr": 0.7969
      },
-     "same_top_k_as_local": "7 of 8",
-     "same_order_as_local": "3 of 8",
+     "same_top_k_as_local": "0 of 8",
+     "same_order_as_local": "0 of 8",
      "error": null
     },
     "round0": {
@@ -77,100 +77,74 @@
      "error": null
     },
     "runner-up": {
-     "id": "audio-60s+bm25",
+     "id": "bm25",
      "score": {
       "f1": 0.1818,
       "f2": 0.3571,
       "precision": 0.1,
       "recall": 1.0,
-      "ndcg10": 0.8663,
-      "mrr": 0.8229
+      "ndcg10": 0.8433,
+      "mrr": 0.7969
      },
-     "same_top_k_as_local": "5 of 8",
-     "same_order_as_local": "2 of 8",
+     "same_top_k_as_local": "7 of 8",
+     "same_order_as_local": "3 of 8",
      "error": null
     }
    },
    "error": null,
-   "namespace": "round1-022920-runner-up"
+   "namespace": "round1-042628-winner"
   },
   "mvs": {
    "pass": true,
-   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-audio_topics-s0kp8wgp/mvs/ns/ns_49ccd6d635",
+   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-audio_topics-tz1ddfsg/mvs/ns/ns_b6418f53bd",
    "commits": 2,
-   "bytes": 330884,
+   "bytes": 575109,
    "manifest_extractors": []
   },
   "parquet": {
    "pass": true,
    "parquet_rows": {
-    "audio_60s": 76,
+    "audio_30s": 139,
     "bucket_audios": 23
    },
    "read_back": {
-    "audio_60s": 76,
+    "audio_30s": 139,
     "bucket_audios": 23
    },
    "sql_over_namespace": {
-    "audio_60s": 76
+    "audio_30s": 139
    },
    "sample": [
     [
-     "doc_9e5d9af1be",
+     "doc_a47b2aff43",
      "ami-t-a-animals.wav"
     ],
     [
-     "doc_b3e3bd6073",
+     "doc_b31c7f3264",
      "ami-t-a-animals.wav"
     ]
    ]
   },
   "integrity_local": {
    "pass": true,
-   "digest": "fec04def36b5c7db",
+   "digest": "784b7af3725ce9a3",
    "mvs": {
     "ok": true,
-    "documents": 76,
+    "documents": 139,
     "difference_count": 0
    },
    "parquet": {
     "ok": true,
-    "documents": 76,
+    "documents": 139,
     "difference_count": 0
    }
   },
   "integrity_cloud": {
-   "pass": false,
-   "namespace": "proof-int-1796801706",
-   "documents": 76,
-   "difference_count": 76,
-   "first": [
-    {
-     "collection": "audio_60s",
-     "document_id": "doc_00f5ffc7ce",
-     "what": "fields differ"
-    },
-    {
-     "collection": "audio_60s",
-     "document_id": "doc_00fcef55cf",
-     "what": "fields differ"
-    },
-    {
-     "collection": "audio_60s",
-     "document_id": "doc_02a1a278af",
-     "what": "fields differ"
-    },
-    {
-     "collection": "audio_60s",
-     "document_id": "doc_0b213eb2cf",
-     "what": "fields differ"
-    },
-    {
-     "collection": "audio_60s",
-     "document_id": "doc_0cd4bf6247",
-     "what": "fields differ"
-    }
-   ]
+   "pass": true,
+   "namespace": "proof-int-1796809422",
+   "documents": 139,
+   "difference_count": 0,
+   "first": []
   },
   "signals": {
    "pass": true,
@@ -191,26 +165,28 @@
   },
   "round2": {
    "pass": true,
-   "round1": 0.4741,
-   "round2": 0.5108,
-   "winner": "audio-10s"
+   "round1": 0.511,
+   "round2": 0.511,
+   "winner": "bm25+rerank"
   }
  },
  "round1": {
-  "winner": "audio-60s+bm25",
-  "heldout": 0.4741,
+  "winner": "bm25+rerank",
+  "heldout": 0.511,
   "registry_picked": [
+   "model:bge-reranker-v2-m3",
    "model:multilingual-e5-large-instruct",
    "model:whisper-large-v3-turbo",
-   "stage:feature_search"
+   "stage:feature_search",
+   "stage:rerank"
   ]
  },
  "round2": {
-  "winner": "audio-10s",
-  "heldout": 0.5108
+  "winner": "bm25+rerank",
+  "heldout": 0.511
  },
  "namespace_deleted": true,
- "seconds": 1971.5,
+ "seconds": 2577.6,
  "passed": [
   "registry",
   "winner",
@@ -218,11 +194,11 @@
   "mvs",
   "parquet",
   "integrity_local",
+  "integrity_cloud",
   "signals",
   "round2"
  ],
  "failed": [
-  "outside",
-  "integrity_cloud"
+  "outside"
  ]
 }
