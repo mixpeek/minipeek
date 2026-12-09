@@ -143,7 +143,16 @@ def test_http_api_matches_mixpeek_paths(home, videos):
     o = c.post("/v1/buckets/notes/objects", json={"blobs": [{"property": "body", "type": "text", "data": "hello there"}]}, headers=H2).json()
     b = c.post("/v1/buckets/notes/batches", json={"object_ids": [o["object_id"]]}, headers=H2).json()
     s = c.post(f"/v1/buckets/notes/batches/{b['batch_id']}/submit", headers=H2).json()
-    assert s["status"] == "COMPLETED"
+    # the submit answers at once and the batch runs behind it, as on Mixpeek; the client polls the task
+    assert s["status"] == "PROCESSING" and s["task_id"] == b["batch_id"]
+    import time
+
+    for _ in range(600):
+        t = c.get(f"/v1/tasks/{s['task_id']}").json()
+        if t["status"] not in ("PROCESSING", "PENDING"):
+            break
+        time.sleep(0.05)
+    assert t["status"] == "COMPLETED"
     assert c.get("/v1/collections/notes_text", headers=H2).json()["document_count"] == 1
     # errors name what's wrong, never an empty 200
     r = c.post("/v1/retrievers", json={"retriever_name": "x", "collection_identifiers": ["notes_text"],

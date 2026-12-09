@@ -216,18 +216,42 @@ def create_app(store: Store | None = None) -> FastAPI:
     # batches
     @app.post("/v1/buckets/{b}/batches")
     def create_batch(b: str, body: dict = Body(default={}), auto_submit: bool = Query(False), x_namespace: str = NS):
-        return svc.create_batch(svc.ns(x_namespace), b, {**body, "auto_submit": body.get("auto_submit") or auto_submit})
+        ns = svc.ns(x_namespace)
+        bt = svc.create_batch(ns, b, {**body, "auto_submit": False})
+        if body.get("auto_submit") or auto_submit:
+            bt = submit_async(ns, b, bt["batch_id"])
+        return bt
 
     @app.post("/v1/buckets/{b}/batches/{bid}/estimate-cost")
     def estimate(b: str, bid: str, x_namespace: str = NS):
         return svc.estimate_batch(svc.ns(x_namespace), b, bid)
 
+    def submit_async(ns, b: str, bid: str) -> dict:
+        """As Mixpeek runs a batch: the submit answers at once with the task PROCESSING, and the batch runs behind it
+        (a thread here, the engine on Cloud); the client polls GET /v1/tasks/{id}. Running it inside the submit made
+        every batch read as taking no time (dev_e2e_test's batch_duration_s contract, 12-09)."""
+        import threading
+
+        bt = svc._batch(ns, bid)
+        bt.update({"status": "PROCESSING", "submitted_at": time.time()})
+
+        def run():
+            try:
+                svc.submit_batch(ns, b, bid)
+            except Exception as e:  # noqa: BLE001 - the task reports it, as a failed engine task does
+                bt.update({"status": "FAILED", "errors": [*(bt.get("errors") or []), {"error": f"{type(e).__name__}: {e}"}],
+                           "completed_at": time.time()})
+                ns.save()
+
+        threading.Thread(target=run, name=f"batch-{bid}", daemon=True).start()
+        return bt
+
     @app.post("/v1/buckets/{b}/batches/{bid}/submit")
     def submit(b: str, bid: str, x_namespace: str = NS):
-        bt = svc.submit_batch(svc.ns(x_namespace), b, bid)
+        bt = submit_async(svc.ns(x_namespace), b, bid)
         return {"task_id": bid, "status": bt["status"], "additional_data": {"batch_id": bid}, "batch": bt}
 
-    # tasks: a batch runs in the submit call here, so its task is the batch, already finished (Mixpeek's TaskResponse)
+    # tasks: a batch's task is the batch (Mixpeek's TaskResponse), PROCESSING until its thread finishes
     def _task(task_id: str) -> dict:
         for n in svc.store.namespaces():
             bt = n.batches.get(task_id)
