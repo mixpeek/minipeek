@@ -8,7 +8,8 @@ Mixpeek's AND / OR). Search is exact (a matrix product) where the shard runs ANN
 differ only on near ties.
 
 The core methods are implemented: namespaces, upsert, get_by_id, get_many, update_payload, delete, delete_by_filter,
-count, search_dense, search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), aggregate (count, terms, stats, histogram), facet. The others raise
+count, search_dense, search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), aggregate (count, terms, stats, histogram), batch_update,
+enrich, the four index calls (exact scans need no index), facet. The others raise
 NotImplementedError naming the method,
 and land as Mixpeek's e2e reach them through this port.
 """
@@ -20,8 +21,9 @@ from typing import Any
 import numpy as np
 
 try:  # Mixpeek's own types when its server package is importable (the shared core); the same fields otherwise
-    from mvs.mvs_types import (AggregateResult, FacetValue, Group, GroupedScrollResult, Point, ScoredPoint,
-                               ScrollResult, SearchResult, UpsertResult, VectorQuery)
+    from mvs.mvs_types import (AggregateResult, BatchUpdateResult, EnrichResult, FacetValue, Group,
+                               GroupedScrollResult, Point, ScoredPoint, ScrollResult, SearchResult, UpsertResult,
+                               VectorQuery)
 except Exception:  # noqa: BLE001
     @dataclass
     class Point:  # type: ignore[no-redef]
@@ -79,6 +81,17 @@ except Exception:  # noqa: BLE001
         count: int
         aggregates: dict[str, Any] = field(default_factory=dict)
         documents: list = field(default_factory=list)
+
+    @dataclass
+    class BatchUpdateResult:  # type: ignore[no-redef]
+        matched: int = 0
+        modified: int = 0
+
+    @dataclass
+    class EnrichResult:  # type: ignore[no-redef]
+        matched: int = 0
+        modified: int = 0
+        already_tagged: int = 0
 
     @dataclass
     class AggregateResult:  # type: ignore[no-redef]
@@ -367,6 +380,81 @@ class LocalVectorStoreProvider:
             else:
                 raise NotImplementedError(f"LocalVectorStoreProvider.aggregate: {typ} is not implemented yet")
         return AggregateResult(aggregations=out)
+
+    def _rewrite(self, ns, changed: list[dict]) -> None:
+        by: dict[str, list[dict]] = {}
+        for d in changed:
+            by.setdefault(d["collection_id"], []).append({k: v for k, v in d.items()})
+        for cid, rows in by.items():
+            ns.upsert_rows("collections", cid, rows, "document_id")
+
+    async def batch_update(self, namespace_id: str, *, internal_id: str = "", filter_: dict | None = None,
+                           operations: list[dict] | None = None) -> BatchUpdateResult:
+        """As Mixpeek's Python shard applies it (mvs/shard/actor.py batch_update): each operation {op, field, value}
+        with op $set, $inc, $unset, $addToSet or $pull, on every document the filter matches; -> matched, modified."""
+        ns = self._ns(namespace_id)
+        docs = self._filtered(self._docs(ns), filter_ or {})
+        changed = []
+        for d in docs:
+            u, ch = dict(d), False
+            for o in operations or []:
+                op, f, v = o.get("op", ""), o.get("field", ""), o.get("value")
+                if op == "$set":
+                    if u.get(f) != v:
+                        u[f], ch = v, True
+                elif op == "$inc":
+                    try:
+                        u[f], ch = float(u.get(f, 0)) + float(v), True
+                    except (TypeError, ValueError):
+                        pass
+                elif op == "$unset":
+                    if f in u:
+                        del u[f]
+                        ch = True
+                elif op == "$addToSet":
+                    cur = u.get(f, [])
+                    cur = list(cur) if isinstance(cur, list) else [cur]
+                    if v not in cur:
+                        u[f], ch = cur + [v], True
+                elif op == "$pull":
+                    cur = u.get(f, [])
+                    if isinstance(cur, list) and v in cur:
+                        u[f], ch = [x for x in cur if x != v], True
+            if ch:
+                changed.append(u)
+        self._rewrite(ns, changed)
+        return BatchUpdateResult(matched=len(docs), modified=len(changed))
+
+    async def enrich(self, namespace_id: str, *, internal_id: str = "", filter_: dict | None = None,
+                     set_fields: dict | None = None) -> EnrichResult:
+        """Merge set_fields into every document the filter matches; a document that already carries them all is
+        counted as already_tagged and left alone (mvs/shard/actor.py enrich)."""
+        ns = self._ns(namespace_id)
+        docs = self._filtered(self._docs(ns), filter_ or {})
+        sf = set_fields or {}
+        changed, already = [], 0
+        for d in docs:
+            if all(d.get(k) == v for k, v in sf.items()):
+                already += 1
+                continue
+            changed.append({**d, **sf})
+        self._rewrite(ns, changed)
+        return EnrichResult(matched=len(docs), modified=len(changed), already_tagged=already)
+
+    # Indexes: this store answers every filter and search by an exact scan, so there is no index to build or drop;
+    # the calls succeed and the results are the same with or without one.
+    async def create_payload_index(self, namespace_id: str, field: str, index_type=None, *, internal_id: str = "",
+                                   **_) -> bool:
+        return True
+
+    async def drop_payload_index(self, namespace_id: str, field: str, *, internal_id: str = "") -> bool:
+        return True
+
+    async def create_text_index(self, namespace_id: str, fields: list[str], *, internal_id: str = "") -> bool:
+        return True
+
+    async def drop_text_index(self, namespace_id: str, field: str, *, internal_id: str = "") -> bool:
+        return True
 
     async def facet(self, namespace_id: str, field_name: str, *, internal_id: str = "", filter_: dict | None = None,
                     limit: int = 100) -> list:

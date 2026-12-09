@@ -57,6 +57,13 @@ collections:
         run(pv.aggregate(ns.id, aggregations=[{"type": "date_histogram", "field": "n"}]))
     with pytest.raises(NotImplementedError, match="aggregations"):
         run(pv.scroll_grouped(ns.id, group_by={"field": "kind"}, aggregations=[{"type": "count", "field": "kind"}]))
+    fruit = {"must": [{"key": "kind", "match": {"value": "fruit"}}]}
+    b = run(pv.batch_update(ns.id, filter_=fruit, operations=[{"op": "$inc", "field": "n", "value": 1},
+                                                               {"op": "$addToSet", "field": "tags", "value": "ripe"}]))
+    assert (b.matched, b.modified) == (2, 2) and run(pv.get_by_id(ns.id, "d1")).payload["n"] == 2.0
+    e = run(pv.enrich(ns.id, filter_=fruit, set_fields={"tags": ["ripe"]}))
+    assert (e.matched, e.modified, e.already_tagged) == (2, 0, 2)
+    assert run(pv.create_payload_index(ns.id, "kind", "keyword")) and run(pv.drop_text_index(ns.id, "text"))
     assert run(pv.update_payload(ns.id, "d2", {"kind": "veg"})) and run(pv.get_by_id(ns.id, "d2")).payload["kind"] == "veg"
     assert run(pv.delete_by_filter(ns.id, {"must": [{"key": "kind", "match": {"value": "veg"}}]})) == 1
     assert run(pv.delete(ns.id, ["d3"])) == 1 and run(pv.count(ns.id)) == 1
