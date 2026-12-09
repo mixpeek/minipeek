@@ -97,3 +97,6 @@ datasources and datasinks, `map/map_batches` (with `ActorPoolStrategy`), `filter
 | 12-08 | stages, manifest, extractors | minipeek's own implementations | Mixpeek's | the shared core replaces them (DESIGN.md steps 4-6) |
 | 12-08 | training (teacher to student) | minipeek.train | weight training only (fusion, rerank blend) | the training kinds move into the core and Mixpeek's auto-evaluation dispatch |
 | 12-08 | rerankers | any local ONNX cross-encoder by inference_name | served rerankers only; relevance_criteria read by decision models only | a model is served on Cloud (backend) |
+| 12-08 | vector index names in .mvs | named after the model output (`multilingual_e5_large_instruct_v1`) | named after the extractor (`text_extractor_v1_embedding`) | the shared extractors name them alike; `load_mvs` maps a single index meanwhile |
+| 12-08 | collection export names | export writes the namespace manifest beside the data | the export named its folder by collection id only | fixed in Mixpeek (exists.json carries collection_name), landing 12-08 |
+

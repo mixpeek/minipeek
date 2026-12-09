@@ -1,0 +1,24 @@
+{
+ "date": "2026-12-09T01:45:31.848974Z",
+ "api": "https://api.mixpeek.com",
+ "manifest": "/Users/ethan/Dev/mixpeek-public/minipeek/examples/notes.manifest.yaml",
+ "namespace": "integrity-1796780731",
+ "minipeek_digest": "9774f8f60cfa9f34e90243f98e3045e5ae35fff4439a09d8bd18eb4b9ccbadfb",
+ "documents": 12,
+ "to_cloud": {
+  "ok": true,
+  "difference_count": 0,
+  "collections": 1,
+  "documents": 12
+ },
+ "from_cloud": {
+  "ok": true,
+  "difference_count": 0,
+  "collections": 1,
+  "documents": 12
+ },
+ "search_on_loaded_copy": 10,
+ "cloud_namespace_deleted": true,
+ "seconds": 23.7,
+ "ok": true
+}

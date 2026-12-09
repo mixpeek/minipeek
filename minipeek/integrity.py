@@ -131,6 +131,10 @@ def read_mvs(root: str | Path) -> dict[str, list[dict]]:
     for ex in nss:
         nd = ex.parent if ex.name == "exists.json" else ex
         plane = local.Plane(nd.parent.parent) if (nd / "exists.json").exists() else local.Plane(nd)
+        try:  # Mixpeek's collection export names its collection in the existence record (12-08)
+            about = json.loads((nd / "exists.json").read_text())
+        except (OSError, ValueError):
+            about = {}
         points: dict = {}
         for c in plane.read(nd.name):
             for op in c["ops"]:
@@ -138,8 +142,12 @@ def read_mvs(root: str | Path) -> dict[str, list[dict]]:
         for pid, p in points.items():
             row = {**(p.get("payload") or {}), "_vectors": p.get("vectors") or {}}
             row.setdefault("document_id", pid)
-            name = (row.get("_internal") or {}).get("collection_name") or row.get("collection_name") or str(row.get("collection_id"))
-            out.setdefault(name, []).append(row)
+            name = (row.get("_internal") or {}).get("collection_name") or row.get("collection_name") or \
+                (about.get("collection_name") if about.get("collection_id") in (None, row.get("collection_id")) else None) or \
+                row.get("collection_id")
+            if not name:  # a bucket's object, not a document
+                continue
+            out.setdefault(str(name), []).append(row)
     return out
 
 

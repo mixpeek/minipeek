@@ -120,3 +120,67 @@ def import_dataset(d: str | Path, api: str, key: str | None = None, target: str 
     return {"namespace_id": tid, "commits": plane.head(ns_id),
             "apply": {k: applied.get(k) for k in ("success", "created_count", "failed_count")},
             "collections": upsert_collections(api, key, tid, groups, f"mvs://{ns_id}", batch=batch)}
+
+
+def load_mvs(svc, d: str | Path, name: str, manifest_text: str | None = None, names: dict | None = None) -> dict:
+    """A .mvs export (minipeek's, or Mixpeek Cloud's per-collection tars unpacked side by side) loaded into a minipeek
+    namespace `name`, every document with its vectors, unchanged. The namespace's manifest is applied first when one is
+    given or sits beside the data (its collections keep their extractors and vector indexes, so searches run the same);
+    a collection the manifest doesn't name becomes a passthrough collection. Returns per-collection counts; check the
+    load with integrity.verify against integrity.manifest(integrity.read_mvs(d))."""
+    import yaml
+
+    from . import integrity
+
+    d = Path(d)
+    if manifest_text is None:
+        # export() writes the manifest at the export's root, two levels above ns/<id>
+        roots = [d] + ([d.parent.parent] if d.parent.name == "ns" else [])
+        found = [p for r in roots for p in (sorted(r.glob(MANIFEST)) + sorted(r.rglob("*.manifest.yaml"))) if p.is_file()]
+        manifest_text = found[0].read_text() if found else None
+    groups = integrity.read_mvs(d)
+    # a collection the export names only by id (a Cloud export before 12-08) takes its name from `names`
+    groups = {(names or {}).get(k, k): v for k, v in groups.items()}
+    if manifest_text:
+        m = yaml.safe_load(manifest_text) or {}
+        m.pop("seed", None)
+        m["parameters"] = [{"name": "namespace", "type": "string", "default": name}]
+        for n in m.get("namespaces") or []:
+            n["name"] = name
+        for sec in ("buckets", "collections", "retrievers", "taxonomies", "clusters", "extractors"):
+            for x in m.get(sec) or []:
+                if "namespace" in x:
+                    x["namespace"] = name
+        r = svc.apply_manifest(yaml.safe_dump(m, sort_keys=False))
+        if not r.get("success"):
+            raise ValueError(f"the export's manifest did not apply: {str(r.get('errors'))[:400]}")
+    elif not svc.store.find_namespace(name):
+        svc.create_namespace({"namespace_name": name})
+    ns = svc.ns(name)
+    out = {}
+    for cname, rows in groups.items():
+        if not ns.find("collections", cname):
+            ns.put("collections", {"collection_name": cname, "source": {"type": "loaded"},
+                                                     "feature_extractor": {"feature_extractor_name": "passthrough_extractor",
+                                                                           "version": "v1"},
+                                                     "taxonomy_applications": [], "metadata": {"loaded_from": str(d)},
+                                                     "enabled": True, "vector_indexes": []})
+        # vector names: Mixpeek names an index after its extractor (text_extractor_v1_embedding), minipeek after the
+        # model output (multilingual_e5_large_instruct_v1); docs/PARITY.md known divergences. Until the shared core
+        # names them alike, a loaded vector takes the collection's index name when that is unambiguous: one index
+        # each side, or the one index of the same length
+        idx = [v["name"] for v in (ns.find("collections", cname) or {}).get("vector_indexes") or []]
+        docs = []
+        for r in rows:
+            doc = {k: v for k, v in r.items() if k != "_vectors"}
+            vs = {}
+            for k, v in (r.get("_vectors") or {}).items():
+                vs[k] = next(iter(v.values())) if isinstance(v, dict) else v
+            if idx and not set(vs) & set(idx):
+                if len(vs) == 1 and len(idx) == 1:
+                    vs = {idx[0]: next(iter(vs.values()))}
+            doc["_vectors"] = vs
+            docs.append(doc)
+        svc.upsert_documents(ns, cname, docs)
+        out[cname] = len(docs)
+    return {"namespace": name, "collections": out}

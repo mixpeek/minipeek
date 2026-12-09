@@ -48,3 +48,18 @@ def test_a_change_is_named(home):
     assert (rows[0]["document_id"], "fields differ") in whats
     assert (rows[1]["document_id"], "vectors differ") in whats
     assert any(w == "missing after import" for _d, w in whats)
+
+
+def test_a_mvs_export_loads_into_minipeek_unchanged_and_searches(home, tmp_path):
+    from minipeek.mvs_import import load_mvs
+
+    svc, ns = _ns(home)
+    want = integrity.of_namespace(ns)
+    d = export(ns, svc.export_manifest(ns, seed=False), str(tmp_path / "mvs"))
+    r = load_mvs(svc, d, "notes-loaded")
+    assert sum(r["collections"].values()) == want["collections"][next(iter(want["collections"]))]["count"]
+    got = integrity.of_namespace(svc.ns("notes-loaded"))
+    v = integrity.verify(want, got)
+    assert v["ok"], v["differences"][:3]
+    hits = svc.execute(svc.ns("notes-loaded"), "search", {"inputs": {"query": "a lazy dog"}})["documents"]
+    assert hits and hits[0].get("note_id")
