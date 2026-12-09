@@ -120,9 +120,10 @@ def create_interactions(ns: Namespace, bodies: list[dict]) -> list[str]:
 
 
 def create_annotations(ns: Namespace, bodies: list[dict], actor: str = "minipeek") -> list[dict]:
-    rows = [annotation_row(ns, b, actor) for b in bodies]
-    write(ns, ANNOTATIONS, rows)
-    return rows
+    """Stored rows for CreateAnnotationRequest bodies (validated, with target_kind and revisions: minipeek/annotations.py)."""
+    from . import annotations
+
+    return annotations.create(ns, bodies, actor)
 
 
 def rows(ns: Namespace, name: str) -> list[dict]:

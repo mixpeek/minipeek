@@ -267,6 +267,11 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     # tasks: a batch's task is the batch (Mixpeek's TaskResponse), PROCESSING until its thread finishes
     def _task(task_id: str) -> dict:
+        from . import evaluations
+
+        t = evaluations.task(svc, task_id)
+        if t is not None:
+            return t
         for n in svc.store.namespaces():
             bt = n.batches.get(task_id)
             if bt is not None:
@@ -449,31 +454,52 @@ def create_app(store: Store | None = None) -> FastAPI:
 
         return ss.listing(svc.ns(x_namespace), ss.INTERACTIONS, body)
 
+    # annotations: Mixpeek's AnnotationModel, BulkAnnotationsRequest and ListAnnotationsRequest (minipeek/annotations.py)
     @app.post("/v1/annotations")
     def create_annotation(body: dict = Body(...), x_namespace: str = NS):
+        from . import annotations as an
         from . import signal_store as ss
 
         try:
-            [row] = ss.create_annotations(svc.ns(x_namespace), [body])
+            [row] = an.create(svc.ns(x_namespace), [body])
         except ss.SignalError as e:
             raise ApiError(422, str(e)) from None
-        return row
+        return an.response(row)
 
     @app.post("/v1/annotations/bulk")
-    def create_annotations(body: dict = Body(...), x_namespace: str = NS):
+    def bulk_annotations(body: dict = Body(...), x_namespace: str = NS):
+        """Mixpeek's {create, update, delete}. The earlier {annotations: [...]} body is still taken, as creates, and
+        its answer also carries the created annotations."""
+        from . import annotations as an
+        from . import signal_store as ss
+
+        ns = svc.ns(x_namespace)
+        legacy = "annotations" in body
+        if legacy and any(k in body for k in ("create", "update", "delete")):
+            raise ApiError(422, "send {create, update, delete} or {annotations}, not both")
+        try:
+            out = an.bulk(ns, {"create": body.get("annotations") or []} if legacy else body)
+        except ss.SignalError as e:
+            raise ApiError(422, str(e)) from None
+        if legacy:
+            if out["failed_count"]:
+                bad = [r["error"] for r in out["results"] if not r["success"]]
+                raise ApiError(422, f"{out['failed_count']} annotation(s) refused: {bad[0]}")
+            ids = {r["annotation_id"] for r in out["results"]}
+            rows = [an.response(r) for r in ss.rows(ns, ss.ANNOTATIONS) if r.get("annotation_id") in ids]
+            out.update({"annotations": rows, "count": len(rows)})
+        return out
+
+    @app.post("/v1/annotations/list")
+    def list_annotations(body: dict = Body(default={}), skip: int | None = Query(None, ge=0),
+                         limit: int | None = Query(None, ge=1), x_namespace: str = NS):
+        from . import annotations as an
         from . import signal_store as ss
 
         try:
-            rows = ss.create_annotations(svc.ns(x_namespace), body.get("annotations") or [])
+            return an.listing(svc.ns(x_namespace), body, skip, limit)
         except ss.SignalError as e:
             raise ApiError(422, str(e)) from None
-        return {"annotations": rows, "count": len(rows)}
-
-    @app.post("/v1/annotations/list")
-    def list_annotations(body: dict = Body(default={}), x_namespace: str = NS):
-        from . import signal_store as ss
-
-        return ss.listing(svc.ns(x_namespace), ss.ANNOTATIONS, body)
 
     # evaluation datasets (Mixpeek's core API; minipeek/eval_datasets.py)
     @app.post("/v1/retrievers/evaluations/datasets")
@@ -511,6 +537,41 @@ def create_app(store: Store | None = None) -> FastAPI:
         try:
             return ed.from_interactions(ns, rid, body)
         except ed.DatasetError as e:
+            raise ApiError(422, str(e)) from None
+
+    # evaluation runs (Mixpeek's StartEvaluationRequest / EvaluationRecord; minipeek/evaluations.py), run in the request
+    @app.post("/v1/retrievers/{retriever_id}/evaluations", status_code=202)
+    def start_evaluation(retriever_id: str, body: dict = Body(...), x_namespace: str = NS):
+        from . import evaluations as ev
+
+        try:
+            return ev.run(svc, svc.ns(x_namespace), retriever_id, body)
+        except KeyError as e:
+            raise ApiError(404, str(e).strip("'")) from None
+        except ev.EvaluationError as e:
+            raise ApiError(422, str(e)) from None
+
+    @app.get("/v1/retrievers/{retriever_id}/evaluations/{evaluation_id}")
+    def get_evaluation(retriever_id: str, evaluation_id: str, x_namespace: str = NS):
+        from . import evaluations as ev
+
+        ns = svc.ns(x_namespace)
+        rid = svc._get(ns, "retrievers", retriever_id)["retriever_id"]
+        try:
+            return ev.get(ns, rid, evaluation_id)
+        except KeyError as e:
+            raise ApiError(404, str(e).strip("'")) from None
+
+    @app.get("/v1/retrievers/{retriever_id}/evaluations")
+    def list_evaluations(retriever_id: str, status: str | None = Query(None), dataset_name: str | None = Query(None),
+                         page: int = Query(1), page_size: int = Query(20), x_namespace: str = NS):
+        from . import evaluations as ev
+
+        ns = svc.ns(x_namespace)
+        rid = svc._get(ns, "retrievers", retriever_id)["retriever_id"]
+        try:
+            return ev.listing(ns, rid, status, dataset_name, page, page_size)
+        except ev.EvaluationError as e:
             raise ApiError(422, str(e)) from None
 
     @app.post("/v1/retrievers/execute")

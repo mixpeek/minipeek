@@ -175,6 +175,20 @@ Labels are a Mixpeek evaluation dataset, so the same file posts to `POST /v1/ret
  "queries": [{"query_id": "q01", "query_input": {"query": "a lazy dog"}, "relevant_documents": ["n01"], "family": "pets"}]}
 ```
 
+### Judge, freeze, evaluate
+
+`minipeek serve` and open `/ui/judge`. Pick a retriever, paste queries one per line, and label what comes back
+(relevant, partly or not relevant, or a label set of your own), star the best result, or say nothing fits. Each
+verdict is a Mixpeek annotation written through `POST /v1/annotations/bulk`, with `payload.query_input` set to the
+inputs that ran. You can also import labels from a JSONL file; imported rows keep their author in
+`metadata.provenance.author` and are never marked reviewed.
+
+Freeze dataset calls `POST /v1/retrievers/evaluations/datasets` with `from_annotations`, which reads the annotations
+as they stood at that moment. A query where nothing fit becomes a no-answer query in the dataset's metadata. Evaluate
+calls `POST /v1/retrievers/{retriever_id}/evaluations`, runs in the request, and reports Mixpeek's metrics
+(`ndcg_at_10`, `recall_at_10`, `map`, `mrr` and so on) plus `abstention`: how many no-answer queries came back
+empty. With `MINIPEEK_JUDGE_TASKS=<tasks.json>` the page judges a fixed task file instead.
+
 ## Decompose in layers
 
 A collection's source is a bucket or another collection, so layers chain. This one cuts each ad at its scene

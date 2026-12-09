@@ -27,6 +27,12 @@
   .none { margin:14px 0; } .none button.on { background:var(--no); color:#fff; }
   .nav { display:flex; gap:10px; margin-top:18px; align-items:center; } .nav .msg { color:var(--mut); }
   .done { color:var(--ok); }
+  .setup { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:16px; display:grid; grid-template-columns:auto 1fr; gap:8px 12px; align-items:center; }
+  .setup textarea, .setup input, .setup select { font:inherit; width:100%; padding:6px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--fg); }
+  .setup .row { grid-column:1 / -1; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .cand.partly { border-color:var(--best); } button.on.p { background:var(--best); color:#000; }
+  .q h2 { font-size:17px; margin:18px 0 8px; } .q .saved { color:var(--ok); font-size:13px; margin-left:8px; }
+  table.m { border-collapse:collapse; margin-top:8px; } table.m td, table.m th { border:1px solid var(--line); padding:3px 8px; text-align:right; }
 </style>
 </head>
 <body>
@@ -37,6 +43,8 @@
   <div class="nav"><button id="prev">← Previous</button><button id="save">Save and next →</button><span class="msg" id="msg"></span></div>
 </main>
 <script>
+// Two modes. With MINIPEEK_JUDGE_TASKS (a tasks file), the page below judges its tasks. Without one, live mode
+// (further down): pick a retriever, paste queries, judge what the retriever returns, freeze a dataset, evaluate.
 // Each task: a query (an article) and candidates (videos). Mark each candidate relevant or not, star the best one,
 // or say none fits. Save writes one Mixpeek annotation per candidate plus one for the task, through POST /v1/annotations/bulk.
 const S = { data:null, i:0, v:{} };   // v[taskId] = {cands:{id:'relevant'|'not_relevant'}, best:id|null, none:bool, saved:bool}
@@ -52,6 +60,7 @@ async function api(path, body) {
 
 async function load() {
   const r = await fetch("/ui/judge/tasks");
+  if (r.status === 404) return live();
   if (!r.ok) { $("task").textContent = await r.text(); return; }
   S.data = await r.json();
   $("instr").textContent = S.data.instructions || "";
@@ -116,6 +125,199 @@ $("export").onclick = () => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type:"application/json" }));
   a.download = "verdicts.json"; a.click();
 };
+
+// ---- live mode: no tasks file -----------------------------------------------------------------------------------
+// Each judged result is one Mixpeek annotation (POST /v1/annotations/bulk {create}): label from the task's label set,
+// payload.query_input = the exact inputs executed, payload.best on the starred result, target.rank, retriever_id,
+// execution_id, metadata {reviewed: true, task}. "Nothing fits" is one execution-level annotation, label no_answer.
+const LABEL_SETS = {
+  relevance: { labels: ["relevant", "partly", "not_relevant"], relevant: ["relevant", "partly"] },
+  binary: { labels: ["relevant", "not_relevant"], relevant: ["relevant"] },
+};
+const L = { ns:null, rid:null, items:[] };  // items: [{inputs, res, marks:{docId:label}, best, none, saved}]
+const NICE = { relevant:"Relevant", partly:"Partly", not_relevant:"Not relevant" };
+
+async function call(method, path, body) {
+  const r = await fetch(path, { method, headers:{ "Content-Type":"application/json", "X-Namespace":L.ns || "" }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  if (!r.ok) throw new Error(r.status + " " + text);
+  return JSON.parse(text);
+}
+
+function labelSet() {
+  const kind = $("lset").value;
+  if (kind !== "custom") return LABEL_SETS[kind];
+  const labels = $("lcustom").value.split(",").map(x => x.trim()).filter(Boolean);
+  let relevant = $("lrel").value.split(",").map(x => x.trim()).filter(x => labels.includes(x));
+  if (!relevant.length && labels.length) relevant = [labels[0]];
+  return { labels, relevant };
+}
+const negative = ls => [...ls.labels].reverse().find(l => !ls.relevant.includes(l));
+const taskName = () => $("tname").value.trim() || "judge";
+
+async function live() {
+  document.querySelector("header strong").textContent = "Judge · live";
+  $("export").style.display = "none"; $("prev").style.display = "none"; $("save").style.display = "none"; $("jump").style.display = "none";
+  $("instr").textContent = "Pick a retriever, paste queries (one per line), run them, judge each result, then save. Freeze turns every saved judgment for this retriever into an evaluation dataset; Evaluate scores the retriever on it.";
+  $("task").innerHTML = `
+    <div class="setup">
+      <label>Namespace</label><select id="lns"></select>
+      <label>Retriever</label><select id="lret"></select>
+      <label>Task</label><input id="tname" value="judge" title="saved as metadata.task on every annotation">
+      <label>Labels</label><select id="lset"><option value="relevance">relevant, partly, not relevant</option><option value="binary">relevant, not relevant</option><option value="custom">custom…</option></select>
+      <label class="cx" hidden>Custom labels</label><input class="cx" hidden id="lcustom" placeholder="e.g. exact, close, wrong">
+      <label class="cx" hidden>Count as relevant</label><input class="cx" hidden id="lrel" placeholder="e.g. exact, close (default: the first label)">
+      <label>Queries</label><textarea id="lq" rows="5" placeholder="one query per line"></textarea>
+      <div class="row"><button id="lrun">Run queries</button><button id="lfreeze">Freeze dataset</button><button id="leval" disabled>Evaluate</button>
+        <label style="margin-left:auto">Import labels (JSONL) <input type="file" id="limport" accept=".jsonl,.json,.txt" style="width:auto"></label></div>
+    </div>
+    <div id="lres"></div><div id="lout"></div>`;
+  $("lset").onchange = () => { for (const e of document.querySelectorAll(".cx")) e.hidden = $("lset").value !== "custom"; renderLive(); };
+  $("lns").onchange = async () => { L.ns = $("lns").value; await loadRetrievers(); };
+  $("lret").onchange = () => { L.rid = $("lret").value; };
+  $("lrun").onclick = runQueries;
+  $("lfreeze").onclick = freeze;
+  $("leval").onclick = evaluate;
+  $("limport").onchange = e => importLabels(e.target.files[0]);
+  const ns = (await call("GET", "/v1/namespaces")).results || [];
+  const want = new URLSearchParams(location.search).get("namespace");
+  $("lns").innerHTML = ns.map(n => `<option ${n.namespace_name === want ? "selected" : ""}>${esc(n.namespace_name)}</option>`).join("");
+  if (!ns.length) { $("msg").textContent = "no namespaces yet: apply a manifest first"; return; }
+  L.ns = $("lns").value; await loadRetrievers();
+}
+
+async function loadRetrievers() {
+  const rs = (await call("GET", "/v1/retrievers")).results || [];
+  $("lret").innerHTML = rs.map(r => `<option value="${esc(r.retriever_id)}">${esc(r.retriever_name)}</option>`).join("");
+  L.rid = $("lret").value || null;
+  if (!rs.length) $("msg").textContent = "this namespace has no retriever";
+}
+
+function inputsFor(q) {  // the retriever's first declared input takes the text; "query" when it declares none
+  const schema = (L.schemas || {})[L.rid] || {};
+  const keys = Object.keys(schema.properties || schema);
+  const key = keys.includes("query") ? "query" : keys[0] || "query";
+  return { [key]: q };
+}
+
+async function runQueries() {
+  if (!L.rid) { $("msg").textContent = "pick a retriever"; return; }
+  const qs = $("lq").value.split("\n").map(x => x.trim()).filter(Boolean);
+  if (!qs.length) { $("msg").textContent = "paste at least one query"; return; }
+  const r = await call("GET", "/v1/retrievers/" + encodeURIComponent(L.rid));
+  L.schemas = { [L.rid]: r.input_schema || {} };
+  L.items = [];
+  for (const q of qs) {
+    const inputs = inputsFor(q);
+    try { L.items.push({ inputs, res: await call("POST", `/v1/retrievers/${encodeURIComponent(L.rid)}/execute`, { inputs }), marks:{}, best:null, none:false, saved:false }); }
+    catch (e) { L.items.push({ inputs, error: e.message, marks:{}, best:null, none:false, saved:false }); }
+  }
+  $("msg").textContent = `ran ${qs.length} quer${qs.length === 1 ? "y" : "ies"}`;
+  renderLive();
+}
+
+function docTitle(d) { return d.title || d.name || d.caption || (typeof d.text === "string" ? d.text.slice(0, 120) : "") || d.document_id; }
+function docText(d) {
+  return Object.entries(d).filter(([k, v]) => typeof v === "string" && !["document_id", "collection_id", "title", "name"].includes(k) && !k.startsWith("_"))
+    .map(([k, v]) => `${k}: ${v.slice(0, 160)}`).slice(0, 4).join("\n");
+}
+
+function renderLive() {
+  if (!$("lres")) return;
+  const ls = labelSet();
+  $("lres").innerHTML = L.items.map((it, i) => `
+    <div class="q"><h2>${esc(Object.values(it.inputs)[0])}${it.saved ? '<span class="saved">saved</span>' : ""}</h2>
+      ${it.error ? `<div class="msg">${esc(it.error)}</div>` : (it.res.documents || []).map((d, k) => `
+        <div class="cand ${it.marks[d.document_id] === "not_relevant" ? "not_relevant" : it.marks[d.document_id] === "partly" ? "partly" : ls.relevant.includes(it.marks[d.document_id]) ? "relevant" : ""} ${it.best === d.document_id ? "best" : ""}">
+          <div><h3>${k + 1}. ${esc(docTitle(d))}</h3></div>
+          <div class="btns">${ls.labels.map(l => `<button class="${ls.relevant.includes(l) ? (l === "partly" ? "p" : "r") : "n"} ${it.marks[d.document_id] === l ? "on" : ""}" data-i="${i}" data-d="${esc(d.document_id)}" data-l="${esc(l)}">${esc(NICE[l] || l)}</button>`).join("")}
+            <button class="b ${it.best === d.document_id ? "on" : ""}" data-i="${i}" data-best="${esc(d.document_id)}">★ Best</button></div>
+          <div class="text">${esc(docText(d))}</div>
+        </div>`).join("") || '<div class="msg">no results</div>'}
+      <div class="none"><button class="${it.none ? "on" : ""}" data-none="${i}">Nothing fits</button> <button data-save="${i}">Save</button></div>
+    </div>`).join("");
+  for (const b of $("lres").querySelectorAll("[data-l]")) b.onclick = () => { const it = L.items[+b.dataset.i]; it.marks[b.dataset.d] = it.marks[b.dataset.d] === b.dataset.l ? undefined : b.dataset.l; if (ls.relevant.includes(b.dataset.l)) it.none = false; it.saved = false; renderLive(); };
+  for (const b of $("lres").querySelectorAll("[data-best]")) b.onclick = () => { const it = L.items[+b.dataset.i], id = b.dataset.best; it.best = it.best === id ? null : id; if (it.best) { it.marks[id] = ls.relevant[0]; it.none = false; } it.saved = false; renderLive(); };
+  for (const b of $("lres").querySelectorAll("[data-none]")) b.onclick = () => { const it = L.items[+b.dataset.none]; it.none = !it.none; if (it.none) { it.best = null; const neg = negative(ls); for (const d of it.res.documents || []) it.marks[d.document_id] = neg; } it.saved = false; renderLive(); };
+  for (const b of $("lres").querySelectorAll("[data-save]")) b.onclick = () => saveItem(+b.dataset.save);
+}
+
+function annotationsFor(it) {
+  const meta = { reviewed: true, task: taskName() };
+  const docs = it.res.documents || [];
+  const out = docs.map((d, k) => ({ d, k })).filter(({ d }) => it.marks[d.document_id]).map(({ d, k }) => ({
+    document_id: d.document_id, ...(d.collection_id ? { collection_id: d.collection_id } : {}), label: it.marks[d.document_id],
+    payload: { query_input: it.inputs, best: it.best === d.document_id }, metadata: { ...meta },
+    retriever_id: L.rid, execution_id: it.res.execution_id, target: { rank: k + 1 } }));
+  if (it.none) out.push({ document_id: it.res.execution_id, label: "no_answer", payload: { query_input: it.inputs },
+    metadata: { ...meta }, retriever_id: L.rid, execution_id: it.res.execution_id });
+  return out;
+}
+
+async function saveItem(i) {
+  const it = L.items[i];
+  if (it.error) return;
+  const docs = it.res.documents || [];
+  if (!it.none && docs.some(d => !it.marks[d.document_id])) { $("msg").textContent = "Label every result, or pick 'Nothing fits'."; return; }
+  try {
+    const r = await call("POST", "/v1/annotations/bulk", { create: annotationsFor(it) });
+    if (r.failed_count) throw new Error(r.results.filter(x => !x.success).map(x => x.error).join("; "));
+    it.saved = true; $("msg").textContent = `saved ${r.created_count} annotation${r.created_count === 1 ? "" : "s"}`;
+  } catch (e) { $("msg").textContent = "save failed: " + e.message; }
+  renderLive();
+}
+
+// Import: JSONL of Mixpeek create bodies, or rows {query_input, document_id, label, author}. Imported labels are
+// someone else's judgments: metadata.provenance.author says whose, and they are never marked reviewed.
+function importRow(row) {
+  const { author, query_input, ...rest } = row;
+  const meta = { ...(rest.metadata || {}), task: (rest.metadata || {}).task || taskName() };
+  delete meta.reviewed;
+  const who = author || (meta.provenance || {}).author;
+  if (who) meta.provenance = { ...(meta.provenance || {}), author: who };
+  const payload = { ...(rest.payload || {}) };
+  if (query_input !== undefined) payload.query_input = typeof query_input === "string" ? inputsFor(query_input) : query_input;
+  return { ...rest, payload, metadata: meta, retriever_id: rest.retriever_id || L.rid };
+}
+
+async function importLabels(file) {
+  if (!file) return;
+  const rows = [];
+  try { for (const line of (await file.text()).split("\n")) if (line.trim()) rows.push(importRow(JSON.parse(line))); }
+  catch (e) { $("msg").textContent = "import failed: not JSONL (" + e.message + ")"; return; }
+  let made = 0, failed = [];
+  for (let i = 0; i < rows.length; i += 1000) {
+    try {
+      const r = await call("POST", "/v1/annotations/bulk", { create: rows.slice(i, i + 1000) });
+      made += r.created_count; failed.push(...r.results.filter(x => !x.success).map(x => x.error));
+    } catch (e) { failed.push(e.message); }
+  }
+  $("msg").textContent = `imported ${made} of ${rows.length}` + (failed.length ? `; ${failed.length} refused: ${failed[0]}` : "");
+  $("limport").value = "";
+}
+
+async function freeze() {
+  if (!L.rid) { $("msg").textContent = "pick a retriever"; return; }
+  const ls = labelSet();
+  const body = { dataset_name: `${taskName()}-${new Date().toISOString().replace(/[:.]/g, "-")}`,
+    from_annotations: { as_of: new Date().toISOString(), retriever_id: L.rid, relevant_labels: ls.relevant } };
+  try {
+    const d = await call("POST", "/v1/retrievers/evaluations/datasets", body);
+    L.dataset = d.dataset_name; $("leval").disabled = false;
+    $("lout").innerHTML = `<p>Froze <b>${esc(d.dataset_name)}</b>: ${d.query_count} quer${d.query_count === 1 ? "y" : "ies"} with a relevant result, ${d.metadata.no_answer_query_count} with none (no-answer), relevant labels ${esc(ls.relevant.join(", "))}.</p>`;
+  } catch (e) { $("msg").textContent = "freeze failed: " + e.message; }
+}
+
+async function evaluate() {
+  try {
+    const s = await call("POST", `/v1/retrievers/${encodeURIComponent(L.rid)}/evaluations`, { dataset_name: L.dataset });
+    const ev = await call("GET", `/v1/retrievers/${encodeURIComponent(L.rid)}/evaluations/${s.evaluation_id}`);
+    const m = ev.overall_metrics || {}, a = ev.abstention || {};
+    $("lout").innerHTML += `<p>Evaluation <b>${esc(ev.evaluation_id)}</b> on ${esc(ev.dataset_name)}: ${esc(ev.status)}${ev.error_message ? " · " + esc(ev.error_message) : ""}</p>
+      <table class="m"><tr><th>metric</th><th>value</th></tr>${Object.keys(m).sort().map(k => `<tr><td>${esc(k)}</td><td>${m[k].toFixed(3)}</td></tr>`).join("")}</table>
+      <p>Abstention: ${a.abstained ?? 0} of ${a.no_answer_queries ?? 0} no-answer queries came back empty${a.rate == null ? "" : ` (rate ${a.rate.toFixed(2)})`}, ${a.answered_wrongly ?? 0} returned results.</p>`;
+  } catch (e) { $("msg").textContent = "evaluate failed: " + e.message; }
+}
 load();
 </script>
 </body>

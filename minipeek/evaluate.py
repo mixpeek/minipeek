@@ -57,6 +57,45 @@ def score_query(ranked: list, relevant: set, k: int) -> dict:
             "returned": len(top), "relevant": len(relevant)}
 
 
+# Mixpeek's metric calculators (api/retrievers/evaluations/metrics/), for the evaluation runs in evaluations.py:
+# the same definitions, so a minipeek run and a Mixpeek run of one dataset report the same numbers.
+METRICS = ("precision", "recall", "f1", "f2", "map", "ndcg", "mrr")
+
+
+def metric(name: str, retrieved: list, relevant: list, k: int | None = None, scores: dict | None = None) -> float:
+    if not relevant or not retrieved:
+        return 0.0
+    top = retrieved[:k] if k is not None else list(retrieved)
+    rel = set(relevant)
+    if name in ("precision", "recall", "f1", "f2"):
+        hit = sum(1 for x in top if x in rel)
+        p = hit / len(top) if top else 0.0
+        r = hit / len(rel)
+        if name == "precision":
+            return p
+        if name == "recall":
+            return r
+        b2 = 1.0 if name == "f1" else 4.0
+        return (1 + b2) * p * r / (b2 * p + r) if b2 * p + r else 0.0
+    if name == "map":
+        seen, total = 0, 0.0
+        for i, x in enumerate(top, 1):
+            if x in rel:
+                seen += 1
+                total += seen / i
+        return total / len(relevant) if seen else 0.0
+    if name == "mrr":
+        return next((1.0 / i for i, x in enumerate(top, 1) if x in rel), 0.0)
+    if name == "ndcg":
+        def g(d):
+            return scores.get(d, 0) if scores else (1.0 if d in rel else 0.0)
+        dcg = sum(g(d) / math.log2(i + 1) for i, d in enumerate(top, 1))
+        ideal = (sorted(scores, key=lambda d: scores[d], reverse=True) if scores else list(relevant))[: len(top)]
+        idcg = sum(g(d) / math.log2(i + 1) for i, d in enumerate(ideal, 1))
+        return dcg / idcg if idcg else 0.0
+    raise ValueError(f"unknown metric '{name}': one of {', '.join(METRICS)}")
+
+
 def _agg(rows: list[dict]) -> dict:
     if not rows:
         return {"n": 0}
@@ -233,4 +272,4 @@ def _cutoffs(svc, ns, body: dict, dataset: dict) -> dict[int, float]:
     return {qt: scores[int(qt / 100 * (len(scores) - 1))] for qt in (25, 50, 75, 90)}
 
 
-__all__ = ["evaluate", "tune", "candidates", "heldout_ids", "score_query", "Any"]
+__all__ = ["evaluate", "tune", "candidates", "heldout_ids", "score_query", "metric", "METRICS", "Any"]

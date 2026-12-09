@@ -6,6 +6,10 @@
   ],
   [
    "DELETE",
+   "/v1/clusters/triggers/{tid}"
+  ],
+  [
+   "DELETE",
    "/v1/collections/{c}"
   ],
   [
@@ -47,6 +51,10 @@
   [
    "GET",
    "/v1/clusters"
+  ],
+  [
+   "GET",
+   "/v1/clusters/triggers/{tid}"
   ],
   [
    "GET",
@@ -118,6 +126,14 @@
   ],
   [
    "GET",
+   "/v1/retrievers/{retriever_id}/evaluations"
+  ],
+  [
+   "GET",
+   "/v1/retrievers/{retriever_id}/evaluations/{evaluation_id}"
+  ],
+  [
+   "GET",
    "/v1/retrievers/{r}"
   ],
   [
@@ -135,6 +151,14 @@
   [
    "PATCH",
    "/v1/buckets/{b}/objects/{o}"
+  ],
+  [
+   "PATCH",
+   "/v1/clusters/triggers/{tid}"
+  ],
+  [
+   "PATCH",
+   "/v1/clusters/{c}"
   ],
   [
    "PATCH",
@@ -214,6 +238,26 @@
   ],
   [
    "POST",
+   "/v1/clusters/triggers"
+  ],
+  [
+   "POST",
+   "/v1/clusters/triggers/list"
+  ],
+  [
+   "POST",
+   "/v1/clusters/triggers/{tid}/history"
+  ],
+  [
+   "POST",
+   "/v1/clusters/triggers/{tid}/pause"
+  ],
+  [
+   "POST",
+   "/v1/clusters/triggers/{tid}/resume"
+  ],
+  [
+   "POST",
    "/v1/clusters/{c}/execute"
   ],
   [
@@ -287,6 +331,10 @@
   [
    "POST",
    "/v1/retrievers/list"
+  ],
+  [
+   "POST",
+   "/v1/retrievers/{retriever_id}/evaluations"
   ],
   [
    "POST",

@@ -1,6 +1,7 @@
 """Evaluation datasets, on Mixpeek's core API and shapes (EvaluationDataset, GroundTruthQuery, DatasetListResponse):
 
     POST /v1/retrievers/evaluations/datasets                          CreateDatasetRequest -> EvaluationDataset
+                                      (queries, or from_annotations: an AnnotationSource, minipeek/annotations.py)
     GET  /v1/retrievers/evaluations/datasets?page&page_size           -> DatasetListResponse
     GET  /v1/retrievers/evaluations/datasets/{dataset_identifier}     -> EvaluationDataset
     POST /v1/retrievers/{retriever_id}/evaluations/generate-from-interactions
@@ -43,8 +44,22 @@ def create(ns, body: dict) -> dict:
         raise DatasetError("dataset_name is required")
     if any(r.get("dataset_name") == name for r in _rows(ns)):
         raise FileExistsError(f"dataset_name '{name}' is taken")
+    if (body.get("queries") is None) == (body.get("from_annotations") is None):
+        raise DatasetError("give either queries or from_annotations, not both and not neither")
+    meta = dict(body.get("metadata") or {})
+    raw = body.get("queries")
+    if body.get("from_annotations") is not None:
+        from . import annotations
+
+        try:
+            raw, built = annotations.dataset_queries(ns, body["from_annotations"])
+        except ss.SignalError as e:
+            raise DatasetError(str(e)) from None
+        meta.update(built)
+    elif not raw:
+        raise DatasetError("queries must hold at least one query")
     qs = []
-    for i, q in enumerate(body.get("queries") or []):
+    for i, q in enumerate(raw):
         if "query_input" not in q or "relevant_documents" not in q:
             raise DatasetError(f"query {i}: query_input and relevant_documents are required")
         qs.append({"query_id": q.get("query_id") or f"q{i + 1}", "query_input": q["query_input"],
@@ -53,7 +68,7 @@ def create(ns, body: dict) -> dict:
     now = time.time()
     did = f"ds_{secrets.token_hex(6)}"
     rec = {"dataset_id": did, "dataset_name": name, "description": body.get("description"), "queries": qs,
-           "query_count": len(qs), "relevance_field": body.get("relevance_field"), "metadata": body.get("metadata") or {},
+           "query_count": len(qs), "relevance_field": body.get("relevance_field"), "metadata": meta,
            "namespace_id": ns.id, "internal_id": "local", "created_at": now, "updated_at": now}
     ss.write(ns, DATASETS, [{**rec, "document_id": did, "signal_type": "evaluation_dataset"}])
     return rec
