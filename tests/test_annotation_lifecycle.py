@@ -75,12 +75,16 @@ def test_expected_adds_a_missing_result_and_spans_and_regions_are_kept():
 
 def test_a_query_with_nothing_relevant_is_a_no_answer_query():
     anns = [_a("a1", "d1", "relevant", q="dogs"), _a("a2", "d2", "not_relevant", q="unicorns"),
-            _a("a3", "exe_1", "no_answer", q="unicorns", execution_id="exe_1")]
+            _a("a3", "exe_1", "no_answer", q="unicorns", execution_id="exe_1"),
+            _a("a4", "d4", "not_relevant", q="griffins")]
     qs, meta = queries_from_annotations(anns, _src())
     assert [q["query_input"] for q in qs] == [{"query": "dogs"}]
-    assert meta["no_answer_query_count"] == 1
-    na = meta["no_answer_queries"][0]
-    assert na["query_input"] == {"query": "unicorns"} and na["judged"] == ["d2", "exe_1"]
+    assert meta["no_answer_query_count"] == 2 and meta["no_answer_marked_count"] == 1
+    na = {n["query_input"]["query"]: n for n in meta["no_answer_queries"]}
+    # "nothing fits" marks the query and is not a judged result
+    assert na["unicorns"]["judged"] == ["d2"] and na["unicorns"]["marked"] is True
+    # only a not-relevant result: the right answer may never have been shown, so it is unmarked
+    assert na["griffins"]["judged"] == ["d4"] and na["griffins"]["marked"] is False
 
 
 def test_annotation_source_refuses_what_mixpeek_refuses():
@@ -202,7 +206,8 @@ def test_judge_page_round_trip_freeze_and_evaluate(home, monkeypatch):
     assert ds.status_code == 200, ds.text
     d = ds.json()
     assert d["query_count"] == 4 and d["metadata"]["source"] == "annotations"
-    assert d["metadata"]["no_answer_query_count"] == 1
+    assert d["metadata"]["no_answer_query_count"] == 1 and d["metadata"]["no_answer_marked_count"] == 1
+    assert d["metadata"]["no_answer_queries"][0]["marked"] is True
     assert d["metadata"]["no_answer_queries"][0]["query_input"] == {"query": "submarine repair manual"}
     assert {q["query_input"]["query"] for q in d["queries"]} == set(want) | {"baking bread"}
     # later annotations don't change a frozen dataset
@@ -275,6 +280,24 @@ def test_evaluation_scores_match_a_hand_count(home):
     # abstention keys
     assert ev["skipped_queries"] == 1
     assert [q["status"] for q in ev["query_results"] if q.get("no_answer")] == ["skipped"]
+
+
+def test_only_marked_or_hand_listed_no_answer_queries_are_scored(home):
+    """marked False (no result judged relevant, never "nothing fits") is not run; marked True and a hand-built entry
+    without the key are."""
+    c, h = _notes(home)
+    rid = c.get("/v1/retrievers/search", headers=h).json()["retriever_id"]
+    labels = json.loads((EX / "notes.labels.json").read_text())
+    labels["queries"] = [q for q in labels["queries"] if q["relevant_documents"]]
+    labels["metadata"] = {"no_answer_queries": [
+        {"query_id": "unmarked", "query_input": {"query": "pasta"}, "judged": ["n01"], "marked": False},
+        {"query_id": "marked", "query_input": {"query": "pasta"}, "judged": [], "marked": True},
+        {"query_id": "by_hand", "query_input": {"query": "pasta"}, "judged": []}]}
+    assert c.post("/v1/retrievers/evaluations/datasets", headers=h, json=labels).status_code == 200
+    s = c.post(f"/v1/retrievers/{rid}/evaluations", headers=h, json={"dataset_name": "notes-v1"}).json()
+    ev = c.get(f"/v1/retrievers/{rid}/evaluations/{s['evaluation_id']}", headers=h).json()
+    assert sorted(q["query_id"] for q in ev["query_results"] if q.get("no_answer")) == ["by_hand", "marked"]
+    assert ev["overall_metrics"]["no_answer_queries"] == 2.0 and ev["skipped_queries"] == 0
 
 
 def test_abstention_and_pass_rate_are_mixpeeks():

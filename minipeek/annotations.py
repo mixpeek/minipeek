@@ -348,11 +348,17 @@ def _iso(v: Any) -> str:
     return v.isoformat()
 
 
+#: The label a reviewer gives a whole query when no result fits it ("nothing fits"); one annotation per execution.
+NO_ANSWER_LABEL = "no_answer"
+
+
 def queries_from_annotations(annotations: list[dict], source: dict) -> tuple[list[dict], dict]:
     """(queries, metadata) for an AnnotationSource, from annotations already read at as_of (AnnotationResponse
     dicts). A port of Mixpeek's function: one query per distinct payload.query_input; a result is relevant when its
     latest label is in relevant_labels (or by min_sources / or_reviewed); a query with no relevant result goes to
-    metadata.no_answer_queries instead of the dataset."""
+    metadata.no_answer_queries instead of the dataset. Each no-answer query carries `marked`: True when some source
+    labelled the query itself no_answer. Unmarked, "no relevant result" may only mean the right result was never shown
+    to a judge, and an evaluation does not score it as one to abstain on."""
     by_query: dict[str, dict] = {}
     skipped = 0
     agreement = source["min_sources"] > 1 or source["or_reviewed"]
@@ -372,7 +378,11 @@ def queries_from_annotations(annotations: list[dict], source: dict) -> tuple[lis
             skipped += 1
             continue
         key = json.dumps(qi, sort_keys=True, separators=(",", ":"))
-        q = by_query.setdefault(key, {"query_input": qi, "labels": {}, "spans": {}, "by_source": {}, "review": {}})
+        q = by_query.setdefault(key, {"query_input": qi, "labels": {}, "spans": {}, "by_source": {}, "review": {},
+                                       "marked": False})
+        if a.get("label") == NO_ANSWER_LABEL:  # a judgment of the query, not of a result: it names no document
+            q["marked"] = True
+            continue
         target = a.get("target") or None
         rid = a.get("document_id")
         if source["entity"] == "object" and target and target.get("object_id"):
@@ -409,7 +419,8 @@ def queries_from_annotations(annotations: list[dict], source: dict) -> tuple[lis
         qid = "q_" + hashlib.sha256(key.encode()).hexdigest()[:12]
         rel = sorted(r for r, ok in q["labels"].items() if ok)
         if not rel:
-            no_answer.append({"query_id": qid, "query_input": q["query_input"], "judged": sorted(q["labels"])})
+            no_answer.append({"query_id": qid, "query_input": q["query_input"], "judged": sorted(q["labels"]),
+                              "marked": q["marked"]})
             continue
         queries.append({"query_id": qid, "query_input": q["query_input"], "relevant_documents": rel})
         if q["spans"]:
@@ -420,6 +431,7 @@ def queries_from_annotations(annotations: list[dict], source: dict) -> tuple[lis
     meta = {"source": "annotations", "as_of": _iso(source["as_of"]), "entity": source["entity"],
             "relevant_labels": list(source["relevant_labels"]), "annotations_read": len(annotations),
             "skipped_without_query_input": skipped, "no_answer_query_count": len(no_answer),
+            "no_answer_marked_count": sum(1 for n in no_answer if n["marked"]),
             "no_answer_queries": no_answer, "spans": spans, "judged": judged}
     if agreement:
         meta.update({"min_sources": source["min_sources"], "source_field": source["source_field"],

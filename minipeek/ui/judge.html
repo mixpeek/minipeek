@@ -304,7 +304,7 @@ async function freeze() {
   try {
     const d = await call("POST", "/v1/retrievers/evaluations/datasets", body);
     L.dataset = d.dataset_name; $("leval").disabled = false;
-    $("lout").innerHTML = `<p>Froze <b>${esc(d.dataset_name)}</b>: ${d.query_count} quer${d.query_count === 1 ? "y" : "ies"} with a relevant result, ${d.metadata.no_answer_query_count} with none (no-answer), relevant labels ${esc(ls.relevant.join(", "))}.</p>`;
+    $("lout").innerHTML = `<p>Froze <b>${esc(d.dataset_name)}</b>: ${d.query_count} quer${d.query_count === 1 ? "y" : "ies"} with a relevant result, ${d.metadata.no_answer_query_count} with none: ${d.metadata.no_answer_marked_count} marked "nothing fits" (scored as no-answer), ${d.metadata.no_answer_query_count - d.metadata.no_answer_marked_count} unmarked (not scored), relevant labels ${esc(ls.relevant.join(", "))}.</p>`;
   } catch (e) { $("msg").textContent = "freeze failed: " + e.message; }
 }
 

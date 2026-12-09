@@ -184,7 +184,9 @@ inputs that ran. You can also import labels from a JSONL file; imported rows kee
 `metadata.provenance.author` and are never marked reviewed.
 
 Freeze dataset calls `POST /v1/retrievers/evaluations/datasets` with `from_annotations`, which reads the annotations
-as they stood at that moment. A query where nothing fit becomes a no-answer query in the dataset's metadata. Evaluate
+as they stood at that moment. A query with no relevant result becomes a no-answer query in the dataset's metadata.
+Only those a judge marked "Nothing fits" (label `no_answer`) are scored as no-answer; one where every result shown was
+just not relevant is kept but not scored, since its right answer may never have been shown. Evaluate
 calls `POST /v1/retrievers/{retriever_id}/evaluations`, runs in the request, and reports Mixpeek's metrics
 (`ndcg_at_10`, `recall_at_10`, `hit_at_10`, `map`, `mrr` and so on). When the dataset has no-answer queries,
 `overall_metrics` also has `no_answer_queries`, `abstained`, `answered_wrongly` and `abstention_rate`, and with the

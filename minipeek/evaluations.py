@@ -14,7 +14,8 @@ k_multiples_of_relevant, plus `map` and `mrr` without a cutoff. A dataset that l
 review_queue, unless evaluation_config.unjudged is "false". Labelled time spans (metadata.spans) give span_match.
 
 Abstention (Mixpeek's abstention_metrics and pass_rates): each of the dataset's metadata.no_answer_queries (queries
-people judged and found nothing relevant for) is run too, and abstains when the retriever returns nothing. When the
+people judged and found nothing relevant for) marked by a judge with the label no_answer, or listed by hand without `marked`, is run too (one with `marked: false` only
+had no result judged relevant, and is not scored), and abstains when the retriever returns nothing. When the
 dataset has any, overall_metrics gets no_answer_queries, abstained, answered_wrongly and abstention_rate, and with the
 `hit` metric also pass_rate_at_<k>: over every query, an answerable one passes on a hit and an unanswerable one when it
 abstained. Each such query is a query_results row {query_id, status, no_answer: true, retrieved_count}. Ranking
@@ -244,6 +245,10 @@ def _one(svc, ns, r: dict, dataset: dict, c: dict) -> dict:
     # abstention: the queries people judged and found nothing for
     abst_rows = []
     for q in meta.get("no_answer_queries") or []:
+        # marked "nothing fits" by a judge, or listed by hand. One whose judged results were only all not relevant
+        # (marked False) may have a right answer nobody was shown, so it is not scored.
+        if q.get("marked") is False:
+            continue
         qid, qi = str(q.get("query_id") or ""), q.get("query_input") or {}
         try:
             if not _has_value(qi):
