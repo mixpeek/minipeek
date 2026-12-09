@@ -9,7 +9,8 @@ differ only on near ties.
 
 The core methods are implemented: namespaces, upsert, get_by_id, get_many, update_payload, delete, delete_by_filter,
 count, search_dense, search_sparse, search_multi (MaxSim), search_bm25, hybrid_search, scroll, scroll_grouped (no aggregations yet), aggregate (count, terms, stats, histogram), batch_update,
-enrich, cluster_vectors (k-means), clone_namespace,
+enrich, cluster_vectors (k-means), clone_namespace, the history read from the
+.mvs log (get_document_versions, restore_document_version, search_at_timestamp), evict, rehydrate,
 get_index_suggestions, the four index calls (exact scans need no index), facet. The others raise
 NotImplementedError naming the method,
 and land as Mixpeek's e2e reach them through this port.
@@ -22,8 +23,8 @@ from typing import Any
 import numpy as np
 
 try:  # Mixpeek's own types when its server package is importable (the shared core); the same fields otherwise
-    from mvs.mvs_types import (AggregateResult, BatchUpdateResult, ClusterAssignment, ClusterResult, EnrichResult,
-                               FacetValue, Group,
+    from mvs.mvs_types import (AggregateResult, BatchUpdateResult, ClusterAssignment, ClusterResult, DocumentVersion,
+                               EnrichResult, FacetValue, Group,
                                GroupedScrollResult, Point, ScoredPoint, ScrollResult, SearchResult, UpsertResult,
                                VectorQuery)
 except Exception:  # noqa: BLE001
@@ -83,6 +84,13 @@ except Exception:  # noqa: BLE001
         count: int
         aggregates: dict[str, Any] = field(default_factory=dict)
         documents: list = field(default_factory=list)
+
+    @dataclass
+    class DocumentVersion:  # type: ignore[no-redef]
+        version: int
+        timestamp: Any
+        payload_hash: str
+        changed_fields: list = field(default_factory=list)
 
     @dataclass
     class ClusterAssignment:  # type: ignore[no-redef]
@@ -214,8 +222,9 @@ class LocalVectorStoreProvider:
         found = {}
         for d in self._docs(self._ns(namespace_id)):
             if d.get("document_id") in want:
-                found[d["document_id"]] = Point(id=d["document_id"], payload=self._payload(d, select),
-                                                vectors=dict(d.get("_vectors") or {}) if with_vectors else {})
+                vecs = {k: (v.tolist() if hasattr(v, "tolist") else list(v)) for k, v in (d.get("_vectors") or {}).items()
+                        if v is not None} if with_vectors else {}  # list[float], as Point declares, however stored
+                found[d["document_id"]] = Point(id=d["document_id"], payload=self._payload(d, select), vectors=vecs)
         return [found[i] for i in map(str, document_ids) if i in found]
 
     async def update_payload(self, namespace_id: str, document_id: str, payload: dict, *, internal_id: str = "") -> bool:
@@ -540,6 +549,92 @@ class LocalVectorStoreProvider:
             out.append(ClusterAssignment(cluster_id=cid, centroid=np.asarray(centroids[cid]).tolist(), member_ids=members,
                                          size=len(members)))
         return ClusterResult(clusters=out, iterations=max_iterations)
+
+    # ---- history: the .mvs write-ahead log keeps every commit, with its time and the records it wrote -------------
+    def _commits(self, ns):
+        return list(ns.plane.read(ns.id))
+
+    async def get_document_versions(self, namespace_id: str, point_id: str, *, internal_id: str = "") -> list:
+        """One version per commit that wrote the document, oldest first, with Mixpeek's DocumentVersion fields
+        (changed_fields as Cloud fills them: the keys of that version's payload)."""
+        import hashlib
+        from datetime import datetime, timezone
+
+        out = []
+        for c in self._commits(self._ns(namespace_id)):
+            for op in c["ops"]:
+                if op[0] == "upsert" and op[1] == point_id:
+                    pay = op[3] or {}
+                    out.append(DocumentVersion(version=len(out) + 1,
+                                               timestamp=datetime.fromtimestamp(c["created_ms"] / 1000, timezone.utc),
+                                               payload_hash=hashlib.sha256(repr(sorted(pay.items())).encode()).hexdigest()[:16],
+                                               changed_fields=list(pay.keys())))
+        return out
+
+    async def restore_document_version(self, namespace_id: str, point_id: str, version: int, *,
+                                       internal_id: str = "") -> bool:
+        """Write version `version` (1-based, as get_document_versions numbers them) back as the document's current
+        record, vectors included."""
+        ns = self._ns(namespace_id)
+        n, found = 0, None
+        for c in self._commits(ns):
+            for op in c["ops"]:
+                if op[0] == "upsert" and op[1] == point_id:
+                    n += 1
+                    if n == version:
+                        found = op
+        if found is None:
+            return False
+        row = {**(found[3] or {}), "document_id": point_id}
+        if found[2]:
+            row["_vectors"] = {k: (list(v.values())[0] if isinstance(v, dict) else v) for k, v in found[2].items()}
+        cid = self._collection_of(ns, row)
+        ns.upsert_rows("collections", cid, [row], "document_id")
+        return True
+
+    async def search_at_timestamp(self, namespace_id: str, *, internal_id: str = "", vector: list[float],
+                                  timestamp: str, top_k: int = 10) -> SearchResult:
+        """The namespace as it was at `timestamp` (ISO 8601): the log replayed through the last commit at or before
+        it, then a dense search. The protocol names no index, so the namespace must hold one dense vector index."""
+        from datetime import datetime
+
+        from . import mvs as local
+
+        ns = self._ns(namespace_id)
+        cut = datetime.fromisoformat(timestamp.replace("Z", "+00:00")).timestamp() * 1000
+        points: dict = {}
+        for c in self._commits(ns):
+            if c["created_ms"] > cut:
+                break
+            for op in c["ops"]:
+                local.apply(points, op)
+        rows = []
+        for pid, p in points.items():
+            pay = p.get("payload") or {}
+            if not pay.get("collection_id"):
+                continue  # a bucket's object, not a document
+            vecs = {k: (list(v.values())[0] if isinstance(v, dict) else v) for k, v in (p.get("vectors") or {}).items()}
+            rows.append({**pay, "document_id": pid, "_vectors": vecs})
+        names = sorted({k for r in rows for k in r["_vectors"]})
+        if len(names) != 1:
+            raise ValueError(f"search_at_timestamp needs one dense vector index; the namespace had {names or 'none'}")
+        pool = [r for r in rows if r["_vectors"].get(names[0]) is not None]
+        m = np.asarray([r["_vectors"][names[0]] for r in pool], dtype=np.float32)
+        q = np.asarray(vector, dtype=np.float32)
+        sc = (m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)) @ (q / max(float(np.linalg.norm(q)), 1e-12))
+        order = np.argsort(-sc, kind="stable")[:top_k]
+        return SearchResult(results=[ScoredPoint(id=pool[i]["document_id"], score=float(sc[i]), payload=self._payload(pool[i]))
+                                     for i in order], total=len(pool))
+
+    async def evict(self, namespace_id: str, *, internal_id: str = "") -> bool:
+        """Drop the namespace's in-memory copy; the next read loads it from its .mvs files again."""
+        ns = self._ns(namespace_id)
+        self.store._ns.pop(ns.id, None)
+        return True
+
+    async def rehydrate(self, namespace_id: str, *, internal_id: str = "") -> bool:
+        self._ns(namespace_id)
+        return True
 
     async def get_index_suggestions(self, namespace_id: str, *, internal_id: str = "") -> list:
         """Mixpeek's IndexAdvisor suggests payload indexes for slow filtered reads; every read here is an exact scan

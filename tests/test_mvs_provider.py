@@ -75,6 +75,20 @@ collections:
     assert [p.id for p in run(pv.search_multi(ns.id, "mv", [[1, 0]], candidate_ids=["m2"])).results] == ["m2"]
     assert "_sparse" not in run(pv.get_by_id(ns.id, "m1")).payload
     assert run(pv.delete(ns.id, ["m1", "m2"])) == 2
+    import time as _t
+    from datetime import datetime, timezone
+
+    before = datetime.now(timezone.utc).isoformat()
+    _t.sleep(0.01)
+    run(pv.update_payload(ns.id, "d1", {"kind": "changed"}))
+    v = run(pv.get_document_versions(ns.id, "d1"))
+    assert len(v) >= 2 and v[-1].version == len(v) and "kind" in v[-1].changed_fields
+    assert run(pv.get_by_id(ns.id, "d1")).payload["kind"] == "changed"
+    assert run(pv.restore_document_version(ns.id, "d1", len(v) - 1))
+    assert run(pv.get_by_id(ns.id, "d1")).payload["kind"] == "fruit"
+    past = run(pv.search_at_timestamp(ns.id, vector=[1, 0, 0], timestamp=before, top_k=1))
+    assert past.results[0].id == "d1" and past.results[0].payload["kind"] == "fruit"
+    assert run(pv.evict(ns.id)) and run(pv.count(ns.id)) == 3  # reloaded from its files
     assert run(pv.get_index_suggestions(ns.id)) == []
     assert run(pv.clone_namespace(ns.id, "pv-copy", include_vectors=False))
     assert run(pv.count("pv-copy")) == 3 and run(pv.get_by_id("pv-copy", "d1", with_vectors=True)).vectors == {}
