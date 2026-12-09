@@ -58,8 +58,11 @@ def main() -> int:
     res["parity"] = (p.get("e2e_failed") == 0 and (p.get("e2e_scripts") or 0) >= 4 and p.get("invented_routes") == 0,
                      f"e2e {p.get('e2e_scripts', '?')} scripts, failing {p.get('e2e_failed')}; invented routes "
                      f"{p.get('invented_routes', '?')}; routes {p.get('routes_served')}/{p.get('routes_in_scope')} (reported)")
+    # timing axes compare like with like: runs measured best-of-3 (scoreboard run 7 on, 12-09); earlier runs took
+    # medians or a single run, whose spread under a shared machine's load was larger than the 3% being judged
+    timed = [r for r in runs if r.get("method") == "best_of_3"]
     for axis, keys in AXES.items():
-        ok = all(flat([get(r, k) for r in runs], kind) for k, _d, kind in keys)
+        ok = all(flat([get(r, k) for r in timed], kind) for k, _d, kind in keys)
         now = {k.split('.')[-1]: get(last, k) for k, _d, _kind in keys}
         res[axis] = (ok, f"{now}" + ("" if ok else " (still moving, or under 3 runs)"))
     done = sum(ok for ok, _ in res.values())
