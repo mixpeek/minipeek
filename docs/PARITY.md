@@ -114,6 +114,7 @@ datasources and datasinks, `map/map_batches` (with `ActorPoolStrategy`), `filter
 | 12-08 | taxonomy drift (js_divergence) | not evaluated | label distribution vs baseline from ClickHouse | needs the taxonomy label baseline locally (mxp_ signals) |
 | 12-09 | taxonomy names in a manifest | resolved to ids at creation (a bad name fails at apply) | the manifest path keeps names, and the engine then enriches zero documents | Cloud resolves names on apply (mxp-presales filed it with mixpeek-frustrations) |
 | 12-09 | seed order across taxonomies | seed batches index synchronously, in manifest order | a later seed's taxonomy can run before an earlier seed's collection is searchable, and nothing re-runs it | Cloud orders or re-runs; meanwhile seed the searched collections first |
+| 12-09 | shared core in one process | minipeek's mvs-format `mvs` and Mixpeek's server `mvs` are both top-level packages; with the shared core on, Mixpeek's shadows minipeek's | one `mvs` | run the shared core in its own process under Mixpeek's venv (scripts/shared_core/); closes when the core is packaged under one name |
 
 ## Work state (kept here: the board is off for this lane)
 

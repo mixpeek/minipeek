@@ -115,34 +115,24 @@ def test_transform_stages_match_mixpeeks_own_code():
     assert not bad, bad
 
 
-def test_a_retriever_routes_a_stage_through_mixpeeks_code(home, monkeypatch):
-    """MINIPEEK_SHARED_STAGES=score_threshold: minipeek's retriever execute runs that stage through Mixpeek's class
-    (needs Mixpeek's server package importable in this interpreter; skipped otherwise)."""
+def test_a_retriever_routes_a_stage_through_mixpeeks_code():
+    """MINIPEEK_SHARED_STAGES=score_threshold: minipeek's retriever execute runs that stage through Mixpeek's class,
+    in a process of its own under Mixpeek's server venv (skipped without a Mixpeek checkout)."""
+    import json
     import os
+    import subprocess
     from pathlib import Path
 
-    from minipeek import shared_core
-
     repo = Path(os.environ.get("MIXPEEK_REPO", Path.home() / "Dev" / "mixpeek"))
-    monkeypatch.setenv("MINIPEEK_MIXPEEK_REPO", str(repo))
-    monkeypatch.setattr(shared_core, "_READY", None)
-    if not shared_core.available():
-        pytest.skip("Mixpeek's server package is not importable here (run under its venv with MIXPEEK_REPO)")
-    monkeypatch.setenv("MINIPEEK_SHARED_STAGES", "score_threshold")
-    svc = Service()
-    assert svc.apply_manifest("""version: '1.0'
-namespaces: [{name: sc}]
-buckets: [{name: b, namespace: sc, schema: {properties: {t: {type: string}, s: {type: number}}}}]
-collections: [{name: c, namespace: sc, source: {type: bucket, bucket: b},
-  feature_extractor: {feature_extractor_name: passthrough_extractor, version: v1, field_passthrough: [{source_path: t}, {source_path: s}]}}]
-""")["success"]
-    ns = svc.ns("sc")
-    svc.create_objects(ns, "b", [{"t": f"x{i}", "s": i / 10} for i in range(6)])
-    svc.create_batch(ns, "b", {"auto_submit": True})
-    svc.create_retriever(ns, {"retriever_name": "r", "collection_identifiers": ["c"], "input_schema": {}, "stages": [
-        {"stage_name": "all", "stage_id": "attribute_filter", "stage_type": "filter",
-         "parameters": {"field": "s", "operator": "gte", "value": 0}},
-        {"stage_name": "keep", "stage_id": "score_threshold", "stage_type": "reduce",
-         "parameters": {"score_field": "s", "min_score": 0.3}}]})
-    out = svc.execute(ns, "r", {"inputs": {}})
-    assert sorted(d["t"] for d in out["documents"]) == ["x3", "x4", "x5"]
+    py = Path(os.environ.get("MIXPEEK_PYTHON") or repo / "server" / ".venv" / "bin" / "python")
+    if not py.exists():
+        py = Path.home() / "Dev" / "mixpeek" / "server" / ".venv" / "bin" / "python"
+    if not (py.exists() and (repo / "server" / "shared" / "retrievers" / "stages" / "registry.py").exists()):
+        pytest.skip("needs a Mixpeek checkout and its server venv (MIXPEEK_REPO, MIXPEEK_PYTHON)")
+    script = Path(__file__).resolve().parents[1] / "scripts" / "shared_core" / "route_stage.py"
+    p = subprocess.run([str(py), str(script)], capture_output=True, text=True, timeout=600,
+                       env={**os.environ, "MINIPEEK_MIXPEEK_REPO": str(repo)})
+    out = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {"error": p.stderr[-1500:]}
+    if out.get("skipped"):
+        pytest.skip(out["skipped"])
+    assert out.get("titles") == ["x3", "x4", "x5"], out
