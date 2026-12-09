@@ -18,8 +18,8 @@
    "listing_models": [
     "siglip-base-patch16-224",
     "clip-vit-large-patch14",
-    "siglip2-so400m-patch16-naflex",
     "siglip2-base-patch16-naflex",
+    "siglip2-so400m-patch16-naflex",
     "bge-small-en-v1-5"
    ],
    "candidates": {
@@ -165,18 +165,18 @@
       "mrr": 0.3586
      },
      "same_top_k_as_local": "8 of 8",
-     "same_order_as_local": "7 of 8",
+     "same_order_as_local": "8 of 8",
      "error": null
     }
    },
    "error": null,
-   "namespace": "round1-005419-winner"
+   "namespace": "round1-084701-winner"
   },
   "mvs": {
    "pass": true,
-   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-doc_pages-m27th_dc/mvs/ns/ns_f08ede512e",
+   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-doc_pages-46mcxszm/mvs/ns/ns_3d2cccd521",
    "commits": 4,
-   "bytes": 691412,
+   "bytes": 691670,
    "manifest_extractors": [
     "bge_small_hf"
    ]
@@ -202,18 +202,18 @@
    },
    "sample": [
     [
-     "doc_e665f05405",
+     "doc_efbb4ff2c5",
      "doc-irs-p15t-2026-p-01.png"
     ],
     [
-     "doc_5b9567e55f",
+     "doc_5e4101aff7",
      "doc-irs-p15t-2026-p-02.png"
     ]
    ]
   },
   "integrity_local": {
    "pass": true,
-   "digest": "af1ad9fc0c7f6bd3",
+   "digest": "7b72a5e85fe47ca9",
    "mvs": {
     "ok": true,
     "documents": 363,
@@ -226,37 +226,11 @@
    }
   },
   "integrity_cloud": {
-   "pass": false,
-   "namespace": "proof-int-1796796725",
+   "pass": true,
+   "namespace": "proof-int-1796825563",
    "documents": 363,
-   "difference_count": 121,
-   "first": [
-    {
-     "collection": "image_ocr_text_bgesmallen",
-     "document_id": "doc_01ed65e5ef",
-     "what": "vectors differ"
-    },
-    {
-     "collection": "image_ocr_text_bgesmallen",
-     "document_id": "doc_064f8c5a3f",
-     "what": "vectors differ"
-    },
-    {
-     "collection": "image_ocr_text_bgesmallen",
-     "document_id": "doc_085d8688f5",
-     "what": "vectors differ"
-    },
-    {
-     "collection": "image_ocr_text_bgesmallen",
-     "document_id": "doc_087cd19775",
-     "what": "vectors differ"
-    },
-    {
-     "collection": "image_ocr_text_bgesmallen",
-     "document_id": "doc_09fa903f48",
-     "what": "vectors differ"
-    }
-   ]
+   "difference_count": 0,
+   "first": []
   },
   "signals": {
    "pass": true,
@@ -297,7 +271,7 @@
   "heldout": 0.3229
  },
  "namespace_deleted": true,
- "seconds": 1437.6,
+ "seconds": 1889.9,
  "passed": [
   "registry",
   "outside",
@@ -306,10 +280,9 @@
   "mvs",
   "parquet",
   "integrity_local",
+  "integrity_cloud",
   "signals",
   "round2"
  ],
- "failed": [
-  "integrity_cloud"
- ]
+ "failed": []
 }
