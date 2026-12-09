@@ -149,6 +149,17 @@ Done, 12-08 (minipeek commits on main; Mixpeek commits landed through amux land)
   object_edges_traverse 11 s, counts_truth 83 s. Getting there: the parity extra (bare installs had no ONNX models),
   models warmed before the timed scripts, a 75 s keep-alive (uvicorn's 5 s reset pooled clients on a slow host),
   and a 360 s batch timeout for one-thread CI.
+- storage port (12-09): 34 of the protocol's 47 methods, each matched to Mixpeek's Python shard or Cloud's provider
+  where one exists. The 13 left, by why:
+  - Rust-only semantics, no Python reference to match (left rather than guessed): interval_join.
+  - Cloud operations with no local meaning or a local equivalent already: promote_namespace, swap_aliases
+    (blue-green aliases), archive (snapshot to object storage), get_namespace_config, get_catalog_entry.
+  - Cloud stubs: get_field_schema (Cloud's provider returns []).
+  - Stored-but-not-enforced here (a policy nothing local would apply): set/get_retention_policy.
+  - Live feeds and standing queries (a server push loop): create/delete_standing_query, watch_changes.
+  - join_search (cross-namespace join): next, if a product path reaches it.
+  Product code that reaches the provider (checked 12-09): FeatureSearchStage through the adapter (search_dense,
+  get_many, scroll, get_points), the MaxSim sort (search_multi by point id), both run on this provider unchanged.
 - integrity: digests, .mvs/Parquet round trips, minipeek -> Cloud -> minipeek verified (docs/integrity-roundtrip-2026-12-08.json)
 - lifecycle: clusters -> taxonomies (Mixpeek's output collection + flat taxonomy over centroids); flat taxonomy
   materialisation; text lifecycle proof 8/8 (docs/lifecycle-proof-text-2026-12-08.json)
