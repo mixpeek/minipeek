@@ -198,8 +198,8 @@ def upsert_collections(api: str, key: str, tid: str, groups: dict[str, list[dict
         for name, dim in sorted(local.items()):
             target = vmap.get(name, name)
             if remote_names and target not in remote_names:
-                # Mixpeek drops a vector under an index the collection does not have, without an error (doc_pages
-                # proof, 12-09: 121 documents arrived with no vectors), so it is refused here instead
+                # refused before any write, so a vector cannot go missing on the way to an index the Mixpeek
+                # collection does not have
                 problems.append(f"collection {cname}: vector {name} maps to no vector index of the Mixpeek collection "
                                 f"(it has {', '.join(sorted(remote_names))}); pass names= to map it")
                 continue

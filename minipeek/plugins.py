@@ -97,7 +97,7 @@ def register_huggingface(name: str, version: str, repo: str, revision: str | Non
     Cloud for naming the output `embedding`); the vectors are kept locally under `key`."""
     output = output or (cloud_index_name(repo, commit or revision) if (commit or revision) else "embedding")
     spec = {"kind": "huggingface", "base": "text_extractor", "base_version": "v1", "model": key, "output": output,
-            "repo": repo, "revision": revision, "catalog_id": catalog_id, "input_field": None,
+            "repo": repo, "revision": revision, "commit": commit, "catalog_id": catalog_id, "input_field": None,
             "description": f"{repo} from the Hugging Face Hub (source.huggingface)"}
     REGISTRY[f"{name}@{version}"] = spec
     return spec
@@ -106,7 +106,9 @@ def register_huggingface(name: str, version: str, repo: str, revision: str | Non
 def declared() -> list[dict]:
     """The manifest `extractors:` entries for the source.huggingface extractors registered here."""
     return [{"name": k.split("@")[0], "version": k.split("@")[1],
-             "source": {"huggingface": {"repo": v["repo"], **({"revision": v["revision"]} if v.get("revision") else {})}}}
+             # Mixpeek requires a pinned revision; the commit minipeek resolved stands in when none was given
+             "source": {"huggingface": {"repo": v["repo"], **({"revision": v.get("revision") or v.get("commit")}
+                                                              if (v.get("revision") or v.get("commit")) else {})}}}
             for k, v in sorted(REGISTRY.items()) if v.get("kind") == "huggingface"]
 
 

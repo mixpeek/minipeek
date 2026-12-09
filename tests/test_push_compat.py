@@ -92,7 +92,7 @@ def test_a_hugging_face_extractors_local_key_goes_to_its_one_index(monkeypatch):
 
 
 def test_a_vector_with_no_index_on_mixpeek_is_refused_not_dropped(monkeypatch):
-    """Mixpeek drops a vector under an index the collection lacks, without an error: refused before any write."""
+    """A vector that maps to no index of the Mixpeek collection is refused before any write."""
     api = _RecordingApi({"notes": {"a_index": 384, "b_index": 384}})
     monkeypatch.setattr(push, "_req", api)
     groups = {"notes": [_doc(1, {"unknown_vec": [0.1] * 384}, "x (onnx)")]}
