@@ -119,6 +119,25 @@ def _span_hits(docs, ids, labelled, k, start_field, end_field, min_overlap) -> t
     return matched, judged
 
 
+def metric_intervals(per_query: list[dict], resamples: int = 1000, seed: int = 0) -> dict[str, list[float]]:
+    """Mixpeek's performance.metric_intervals: a 95% bootstrap interval over queries, [low, high], for each mean
+    metric. Same seed and draws as Mixpeek, so identical per-query metrics give identical intervals. Empty for fewer
+    than two queries."""
+    import numpy as np
+
+    if len(per_query) < 2:
+        return {}
+    keys = sorted({k for m in per_query for k, v in m.items() if isinstance(v, (int, float)) and not isinstance(v, bool)})
+    n = len(per_query)
+    picks = np.random.default_rng(seed).integers(0, n, size=(resamples, n))
+    out: dict[str, list[float]] = {}
+    for key in keys:
+        values = np.array([float(m.get(key, 0.0)) for m in per_query])
+        low, high = np.percentile(values[picks].mean(axis=1), [2.5, 97.5])
+        out[key] = [round(float(low), 6), round(float(high), 6)]
+    return out
+
+
 def abstention_metrics(rows: list[dict]) -> dict[str, float]:
     """Flat metrics for a dataset's unanswerable queries, from rows {query_id, returned}; empty when there were none."""
     if not rows:
@@ -313,7 +332,8 @@ def _one(svc, ns, r: dict, dataset: dict, c: dict) -> dict:
                            "latency_p95_ms": _pct(lat, 95), "cost_per_query_credits": None,
                            "metric_by_repeat": by_repeat,
                            "metric_variance": {k: (statistics.pvariance(v) if len(v) > 1 else 0.0)
-                                               for k, v in by_repeat.items()}},
+                                               for k, v in by_repeat.items()},
+                           "metric_interval": metric_intervals([x.get("metrics") or {} for x in rows])},
            "query_results": results, "baseline_evaluation_id": None, "weight_set_id": None, "verdict": None,
            "task_id": tid}
     ss.write(ns, EVALUATIONS, [{**rec, "document_id": eid, "signal_type": "retriever_evaluation"}])

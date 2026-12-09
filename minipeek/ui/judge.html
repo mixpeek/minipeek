@@ -296,6 +296,12 @@ async function importLabels(file) {
   $("limport").value = "";
 }
 
+// "recall@5 0.62 (0.48 to 0.75)": the value, and its 95% bootstrap interval over queries when the run has one
+function fmtMetric(k, v, iv) {
+  const name = k.replace(/_at_(\w+)$/, "@$1");
+  return `${esc(name)} ${v.toFixed(2)}${iv ? ` (${iv[0].toFixed(2)} to ${iv[1].toFixed(2)})` : ""}`;
+}
+
 async function freeze() {
   if (!L.rid) { $("msg").textContent = "pick a retriever"; return; }
   const ls = labelSet();
@@ -313,9 +319,9 @@ async function evaluate() {
     const s = await call("POST", `/v1/retrievers/${encodeURIComponent(L.rid)}/evaluations`, { dataset_name: L.dataset,
       evaluation_config: { metrics: ["precision", "recall", "f1", "hit", "map", "ndcg", "mrr"] } });
     const ev = await call("GET", `/v1/retrievers/${encodeURIComponent(L.rid)}/evaluations/${s.evaluation_id}`);
-    const m = ev.overall_metrics || {};
+    const m = ev.overall_metrics || {}, ci = (ev.performance || {}).metric_interval || {};
     $("lout").innerHTML += `<p>Evaluation <b>${esc(ev.evaluation_id)}</b> on ${esc(ev.dataset_name)}: ${esc(ev.status)}${ev.error_message ? " · " + esc(ev.error_message) : ""}</p>
-      <table class="m"><tr><th>metric</th><th>value</th></tr>${Object.keys(m).filter(k => !["no_answer_queries", "abstained", "answered_wrongly"].includes(k)).sort().map(k => `<tr><td>${esc(k)}</td><td>${m[k].toFixed(3)}</td></tr>`).join("")}</table>
+      <table class="m"><tr><th>metric (95% interval over queries)</th></tr>${Object.keys(m).filter(k => !["no_answer_queries", "abstained", "answered_wrongly"].includes(k)).sort().map(k => `<tr><td>${fmtMetric(k, m[k], ci[k])}</td></tr>`).join("")}</table>
       ${m.no_answer_queries ? `<p>Abstention: ${m.abstained} of ${m.no_answer_queries} no-answer queries came back empty (rate ${m.abstention_rate.toFixed(2)}), ${m.answered_wrongly} returned results.${m.pass_rate_at_10 == null ? "" : ` Pass rate at 10 (a hit, or a correct no-match): ${m.pass_rate_at_10.toFixed(2)}.`}</p>` : "<p>No no-answer queries in this dataset.</p>"}`;
   } catch (e) { $("msg").textContent = "evaluate failed: " + e.message; }
 }

@@ -190,7 +190,8 @@ just not relevant is kept but not scored, since its right answer may never have 
 calls `POST /v1/retrievers/{retriever_id}/evaluations`, runs in the request, and reports Mixpeek's metrics
 (`ndcg_at_10`, `recall_at_10`, `hit_at_10`, `map`, `mrr` and so on). When the dataset has no-answer queries,
 `overall_metrics` also has `no_answer_queries`, `abstained`, `answered_wrongly` and `abstention_rate`, and with the
-`hit` metric `pass_rate_at_<k>`: the share of all queries that got a hit or a correct no-match. Labels can be corrected
+`hit` metric `pass_rate_at_<k>`: the share of all queries that got a hit or a correct no-match. `performance.metric_interval` gives each mean metric a 95% bootstrap interval over queries (seeded,
+as Mixpeek computes it), which shows how much a small dataset's scores depend on which queries it holds. Labels can be corrected
 later with `PATCH /v1/annotations/{annotation_id}`; every change mints a version you can read back. With `MINIPEEK_JUDGE_TASKS=<tasks.json>` the page judges a fixed task file instead.
 
 ### Route, release, backtest

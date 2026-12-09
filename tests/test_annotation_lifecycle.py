@@ -300,6 +300,38 @@ def test_only_marked_or_hand_listed_no_answer_queries_are_scored(home):
     assert ev["overall_metrics"]["no_answer_queries"] == 2.0 and ev["skipped_queries"] == 0
 
 
+def test_metric_interval_is_mixpeeks_bootstrap(home):
+    """Mixpeek's own cases, then the interval in a real run and on the judge page."""
+    import subprocess
+
+    from minipeek.evaluations import metric_intervals
+
+    small = [{"recall_at_5": float(i % 2), "flag": True} for i in range(10)]
+    large = [{"recall_at_5": float(i % 2)} for i in range(400)]
+    lo_s, hi_s = metric_intervals(small)["recall_at_5"]
+    lo_l, hi_l = metric_intervals(large)["recall_at_5"]
+    assert lo_s <= 0.5 <= hi_s and lo_l <= 0.5 <= hi_l and (hi_l - lo_l) < (hi_s - lo_s)
+    assert metric_intervals(small) == metric_intervals(small) and "flag" not in metric_intervals(small)
+    assert metric_intervals([{"recall_at_5": 1.0}]) == {}
+
+    c, h = _notes(home)
+    rid = c.get("/v1/retrievers/search", headers=h).json()["retriever_id"]
+    labels = json.loads((EX / "notes.labels.json").read_text())
+    labels["queries"] = [q for q in labels["queries"] if q["relevant_documents"]]
+    assert c.post("/v1/retrievers/evaluations/datasets", headers=h, json=labels).status_code == 200
+    s = c.post(f"/v1/retrievers/{rid}/evaluations", headers=h, json={"dataset_name": "notes-v1"}).json()
+    ev = c.get(f"/v1/retrievers/{rid}/evaluations/{s['evaluation_id']}", headers=h).json()
+    iv = ev["performance"]["metric_interval"]
+    for k in ("recall_at_5", "ndcg_at_10"):
+        assert iv[k][0] <= ev["overall_metrics"][k] + 1e-9 and ev["overall_metrics"][k] <= iv[k][1] + 1e-9
+    esc = next(x for x in (Path(__file__).resolve().parents[1] / "minipeek" / "ui" / "judge.html").read_text()
+               .splitlines() if x.startswith("const esc ="))
+    js = esc + "\n" + _page_js("fmtMetric") + "\nconsole.log(fmtMetric('recall_at_5', 0.62, [0.48, 0.75]));" + \
+        "console.log(fmtMetric('mrr', 0.5, undefined));"
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout.splitlines()
+    assert out == ["recall@5 0.62 (0.48 to 0.75)", "mrr 0.50"]
+
+
 def test_abstention_and_pass_rate_are_mixpeeks():
     """Mixpeek's own case: one hit and one correct abstention out of three queries."""
     from minipeek.evaluate import metric
