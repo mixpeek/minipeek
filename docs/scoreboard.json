@@ -512,6 +512,152 @@
     "peak_mb": 4197.5,
     "wall_s": 639.514
    }
+  },
+  {
+   "date": "2026-12-09T12:28:25Z",
+   "sha": "7237eef",
+   "note": "run 8: best of 3",
+   "parity": {
+    "routes_served": 86,
+    "routes_in_scope": 418,
+    "route_share": 0.2057,
+    "invented_routes": 0,
+    "e2e_scripts": 4,
+    "e2e_steps": 11,
+    "e2e_failed": 0,
+    "e2e_failed_at": {},
+    "e2e_seconds": 37.1
+   },
+   "speed": {
+    "import_core_s": 0.17,
+    "import_core_peak_mb": 46.1,
+    "import_server_s": 0.441,
+    "import_server_peak_mb": 67.9,
+    "idle_server_mb": 74.9,
+    "cold_start_s": 0.659,
+    "stop_s": 0.209
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.338,
+     "texts_per_s": 1033.6,
+     "peak_mb": 297.8,
+     "wall_s": 0.53
+    },
+    "e5": {
+     "load_s": 2.314,
+     "texts_per_s": 32.8,
+     "peak_mb": 1758.1,
+     "wall_s": 4.405
+    },
+    "siglip": {
+     "load_s": 0.766,
+     "texts_per_s": 14.4,
+     "peak_mb": 847.7,
+     "wall_s": 5.382
+    },
+    "bge_reranker": {
+     "load_s": 1.901,
+     "pairs_per_s": 21.9,
+     "peak_mb": 1611.0,
+     "wall_s": 3.49
+    }
+   },
+   "retrieval": {
+    "documents": 500,
+    "index_texts_per_s": 135.5,
+    "query_p50_ms": 4.01,
+    "query_p95_ms": 4.78,
+    "peak_mb": 363.0,
+    "wall_s": 4.35
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 16.09,
+    "explore_s": 531.1,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 4310.7,
+    "wall_s": 531.261
+   }
+  },
+  {
+   "date": "2026-12-09T12:39:15Z",
+   "sha": "7237eef",
+   "note": "run 9: best of 3",
+   "parity": {
+    "routes_served": 86,
+    "routes_in_scope": 418,
+    "route_share": 0.2057,
+    "invented_routes": 0,
+    "e2e_scripts": 4,
+    "e2e_steps": 11,
+    "e2e_failed": 0,
+    "e2e_failed_at": {},
+    "e2e_seconds": 36.6
+   },
+   "speed": {
+    "import_core_s": 0.163,
+    "import_core_peak_mb": 45.6,
+    "import_server_s": 0.423,
+    "import_server_peak_mb": 66.5,
+    "idle_server_mb": 75.3,
+    "cold_start_s": 0.629,
+    "stop_s": 0.205
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.344,
+     "texts_per_s": 1021.3,
+     "peak_mb": 297.8,
+     "wall_s": 0.526
+    },
+    "e5": {
+     "load_s": 2.216,
+     "texts_per_s": 33.3,
+     "peak_mb": 1750.9,
+     "wall_s": 4.303
+    },
+    "siglip": {
+     "load_s": 0.78,
+     "texts_per_s": 14.4,
+     "peak_mb": 858.9,
+     "wall_s": 5.37
+    },
+    "bge_reranker": {
+     "load_s": 1.711,
+     "pairs_per_s": 22.5,
+     "peak_mb": 1615.9,
+     "wall_s": 3.261
+    }
+   },
+   "retrieval": {
+    "documents": 500,
+    "index_texts_per_s": 136.6,
+    "query_p50_ms": 4.16,
+    "query_p95_ms": 4.7,
+    "peak_mb": 360.8,
+    "wall_s": 4.304
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 17.05,
+    "explore_s": 562.8,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 3798.4,
+    "wall_s": 563.033
+   }
   }
  ]
 }
