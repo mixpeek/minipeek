@@ -604,14 +604,16 @@ def rerank(docs, p, ctx):
     texts = [own(d)[: int(p.get("max_document_chars") or 2000)] for d in head]
     name = (p.get("inference_name") or "BAAI__bge_reranker_v2_m3").replace("__", "/").replace("_v2_m3", "-v2-m3")
     scores = None
-    if p.get("decision_model") or p.get("relevance_criteria"):
+    iname = p.get("inference_name") or "BAAI__bge_reranker_v2_m3"
+    if iname in embed.HF_RERANKERS and embed.mode() != "hash":  # a manifest-declared cross-encoder (task: score)
+        scores = embed.hf_reranker(iname).score(q, texts, int(p.get("batch_size") or 32), p.get("relevance_criteria"))
+    elif p.get("decision_model") or p.get("relevance_criteria"):
         scores = []
         for t in texts:
             _, parsed = model_call(f"Rate 0 to 1 how well this answers: {q}. {p.get('relevance_criteria') or ''} Answer JSON {{\"score\": number}}.",
                                    {**p, "model_name": p.get("decision_model")}, schema={"type": "object", "properties": {"score": {"type": "number"}}}, text=t)
             scores.append(float((parsed or {}).get("score") or 0.0))
     else:
-        iname = p.get("inference_name") or "BAAI__bge_reranker_v2_m3"
         try:
             if embed.mode() == "hash":  # the dependency-free mode never downloads a model
                 raise ImportError("hash mode")

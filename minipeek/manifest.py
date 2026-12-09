@@ -26,7 +26,9 @@ SKIPPED_SECTIONS = ("alerts", "triggers", "webhooks", "storage_connections", "bu
 
 def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
     """Register each `extractors:` entry minipeek can run: a source.huggingface text model whose catalog record (read
-    from the model registry, no key) names an ONNX export, tokenizer and encoding. -> [(name, status, error)]."""
+    from the model registry, no key) names an ONNX export, tokenizer and encoding, or any Hub cross-encoder declared
+    with task: score (run with sentence-transformers, named by the rerank stage as <name>_<version>).
+    -> [(name, status, error)]."""
     from . import embed, plugins, registry
 
     out = []
@@ -35,6 +37,11 @@ def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
         hf = (x.get("source") or {}).get("huggingface") or {}
         if not hf.get("repo"):
             out.append((name, "skipped", "minipeek runs extractors declared with source.huggingface; Mixpeek applies the rest"))
+            continue
+        if hf.get("task") in ("score", "rerank"):  # a cross-encoder: the rerank stage names it as <name>_<version>
+            embed.register_reranker(f"{name}_{ver}", hf["repo"], hf.get("revision"), hf.get("max_tokens") or 512,
+                                    hf.get("prompt"))
+            out.append((name, "created", None))
             continue
         rt = registry.runtime_for_hub(hf["repo"], hf.get("revision"))
         key = f"{name}_{ver}_embedding"

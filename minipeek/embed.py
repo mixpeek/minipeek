@@ -365,6 +365,53 @@ def reranker(name: str) -> OnnxReranker:
     return OnnxReranker(name)
 
 
+# Rerankers a manifest declares (an `extractors:` entry with source.huggingface and task: score): any Hub cross-encoder,
+# run with sentence-transformers. `prompt` formats each pair before scoring, for instruction-aware rerankers such as
+# Qwen3-Reranker: templates with {query}, {document} and {instruction}; the rerank stage's relevance_criteria fills
+# {instruction}. Keyed by the inference name the rerank stage sends, <name>_<version>.
+HF_RERANKERS: dict[str, dict] = {}
+DEFAULT_INSTRUCTION = "Given a web search query, retrieve relevant passages that answer the query"
+
+
+def register_reranker(name: str, repo: str, revision: str | None = None, max_tokens: int = 512,
+                      prompt: dict | None = None) -> None:
+    HF_RERANKERS[name] = {"repo": repo, "revision": revision, "max_tokens": int(max_tokens or 512),
+                          "prompt": {"query": (prompt or {}).get("query") or "{query}",
+                                     "document": (prompt or {}).get("document") or "{document}"}}
+    hf_reranker.cache_clear()
+
+
+class HFReranker:
+    """A Hub cross-encoder through sentence-transformers' CrossEncoder: a relevance score in 0..1 per pair (the
+    one-label logit through a sigmoid), the same numbers Mixpeek's sentence-transformers runner returns."""
+
+    def __init__(self, spec: dict):
+        from sentence_transformers import CrossEncoder
+
+        self.spec = spec
+        self.name = spec["repo"] + (f"@{spec['revision']}" if spec.get("revision") else "")
+        self.model = CrossEncoder(spec["repo"], revision=spec.get("revision"), max_length=spec["max_tokens"])
+        self._cache: dict = {}
+
+    def score(self, query: str, docs: list[str], batch: int = 16, instruction: str | None = None) -> list[float]:
+        t = self.spec["prompt"]
+        ins = (instruction or "").strip() or DEFAULT_INSTRUCTION
+        q = t["query"].replace("{instruction}", ins).replace("{query}", query)
+        ds = [t["document"].replace("{instruction}", ins).replace("{document}", d) for d in docs]
+        keys = [hashlib.sha1(f"{q}\x00{d}".encode()).digest() for d in ds]
+        todo = [i for i, k in enumerate(keys) if k not in self._cache]
+        if todo:
+            out = self.model.predict([(q, ds[i]) for i in todo], batch_size=batch)
+            for i, z in zip(todo, out):
+                self._cache[keys[i]] = float(z)
+        return [self._cache[k] for k in keys]
+
+
+@lru_cache(maxsize=None)
+def hf_reranker(name: str) -> HFReranker:
+    return HFReranker(HF_RERANKERS[name])
+
+
 def _onnx_ok() -> bool:
     try:
         import onnxruntime  # noqa: F401
