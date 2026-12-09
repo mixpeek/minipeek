@@ -165,18 +165,18 @@
       "mrr": 0.3586
      },
      "same_top_k_as_local": "8 of 8",
-     "same_order_as_local": "8 of 8",
+     "same_order_as_local": "7 of 8",
      "error": null
     }
    },
    "error": null,
-   "namespace": "round1-002606-winner"
+   "namespace": "round1-005419-winner"
   },
   "mvs": {
    "pass": true,
-   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-doc_pages-2d3zwycg/mvs/ns/ns_d457526c8d",
+   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-doc_pages-m27th_dc/mvs/ns/ns_f08ede512e",
    "commits": 4,
-   "bytes": 691316,
+   "bytes": 691412,
    "manifest_extractors": [
     "bge_small_hf"
    ]
@@ -202,18 +202,18 @@
    },
    "sample": [
     [
-     "doc_424f23032e",
+     "doc_e665f05405",
      "doc-irs-p15t-2026-p-01.png"
     ],
     [
-     "doc_fc100bf877",
+     "doc_5b9567e55f",
      "doc-irs-p15t-2026-p-02.png"
     ]
    ]
   },
   "integrity_local": {
    "pass": true,
-   "digest": "fb069f4c8086a535",
+   "digest": "af1ad9fc0c7f6bd3",
    "mvs": {
     "ok": true,
     "documents": 363,
@@ -227,33 +227,33 @@
   },
   "integrity_cloud": {
    "pass": false,
-   "namespace": "proof-int-1796795006",
+   "namespace": "proof-int-1796796725",
    "documents": 363,
    "difference_count": 121,
    "first": [
     {
      "collection": "image_ocr_text_bgesmallen",
-     "document_id": "doc_06d5a39c40",
+     "document_id": "doc_01ed65e5ef",
      "what": "vectors differ"
     },
     {
      "collection": "image_ocr_text_bgesmallen",
-     "document_id": "doc_06f33e7a00",
+     "document_id": "doc_064f8c5a3f",
      "what": "vectors differ"
     },
     {
      "collection": "image_ocr_text_bgesmallen",
-     "document_id": "doc_087da89518",
+     "document_id": "doc_085d8688f5",
      "what": "vectors differ"
     },
     {
      "collection": "image_ocr_text_bgesmallen",
-     "document_id": "doc_0dcc8c6769",
+     "document_id": "doc_087cd19775",
      "what": "vectors differ"
     },
     {
      "collection": "image_ocr_text_bgesmallen",
-     "document_id": "doc_1128d1a9d8",
+     "document_id": "doc_09fa903f48",
      "what": "vectors differ"
     }
    ]
@@ -297,7 +297,7 @@
   "heldout": 0.3229
  },
  "namespace_deleted": true,
- "seconds": 1364.2,
+ "seconds": 1437.6,
  "passed": [
   "registry",
   "outside",
