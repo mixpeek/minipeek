@@ -565,16 +565,6 @@ class Service:
                 n += 1
         ns.write_rows("collections", c["collection_id"], rows)
         out = {"taxonomy_id": tax["taxonomy_id"], "collection_id": c["collection_id"], "documents_enriched": n}
-        cfg = tax.get("config") or {}
-        ret = cfg.get("retriever_id") or cfg.get("retriever")
-        if ret and not tax.get("labels"):
-            st = (ns.find("retrievers", ret) or {}).get("stages") or []
-            searches = sum(len((x.get("parameters") or {}).get("searches") or []) for x in st if x.get("stage_id") == "feature_search")
-            if len(st) > 1 or searches > 1:
-                # docs/PARITY.md, known divergences: Mixpeek Cloud matches a taxonomy with one vector search on one
-                # index (engine/taxonomies/services.py), so this retriever's other stages and searches don't run there
-                out["warning"] = ("Mixpeek Cloud matches a taxonomy with a single vector search; this retriever's "
-                                  f"{len(st)} stages and {searches} searches run here but not there")
         return out
 
     # ---- clusters --------------------------------------------------------------------------------------------

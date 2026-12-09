@@ -122,3 +122,36 @@ def test_seed_rules_and_taxonomy_names_match_mixpeek(home):
     assert t["config"]["retriever_id"].startswith("ret_") and t["config"]["source_collection"]["collection_id"].startswith("col_")
     with pytest.raises(ApiError):
         svc.create_taxonomy(ns, {"taxonomy_name": "missing", "config": {"retriever_id": "nope"}})
+
+
+def test_a_taxonomy_stores_its_retrievers_final_scores(home):
+    """As Mixpeek Cloud does (measured 12-09, scripts/cloud_taxonomy_rerank_check.py): a flat taxonomy runs its whole
+    retriever, and with a rerank stage writing score_field: score the stored assignments carry the reranker's scores
+    in its order, equal to the retriever run directly."""
+    svc = Service()
+    assert svc.apply_manifest(M)["success"]
+    ns = svc.ns("tx")
+    svc.create_objects(ns, "videos", [{"vid": v, "title": t, "iab1": i} for v, t, i in VIDEOS])
+    svc.create_batch(ns, "videos", {"auto_submit": True})
+    stages = [{"stage_name": "s", "stage_id": "feature_search", "stage_type": "filter", "parameters": {
+        "final_top_k": 5, "searches": [{"feature_uri": URI, "query": {"input_mode": "text", "value": "{{INPUT.query}}"}, "top_k": 5}]}},
+              {"stage_name": "rr", "stage_id": "rerank", "stage_type": "sort", "parameters": {
+                  "inference_name": "BAAI__bge_reranker_v2_m3", "query": "{{INPUT.query}}", "document_field": "title",
+                  "score_field": "score"}}]
+    r = svc.create_retriever(ns, {"retriever_name": "rr", "collection_identifiers": ["meta"], "stages": stages,
+                                  "input_schema": {"query": {"type": "string"}}})
+    t = svc.create_taxonomy(ns, {"taxonomy_name": "m", "config": {
+        "taxonomy_type": "flat", "retriever_id": r["retriever_id"], "top_k": 3,
+        "input_mappings": [{"input_key": "query", "source_type": "payload", "path": "text"}],
+        "source_collection": {"collection_id": "meta", "enrichment_fields": [{"field_path": "vid", "target_field": "rv", "merge_mode": "append"}]}}})
+    svc.create_collection(ns, {"collection_name": "arts", "source": {"type": "bucket", "bucket": "articles"},
+                               "feature_extractor": {"feature_extractor_name": "passthrough_extractor", "version": "v1"},
+                               "taxonomy_applications": [{"taxonomy_id": t["taxonomy_id"], "execution_mode": "materialize"}]})
+    text = "how to train your dog"
+    svc.create_objects(ns, "articles", [{"text": text, "url": "a1", "iab1": "pets"}])
+    svc.create_batch(ns, "articles", {"auto_submit": True})
+    [doc] = svc.list_documents(ns, "arts", {"limit": 5})["results"]
+    a = flag.assignments(doc, t["taxonomy_id"][4:].lower())
+    direct = svc.execute(ns, "rr", {"inputs": {"query": text}})["documents"][:3]
+    assert [round(x["score"], 6) for x in a] == [round(d["score"], 6) for d in direct]
+    assert doc["rv"] == [d["vid"] for d in direct]
