@@ -189,6 +189,15 @@ calls `POST /v1/retrievers/{retriever_id}/evaluations`, runs in the request, and
 (`ndcg_at_10`, `recall_at_10`, `map`, `mrr` and so on) plus `abstention`: how many no-answer queries came back
 empty. With `MINIPEEK_JUDGE_TASKS=<tasks.json>` the page judges a fixed task file instead.
 
+### Route, release, backtest
+
+A retriever's `planner` block runs as on Mixpeek. With `adaptation: on`, each execute call is served by the cheapest
+of the retriever's pipelines that meets `accuracy_target` for the query's family, unless a pin or the call's
+`objective.path` names one, and the response's `routing` says which path served and why the others didn't. A
+`release` moves one candidate through shadow, interleave, share and full. `POST /v1/retrievers/benchmarks` replays
+recorded sessions (executions with interactions) through a baseline and candidate retrievers and reports NDCG and
+recall deltas, the paired p-value and latency.
+
 ## Decompose in layers
 
 A collection's source is a bucket or another collection, so layers chain. This one cuts each ad at its scene
@@ -471,8 +480,9 @@ minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpe
 - Search is exact (a matrix product), which is right up to a few hundred thousand vectors per collection.
 - Transcription needs the `whisper` command and OCR the `tesseract` command; explore tries those tiers only where they
   are installed, and a collection that asks for one without it fails its batch with the reason.
-- A retriever's `planner` and the alert, trigger and webhook sections of a manifest are kept for Mixpeek and not run
-  here; apply reports them as skipped.
+- The alert, trigger and webhook sections of a manifest are kept for Mixpeek and not run here; apply reports them as
+  skipped. A retriever's `planner` does run (routing, pins and release stages, see `minipeek/planner.py`), but an
+  unmeasured path's cost is its stage count, since minipeek has no explain cost model.
 
 ## License
 

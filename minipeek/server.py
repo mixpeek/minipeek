@@ -419,6 +419,48 @@ def create_app(store: Store | None = None) -> FastAPI:
 
         return {"results": [{"stage_id": s} for s in sorted(STAGES)]}
 
+    # benchmarks: Mixpeek's replay of recorded sessions through a baseline and candidates (minipeek/benchmarks.py),
+    # run in the request. Registered before /v1/retrievers/{r}, which would take "benchmarks" as a retriever.
+    @app.post("/v1/retrievers/benchmarks")
+    def create_benchmark(body: dict = Body(...), x_namespace: str = NS):
+        from . import benchmarks as bm
+
+        try:
+            return bm.create(svc, svc.ns(x_namespace), body)
+        except bm.BenchmarkError as e:
+            raise ApiError(422, str(e)) from None
+
+    @app.get("/v1/retrievers/benchmarks")
+    def list_benchmarks(retriever_id: str | None = Query(None), status: str | None = Query(None),
+                        page: int = Query(1), page_size: int = Query(20), x_namespace: str = NS):
+        from . import benchmarks as bm
+
+        try:
+            return bm.listing(svc.ns(x_namespace), retriever_id, status, page, page_size)
+        except bm.BenchmarkError as e:
+            raise ApiError(400, str(e)) from None
+
+    @app.get("/v1/retrievers/benchmarks/{benchmark_id}")
+    def get_benchmark(benchmark_id: str, x_namespace: str = NS):
+        from . import benchmarks as bm
+
+        try:
+            return bm.get(svc.ns(x_namespace), benchmark_id)
+        except KeyError as e:
+            raise ApiError(404, str(e).strip('"')) from None
+
+    @app.delete("/v1/retrievers/benchmarks/{benchmark_id}", status_code=204)
+    def delete_benchmark(benchmark_id: str, x_namespace: str = NS):
+        from fastapi import Response
+
+        from . import benchmarks as bm
+
+        try:
+            bm.delete(svc.ns(x_namespace), benchmark_id)
+        except KeyError as e:
+            raise ApiError(404, str(e).strip('"')) from None
+        return Response(status_code=204)
+
     @app.get("/v1/retrievers/{r}")
     def get_retriever(r: str, x_namespace: str = NS):
         return svc._get(svc.ns(x_namespace), "retrievers", r)

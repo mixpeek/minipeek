@@ -20,6 +20,12 @@ from .store import Conflict, Namespace, NotFound, Store, new_id
 BLOB_TYPES = {"video", "image", "audio", "pdf", "document", "file", "gif"}
 
 
+def planner_served(routing):
+    from .planner import served_fields
+
+    return served_fields(routing)
+
+
 class ApiError(Exception):
     def __init__(self, status: int, message: str, **detail):
         super().__init__(message)
@@ -352,9 +358,17 @@ class Service:
                 raise ApiError(422, f"stage '{s.get('stage_name')}': conditions must be a LogicalOperator, e.g. "
                                     "{\"AND\": [{\"field\", \"operator\", \"value\"}]}, or give field, operator and value "
                                     "at the top level of parameters; a bare condition under conditions is refused by Mixpeek")
+        from . import planner as pl
+
+        try:  # a planner block (Mixpeek's PlannerConfig) runs on execute: minipeek/planner.py
+            plan = pl.check(body.get("planner"), cols, lambda c: scope_id(ns, c), STAGES)
+        except NotFound as e:
+            raise ApiError(404, str(e)) from None
+        except pl.PlannerError as e:
+            raise ApiError(422, str(e)) from None
         rec = {"retriever_name": body["retriever_name"], "description": body.get("description"), "collection_ids": cols,
                "stages": body.get("stages") or [], "input_schema": body.get("input_schema") or {},
-               "metadata": body.get("metadata") or {}, "created_at": now()}
+               "metadata": body.get("metadata") or {}, "created_at": now(), **({"planner": plan} if plan else {})}
         try:
             out = ns.put("retrievers", rec)
             events.emit("resource", ns.name, action="created", type="retriever", name=rec["retriever_name"])
@@ -365,8 +379,36 @@ class Service:
     def execute(self, ns: Namespace, ret_ident: str, body: dict, *, mode: str | None = None,
                 taxonomy_id: str | None = None) -> dict:
         """mode and taxonomy_id are recorded on the execution row (a taxonomy's matching runs as mode taxonomy); they
-        are not request fields."""
-        return self._run(ns, self._get(ns, "retrievers", ret_ident), body, mode, taxonomy_id)
+        are not request fields. A retriever with a planner block is routed first (minipeek/planner.py)."""
+        r = self._get(ns, "retrievers", ret_ident)
+        if not r.get("planner"):
+            return self._run(ns, r, body, mode, taxonomy_id)
+        from . import planner as pl
+
+        served, routing, pipes = pl.route(ns, r, body)
+        if served is None:
+            raise ApiError(409, "No path of this retriever can serve this call.", retryable=True, routing=routing)
+        out = self._run(ns, served, body, mode, taxonomy_id, routing=routing)
+        rel = (routing or {}).get("release") or {}
+        if rel.get("stage") in ("interleave", "shadow"):
+            try:  # the candidate's page; one that fails leaves the served page as it is
+                other = self._run(ns, pipes[rel["candidate"]], body, rel["stage"])
+            except ApiError as e:
+                rel["error"] = e.message[:200]
+                return out
+            ids = [d.get("document_id") for d in other["documents"]]
+            if rel["stage"] == "shadow":  # served the default; the candidate's answer is recorded beside it
+                rel["shadow"] = {"execution_id": other["execution_id"], "documents": ids}
+            else:
+                docs = out["documents"]
+                by_id = {d.get("document_id"): d for d in other["documents"]}
+                by_id.update({d.get("document_id"): d for d in docs})
+                shown = pl.interleave([d.get("document_id") for d in docs], ids, out["execution_id"])[: max(len(docs), 1)]
+                shown = [(d, rel["candidate"] if v == pl.V2 else pl.DEFAULT_PATH) for d, v in shown]
+                rel["shown"] = shown
+                out["documents"] = out["results"] = [{**by_id[d], "_variant": v} for d, v in shown]
+                out["pagination"] = {"total": len(out["documents"])}
+        return out
 
     def execute_adhoc(self, ns: Namespace, body: dict) -> dict:
         """POST /v1/retrievers/execute: stages, collections and inputs given in the call, nothing saved (Mixpeek's ad hoc
@@ -385,7 +427,8 @@ class Service:
              "input_schema": body.get("input_schema") or {}}
         return self._run(ns, r, body)
 
-    def _run(self, ns: Namespace, r: dict, body: dict, mode: str | None = None, taxonomy_id: str | None = None) -> dict:
+    def _run(self, ns: Namespace, r: dict, body: dict, mode: str | None = None, taxonomy_id: str | None = None,
+             routing: dict | None = None) -> dict:
         inputs = dict(body.get("inputs") or {})
         for k, spec in (r.get("input_schema") or {}).items():
             if k not in inputs and isinstance(spec, dict) and "default" in spec:
@@ -455,7 +498,7 @@ class Service:
         record_execution(ns, execution_id=exe, retriever=r, status="completed",
                          duration_ms=(time.perf_counter() - t_all) * 1000, results_count=len(out),
                          execution_mode=mode or ("adhoc" if r["retriever_id"] == "adhoc" else "standard"),
-                         warnings=ctx.warnings, taxonomy_id=taxonomy_id, inputs=inputs)
+                         warnings=ctx.warnings, taxonomy_id=taxonomy_id, inputs=inputs, **planner_served(routing))
         if r["retriever_id"] != "adhoc":
             from . import platform_events
 
@@ -463,7 +506,9 @@ class Service:
         return {"retriever_id": r["retriever_id"], "execution_id": exe, "status": "completed",
                 "documents": out, "results": out, "pagination": {"total": len(out)},
                 "stage_statistics": {"stages": stats, "total_duration_ms": round((time.perf_counter() - t_all) * 1000, 2)},
-                "warnings": ctx.warnings, "budget": {}, "degraded": []}
+                "warnings": ctx.warnings, "budget": {}, "degraded": [],
+                # Mixpeek's ExecuteRetrieverResponse.routing: present when the planner is on
+                "routing": routing if routing and routing.get("adaptation") == "on" else None}
 
     # ---- taxonomies ------------------------------------------------------------------------------------------
     def create_taxonomy(self, ns: Namespace, body: dict) -> dict:

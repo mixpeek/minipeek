@@ -4,7 +4,7 @@ Apply reads the same YAML `POST /v1/manifest/apply` takes: parameters (`${{ para
 collections (bucket or collection sources, feature_extractor, taxonomy_applications), retrievers, taxonomies
 (inline labels with match_on, or a config), clusters and seed. It creates what is missing in dependency order, then
 runs one batch per seeded bucket, as the platform's seed batches do. Sections minipeek doesn't run (alerts,
-triggers, webhooks, extractors, storage_connections, bucket_syncs, a retriever's planner) are reported as skipped,
+triggers, webhooks, extractors, storage_connections, bucket_syncs) are reported as skipped,
 with the reason, and never dropped quietly.
 
 Export writes the namespace back as a manifest with `${{ params.namespace }}` in place of the name, so the file you
@@ -198,11 +198,10 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                                                       "source": source, "feature_extractor": c.get("feature_extractor"),
                                                       "taxonomy_applications": apps, "metadata": c.get("metadata")})
     for r in m.get("retrievers") or []:
-        if r.get("planner"):
-            warnings.append(f"retriever {r['name']}: planner is not run here; the stages run as written")
         put("retrievers", r, svc.create_retriever, {"retriever_name": r["name"], "description": r.get("description"),
                                                     "collection_identifiers": r.get("collections") or [],
-                                                    "stages": r.get("stages") or [], "input_schema": r.get("input_schema") or {}})
+                                                    "stages": r.get("stages") or [], "input_schema": r.get("input_schema") or {},
+                                                    **({"planner": r["planner"]} if r.get("planner") else {})})
     for cl in m.get("clusters") or []:
         put("clusters", cl, svc.create_cluster, {"cluster_name": cl["name"], "description": cl.get("description"),
                                                  "collection_ids": cl.get("source_collections") or [],
@@ -365,7 +364,8 @@ def export(svc, ns, seed: bool = True) -> str:
         m["collections"].append(spec)
     m["retrievers"] = [{"name": r["retriever_name"], "namespace": P, **({"description": r["description"]} if r.get("description") else {}),
                         "collections": [scope_name(ns, cid) for cid in r["collection_ids"]],
-                        "input_schema": r.get("input_schema") or {}, "stages": r["stages"]} for r in ns.list("retrievers")]
+                        "input_schema": r.get("input_schema") or {}, "stages": r["stages"],
+                        **({"planner": _planner_spec(ns, r["planner"])} if r.get("planner") else {})} for r in ns.list("retrievers")]
     m["clusters"] = [{"name": cl["cluster_name"], "namespace": P, "source_collections": [name("collections", c) for c in cl["collection_ids"]],
                       "feature_uri": cl["vector_config"].get("feature_uri"),
                       "algorithm": {"name": cl["vector_config"].get("clustering_method") or "kmeans",
@@ -409,3 +409,11 @@ def export(svc, ns, seed: bool = True) -> str:
         head += (f"# {len(local)} object(s) with local-file blobs were left out of seed: give them a URL or push them with "
                  "`minipeek push`, which uploads them.\n")
     return head + yaml.safe_dump(m, sort_keys=False, allow_unicode=True, width=120)
+
+
+def _planner_spec(ns, p: dict) -> dict:
+    """A stored planner block as a manifest writes it: candidates' collections by name."""
+    from .stages import scope_name
+
+    return {**p, "candidates": [{**c, "collection_identifiers": [scope_name(ns, x) for x in c["collection_identifiers"]]
+                                 if c.get("collection_identifiers") else None} for c in p.get("candidates") or []]}

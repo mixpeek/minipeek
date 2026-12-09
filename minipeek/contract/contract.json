@@ -22,6 +22,10 @@
   ],
   [
    "DELETE",
+   "/v1/retrievers/benchmarks/{benchmark_id}"
+  ],
+  [
+   "DELETE",
    "/v1/retrievers/{r}"
   ],
   [
@@ -111,6 +115,14 @@
   [
    "GET",
    "/v1/retrievers"
+  ],
+  [
+   "GET",
+   "/v1/retrievers/benchmarks"
+  ],
+  [
+   "GET",
+   "/v1/retrievers/benchmarks/{benchmark_id}"
   ],
   [
    "GET",
@@ -307,6 +319,10 @@
   [
    "POST",
    "/v1/retrievers"
+  ],
+  [
+   "POST",
+   "/v1/retrievers/benchmarks"
   ],
   [
    "POST",
