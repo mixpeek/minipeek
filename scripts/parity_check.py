@@ -70,12 +70,30 @@ def free_port() -> int:
     return port
 
 
+PARITY_NEEDS = {"onnxruntime": "models", "tokenizers": "models", "huggingface_hub": "models", "jinja2": "templates",
+                "httpx": "parity", "psutil": "parity", "requests": "parity"}
+
+
+def preflight(py: str) -> list[str]:
+    """Packages the e2e run needs that `py` cannot import. Without them every batch fails inside minipeek and the
+    scripts see a bare 500 (Mixpeek's staging job, 12-09: minipeek installed without its models extra)."""
+    code = ("import importlib.util,json;print(json.dumps([m for m in %r if importlib.util.find_spec(m) is None]))"
+            % list(PARITY_NEEDS))
+    out = subprocess.run([py, "-c", code], capture_output=True, text=True)
+    try:
+        return json.loads(out.stdout.strip() or "[]")
+    except ValueError:
+        return list(PARITY_NEEDS)
+
+
 def run_e2e(repo: Path) -> dict:
     home = tempfile.mkdtemp(prefix="parity-")
     port = free_port()
     env = {**os.environ, "MINIPEEK_HOME": home, "MINIPEEK_REGISTRY": "off", "MINIPEEK_EMBEDDINGS": "onnx"}
+    log_path = Path(home) / "server.log"  # kept: a script's 500 is explained only by the server's traceback
+    log_fh = open(log_path, "w")
     srv = subprocess.Popen([sys.executable, "-m", "minipeek.cli", "serve", "--port", str(port)], cwd=ROOT, env=env,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                           stdout=log_fh, stderr=subprocess.STDOUT)
     url = f"http://127.0.0.1:{port}"
     try:
         for _ in range(60):
@@ -86,6 +104,17 @@ def run_e2e(repo: Path) -> dict:
                 time.sleep(0.5)
         res = {}
         py = repo / "server" / ".venv" / "bin" / "python"
+        # the server runs on this interpreter (models, templates); the drivers run on Mixpeek's venv when there is one,
+        # else on this one too (httpx, psutil, requests)
+        drivers = str(py) if py.exists() else sys.executable
+        server_side = [m for m in preflight(sys.executable) if PARITY_NEEDS[m] != "parity"]
+        driver_side = [m for m in preflight(drivers) if PARITY_NEEDS[m] == "parity"]
+        missing = sorted(set(server_side + driver_side))
+        if missing:
+            msg = (f"missing {', '.join(missing)}: install minipeek with its parity extra "
+                   f"(pip install -e '.[parity]') before --e2e")
+            return {s: {"pass": False, "seconds": 0, "steps_passed": 0, "failed_at": msg, "tail": [msg], "server_tail": []}
+                    for s in E2E}
         for s in E2E:
             t = time.time()
             src = (repo / "server" / "scripts" / "e2e" / s).read_text()
@@ -110,12 +139,19 @@ def run_e2e(repo: Path) -> dict:
             log = p.stdout + p.stderr
             steps = [ln[3:].strip() for ln in log.splitlines() if ln.startswith("-- ")]
             failed_at = (steps[-1] if steps else (log.strip().splitlines() or ["?"])[-1][:200]) if p.returncode else None
-            res[s] = {"pass": p.returncode == 0, "seconds": round(time.time() - t, 1),
+            server_tail = []
+            if p.returncode:
+                log_fh.flush()
+                lines = log_path.read_text(errors="replace").splitlines()
+                tb = [i for i, ln in enumerate(lines) if ln.startswith("Traceback")]
+                server_tail = lines[tb[-1]:][-25:] if tb else lines[-10:]
+            res[s] = {"pass": p.returncode == 0, "seconds": round(time.time() - t, 1), "server_tail": server_tail,
                       "steps_passed": len(steps) - (1 if failed_at else 0), "failed_at": failed_at,
                       "tail": (p.stdout + p.stderr).strip().splitlines()[-6:]}
         return res
     finally:
         srv.terminate()
+        log_fh.close()
 
 
 def main() -> int:
