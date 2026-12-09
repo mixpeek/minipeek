@@ -1135,6 +1135,7 @@ def traverse_edge(docs, p, ctx):
         by_root.setdefault(t.get("root_object_id"), []).append(t)
     out = list(docs) if p.get("include_source") else []
     from_lineage = 0
+    targets: dict[str, tuple] = {}
     for d in docs:
         # as Mixpeek reads them (traverse_edge/services.py): the document's own edges, and when it carries none, the
         # edges of the source object the platform recorded at ingest
@@ -1157,12 +1158,19 @@ def traverse_edge(docs, p, ctx):
             links = [x for x in links if x[0] == "out"]
         for dirn, oid, e in links[: int(p.get("max_per_source") or 50)]:
             for t in by_root.get(oid, []):
-                r = dict(t)
-                r["traversed_via"] = [{"edge_type": e.get("type"), "direction": dirn, "attributes": e.get("attributes") or {},
-                                       "source_document_id": d["document_id"]}]
-                if p.get("include_evidence"):
-                    r["_evidence"] = [{"relation": "edge", "document_id": d["document_id"], "collection_id": d.get("collection_id"), "score": d.get("score")}]
-                out.append(r)
+                # one result per target document, carrying every edge context that reached it (Mixpeek's
+                # traverse_edge: traversed_via is that context, or the list of them when there are several)
+                slot = targets.setdefault(t["document_id"], (t, [], []))
+                slot[1].append({"edge_type": e.get("type"), "direction": dirn, "attributes": e.get("attributes") or {},
+                                "source_document_id": d["document_id"]})
+                slot[2].append({"relation": "edge", "document_id": d["document_id"], "collection_id": d.get("collection_id"),
+                                "score": d.get("score")})
+    for t, contexts, evidence in targets.values():
+        r = dict(t)
+        r["traversed_via"] = contexts[0] if len(contexts) == 1 else contexts
+        if p.get("include_evidence"):
+            r["_evidence"] = evidence
+        out.append(r)
     if from_lineage:
         ctx.warnings.append(f"traverse_edge: {from_lineage} document(s) carried no edges, so their edges were read from "
                             "the source objects the platform recorded at ingest (_internal.lineage.root_object_id).")

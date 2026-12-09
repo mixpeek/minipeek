@@ -29,7 +29,7 @@ OUT_OF_SCOPE = {
     "Public Extractor Marketplace", "Apps", "Public Apps API", "Scaffold Templates", "Retriever API Keys",
 }
 # Mixpeek's product e2e scripts (server/scripts/e2e/), each run as: python <script> --base-url URL --api-key KEY
-E2E = ["dev_e2e_test.py"]
+E2E = ["dev_e2e_test.py", "edge_lineage_e2e.py", "object_edges_traverse_e2e.py", "counts_truth_e2e.py"]
 
 
 def norm(path: str) -> str:

@@ -75,6 +75,8 @@ def _base(row: dict, coll: dict, from_collection: bool) -> dict:
         d["source_document_id"] = row.get("document_id")
         lineage.update({"source_document_id": row.get("document_id"), "source_collection_id": row.get("collection_id")})
     d["_internal"] = {"lineage": lineage, "created_at": time.time()}
+    if row.get("edges"):  # a document carries its source's edges at its root, as Mixpeek's documents do
+        d["edges"] = list(row["edges"])
     fe = coll.get("feature_extractor") or {}
     for fp in fe.get("field_passthrough") or []:
         path = fp.get("source_path") if isinstance(fp, dict) else fp

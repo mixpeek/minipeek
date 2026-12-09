@@ -72,7 +72,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         out = {}
         for nid in body.get("namespace_ids") or []:
             try:
-                out[nid] = namespace_stats(nid)
+                out[nid] = {**namespace_stats(nid), "namespace_id": nid}  # keyed and named as the caller asked
             except ApiError:
                 continue
         return {"stats": out}
@@ -144,7 +144,10 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.get("/v1/buckets/{b}")
     def get_bucket(b: str, x_namespace: str = NS):
-        return svc._get(svc.ns(x_namespace), "buckets", b)
+        """BucketResponse, with object_count read from the store (exact)."""
+        ns = svc.ns(x_namespace)
+        rec = svc._get(ns, "buckets", b)
+        return {**rec, "object_count": len(ns.rows("buckets", rec["bucket_id"])), "failed_object_count": 0}
 
     @app.delete("/v1/buckets/{b}")
     def delete_bucket(b: str, x_namespace: str = NS):
@@ -330,6 +333,16 @@ def create_app(store: Store | None = None) -> FastAPI:
         from .service import public
 
         return public(new, False)
+
+    @app.delete("/v1/collections/{c}/documents/{d}")
+    def delete_document(c: str, d: str, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        cid = svc._get(ns, "collections", c)["collection_id"]
+        rows = ns.rows("collections", cid)
+        if not any(x["document_id"] == d for x in rows):
+            raise ApiError(404, f"document '{d}' not found")
+        ns.write_rows("collections", cid, [x for x in rows if x["document_id"] != d])
+        return {"document_id": d, "deleted": True}
 
     @app.get("/v1/collections/{c}/documents/{d}")
     def get_document(c: str, d: str, return_vectors: bool = False, x_namespace: str = NS):
