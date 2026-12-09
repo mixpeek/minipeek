@@ -136,7 +136,13 @@ Done, 12-08 (minipeek commits on main; Mixpeek commits landed through amux land)
   (namespaces, upsert, get_by_id/get_many as Points, update_payload, delete, delete_by_filter, count, search_dense,
   search_bm25, hybrid_search, scroll, facet). Mixpeek's own FeatureSearchStage through Mixpeek's MVSRetrieverAdapter
   runs on it with payload hydration (tests/test_mvs_provider.py, scripts/shared_core/). Filters accept the shard's
-  field-keyed conditions. Next: step 4, Mixpeek's stages behind a flag in minipeek's retriever execute.
+  field-keyed conditions; the adapter's scroll and get_points paths run on it too.
+- shared core, design step 4 (stages), opt-in: minipeek/shared_core.py runs a stage through Mixpeek's own class
+  (its registry, a SearchFlowState of minipeek's documents, the adapter over the local provider as clients).
+  MINIPEEK_MIXPEEK_REPO=<checkout> MINIPEEK_SHARED_STAGES=<ids|all> routes those stages in retriever execute.
+  scripts/shared_core/stage_parity.py runs each transform stage both ways: 10/10 equal after two fixes it found
+  (deduplicate ignored Mixpeek's singular `field` alias; sort_attribute took `sort_field`/`sort_direction`, aliases
+  Mixpeek does not have). Publishing the core so the open-source minipeek ships it is Ethan's license decision.
 - integrity: digests, .mvs/Parquet round trips, minipeek -> Cloud -> minipeek verified (docs/integrity-roundtrip-2026-12-08.json)
 - lifecycle: clusters -> taxonomies (Mixpeek's output collection + flat taxonomy over centroids); flat taxonomy
   materialisation; text lifecycle proof 8/8 (docs/lifecycle-proof-text-2026-12-08.json)

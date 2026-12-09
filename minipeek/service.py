@@ -420,7 +420,20 @@ class Service:
             n_in = len(docs)
             ctx.meta = {}
             try:
-                docs = fn(docs, render(catalog.resolve(s["stage_id"], s.get("parameters")), inputs), ctx)
+                params = render(catalog.resolve(s["stage_id"], s.get("parameters")), inputs)
+                from . import shared_core
+
+                if shared_core.routed(s["stage_id"]):
+                    # Mixpeek's own stage class over minipeek's store (design step 4, opt-in by MINIPEEK_SHARED_STAGES)
+                    from .mvs_provider import LocalVectorStoreProvider
+
+                    docs, smeta = shared_core.run_stage_sync_in_loop(
+                        s["stage_id"], {**s, "parameters": params}, [] if ctx.first else docs, inputs, ns.id,
+                        list(getattr(ctx, "collection_ids", None) or r.get("collection_ids") or []),
+                        LocalVectorStoreProvider(self.store))
+                    ctx.meta = {**smeta, "ran": "mixpeek stage class"}
+                else:
+                    docs = fn(docs, params, ctx)
             except StageError as e:
                 raise ApiError(422, f"stage {s.get('stage_name')}: {e}") from None
             ctx.first = False

@@ -4,7 +4,7 @@
                       across several searches
     attribute_filter  conditions (the filter grammar)
     score_threshold   min_score
-    sort_attribute    sort_field, sort_direction
+    sort_attribute    field, direction
     limit             limit (or top_k)
     group_by          group_by_field, max_per_group, output_mode first|all
     traverse_edge     follow lineage (to the target collection's document of the same root) or overlap (time spans
@@ -217,8 +217,8 @@ def score_threshold(docs, p, ctx):
 
 
 def sort_attribute(docs, p, ctx):
-    f = p.get("sort_field") or p.get("field")
-    rev = str(p.get("sort_direction") or p.get("direction") or "desc").lower().startswith("desc")
+    f = p.get("field")  # Mixpeek's SortAttributeConfig: field and direction (no sort_field alias)
+    rev = str(p.get("direction") or "desc").lower().startswith("desc")
     have = [d for d in docs if get(d, f) is not None]
     miss = [d for d in docs if get(d, f) is None]
     return sorted(have, key=lambda d: get(d, f), reverse=rev) + miss

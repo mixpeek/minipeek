@@ -478,8 +478,8 @@ def sort_attribute(docs, p, ctx):
                     s += w * 0.5 ** (age / float(b.get("half_life_days") or 30))
             out.append((s, i, {**d, "score": s}))
         return [d for _, _, d in sorted(out, key=lambda x: (-x[0], x[1]))]
-    f = p.get("field") or p.get("sort_field") or "metadata.created_at"
-    rev = str(p.get("direction") or p.get("sort_direction") or "desc").startswith("desc")
+    f = p.get("field") or "metadata.created_at"  # Mixpeek's SortAttributeConfig: field and direction, no aliases
+    rev = str(p.get("direction") or "desc").startswith("desc")
     ci = p.get("case_insensitive")
     key = lambda d: (get(d, f).lower() if ci and isinstance(get(d, f), str) else get(d, f))  # noqa: E731
     have = [d for d in docs if get(d, f) is not None]
@@ -718,10 +718,20 @@ def score_threshold(docs, p, ctx):
 
 
 def deduplicate(docs, p, ctx):
+    # Mixpeek's parameter model (reduce/deduplicate/models.py): `field` (a string or a list) means `fields` and
+    # `threshold` means `similarity_threshold`, the plural and full spellings winning; field strategy needs fields
+    p = dict(p)
+    if not p.get("fields") and p.get("field"):
+        p["fields"] = [p["field"]] if isinstance(p["field"], str) else list(p["field"])
+    if p.get("similarity_threshold") is None and isinstance(p.get("threshold"), (int, float)):
+        p["similarity_threshold"] = p["threshold"]
+    if (p.get("strategy") or "field") == "field" and not p.get("fields"):
+        raise StageError("fields parameter is required when strategy='field'. Specify one or more field paths to "
+                         "deduplicate on (e.g., ['document_id'] or ['metadata.source_url']).")
     seq = docs if (p.get("keep") or "first") == "first" else list(reversed(docs))
     out, seen = [], set()
     if (p.get("strategy") or "field") == "field":
-        fs = p.get("fields") or ["document_id"]
+        fs = p["fields"]
         for d in seq:
             if any(get(d, f) is None for f in fs):
                 out.append(d)
