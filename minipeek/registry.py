@@ -86,7 +86,12 @@ def runtime_for(model_id: str) -> dict | None:
 def runtime_for_hub(repo: str, revision: str | None = None) -> dict | None:
     recs = [m for m in catalog() if (m.get("identity") or {}).get("hub_id") == repo]
     rec = next((m for m in recs if not revision or (m.get("identity") or {}).get("revision") == revision), None)
-    return runtime(rec) if rec else None
+    if not rec:
+        return None
+    rt = runtime(rec)
+    if rt is not None:  # the Hub commit the catalog pins: Mixpeek names the imported model's index after it
+        rt = {**rt, "revision": (rec.get("identity") or {}).get("revision")}
+    return rt
 
 
 def candidates(items: list[dict], need: str) -> list[dict]:

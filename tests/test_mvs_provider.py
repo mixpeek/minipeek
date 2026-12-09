@@ -76,3 +76,16 @@ def test_mixpeeks_feature_search_stage_runs_on_the_local_provider():
     out = json.loads(p.stdout.strip().splitlines()[-1])
     assert out["ok"] and out["payload_hydrated"] and out["ranked"][0][0] == "d_dog", (out, p.stderr[-800:])
     assert "search_dense" in out["provider_calls"] and "get_many" in out["provider_calls"]
+
+
+def test_hub_extractor_index_is_named_as_mixpeek_names_it():
+    """A source.huggingface extractor writes the index Mixpeek names after the imported model (12-09 proof: a retriever
+    naming <extractor>@v1/embedding was refused on Cloud). Both expected names are ones Mixpeek wrote or documents."""
+    from minipeek.plugins import cloud_index_name
+
+    assert cloud_index_name("BAAI/bge-small-en-v1.5", "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a") == \
+        "hf_baai_bge_small_en_v1_5_5c38ec7c_1_0_0"
+    assert cloud_index_name("google/siglip2-so400m-patch14-384", "3f1c2a9b") == \
+        "hf_google_siglip2_so400m_patch14_384_3f1c2a9b_1_0_0"
+    long = cloud_index_name("org/" + "x" * 80, "abcdef1234")
+    assert len(long) <= 64 + len("_1_0_0") and long.endswith("_abcdef12_1_0_0")

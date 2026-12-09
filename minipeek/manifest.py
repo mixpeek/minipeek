@@ -42,7 +42,9 @@ def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
             out.append((name, "failed", f"the model registry has no runnable text-embedding record for {hf['repo']}"
                                         + (f"@{hf['revision']}" if hf.get("revision") else "")))
             continue
-        plugins.register_huggingface(name, ver, hf["repo"], hf.get("revision"), key, catalog_id=rt.get("id"))
+        commit = ((rt.get("identity") or {}).get("revision") or rt.get("revision")
+                  or (hf.get("revision") if re.fullmatch(r"[0-9a-f]{40}", hf.get("revision") or "") else None))
+        plugins.register_huggingface(name, ver, hf["repo"], hf.get("revision"), key, catalog_id=rt.get("id"), commit=commit)
         out.append((name, "created", None))
     return out
 BUCKET_RESERVED = ("blobs", "texts")

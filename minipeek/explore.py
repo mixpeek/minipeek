@@ -332,8 +332,12 @@ def use_registry_text_models(cands: list[dict]) -> list[str]:
             key = f"{ex}_{ver or 'v1'}_embedding"
             if not embed.register(key, c):
                 continue
-            plugins.register_huggingface(ex, ver or "v1", c["hub_id"], c.get("hub_revision"), key,
-                                         output=uri.rsplit("/", 1)[-1], catalog_id=c["id"])
+            # the index Mixpeek writes for this Hub model (named after the imported model and its commit), not the
+            # card's output name: a retriever naming `<extractor>@v1/embedding` is refused on Cloud (12-09 proof)
+            out = plugins.cloud_index_name(c["hub_id"], c.get("hub_revision")) if c.get("hub_revision") else uri.rsplit("/", 1)[-1]
+            uri = f"mixpeek://{ex}@{ver or 'v1'}/{out}"
+            plugins.register_huggingface(ex, ver or "v1", c["hub_id"], c.get("hub_revision"), key, output=out,
+                                         catalog_id=c["id"], commit=c.get("hub_revision"))
             spec = {"fe": ex, "model": None, "declared": {"repo": c["hub_id"], "revision": c.get("hub_revision")}}
         elif ex == "text_extractor" and c.get("extractor_value"):
             if not embed.register(c["extractor_value"], c):

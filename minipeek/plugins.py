@@ -79,12 +79,23 @@ def load(directory: str | Path | None = None) -> list[str]:
     return sorted(set(REGISTRY) - before)
 
 
-def register_huggingface(name: str, version: str, repo: str, revision: str | None, key: str, output: str = "embedding",
-                         catalog_id: str | None = None) -> dict:
+def cloud_index_name(repo: str, commit: str | None, model_version: str = "1.0.0") -> str:
+    """The vector index Mixpeek writes for a Hugging Face extractor: the imported model's id, as
+    api/models/huggingface.py names it (registry_name: hf_<repo slug> cut to fit 64 characters, then _<commit[:8]>;
+    version 1.0.0) and api/models/services.py ids it (name_<version with dots as underscores>)."""
+    slug = "_".join(p for p in "".join(c if c.isalnum() else "_" for c in repo.lower()).split("_") if p)
+    tail = f"_{(commit or '')[:8]}"
+    return (f"hf_{slug}"[: 64 - len(tail)] + tail) + "_" + model_version.replace(".", "_")
+
+
+def register_huggingface(name: str, version: str, repo: str, revision: str | None, key: str, output: str | None = None,
+                         catalog_id: str | None = None, commit: str | None = None) -> dict:
     """A manifest extractor with source.huggingface (Mixpeek imports the Hub snapshot and serves it as a text extractor;
     the bring-your-own-model template declares bge_small_hf this way). Here it runs the model's ONNX export from the
-    catalog (embed.register made it runnable under `key`). Its feature URI keeps Mixpeek's name,
-    mixpeek://<name>@<version>/<output>, and the vectors are kept locally under `key`."""
+    catalog (embed.register made it runnable under `key`). Its feature URI is the one Mixpeek writes,
+    mixpeek://<name>@<version>/<cloud_index_name(repo, commit)> (the document proof of 12-09 had a retriever refused on
+    Cloud for naming the output `embedding`); the vectors are kept locally under `key`."""
+    output = output or (cloud_index_name(repo, commit or revision) if (commit or revision) else "embedding")
     spec = {"kind": "huggingface", "base": "text_extractor", "base_version": "v1", "model": key, "output": output,
             "repo": repo, "revision": revision, "catalog_id": catalog_id, "input_field": None,
             "description": f"{repo} from the Hugging Face Hub (source.huggingface)"}

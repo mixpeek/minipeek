@@ -1,0 +1,234 @@
+{
+ "dataset": "doc_pages",
+ "data_type": "document",
+ "goal": "find the page of a report or tax table that answers a question",
+ "api": "https://api.mixpeek.com",
+ "questions": 19,
+ "heldout_questions": 6,
+ "signal_questions": 13,
+ "metric": "ndcg10",
+ "k": 10,
+ "registry_env": "on",
+ "registry_catalog": "discovery API",
+ "stages": {
+  "registry": {
+   "pass": true,
+   "source": "registry",
+   "query": "embedding model to search images: find the page of a report or tax table that answers a question",
+   "listing_models": [
+    "siglip-base-patch16-224",
+    "clip-vit-large-patch14",
+    "siglip2-base-patch16-naflex",
+    "siglip2-so400m-patch16-naflex",
+    "bge-small-en-v1-5"
+   ],
+   "candidates": {
+    "embed:text": [
+     "bge-small-en-v1-5"
+    ]
+   },
+   "text_models": [
+    "e5",
+    "minilm",
+    "bge-small-en-v1-5"
+   ],
+   "added": [
+    "bge-small-en-v1-5"
+   ]
+  },
+  "outside": {
+   "pass": true,
+   "models": [
+    "bge-small-en-v1-5"
+   ],
+   "variants": [
+    {
+     "id": "bgesmallen+ocr",
+     "round": 2,
+     "tuning": 0.5421,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen",
+     "round": 3,
+     "tuning": 0.5231,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+ocr+bm25",
+     "round": 3,
+     "tuning": 0.3586,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+ocr+dbsf",
+     "round": 3,
+     "tuning": 0.5167,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+ocr+rerank",
+     "round": 3,
+     "tuning": null,
+     "text_model": "bge-small-en-v1-5",
+     "error": "skipped: about 22 min (0 texts to embed at 1.44 s each, round 0's rate; 480 pairs to rerank now and about 240 after the climb if it wins, at 2.80 s each, measured), and 15 min of the climb's budget left; with what follows it would end 12 min past the budget"
+    },
+    {
+     "id": "bgesmallen+ocr+dbsf+bm25",
+     "round": 3,
+     "tuning": 0.4779,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+ocr+dbsf+rerank",
+     "round": 3,
+     "tuning": null,
+     "text_model": "bge-small-en-v1-5",
+     "error": "skipped: about 22 min (0 texts to embed at 1.44 s each, round 0's rate; 480 pairs to rerank now and about 240 after the climb if it wins, at 2.80 s each, measured), and 15 min of the climb's budget left; with what follows it would end 12 min past the budget"
+    },
+    {
+     "id": "bgesmallen+bm25",
+     "round": 3,
+     "tuning": 0.5231,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    }
+   ]
+  },
+  "winner": {
+   "pass": true,
+   "winner": "bgesmallen+ocr",
+   "tree": "images > image_siglip; images > image_ocr > image_ocr_text_bgesmallen",
+   "stop": "round 3: the best change gained -0.013 ndcg10 and -0.022 f2, under 0.005",
+   "heldout_local": 0.3229
+  },
+  "confirm": {
+   "pass": false,
+   "note": null,
+   "picked": null,
+   "finalists": {
+    "winner": {
+     "id": "bgesmallen+ocr",
+     "score": null,
+     "same_top_k_as_local": null,
+     "same_order_as_local": null,
+     "error": "manifest refused: [\"retriever 'search' stage 'find' field stages[0].parameters.searches[1].feature_uri: feature URI mixpeek://bge_small_hf@v1/embedding is not written by any collection in namespace 'round1-000111-winner'. Written there, by collection: image_ocr: no vector features; image_ocr_text_bgesmallen: mixpeek://bge_small_hf@v1/hf_baai_bge_small_en_v1_5_5c38ec7c_1_0_0; image_siglip: mixpeek://image_extractor@"
+    },
+    "round0": {
+     "id": "baseline",
+     "score": {
+      "f1": 0.0909,
+      "f2": 0.1786,
+      "precision": 0.05,
+      "recall": 0.5,
+      "ndcg10": 0.2967,
+      "mrr": 0.2333
+     },
+     "same_top_k_as_local": "8 of 8",
+     "same_order_as_local": "8 of 8",
+     "error": null
+    },
+    "runner-up": {
+     "id": "ocr+dbsf",
+     "score": {
+      "f1": 0.1591,
+      "f2": 0.3125,
+      "precision": 0.0875,
+      "recall": 0.875,
+      "ndcg10": 0.4824,
+      "mrr": 0.3586
+     },
+     "same_top_k_as_local": "8 of 8",
+     "same_order_as_local": "8 of 8",
+     "error": null
+    }
+   },
+   "error": "the winner could not run on this Mixpeek: manifest refused: [\"retriever 'search' stage 'find' field stages[0].parameters.searches[1].feature_uri: feature URI mixpeek://bge_small_hf@v1/embedding is not written by any collection in namespace 'round1-000111-winner'. Written there, by collection: image_ocr: no vector features; image_ocr_text_bgesmallen: mixpeek://bge_small_hf@v1/hf_baai_bge_small_en_v1_5_5c38ec7c_1_0_0; image_siglip: mixpeek://image_extractor@",
+   "namespace": null
+  },
+  "mvs": {
+   "pass": true,
+   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-doc_pages-qfpd7p46/mvs/ns/ns_f728304c8b",
+   "commits": 4,
+   "bytes": 691556,
+   "manifest_extractors": [
+    "bge_small_hf"
+   ]
+  },
+  "parquet": {
+   "pass": true,
+   "parquet_rows": {
+    "image_siglip": 121,
+    "image_ocr": 121,
+    "image_ocr_text_bgesmallen": 121,
+    "bucket_images": 121
+   },
+   "read_back": {
+    "image_siglip": 121,
+    "image_ocr": 121,
+    "image_ocr_text_bgesmallen": 121,
+    "bucket_images": 121
+   },
+   "sql_over_namespace": {
+    "image_siglip": 121,
+    "image_ocr": 121,
+    "image_ocr_text_bgesmallen": 121
+   },
+   "sample": [
+    [
+     "doc_4a6e7d02d6",
+     "doc-irs-p15t-2026-p-01.png"
+    ],
+    [
+     "doc_92d470c316",
+     "doc-irs-p15t-2026-p-02.png"
+    ]
+   ]
+  },
+  "integrity_local": {
+   "pass": true,
+   "digest": "93b2a9fe0263d1a6",
+   "mvs": {
+    "ok": true,
+    "documents": 363,
+    "difference_count": 0
+   },
+   "parquet": {
+    "ok": true,
+    "documents": 363,
+    "difference_count": 0
+   }
+  }
+ },
+ "round1": {
+  "winner": "bgesmallen+ocr",
+  "heldout": 0.3229,
+  "registry_picked": [
+   "model:bge-small-en-v1-5",
+   "model:multilingual-e5-large-instruct",
+   "model:siglip-base-patch16-224",
+   "stage:feature_search"
+  ]
+ },
+ "error": "PushError: GET /v1/namespaces/proof-int-1796792852 -> 404: {\"success\":false,\"status\":404,\"error\":{\"message\":\"Namespace 'proof-int-1796792852' not found\",\"type\":\"NotFoundError\",\"details\":{\"resource\":\"namespace\",\"id\":\"proof-int-1796792852\",\"request_id\":\"cc6b183645284275875dc9a06ea4e1d5\"},\"code\":\"not_found_error\",\"help_url\":\"https://mixpeek.com/docs/resources/errors#not-found-error\"}}",
+ "seconds": 608.9,
+ "passed": [
+  "registry",
+  "outside",
+  "winner",
+  "mvs",
+  "parquet",
+  "integrity_local"
+ ],
+ "failed": [
+  "confirm",
+  "integrity_cloud",
+  "signals",
+  "round2"
+ ]
+}
