@@ -305,11 +305,12 @@ def test_a_namespace_is_an_mvs_v2_namespace(home, videos, tmp_path):
     assert p["payload"]["collection_id"] == svc.ns("ads-demo").get("collections", "ad_segments")["collection_id"]
     objs = [p for p in points.values() if str((p["payload"].get("_internal") or {}).get("collection_id", "")).startswith("mvs_bucket_")]
     assert len(objs) == 2
-    # a write commits only what changed, and objects already written never change
+    # a write commits only what changed, and objects already written never change. A cluster run commits twice:
+    # its output collection (centroids and members, as Mixpeek writes a run) and the enrichment of its source
     before = {f.name: f.read_bytes() for f in wal}
     svc.execute_cluster(ns, "segment_looks")
     after = sorted((prefix / "wal").iterdir())
-    assert len(after) == len(wal) + 1
+    assert len(after) == len(wal) + 2
     assert {f.name: f.read_bytes() for f in after if f.name in before} == before
     last = minipeek.mvs.decode_commit(after[0].read_bytes())
     assert {op[0] for op in last["ops"]} == {"upsert"} and len(last["ops"]) == 8
