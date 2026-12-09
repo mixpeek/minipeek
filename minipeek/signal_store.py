@@ -23,6 +23,7 @@ from typing import Any
 from .store import Namespace
 
 INTERACTIONS = "mxp_retriever_interactions"
+EXECUTIONS = "mxp_retriever_executions"
 ANNOTATIONS = "mxp_document_annotations"
 SYSTEM = {"type": "system"}
 TYPES = {"click", "long_view", "purchase", "add_to_cart", "positive_feedback", "negative_feedback", "skip", "share",
@@ -137,3 +138,29 @@ def listing(ns: Namespace, name: str, body: dict | None = None) -> dict[str, Any
             out = [r for r in out if r.get(k) == body[k] or (k == "document_id" and r.get("target_document_id") == body[k])]
     off, lim = int(body.get("offset") or 0), int(body.get("limit") or 100)
     return {"results": out[off: off + lim], "pagination": {"total": len(out), "offset": off, "limit": lim}}
+
+
+# ---- executions: one row per retriever run, as Mixpeek's run writes them (api/retrievers/interactions/signals_write.py
+# write_execution_signal). Buffered and written in one commit when the collection is read (or every FLUSH_AT rows): a
+# commit per search would cost more than the search during explore.
+FLUSH_AT = 1000
+_PENDING: dict[str, list] = {}
+
+
+def record_execution(ns, *, execution_id: str, retriever: dict, status: str, duration_ms: float, results_count: int,
+                     execution_mode: str = "standard", warnings: list | None = None, **extra) -> None:
+    rows = _PENDING.setdefault(ns.id, [])
+    rows.append({"document_id": execution_id, "execution_id": execution_id, "retriever_id": retriever.get("retriever_id"),
+                 "retriever_name": retriever.get("retriever_name"), "status": status, "execution_mode": execution_mode,
+                 "duration_ms": round(duration_ms, 2), "results_count": results_count, "zero_result": results_count == 0,
+                 "partial": False, "occurred_at": _now(), "warnings": list(warnings or []),
+                 "signal_type": "retriever_execution", **{k: v for k, v in extra.items() if v is not None}})
+    if len(rows) >= FLUSH_AT:
+        flush_executions(ns)
+
+
+def flush_executions(ns) -> int:
+    rows = _PENDING.pop(ns.id, [])
+    if rows:
+        write(ns, EXECUTIONS, rows)
+    return len(rows)

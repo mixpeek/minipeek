@@ -62,6 +62,10 @@
   ],
   [
    "GET",
+   "/v1/collections/{c}/documents"
+  ],
+  [
+   "GET",
    "/v1/collections/{c}/documents/count"
   ],
   [
@@ -90,6 +94,10 @@
   ],
   [
    "GET",
+   "/v1/namespaces/{ident}/stats"
+  ],
+  [
+   "GET",
    "/v1/retrievers"
   ],
   [
@@ -115,6 +123,18 @@
   [
    "GET",
    "/v1/taxonomies"
+  ],
+  [
+   "GET",
+   "/v1/taxonomies/{t}"
+  ],
+  [
+   "PATCH",
+   "/v1/buckets/{b}/objects/{o}"
+  ],
+  [
+   "PATCH",
+   "/v1/collections/{c}/documents/{d}"
   ],
   [
    "PATCH",
@@ -227,6 +247,10 @@
   [
    "POST",
    "/v1/namespaces/standalone"
+  ],
+  [
+   "POST",
+   "/v1/namespaces/stats/batch"
   ],
   [
    "POST",

@@ -9,6 +9,7 @@ Any bearer key is accepted: this is a local tool, bound to 127.0.0.1 unless you 
 from __future__ import annotations
 
 import json
+import time
 import os
 
 from fastapi import Body, FastAPI, Header, Query, Request
@@ -64,6 +65,29 @@ def create_app(store: Store | None = None) -> FastAPI:
             raise ApiError(422, "namespace_id is required")
         return svc.create_namespace({"namespace_name": nid, "namespace_id": nid, "mode": "standalone",
                                      "description": body.get("description")})
+
+    @app.post("/v1/namespaces/stats/batch")
+    def namespace_stats_batch(body: dict = Body(...)):
+        """NamespaceStatsBatchResponse: {stats: {namespace_id: NamespaceStatsResponse}}."""
+        out = {}
+        for nid in body.get("namespace_ids") or []:
+            try:
+                out[nid] = namespace_stats(nid)
+            except ApiError:
+                continue
+        return {"stats": out}
+
+    @app.get("/v1/namespaces/{ident}/stats")
+    def namespace_stats(ident: str):
+        """NamespaceStatsResponse: counts read from the namespace's store (exact here, so complete)."""
+        from .signal_store import is_system
+
+        ns = svc.ns(ident)
+        cols = [c for c in ns.list("collections") if not is_system(c)]
+        return {"namespace_id": ns.id, "bucket_count": len(ns.list("buckets")), "collection_count": len(cols),
+                "object_count": sum(len(ns.rows("buckets", b["bucket_id"])) for b in ns.list("buckets")),
+                "document_count": sum(len(ns.rows("collections", c["collection_id"])) for c in cols),
+                "document_count_complete": True, "readiness": "ready"}
 
     @app.get("/v1/namespaces/{ident}")
     def get_namespace(ident: str):
@@ -165,6 +189,18 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/v1/buckets/{b}/objects/list")
     def list_objects(b: str, body: dict | None = Body(None), x_namespace: str = NS):
         return svc.list_objects(svc.ns(x_namespace), b, body)
+
+    @app.patch("/v1/buckets/{b}/objects/{o}")
+    def patch_object(b: str, o: str, body: dict = Body(default={}), x_namespace: str = NS):
+        """PatchObjectRequest: the fields given (edges, metadata, key_prefix, ...) are merged into the object."""
+        ns = svc.ns(x_namespace)
+        bid = svc._get(ns, "buckets", b)["bucket_id"]
+        row = next((r for r in ns.rows("buckets", bid) if r["object_id"] == o), None)
+        if row is None:
+            raise ApiError(404, f"object '{o}' not found")
+        new = {**row, **{k: v for k, v in body.items() if k not in ("object_id", "bucket_id", "document_id", "collection_id", "_internal", "_vectors", "created_at") and k != "skip_duplicates"}, "updated_at": time.time()}
+        ns.upsert_rows("buckets", bid, [new], "object_id")
+        return new
 
     @app.get("/v1/buckets/{b}/objects/{o}")
     def get_object(b: str, o: str, x_namespace: str = NS):
@@ -271,9 +307,29 @@ def create_app(store: Store | None = None) -> FastAPI:
     def list_documents(c: str, body: dict | None = Body(None), x_namespace: str = NS):
         return svc.list_documents(svc.ns(x_namespace), c, body)
 
+    @app.get("/v1/collections/{c}/documents")
+    def list_documents_get(c: str, limit: int = Query(10), offset: int = Query(0), return_vectors: bool = Query(False),
+                           x_namespace: str = NS):
+        return svc.list_documents(svc.ns(x_namespace), c, {"limit": limit, "offset": offset, "return_vectors": return_vectors})
+
     @app.get("/v1/collections/{c}/documents/count")
     def count_documents(c: str, x_namespace: str = NS):
         return {"count": svc.list_documents(svc.ns(x_namespace), c, {"limit": 0})["total_documents"]}
+
+    @app.patch("/v1/collections/{c}/documents/{d}")
+    def patch_document(c: str, d: str, body: dict = Body(default={}), x_namespace: str = NS):
+        """PatchDocumentRequest: the fields given are merged into the document (ids and system fields stay)."""
+        ns = svc.ns(x_namespace)
+        cid = svc._get(ns, "collections", c)["collection_id"]
+        rows = ns.rows("collections", cid)
+        hit = next((x for x in rows if x["document_id"] == d), None)
+        if hit is None:
+            raise ApiError(404, f"document '{d}' not found")
+        new = {**hit, **{k: v for k, v in body.items() if k not in ("object_id", "bucket_id", "document_id", "collection_id", "_internal", "_vectors", "created_at")}}
+        ns.upsert_rows("collections", cid, [new], "document_id")
+        from .service import public
+
+        return public(new, False)
 
     @app.get("/v1/collections/{c}/documents/{d}")
     def get_document(c: str, d: str, return_vectors: bool = False, x_namespace: str = NS):
@@ -425,6 +481,16 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/v1/taxonomies")
     def create_taxonomy(body: dict = Body(...), x_namespace: str = NS):
         return svc.create_taxonomy(svc.ns(x_namespace), body)
+
+    @app.get("/v1/taxonomies/{t}")
+    def get_taxonomy(t: str, x_namespace: str = NS):
+        """TaxonomyResponse."""
+        tax = svc._get(svc.ns(x_namespace), "taxonomies", t)
+        cfg = tax.get("config") or {}
+        return {"taxonomy_id": tax["taxonomy_id"], "taxonomy_name": tax.get("taxonomy_name"),
+                "description": tax.get("description"), "config": cfg, "retriever_id": cfg.get("retriever_id"),
+                "input_mappings": cfg.get("input_mappings"), "nodes": tax.get("labels") or None, "ready": True,
+                "version": tax.get("version", 1), "metadata": tax.get("metadata") or {}, "created_at": tax.get("created_at")}
 
     @app.get("/v1/taxonomies")
     @app.post("/v1/taxonomies/list")

@@ -180,6 +180,10 @@ class Service:
         return out
 
     def list_documents(self, ns: Namespace, coll_ident: str, body: dict | None = None) -> dict:
+        from .signal_store import EXECUTIONS, flush_executions
+
+        if coll_ident == EXECUTIONS or (ns.find("collections", coll_ident) or {}).get("collection_name") == EXECUTIONS:
+            flush_executions(ns)  # the buffered execution rows, written before they are read
         c = self._get(ns, "collections", coll_ident)
         body = body or {}
         rows = [r for r in ns.rows("collections", c["collection_id"]) if matches(r, body.get("filters"))]
@@ -347,8 +351,11 @@ class Service:
         except Conflict as e:
             raise ApiError(409, str(e)) from None
 
-    def execute(self, ns: Namespace, ret_ident: str, body: dict) -> dict:
-        return self._run(ns, self._get(ns, "retrievers", ret_ident), body)
+    def execute(self, ns: Namespace, ret_ident: str, body: dict, *, mode: str | None = None,
+                taxonomy_id: str | None = None) -> dict:
+        """mode and taxonomy_id are recorded on the execution row (a taxonomy's matching runs as mode taxonomy); they
+        are not request fields."""
+        return self._run(ns, self._get(ns, "retrievers", ret_ident), body, mode, taxonomy_id)
 
     def execute_adhoc(self, ns: Namespace, body: dict) -> dict:
         """POST /v1/retrievers/execute: stages, collections and inputs given in the call, nothing saved (Mixpeek's ad hoc
@@ -367,7 +374,7 @@ class Service:
              "input_schema": body.get("input_schema") or {}}
         return self._run(ns, r, body)
 
-    def _run(self, ns: Namespace, r: dict, body: dict) -> dict:
+    def _run(self, ns: Namespace, r: dict, body: dict, mode: str | None = None, taxonomy_id: str | None = None) -> dict:
         inputs = dict(body.get("inputs") or {})
         for k, spec in (r.get("input_schema") or {}).items():
             if k not in inputs and isinstance(spec, dict) and "default" in spec:
@@ -419,6 +426,12 @@ class Service:
         from .signal_store import remember_execution
 
         remember_execution(exe, r["retriever_id"], inputs)
+        from .signal_store import record_execution
+
+        record_execution(ns, execution_id=exe, retriever=r, status="completed",
+                         duration_ms=(time.perf_counter() - t_all) * 1000, results_count=len(out),
+                         execution_mode=mode or ("adhoc" if r["retriever_id"] == "adhoc" else "standard"),
+                         warnings=ctx.warnings, taxonomy_id=taxonomy_id, inputs=inputs)
         if r["retriever_id"] != "adhoc":
             from . import platform_events
 
@@ -482,7 +495,8 @@ class Service:
                     st = m.get("source_type", "payload")
                     inputs[m["input_key"]] = (m.get("override") if st == "literal" else
                                               (d.get("_vectors") or {}).get(m.get("path")) if st == "vector" else get(d, m.get("path")))
-                res = self.execute(ns, ret, {"inputs": inputs, "limit": top_k})["documents"]
+                res = self.execute(ns, ret, {"inputs": inputs, "limit": top_k}, mode="taxonomy",
+                                   taxonomy_id=tax["taxonomy_id"])["documents"]
                 if not res:
                     continue
                 top = res[0]

@@ -1134,10 +1134,17 @@ def traverse_edge(docs, p, ctx):
     for t in tdocs:
         by_root.setdefault(t.get("root_object_id"), []).append(t)
     out = list(docs) if p.get("include_source") else []
+    from_lineage = 0
     for d in docs:
-        root = objects.get(d.get("root_object_id")) or {}
+        # as Mixpeek reads them (traverse_edge/services.py): the document's own edges, and when it carries none, the
+        # edges of the source object the platform recorded at ingest
+        own = d.get("edges")
+        if not own:
+            own = (objects.get(d.get("root_object_id")) or {}).get("edges") or []
+            if own:
+                from_lineage += 1
         links = []
-        for e in root.get("edges") or []:
+        for e in own:
             if types and e.get("type") not in types:
                 continue
             links.append(("out", e.get("target_object_id"), e))
@@ -1156,6 +1163,9 @@ def traverse_edge(docs, p, ctx):
                 if p.get("include_evidence"):
                     r["_evidence"] = [{"relation": "edge", "document_id": d["document_id"], "collection_id": d.get("collection_id"), "score": d.get("score")}]
                 out.append(r)
+    if from_lineage:
+        ctx.warnings.append(f"traverse_edge: {from_lineage} document(s) carried no edges, so their edges were read from "
+                            "the source objects the platform recorded at ingest (_internal.lineage.root_object_id).")
     return out[: int(p.get("limit") or 200)]
 
 
