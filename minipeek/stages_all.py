@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import difflib
+import functools
 import hashlib
 import json
 import math
@@ -1021,14 +1022,22 @@ def unwind(docs, p, ctx):
     return out
 
 
-def json_transform(docs, p, ctx):
-    try:
-        import jinja2
-    except ImportError:
-        raise StageError("json_transform needs jinja2 (pip install minipeek[templates])") from None
+@functools.lru_cache(maxsize=256)
+def _template(src: str):
+    """A json_transform template compiled once per distinct text: compiling a learned flag's template is ~180 ms,
+    rendering it well under 1 ms, so compiling per request put the whole read path over its latency target."""
+    import jinja2
     env = jinja2.Environment()
     env.filters.setdefault("tojson", lambda v: json.dumps(v, default=str))
-    t = env.from_string(p["template"])
+    return env.from_string(src)
+
+
+def json_transform(docs, p, ctx):
+    try:
+        import jinja2  # noqa: F401
+    except ImportError:
+        raise StageError("json_transform needs jinja2 (pip install minipeek[templates])") from None
+    t = _template(p["template"])
     out = []
     for d in docs:
         try:

@@ -229,3 +229,16 @@ def test_a_feature_no_document_carries_is_named_not_answered_empty():
     # Control: a feature the documents carry answers and adds no warning.
     docs, ctx = run("feature_search", {"searches": [{"feature_uri": "mixpeek://x@v1/v", "query": q, "top_k": 5}]})
     assert ids(docs)[0] == "d1" and not ctx.warnings
+
+
+def test_json_transform_compiles_a_template_once():
+    """A learned flag's json_transform template takes ~180 ms to compile and well under 1 ms to render; compiling it
+    per request put the Primis playlist read at 80 ms p50 against a 30 ms target. The compiled template is reused."""
+    from minipeek import stages_all
+    stages_all._template.cache_clear()
+    p = {"template": '{"document_id": "{{ DOC.document_id }}", "n": {{ DOC.n + 1 }}}'}
+    for n in range(3):
+        out = stages_all.json_transform([{"document_id": "d", "n": n}], p, Ctx(None, {}, {}, []))
+        assert out[0]["n"] == n + 1
+    info = stages_all._template.cache_info()
+    assert (info.misses, info.hits) == (1, 2)
