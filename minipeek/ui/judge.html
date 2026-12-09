@@ -310,12 +310,13 @@ async function freeze() {
 
 async function evaluate() {
   try {
-    const s = await call("POST", `/v1/retrievers/${encodeURIComponent(L.rid)}/evaluations`, { dataset_name: L.dataset });
+    const s = await call("POST", `/v1/retrievers/${encodeURIComponent(L.rid)}/evaluations`, { dataset_name: L.dataset,
+      evaluation_config: { metrics: ["precision", "recall", "f1", "hit", "map", "ndcg", "mrr"] } });
     const ev = await call("GET", `/v1/retrievers/${encodeURIComponent(L.rid)}/evaluations/${s.evaluation_id}`);
-    const m = ev.overall_metrics || {}, a = ev.abstention || {};
+    const m = ev.overall_metrics || {};
     $("lout").innerHTML += `<p>Evaluation <b>${esc(ev.evaluation_id)}</b> on ${esc(ev.dataset_name)}: ${esc(ev.status)}${ev.error_message ? " · " + esc(ev.error_message) : ""}</p>
-      <table class="m"><tr><th>metric</th><th>value</th></tr>${Object.keys(m).sort().map(k => `<tr><td>${esc(k)}</td><td>${m[k].toFixed(3)}</td></tr>`).join("")}</table>
-      <p>Abstention: ${a.abstained ?? 0} of ${a.no_answer_queries ?? 0} no-answer queries came back empty${a.rate == null ? "" : ` (rate ${a.rate.toFixed(2)})`}, ${a.answered_wrongly ?? 0} returned results.</p>`;
+      <table class="m"><tr><th>metric</th><th>value</th></tr>${Object.keys(m).filter(k => !["no_answer_queries", "abstained", "answered_wrongly"].includes(k)).sort().map(k => `<tr><td>${esc(k)}</td><td>${m[k].toFixed(3)}</td></tr>`).join("")}</table>
+      ${m.no_answer_queries ? `<p>Abstention: ${m.abstained} of ${m.no_answer_queries} no-answer queries came back empty (rate ${m.abstention_rate.toFixed(2)}), ${m.answered_wrongly} returned results.${m.pass_rate_at_10 == null ? "" : ` Pass rate at 10 (a hit, or a correct no-match): ${m.pass_rate_at_10.toFixed(2)}.`}</p>` : "<p>No no-answer queries in this dataset.</p>"}`;
   } catch (e) { $("msg").textContent = "evaluate failed: " + e.message; }
 }
 load();

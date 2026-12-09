@@ -186,15 +186,18 @@ inputs that ran. You can also import labels from a JSONL file; imported rows kee
 Freeze dataset calls `POST /v1/retrievers/evaluations/datasets` with `from_annotations`, which reads the annotations
 as they stood at that moment. A query where nothing fit becomes a no-answer query in the dataset's metadata. Evaluate
 calls `POST /v1/retrievers/{retriever_id}/evaluations`, runs in the request, and reports Mixpeek's metrics
-(`ndcg_at_10`, `recall_at_10`, `map`, `mrr` and so on) plus `abstention`: how many no-answer queries came back
-empty. With `MINIPEEK_JUDGE_TASKS=<tasks.json>` the page judges a fixed task file instead.
+(`ndcg_at_10`, `recall_at_10`, `hit_at_10`, `map`, `mrr` and so on). When the dataset has no-answer queries,
+`overall_metrics` also has `no_answer_queries`, `abstained`, `answered_wrongly` and `abstention_rate`, and with the
+`hit` metric `pass_rate_at_<k>`: the share of all queries that got a hit or a correct no-match. Labels can be corrected
+later with `PATCH /v1/annotations/{annotation_id}`; every change mints a version you can read back. With `MINIPEEK_JUDGE_TASKS=<tasks.json>` the page judges a fixed task file instead.
 
 ### Route, release, backtest
 
 A retriever's `planner` block runs as on Mixpeek. With `adaptation: on`, each execute call is served by the cheapest
 of the retriever's pipelines that meets `accuracy_target` for the query's family, unless a pin or the call's
 `objective.path` names one, and the response's `routing` says which path served and why the others didn't. A
-`release` moves one candidate through shadow, interleave, share and full. `POST /v1/retrievers/benchmarks` replays
+`release` moves one candidate through shadow (the choice is recorded, the default serves), interleave, share and full.
+Change the planner, or its `evolution` hold, with `PATCH /v1/retrievers/{retriever_id}`. `POST /v1/retrievers/benchmarks` replays
 recorded sessions (executions with interactions) through a baseline and candidate retrievers and reports NDCG and
 recall deltas, the paired p-value and latency.
 

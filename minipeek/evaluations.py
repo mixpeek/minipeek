@@ -13,10 +13,12 @@ k_multiples_of_relevant, plus `map` and `mrr` without a cutoff. A dataset that l
 (metadata.judged, as from_annotations writes) leaves unjudged results out of the scores and lists them in
 review_queue, unless evaluation_config.unjudged is "false". Labelled time spans (metadata.spans) give span_match.
 
-Abstention: each of the dataset's metadata.no_answer_queries (queries people judged and found nothing relevant for)
-is run too. It abstains correctly when the retriever returns no result. The record's `abstention` holds
-{no_answer_queries, abstained, answered_wrongly, rate}, and each such query is a query_results row with
-"no_answer": true. Ranking metrics are over the dataset's queries only.
+Abstention (Mixpeek's abstention_metrics and pass_rates): each of the dataset's metadata.no_answer_queries (queries
+people judged and found nothing relevant for) is run too, and abstains when the retriever returns nothing. When the
+dataset has any, overall_metrics gets no_answer_queries, abstained, answered_wrongly and abstention_rate, and with the
+`hit` metric also pass_rate_at_<k>: over every query, an answerable one passes on a hit and an unanswerable one when it
+abstained. Each such query is a query_results row {query_id, status, no_answer: true, retrieved_count}. Ranking
+metrics are over the dataset's queries only.
 """
 from __future__ import annotations
 
@@ -114,6 +116,29 @@ def _span_hits(docs, ids, labelled, k, start_field, end_field, min_overlap) -> t
         if any(min(b, float(e)) - max(a, float(s0)) >= min_overlap for s0, e in spans):
             matched += 1
     return matched, judged
+
+
+def abstention_metrics(rows: list[dict]) -> dict[str, float]:
+    """Flat metrics for a dataset's unanswerable queries, from rows {query_id, returned}; empty when there were none."""
+    if not rows:
+        return {}
+    abstained = sum(1 for r in rows if not r.get("returned"))
+    return {"no_answer_queries": float(len(rows)), "abstained": float(abstained),
+            "answered_wrongly": float(len(rows) - abstained), "abstention_rate": abstained / len(rows)}
+
+
+def pass_rates(answerable: list[dict], no_answer_rows: list[dict]) -> dict[str, float]:
+    """pass_rate_at_<k> over every query: a hit for an answerable one, nothing returned for an unanswerable one. Only
+    with both hit metrics and no-answer queries."""
+    if not no_answer_rows:
+        return {}
+    labels = sorted({k[len("hit_at_"):] for m in answerable for k in m if k.startswith("hit_at_")})
+    if not labels:
+        return {}
+    abstained = sum(1 for r in no_answer_rows if not r.get("returned"))
+    total = len(answerable) + len(no_answer_rows)
+    return {f"pass_rate_at_{label}": (sum(m.get(f"hit_at_{label}", 0.0) for m in answerable) + abstained) / total
+            for label in labels}
 
 
 def _pct(xs: list[float], p: float):
@@ -217,22 +242,19 @@ def _one(svc, ns, r: dict, dataset: dict, c: dict) -> dict:
             reachable += 1
 
     # abstention: the queries people judged and found nothing for
-    na = meta.get("no_answer_queries") or []
-    abst = {"no_answer_queries": len(na), "abstained": 0, "answered_wrongly": 0, "rate": None}
-    for q in na:
-        qid, qi = q.get("query_id"), q.get("query_input")
+    abst_rows = []
+    for q in meta.get("no_answer_queries") or []:
+        qid, qi = str(q.get("query_id") or ""), q.get("query_input") or {}
         try:
-            docs, ms = execute(qi)
-        except Exception as e:
-            results.append({"query_id": qid, "status": "skipped", "no_answer": True, "error": f"{type(e).__name__}: {e}"[:1000]})
+            if not _has_value(qi):
+                raise ValueError(f"empty query_input {qi!r}")
+            docs, _ms = execute(qi)
+        except Exception as e:  # one bad query never fails the run
+            skipped += 1
+            results.append({"query_id": qid, "status": "skipped", "no_answer": True, "error": str(e)[:300]})
             continue
-        ok = not docs
-        abst["abstained" if ok else "answered_wrongly"] += 1
-        results.append({"query_id": qid, "status": "evaluated", "no_answer": True, "abstained": ok, "error": None,
-                        "retrieved_count": len(docs), "relevant_count": 0, "metrics": None,
-                        "latency_ms": [round(ms, 1)], "credits": [None]})
-    ran = abst["abstained"] + abst["answered_wrongly"]
-    abst["rate"] = abst["abstained"] / ran if ran else None
+        abst_rows.append({"query_id": qid, "returned": len(docs)})
+        results.append({"query_id": qid, "status": "evaluated", "no_answer": True, "retrieved_count": len(docs)})
 
     labels = list(_cutoffs(c, 0))
     overall: dict[str, float] = {}
@@ -246,6 +268,8 @@ def _one(svc, ns, r: dict, dataset: dict, c: dict) -> dict:
         if name in c["metrics"]:
             vals = [x["metrics"].get(name, 0.0) for x in rows]
             overall[name] = sum(vals) / len(vals) if vals else 0.0
+    overall.update(abstention_metrics(abst_rows))
+    overall.update(pass_rates([x["metrics"] for x in rows], abst_rows))
     span_rows = [x["span"] for x in rows if (x.get("span") or {}).get("judged")]
     if span_rows:
         overall["span_match"] = sum(s["matched"] / s["judged"] for s in span_rows) / len(span_rows)
@@ -279,7 +303,7 @@ def _one(svc, ns, r: dict, dataset: dict, c: dict) -> dict:
            "overall_metrics": overall if status == "completed" else None,
            "metrics_by_k": by_k if status == "completed" else None, "total_queries": total,
            "evaluated_queries": len(rows), "skipped_queries": skipped, "error_message": error,
-           "review_queue": review, "abstention": abst,
+           "review_queue": review,
            "performance": {"repeats": c["repeats"], "executions": len(lat), "latency_p50_ms": _pct(lat, 50),
                            "latency_p95_ms": _pct(lat, 95), "cost_per_query_credits": None,
                            "metric_by_repeat": by_repeat,

@@ -465,6 +465,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     def get_retriever(r: str, x_namespace: str = NS):
         return svc._get(svc.ns(x_namespace), "retrievers", r)
 
+    @app.patch("/v1/retrievers/{retriever_id}")
+    def patch_retriever(retriever_id: str, body: dict = Body(...), x_namespace: str = NS):
+        """Mixpeek's PatchRetrieverResponse: {retriever}. Where a planner block and its evolution hold are changed."""
+        return {"retriever": svc.patch_retriever(svc.ns(x_namespace), retriever_id, body)}
+
     @app.delete("/v1/retrievers/{r}")
     def delete_retriever(r: str, x_namespace: str = NS):
         return {"deleted": svc.ns(x_namespace).delete("retrievers", r)["retriever_id"]}
@@ -542,6 +547,58 @@ def create_app(store: Store | None = None) -> FastAPI:
             return an.listing(svc.ns(x_namespace), body, skip, limit)
         except ss.SignalError as e:
             raise ApiError(422, str(e)) from None
+
+    @app.get("/v1/annotations/{annotation_id}")
+    def get_annotation(annotation_id: str, x_namespace: str = NS):
+        from . import annotations as an
+
+        try:
+            return an.response(an.get_row(svc.ns(x_namespace), annotation_id))
+        except KeyError as e:
+            raise ApiError(404, str(e).strip('"')) from None
+
+    @app.patch("/v1/annotations/{annotation_id}")
+    def patch_annotation(annotation_id: str, body: dict = Body(...), x_namespace: str = NS):
+        from . import annotations as an
+        from . import signal_store as ss
+
+        try:
+            return an.patch(svc.ns(x_namespace), annotation_id, body)
+        except KeyError as e:
+            raise ApiError(404, str(e).strip('"')) from None
+        except ss.SignalError as e:
+            raise ApiError(422, str(e)) from None
+
+    @app.delete("/v1/annotations/{annotation_id}")
+    def delete_annotation(annotation_id: str, x_namespace: str = NS):
+        from . import annotations as an
+
+        try:
+            return an.delete(svc.ns(x_namespace), annotation_id)
+        except KeyError as e:
+            raise ApiError(404, str(e).strip('"')) from None
+
+    @app.get("/v1/annotations/{annotation_id}/versions")
+    def annotation_versions(annotation_id: str, x_namespace: str = NS):
+        from . import annotations as an
+
+        try:
+            return an.versions(an.get_row(svc.ns(x_namespace), annotation_id))
+        except KeyError as e:
+            raise ApiError(404, str(e).strip('"')) from None
+
+    @app.get("/v1/annotations/{annotation_id}/versions/{version}")
+    def annotation_at_version(annotation_id: str, version: int, x_namespace: str = NS):
+        from . import annotations as an
+
+        try:
+            row = an.get_row(svc.ns(x_namespace), annotation_id)
+        except KeyError as e:
+            raise ApiError(404, str(e).strip('"')) from None
+        at = an.at_version(row, version)
+        if at is None:
+            raise ApiError(404, f"Annotation '{annotation_id}' has no version {version} (current: {row.get('version') or 1})")
+        return an.response(at)
 
     # evaluation datasets (Mixpeek's core API; minipeek/eval_datasets.py)
     @app.post("/v1/retrievers/evaluations/datasets")

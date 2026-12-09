@@ -2,6 +2,10 @@
  "routes": [
   [
    "DELETE",
+   "/v1/annotations/{annotation_id}"
+  ],
+  [
+   "DELETE",
    "/v1/buckets/{b}"
   ],
   [
@@ -31,6 +35,18 @@
   [
    "DELETE",
    "/v1/tasks/{task_id}"
+  ],
+  [
+   "GET",
+   "/v1/annotations/{annotation_id}"
+  ],
+  [
+   "GET",
+   "/v1/annotations/{annotation_id}/versions"
+  ],
+  [
+   "GET",
+   "/v1/annotations/{annotation_id}/versions/{version}"
   ],
   [
    "GET",
@@ -162,6 +178,10 @@
   ],
   [
    "PATCH",
+   "/v1/annotations/{annotation_id}"
+  ],
+  [
+   "PATCH",
    "/v1/buckets/{b}/objects/{o}"
   ],
   [
@@ -179,6 +199,10 @@
   [
    "PATCH",
    "/v1/namespaces/{ident}"
+  ],
+  [
+   "PATCH",
+   "/v1/retrievers/{retriever_id}"
   ],
   [
    "POST",

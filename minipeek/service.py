@@ -325,7 +325,8 @@ class Service:
         return new_docs, failed
 
     # ---- retrievers ------------------------------------------------------------------------------------------
-    def create_retriever(self, ns: Namespace, body: dict) -> dict:
+    def create_retriever(self, ns: Namespace, body: dict, existing: dict | None = None) -> dict:
+        """CreateRetrieverRequest, or with `existing` the whole new state of that retriever (patch_retriever)."""
         from .stages import scope_id
 
         try:  # a collection, or a bucket read as its objects, as Mixpeek allows a retriever's collections to name
@@ -369,12 +370,59 @@ class Service:
         rec = {"retriever_name": body["retriever_name"], "description": body.get("description"), "collection_ids": cols,
                "stages": body.get("stages") or [], "input_schema": body.get("input_schema") or {},
                "metadata": body.get("metadata") or {}, "created_at": now(), **({"planner": plan} if plan else {})}
+        if existing is not None:
+            keep = {k: v for k, v in existing.items() if k not in rec and k != "planner"}
+            rec = {**keep, **rec, "retriever_id": existing["retriever_id"], "created_at": existing.get("created_at"),
+                   "updated_at": now()}
         try:
             out = ns.put("retrievers", rec)
-            events.emit("resource", ns.name, action="created", type="retriever", name=rec["retriever_name"])
+            events.emit("resource", ns.name, action="updated" if existing else "created", type="retriever",
+                        name=rec["retriever_name"])
             return out
         except Conflict as e:
             raise ApiError(409, str(e)) from None
+
+    PATCHABLE = ("retriever_name", "description", "tags", "metadata", "planner", "display_config",
+                 "collection_identifiers", "collections", "stages", "input_schema")
+
+    def patch_retriever(self, ns: Namespace, ident: str, body: dict) -> dict:
+        """PatchRetrieverRequest: the fields sent replace the stored ones (a planner block whole, as Mixpeek replaces
+        it), and the result is checked as a create is. input_schema may only grow: removing a field or changing its
+        type is refused, as on Mixpeek. Publishing fields are refused: minipeek publishes nothing."""
+        from .stages import scope_name
+
+        r = self._get(ns, "retrievers", ident)
+        if not isinstance(body, dict):
+            raise ApiError(422, "the body must be an object")
+        unknown = set(body) - set(self.PATCHABLE)
+        if unknown & {"visibility", "marketplace_listing_id", "requires_subscription", "read_consistency"}:
+            raise ApiError(422, f"{sorted(unknown)} not implemented in minipeek: it publishes nothing and reads one store")
+        if unknown:
+            raise ApiError(422, f"unknown field(s) {sorted(unknown)}")
+        if "input_schema" in body:
+            old, new = r.get("input_schema") or {}, body["input_schema"] or {}
+            broke = [f"removes '{k}'" for k in old if k not in new] + [
+                f"changes the type of '{k}'" for k in old if k in new and isinstance(old[k], dict) and isinstance(new[k], dict)
+                and old[k].get("type") != new[k].get("type")] + [
+                f"makes '{k}' newly required" for k in old if k in new and isinstance(new[k], dict)
+                and new[k].get("required") and not (old[k] or {}).get("required")]
+            if broke:
+                raise ApiError(422, "input_schema changes must not break callers: the patch " + "; ".join(broke)
+                               + ". Clone the retriever for a breaking change.")
+        full = {"retriever_name": r["retriever_name"], "description": r.get("description"),
+                "collection_identifiers": [scope_name(ns, c) for c in r["collection_ids"]], "stages": r["stages"],
+                "input_schema": r.get("input_schema") or {}, "metadata": r.get("metadata") or {},
+                "planner": r.get("planner"), **{k: v for k, v in body.items() if k != "collections"}}
+        if "collections" in body:
+            full["collection_identifiers"] = body["collections"]
+        out = self.create_retriever(ns, full, existing=r)
+        for k in ("tags", "display_config"):
+            if k in body:
+                out[k] = body[k]
+        if "planner" in body and not body["planner"]:
+            out.pop("planner", None)
+        ns.put("retrievers", out)
+        return out
 
     def execute(self, ns: Namespace, ret_ident: str, body: dict, *, mode: str | None = None,
                 taxonomy_id: str | None = None) -> dict:
@@ -390,24 +438,21 @@ class Service:
             raise ApiError(409, "No path of this retriever can serve this call.", retryable=True, routing=routing)
         out = self._run(ns, served, body, mode, taxonomy_id, routing=routing)
         rel = (routing or {}).get("release") or {}
-        if rel.get("stage") in ("interleave", "shadow"):
-            try:  # the candidate's page; one that fails leaves the served page as it is
-                other = self._run(ns, pipes[rel["candidate"]], body, rel["stage"])
+        if rel.get("stage") == "interleave":  # V1's page team-drafted with the candidate's (services._interleaved)
+            try:  # a candidate that fails leaves V1's page as it is
+                other = self._run(ns, pipes[rel["candidate"]], body, "interleave")
             except ApiError as e:
                 rel["error"] = e.message[:200]
                 return out
-            ids = [d.get("document_id") for d in other["documents"]]
-            if rel["stage"] == "shadow":  # served the default; the candidate's answer is recorded beside it
-                rel["shadow"] = {"execution_id": other["execution_id"], "documents": ids}
-            else:
-                docs = out["documents"]
-                by_id = {d.get("document_id"): d for d in other["documents"]}
-                by_id.update({d.get("document_id"): d for d in docs})
-                shown = pl.interleave([d.get("document_id") for d in docs], ids, out["execution_id"])[: max(len(docs), 1)]
-                shown = [(d, rel["candidate"] if v == pl.V2 else pl.DEFAULT_PATH) for d, v in shown]
-                rel["shown"] = shown
-                out["documents"] = out["results"] = [{**by_id[d], "_variant": v} for d, v in shown]
-                out["pagination"] = {"total": len(out["documents"])}
+            docs = out["documents"]
+            by_id = {d.get("document_id"): d for d in other["documents"]}
+            by_id.update({d.get("document_id"): d for d in docs})
+            shown = pl.interleave([d.get("document_id") for d in docs], [d.get("document_id") for d in other["documents"]],
+                                  out["execution_id"])[: max(len(docs), 1)]
+            shown = [(d, rel["candidate"] if v == pl.V2 else pl.DEFAULT_PATH) for d, v in shown]
+            rel["shown"] = shown
+            out["documents"] = out["results"] = [{**by_id[d], "_variant": v} for d, v in shown]
+            out["pagination"] = {"total": len(out["documents"])}
         return out
 
     def execute_adhoc(self, ns: Namespace, body: dict) -> dict:

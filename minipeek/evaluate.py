@@ -59,7 +59,7 @@ def score_query(ranked: list, relevant: set, k: int) -> dict:
 
 # Mixpeek's metric calculators (api/retrievers/evaluations/metrics/), for the evaluation runs in evaluations.py:
 # the same definitions, so a minipeek run and a Mixpeek run of one dataset report the same numbers.
-METRICS = ("precision", "recall", "f1", "f2", "map", "ndcg", "mrr")
+METRICS = ("precision", "recall", "f1", "f2", "hit", "map", "ndcg", "mrr")
 
 
 def metric(name: str, retrieved: list, relevant: list, k: int | None = None, scores: dict | None = None) -> float:
@@ -67,6 +67,8 @@ def metric(name: str, retrieved: list, relevant: list, k: int | None = None, sco
         return 0.0
     top = retrieved[:k] if k is not None else list(retrieved)
     rel = set(relevant)
+    if name == "hit":  # HitAtK: 1 when any relevant document is in the top k
+        return 1.0 if any(d in rel for d in top) else 0.0
     if name in ("precision", "recall", "f1", "f2"):
         hit = sum(1 for x in top if x in rel)
         p = hit / len(top) if top else 0.0

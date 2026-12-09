@@ -11,11 +11,13 @@ A release (api/retrievers/evolution/release.py `variant_for` and `interleave`, p
 stage: shadow, interleave (team-draft merge of both pages), share (a fixed fraction of callers), full; off and
 rolled_back don't use it.
 
+A release in shadow serves the default path and records the choice, as Mixpeek's does. evolution {paused, pinned,
+approvals} is the owner's hold on Mixpeek's evolution controller: it is validated and kept, and does not change which
+path serves (planner.pins and the call's objective do). minipeek runs no evolution controller.
+
 What minipeek does differently, and says so in the trace:
 - Mixpeek estimates an unmeasured path's credits and latency with explain. minipeek has no cost model, so an
   unmeasured path's credits are its stage count and its latency 0 (`estimate: "stage_count"` on the path row).
-- A release in shadow also runs the candidate and records its results (`release.shadow`) beside the served page.
-- evolution.pinned keeps serving the pinned path when no caller pin matches (Mixpeek reads it in its controller).
 - There is no API-key principal, so the caller is inputs.user_id or inputs.session_id, and a release scoped to a
   principal (`release.scope`) never matches.
 """
@@ -323,8 +325,6 @@ def route(ns, retriever: dict, body: dict) -> tuple[dict, dict | None, dict]:
                 p["live"]["mode"] == "within_cap" and path["credits"] <= cap)
         paths.append(path)
     pinned = next((x["candidate"] for x in p["pins"] if (x.get("match") or {}).get("user_id") in (None, who)), None)
-    if pinned is None and p["evolution"]:
-        pinned = p["evolution"].get("pinned")
     trace = decide(paths, accuracy_target=p["accuracy_target"], require_evidence=p["require_evidence"],
                    max_credits=budget.get("max_credits"), latency_target_ms=budget.get("latency_target_ms"),
                    asked=objective.get("path"), pinned=pinned)

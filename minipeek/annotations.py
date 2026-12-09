@@ -3,6 +3,9 @@
     POST /v1/annotations         CreateAnnotationRequest            -> AnnotationResponse
     POST /v1/annotations/bulk    BulkAnnotationsRequest {create, update, delete} -> BulkAnnotationsResponse
     POST /v1/annotations/list    ListAnnotationsRequest (+ skip, limit)          -> ListAnnotationsResponse
+    GET, PATCH, DELETE /v1/annotations/{annotation_id}                           -> AnnotationResponse, {deleted}
+    GET  /v1/annotations/{annotation_id}/versions                                -> AnnotationVersionsResponse
+    GET  /v1/annotations/{annotation_id}/versions/{version}                      -> AnnotationResponse
 
 Rows live in the namespace's mxp_document_annotations (signal_store), keyed by annotation_id, with the judged
 document at target_document_id as Mixpeek's record collection keeps it. A response puts it back at document_id.
@@ -229,6 +232,62 @@ def edit(row: dict, item: dict, actor: str) -> dict:
         state["version"] = (row.get("version") or 1) + 1
     state["target_kind"] = target_kind(state.get("target"), state.get("execution_id"))
     return state
+
+
+def get_row(ns, aid: str) -> dict:
+    row = _by_id(ns).get(aid)
+    if row is None:
+        raise KeyError(f"Annotation '{aid}' not found")
+    return row
+
+
+def patch(ns, aid: str, body: dict, actor: str = "minipeek") -> dict:
+    """PatchAnnotationRequest: a value-changing edit mints a version and keeps the old values in revisions."""
+    if not isinstance(body, dict):
+        raise ss.SignalError("the body must be an object")
+    unknown = set(body) - set(_EDITABLE)
+    if unknown:
+        raise ss.SignalError(f"unknown field(s) {sorted(unknown)}")
+    row = edit(get_row(ns, aid), body, actor)
+    ss.write(ns, ss.ANNOTATIONS, [row])
+    return response(row)
+
+
+def delete(ns, aid: str) -> dict:
+    get_row(ns, aid)
+    c = ss.collection(ns, ss.ANNOTATIONS)
+    ns.write_rows("collections", c["collection_id"], [r for r in ss.rows(ns, ss.ANNOTATIONS) if r.get("annotation_id") != aid])
+    return {"deleted": True, "annotation_id": aid}
+
+
+def at_version(row: dict, version: int) -> dict | None:
+    """The annotation as it stood at `version` (AsyncAnnotationService.annotation_at_version); None if it never had it."""
+    cur = row.get("version") or 1
+    if version < 1 or version > cur:
+        return None
+    if version == cur:
+        return row
+    state = dict(row)
+    for rev in sorted(row.get("revisions") or [], key=lambda r: r["version"], reverse=True):
+        if rev["version"] < version:
+            break
+        state.update(rev.get("prior") or {})
+    state["version"] = version
+    state["revisions"] = [r for r in row.get("revisions") or [] if r["version"] < version]
+    state["target_kind"] = target_kind(state.get("target"), state.get("execution_id"))
+    return state
+
+
+def versions(row: dict) -> dict:
+    """AnnotationVersionsResponse: one descriptor per version, oldest first."""
+    cur = row.get("version") or 1
+    out = [{"version": 1, "current": cur == 1, "edited_at": None, "edited_by": None, "edited_by_type": None,
+            "changed_fields": []}]
+    for rev in sorted(row.get("revisions") or [], key=lambda r: r["version"]):
+        out.append({"version": rev["version"] + 1, "current": rev["version"] + 1 == cur, "edited_at": rev.get("edited_at"),
+                    "edited_by": rev.get("edited_by"), "edited_by_type": rev.get("edited_by_type"),
+                    "changed_fields": sorted((rev.get("prior") or {}).keys())})
+    return {"annotation_id": row["annotation_id"], "current_version": cur, "versions": out}
 
 
 def listing(ns, body: dict | None = None, skip: int | None = None, limit: int | None = None) -> dict:

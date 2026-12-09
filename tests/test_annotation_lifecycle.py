@@ -227,16 +227,26 @@ def test_judge_page_round_trip_freeze_and_evaluate(home, monkeypatch):
     assert m["recall_at_20"] > 0.5
     assert ev["evaluated_queries"] == 4 and ev["skipped_queries"] == 0 and ev["total_queries"] == 4
     assert ev["dataset_name"] == "t1-frozen" and ev["config"]["k_values"] == [1, 5, 10, 20]
-    # abstention: the no-answer query ran too; this retriever always returns something, so it answered wrongly
-    assert ev["abstention"] == {"no_answer_queries": 1, "abstained": 0, "answered_wrongly": 1, "rate": 0.0}
+    # abstention, as Mixpeek reports it: flat keys in overall_metrics. The no-answer query ran too; this retriever
+    # always returns something, so it answered wrongly
+    assert {k: m[k] for k in ("no_answer_queries", "abstained", "answered_wrongly", "abstention_rate")} == {
+        "no_answer_queries": 1.0, "abstained": 0.0, "answered_wrongly": 1.0, "abstention_rate": 0.0}
+    assert "abstention" not in ev and not any(k.startswith("pass_rate") for k in m)  # no hit metric asked for
     na = [q for q in ev["query_results"] if q.get("no_answer")]
-    assert len(na) == 1 and na[0]["abstained"] is False
+    assert na == [{"query_id": na[0]["query_id"], "status": "evaluated", "no_answer": True, "retrieved_count": 10}]
+    # with hit: pass_rate_at_k over all five queries, a hit or a correct no-match
+    s = c.post(f"/v1/retrievers/{rid}/evaluations", headers=h, json={
+        "dataset_name": "t1-frozen", "evaluation_config": {"k_values": [10], "metrics": ["hit", "recall"]}}).json()
+    ev = c.get(f"/v1/retrievers/{rid}/evaluations/{s['evaluation_id']}", headers=h).json()
+    m = ev["overall_metrics"]
+    hits = [q["metrics"]["hit_at_10"] for q in ev["query_results"] if not q.get("no_answer")]
+    assert m["hit_at_10"] == pytest.approx(sum(hits) / 4) and m["pass_rate_at_10"] == pytest.approx(sum(hits) / 5)
     assert all(q["metrics"] for q in ev["query_results"] if not q.get("no_answer"))
     # unjudged results are left out of the scores and queued for review
     assert ev["review_queue"] and {"query_id", "document_id", "rank"} <= set(ev["review_queue"][0])
 
     lst = c.get(f"/v1/retrievers/{rid}/evaluations", headers=h).json()
-    assert lst["total"] == 1 and lst["evaluations"][0]["evaluation_id"] == ev["evaluation_id"]
+    assert lst["total"] == 2 and ev["evaluation_id"] in {e["evaluation_id"] for e in lst["evaluations"]}
     assert c.get(f"/v1/retrievers/{rid}/evaluations?dataset_name=other", headers=h).json()["total"] == 0
     assert c.get(f"/v1/retrievers/{rid}/evaluations/eval_nope", headers=h).status_code == 404
     assert c.post(f"/v1/retrievers/{rid}/evaluations", headers=h, json={"dataset_name": "nope"}).status_code == 404
@@ -261,8 +271,55 @@ def test_evaluation_scores_match_a_hand_count(home):
     rows = [q for q in ev["query_results"] if not q.get("no_answer")]
     assert ev["overall_metrics"]["recall_at_1"] == pytest.approx(sum(q["metrics"]["recall_at_1"] for q in rows) / len(rows))
     assert ev["metrics_by_k"]["1r"]["recall"] == ev["overall_metrics"]["recall_at_1r"]
-    # an empty query is a failed execution for a no-answer query: recorded, not counted either way
-    assert ev["abstention"]["no_answer_queries"] == 1
+    # an empty no-answer query can't run: it is a skipped row, and with no no-answer query run there are no
+    # abstention keys
+    assert ev["skipped_queries"] == 1
+    assert [q["status"] for q in ev["query_results"] if q.get("no_answer")] == ["skipped"]
+
+
+def test_abstention_and_pass_rate_are_mixpeeks():
+    """Mixpeek's own case: one hit and one correct abstention out of three queries."""
+    from minipeek.evaluate import metric
+    from minipeek.evaluations import abstention_metrics, pass_rates
+
+    assert metric("hit", ["a", "b", "c"], ["c"], 3) == 1.0 and metric("hit", ["a", "b", "c"], ["c"], 2) == 0.0
+    rows = [{"query_id": "n1", "returned": 0}]
+    assert abstention_metrics(rows) == {"no_answer_queries": 1.0, "abstained": 1.0, "answered_wrongly": 0.0,
+                                        "abstention_rate": 1.0}
+    assert abstention_metrics([]) == {} and pass_rates([{"hit_at_5": 1.0}], []) == {}
+    assert pass_rates([{"hit_at_5": 1.0}, {"hit_at_5": 0.0}], rows) == {"pass_rate_at_5": pytest.approx(2 / 3)}
+    assert pass_rates([{"recall_at_5": 1.0}], rows) == {}
+
+
+def test_a_reviewer_corrects_a_label_by_id(home):
+    """GET, PATCH and DELETE by id, and the versions routes: an edit mints a version and keeps the old one."""
+    c, h = _notes(home)
+    a = c.post("/v1/annotations", headers=h, json={"document_id": "d1", "label": "relevant", "confidence": 0.5,
+                                                   "payload": {"query_input": {"query": "dogs"}}}).json()
+    aid = a["annotation_id"]
+    assert c.get(f"/v1/annotations/{aid}", headers=h).json()["label"] == "relevant"
+    p = c.patch(f"/v1/annotations/{aid}", headers=h, json={"label": "not_relevant", "metadata": {"reviewed": True}})
+    assert p.status_code == 200, p.text
+    p = p.json()
+    assert p["version"] == 2 and p["label"] == "not_relevant" and p["revisions"][0]["prior"] == {"label": "relevant",
+                                                                                              "metadata": None}
+    same = c.patch(f"/v1/annotations/{aid}", headers=h, json={"label": "not_relevant"}).json()
+    assert same["version"] == 2  # identical values mint no version
+    c.patch(f"/v1/annotations/{aid}", headers=h, json={"target": {"span": {"start_s": 1, "end_s": 3}}})
+    v = c.get(f"/v1/annotations/{aid}/versions", headers=h).json()
+    assert v["annotation_id"] == aid and v["current_version"] == 3
+    assert [(x["version"], x["current"], x["changed_fields"]) for x in v["versions"]] == [
+        (1, False, []), (2, False, ["label", "metadata"]), (3, True, ["target"])]
+    one = c.get(f"/v1/annotations/{aid}/versions/1", headers=h).json()
+    assert (one["label"], one["version"], one["revisions"], one["metadata"]) == ("relevant", 1, [], None)
+    three = c.get(f"/v1/annotations/{aid}/versions/3", headers=h).json()
+    assert three["target_kind"] == "span" and c.get(f"/v1/annotations/{aid}/versions/2", headers=h).json()["target_kind"] == "document"
+    assert c.get(f"/v1/annotations/{aid}/versions/4", headers=h).status_code == 404
+    assert c.patch(f"/v1/annotations/{aid}", headers=h, json={"color": "red"}).status_code == 422
+    assert c.delete(f"/v1/annotations/{aid}", headers=h).json() == {"deleted": True, "annotation_id": aid}
+    for r in (c.get(f"/v1/annotations/{aid}", headers=h), c.delete(f"/v1/annotations/{aid}", headers=h),
+              c.patch(f"/v1/annotations/{aid}", headers=h, json={"label": "x"})):
+        assert r.status_code == 404
 
 
 def _page_js(*names):

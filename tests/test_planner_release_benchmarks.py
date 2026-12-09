@@ -75,14 +75,38 @@ def test_the_cheapest_path_at_the_target_serves_per_family(home):
     assert bad.status_code == 409 and bad.json()["error"]["routing"]["picked"] is None
 
 
-def test_pins_and_evolution_pinned_win(home):
+def test_pins_win_and_evolution_pinned_does_not_change_serving(home):
     _, c, h = _notes(home)
     rid = _retriever(c, h, "pinned", _planner(pins=[{"match": {"user_id": "u1"}, "candidate": "default"}]))
     assert _run(c, h, rid, inputs={"user_id": "u1"})["routing"]["picked"] == "default"
     assert _run(c, h, rid, inputs={"user_id": "u2"})["routing"]["picked"] == "short"
+    # evolution is the owner's hold on the evolution controller: kept, and serving goes on as the planner decides
     rid = _retriever(c, h, "held", _planner(evolution={"pinned": "default", "paused": True}))
-    out = _run(c, h, rid)
-    assert out["routing"]["picked"] == "default" and out["routing"]["why"] == "pinned for this caller"
+    assert _run(c, h, rid)["routing"]["picked"] == "short"
+
+
+def test_patch_retriever_sets_the_planner_and_its_evolution_hold(home):
+    _, c, h = _notes(home)
+    rid = _retriever(c, h, "patched", None)
+    assert _run(c, h, rid)["routing"] is None
+    r = c.patch(f"/v1/retrievers/{rid}", headers=h, json={"planner": _planner(), "description": "routed"})
+    assert r.status_code == 200, r.text
+    got = r.json()["retriever"]
+    assert got["retriever_id"] == rid and got["description"] == "routed" and got["planner"]["adaptation"] == "on"
+    assert _run(c, h, rid)["routing"]["picked"] == "short"
+    r = c.patch(f"/v1/retrievers/{rid}", headers=h, json={"planner": _planner(evolution={
+        "paused": True, "pinned": "short", "approvals": ["build_spend"]})}).json()["retriever"]
+    assert r["planner"]["evolution"] == {"paused": True, "pinned": "short", "approvals": ["build_spend"]}
+    assert r["description"] == "routed"  # fields the patch leaves out keep their values
+    r = c.patch(f"/v1/retrievers/{rid}", headers=h, json={"stages": _short(), "planner": None}).json()["retriever"]
+    assert "planner" not in r and len(_run(c, h, rid)["documents"]) == 3
+    # refused as Mixpeek refuses them: a planner that names no path, and a breaking input_schema change
+    assert c.patch(f"/v1/retrievers/{rid}", headers=h, json={"planner": _planner(pins=[{"candidate": "zz"}])}).status_code == 422
+    assert c.patch(f"/v1/retrievers/{rid}", headers=h, json={"input_schema": {}}).status_code == 422
+    ok = c.patch(f"/v1/retrievers/{rid}", headers=h, json={"input_schema": {"query": {"type": "text"},
+                                                                           "topic": {"type": "string"}}})
+    assert ok.status_code == 200
+    assert c.patch("/v1/retrievers/nope", headers=h, json={"description": "x"}).status_code == 404
 
 
 def test_shadow_adaptation_serves_the_default_and_records_the_choice(home):
@@ -148,8 +172,9 @@ def test_release_stages(home):
     shadow = _retriever(c, h, "rel_shadow", _planner(release={"candidate": "short", "stage": "shadow"}))
     out = _run(c, h, shadow)
     rel = out["routing"]["release"]
+    # shadow: the choice is recorded and the default serves; the candidate does not run
     assert out["routing"]["picked"] == "default" and len(out["documents"]) == 10
-    assert len(rel["shadow"]["documents"]) == 3 and rel["shadow"]["execution_id"] != out["execution_id"]
+    assert rel == {"candidate": "short", "stage": "shadow", "share": 0.0, "variant": "default"}
 
     inter = _retriever(c, h, "rel_inter", _planner(candidates=[{"name": "other", "stages": [_search(2)],
                                                                  "measured": {"accuracy": 0.9, "credits": 2.0}}],
