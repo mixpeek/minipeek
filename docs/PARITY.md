@@ -115,6 +115,7 @@ datasources and datasinks, `map/map_batches` (with `ActorPoolStrategy`), `filter
 | 12-09 | taxonomy names in a manifest | resolved to ids at creation (a bad name fails at apply) | the manifest path keeps names, and the engine then enriches zero documents | Cloud resolves names on apply (mxp-presales filed it with mixpeek-frustrations) |
 | 12-09 | seed order across taxonomies | seed batches index synchronously, in manifest order | a later seed's taxonomy can run before an earlier seed's collection is searchable, and nothing re-runs it | Cloud orders or re-runs; meanwhile seed the searched collections first |
 | 12-09 | shared core in one process | minipeek's mvs-format `mvs` and Mixpeek's server `mvs` are both top-level packages; with the shared core on, Mixpeek's shadows minipeek's | one `mvs` | run the shared core in its own process under Mixpeek's venv (scripts/shared_core/); closes when the core is packaged under one name |
+| 12-09 | manifest extractors[].source.huggingface: task, max_tokens, prompt (f8d5c2e, mxp-presales, per Ethan 12-09 08:58) | accepted: a Hub cross-encoder declared with task: score runs as a rerank model | Mixpeek's HuggingFaceSourceSpec has repo, revision, framework, token_secret and extra=forbid, so apply refuses these fields | backend's any-model-kind spec (F1) lands the fields on Mixpeek; minipeek renames to them then. Until then a manifest using them does not push |
 
 ## Work state (kept here: the board is off for this lane)
 
