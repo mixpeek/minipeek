@@ -380,6 +380,18 @@ def create_app(store: Store | None = None) -> FastAPI:
     def execute_cluster(c: str, x_namespace: str = NS):
         return svc.execute_cluster(svc.ns(x_namespace), c)
 
+    @app.get("/v1/clusters/{c}")
+    def get_cluster(c: str, x_namespace: str = NS):
+        """The cluster with its run state, as Mixpeek's GET answers: status, cluster_count (a run finishes inside the
+        execute call here, so it reads completed once one has run)."""
+        cl = svc._get(svc.ns(x_namespace), "clusters", c)
+        run = cl.get("last_run") or {}
+        groups = run.get("groups") or []
+        return {**{k: v for k, v in cl.items() if k != "last_run"},
+                "status": (run.get("status") or "PENDING").lower(), "cluster_count": len(groups),
+                "num_clusters": len(groups), "last_execution_id": run.get("run_id"),
+                "output_collection_ids": cl.get("output_collection_ids") or []}
+
     @app.get("/v1/clusters/{c}/groups")
     def cluster_groups(c: str, x_namespace: str = NS):
         cl = svc._get(svc.ns(x_namespace), "clusters", c)

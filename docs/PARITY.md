@@ -73,6 +73,7 @@ served), Retriever API Keys.
 | date | routes in scope | Mixpeek e2e passing | conformance run | note |
 |---|---|---|---|---|
 | 12-08 | 58/418 | dev_e2e_test: 0 steps | - | starting point |
+| 12-08 night | 66/418 | dev_e2e_test: PASS, every leg (upload, batch, documents, retriever, replay, clustering, measurement contract) | 70 s at 100 objects, real MiniLM | added /v1/events, ad hoc execute, GET /v1/clusters/{id} |
 | 12-08 late | 62/418 | dev_e2e_test passes namespace, bucket, upload, collection, batch + task polling, documents, retriever create and execute (5 results); fails at replay (`/v1/events` resource.executed) | about 1 min (20 objects, hash embeddings) | gaps fixed: /healthz, /v1/tasks, REST stage `config`, legacy query `text` |
 
 ## Direction (Ethan, 12-08 19:02-19:05): Mixpeek's own code plus miniray
@@ -120,8 +121,8 @@ Queue, in order:
 
 1. Local `VectorStoreProvider` (Mixpeek's `mvs.protocol`, core methods) over minipeek's store, so Mixpeek's stages run
    in minipeek (design step 3); then stages behind a flag (step 4), proven by Mixpeek's e2e.
-2. Events API (`/v1/events`, resource.executed) so dev_e2e_test passes its replay step; then add Mixpeek's next product
-   e2e scripts to `parity_check.E2E` one by one.
+2. Done 12-08: dev_e2e_test passes against minipeek end to end (100 objects, MiniLM, replay and clustering, 70 s).
+   Next: add Mixpeek's next product e2e scripts to `parity_check.E2E` one by one.
 3. Lifecycle proofs for image, video, audio and document sets (scripts/lifecycle_proof.py, with integrity stages),
    smaller sets so a Cloud push takes minutes.
 4. Drift: new samples against a cluster run's centroids, re-cluster when they drift, taxonomy version bump.

@@ -73,7 +73,7 @@ def free_port() -> int:
 def run_e2e(repo: Path) -> dict:
     home = tempfile.mkdtemp(prefix="parity-")
     port = free_port()
-    env = {**os.environ, "MINIPEEK_HOME": home, "MINIPEEK_REGISTRY": "off", "MINIPEEK_EMBEDDINGS": "hash"}
+    env = {**os.environ, "MINIPEEK_HOME": home, "MINIPEEK_REGISTRY": "off", "MINIPEEK_EMBEDDINGS": "onnx"}
     srv = subprocess.Popen([sys.executable, "-m", "minipeek.cli", "serve", "--port", str(port)], cwd=ROOT, env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}"
@@ -89,7 +89,7 @@ def run_e2e(repo: Path) -> dict:
         for s in E2E:
             t = time.time()
             p = subprocess.run([str(py if py.exists() else sys.executable), f"scripts/e2e/{s}", "--base-url", url,
-                                "--api-key", "minipeek-local", "--no-cleanup", "-n", "20", "--batch-timeout", "60"], cwd=repo / "server",
+                                "--api-key", "minipeek-local", "--no-cleanup", "--batch-timeout", "120", "--cluster-timeout", "60"], cwd=repo / "server",
                                capture_output=True,
                                text=True, timeout=1800)
             log = p.stdout + p.stderr
