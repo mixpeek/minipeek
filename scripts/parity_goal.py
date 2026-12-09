@@ -5,7 +5,7 @@ Ethan, 12-08 19:23: keep iterating until parity, speed, resource use, start/stop
 decomposition, indexing and retrieval all show diminishing returns.
 
 An axis has reached diminishing returns when its key numbers moved less than the threshold in each of the last two
-run-to-run steps (3% for times, rates and sizes; 0.005 for scores). Parity is met only at full coverage: every
+run-to-run steps (3% for times, rates and sizes, or the runs' own repeat spread when larger; 0.005 for scores). Parity is met only at full coverage: every
 listed Mixpeek e2e script passing (at least four) and no route outside Mixpeek's spec; the share of all routes is
 reported only (Ethan, 12-08 evening: the core APIs the full lifecycle needs).
 """
@@ -37,14 +37,28 @@ def get(run: dict, path: str):
     return v
 
 
-def flat(vals: list, kind: str) -> bool:
-    """The last two steps each moved less than the threshold."""
+def spread_path(path: str) -> str:
+    """Where a run keeps a timing's repeat spread: speed.cold_start_s -> speed._spread.cold_start_s."""
+    head, _, rest = path.partition(".")
+    return f"{head}._spread.{rest}"
+
+
+def flat(vals: list, kind: str, spreads: list | None = None) -> bool:
+    """The last two steps each moved less than the threshold: 3% (0.005 for scores), or, when larger, the spread of
+    the two runs' own repeats (scoreboard best_of_3 records it): a step inside the run's own noise is not a change.
+    Added 12-09 after runs 7-9 of unchanged code moved 2-5% on cold start, import and model load."""
     if len(vals) < 3 or any(v is None for v in vals[-3:]):
         return False
     a, b, c = vals[-3:]
     if kind == "abs":
         return abs(b - a) < 0.005 and abs(c - b) < 0.005
-    return all(abs(y - x) / max(abs(x), 1e-9) < 0.03 for x, y in ((a, b), (b, c)))
+    sp = (spreads or [None] * len(vals))[-3:]
+
+    def bar(i, j):
+        noise = max([x for x in (sp[i], sp[j]) if isinstance(x, (int, float))], default=0.0)
+        return max(0.03, noise)
+
+    return all(abs(y - x) / max(abs(x), 1e-9) < bar(i, j) for (i, x), (j, y) in (((0, a), (1, b)), ((1, b), (2, c))))
 
 
 def main() -> int:
@@ -62,7 +76,7 @@ def main() -> int:
     # medians or a single run, whose spread under a shared machine's load was larger than the 3% being judged
     timed = [r for r in runs if r.get("method") == "best_of_3"]
     for axis, keys in AXES.items():
-        ok = all(flat([get(r, k) for r in timed], kind) for k, _d, kind in keys)
+        ok = all(flat([get(r, k) for r in timed], kind, [get(r, spread_path(k)) for r in timed]) for k, _d, kind in keys)
         now = {k.split('.')[-1]: get(last, k) for k, _d, _kind in keys}
         res[axis] = (ok, f"{now}" + ("" if ok else " (still moving, or under 3 runs)"))
     done = sum(ok for ok, _ in res.values())

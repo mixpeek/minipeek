@@ -83,7 +83,18 @@ def best_of(fn, n: int) -> dict:
             return {k: walk([v.get(k) for v in vals], k) for k in vals[0]}
         return pick(key, vals)
 
-    return walk(runs)
+    def spread(vals: list, key: str = ""):
+        """(max - min) / min of each timing over the n repeats: the run's own noise floor."""
+        if all(isinstance(v, dict) for v in vals):
+            return {k: spread([v.get(k) for v in vals], k) for k in vals[0]}
+        nums = [v for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        if len(nums) == len(vals) and nums and min(nums) > 0 and key.endswith(("_s", "_ms", *FASTER_IS_HIGHER)):
+            return round((max(nums) - min(nums)) / min(nums), 4)
+        return None
+
+    out = walk(runs)
+    out["_spread"] = spread(runs)
+    return out
 
 
 def speed() -> dict:
@@ -92,7 +103,9 @@ def speed() -> dict:
 
     for name, mod in (("import_core", "minipeek.service"), ("import_server", "minipeek.server")):
         rs = [_child(f"import {mod}\nout={{}}") for _ in range(3)]
-        out[f"{name}_s"] = min(r.get("wall_s") or 0 for r in rs)  # best of 3: contention only adds time
+        ws = [r.get("wall_s") or 0 for r in rs]
+        out[f"{name}_s"] = min(ws)  # best of 3: contention only adds time
+        out.setdefault("_spread", {})[f"{name}_s"] = round((max(ws) - min(ws)) / min(ws), 4) if min(ws) else None
         out[f"{name}_peak_mb"] = statistics.median(r.get("peak_mb") or 0 for r in rs)
     starts, stops = [], []
     for _ in range(3):
@@ -101,6 +114,9 @@ def speed() -> dict:
         stops.append(sp)
         out["idle_server_mb"] = mb
     out["cold_start_s"], out["stop_s"] = min(starts), min(stops)
+    sp = out.setdefault("_spread", {})
+    sp["cold_start_s"] = round((max(starts) - min(starts)) / min(starts), 4) if min(starts) else None
+    sp["stop_s"] = round((max(stops) - min(stops)) / min(stops), 4) if min(stops) else None
     return out
 
 
