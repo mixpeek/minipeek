@@ -621,6 +621,21 @@ def create_app(store: Store | None = None) -> FastAPI:
     def execute_cluster(c: str, x_namespace: str = NS):
         return svc.execute_cluster(svc.ns(x_namespace), c)
 
+    @app.patch("/v1/clusters/{c}")
+    def patch_cluster(c: str, body: dict = Body(...), x_namespace: str = NS):
+        """Partially Update Cluster (PatchClusterRequest): name, description, metadata, filters, sample_size and
+        algorithm_params; each takes effect on the next execute, as on Mixpeek."""
+        ns = svc.ns(x_namespace)
+        cl = svc._get(ns, "clusters", c)
+        for k in ("cluster_name", "description", "metadata", "filters", "sample_size"):
+            if body.get(k) is not None:
+                cl[k] = body[k]
+        if body.get("algorithm_params") is not None:
+            vc = cl.setdefault("vector_config", {})
+            vc["kmeans_parameters"] = {**(vc.get("kmeans_parameters") or {}), **body["algorithm_params"]}
+        ns.put("clusters", cl)
+        return get_cluster(cl["cluster_id"], x_namespace)
+
     @app.get("/v1/clusters/{c}")
     def get_cluster(c: str, x_namespace: str = NS):
         """Get Cluster: Mixpeek's ClusterMetadata fields only (status, num_clusters, last_run_id, output collections)."""
