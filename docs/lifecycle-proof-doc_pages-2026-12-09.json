@@ -18,8 +18,8 @@
    "listing_models": [
     "siglip-base-patch16-224",
     "clip-vit-large-patch14",
-    "siglip2-base-patch16-naflex",
     "siglip2-so400m-patch16-naflex",
+    "siglip2-base-patch16-naflex",
     "bge-small-en-v1-5"
    ],
    "candidates": {
@@ -73,9 +73,9 @@
     {
      "id": "bgesmallen+ocr+rerank",
      "round": 3,
-     "tuning": null,
+     "tuning": 0.3603,
      "text_model": "bge-small-en-v1-5",
-     "error": "skipped: about 22 min (0 texts to embed at 1.44 s each, round 0's rate; 480 pairs to rerank now and about 240 after the climb if it wins, at 2.80 s each, measured), and 15 min of the climb's budget left; with what follows it would end 12 min past the budget"
+     "error": null
     },
     {
      "id": "bgesmallen+ocr+dbsf+bm25",
@@ -87,14 +87,28 @@
     {
      "id": "bgesmallen+ocr+dbsf+rerank",
      "round": 3,
+     "tuning": 0.3699,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+rerank",
+     "round": 3,
      "tuning": null,
      "text_model": "bge-small-en-v1-5",
-     "error": "skipped: about 22 min (0 texts to embed at 1.44 s each, round 0's rate; 480 pairs to rerank now and about 240 after the climb if it wins, at 2.80 s each, measured), and 15 min of the climb's budget left; with what follows it would end 12 min past the budget"
+     "error": "ValueError: Rerank found 30 candidate(s) but none carry the field 'text' to rerank on"
     },
     {
      "id": "bgesmallen+bm25",
      "round": 3,
      "tuning": 0.5231,
+     "text_model": "bge-small-en-v1-5",
+     "error": null
+    },
+    {
+     "id": "bgesmallen+ocr+bm25+rerank",
+     "round": 3,
+     "tuning": 0.3158,
      "text_model": "bge-small-en-v1-5",
      "error": null
     }
@@ -108,16 +122,23 @@
    "heldout_local": 0.3229
   },
   "confirm": {
-   "pass": false,
-   "note": null,
-   "picked": null,
+   "pass": true,
+   "note": "on Mixpeek (8 held-out searches) ndcg10: winner 0.552, round0 0.297, runner-up 0.482; winner kept",
+   "picked": "winner",
    "finalists": {
     "winner": {
      "id": "bgesmallen+ocr",
-     "score": null,
-     "same_top_k_as_local": null,
-     "same_order_as_local": null,
-     "error": "manifest refused: [\"retriever 'search' stage 'find' field stages[0].parameters.searches[1].feature_uri: feature URI mixpeek://bge_small_hf@v1/embedding is not written by any collection in namespace 'round1-000111-winner'. Written there, by collection: image_ocr: no vector features; image_ocr_text_bgesmallen: mixpeek://bge_small_hf@v1/hf_baai_bge_small_en_v1_5_5c38ec7c_1_0_0; image_siglip: mixpeek://image_extractor@"
+     "score": {
+      "f1": 0.1818,
+      "f2": 0.3571,
+      "precision": 0.1,
+      "recall": 1.0,
+      "ndcg10": 0.5517,
+      "mrr": 0.4118
+     },
+     "same_top_k_as_local": "3 of 8",
+     "same_order_as_local": "0 of 8",
+     "error": null
     },
     "round0": {
      "id": "baseline",
@@ -148,14 +169,14 @@
      "error": null
     }
    },
-   "error": "the winner could not run on this Mixpeek: manifest refused: [\"retriever 'search' stage 'find' field stages[0].parameters.searches[1].feature_uri: feature URI mixpeek://bge_small_hf@v1/embedding is not written by any collection in namespace 'round1-000111-winner'. Written there, by collection: image_ocr: no vector features; image_ocr_text_bgesmallen: mixpeek://bge_small_hf@v1/hf_baai_bge_small_en_v1_5_5c38ec7c_1_0_0; image_siglip: mixpeek://image_extractor@",
-   "namespace": null
+   "error": null,
+   "namespace": "round1-002606-winner"
   },
   "mvs": {
    "pass": true,
-   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-doc_pages-qfpd7p46/mvs/ns/ns_f728304c8b",
+   "dir": "/var/folders/0x/8q4652ts0ddgnmtk_tx5h6zw0000gn/T/proof-doc_pages-2d3zwycg/mvs/ns/ns_d457526c8d",
    "commits": 4,
-   "bytes": 691556,
+   "bytes": 691316,
    "manifest_extractors": [
     "bge_small_hf"
    ]
@@ -181,18 +202,18 @@
    },
    "sample": [
     [
-     "doc_4a6e7d02d6",
+     "doc_424f23032e",
      "doc-irs-p15t-2026-p-01.png"
     ],
     [
-     "doc_92d470c316",
+     "doc_fc100bf877",
      "doc-irs-p15t-2026-p-02.png"
     ]
    ]
   },
   "integrity_local": {
    "pass": true,
-   "digest": "93b2a9fe0263d1a6",
+   "digest": "fb069f4c8086a535",
    "mvs": {
     "ok": true,
     "documents": 363,
@@ -203,6 +224,62 @@
     "documents": 363,
     "difference_count": 0
    }
+  },
+  "integrity_cloud": {
+   "pass": false,
+   "namespace": "proof-int-1796795006",
+   "documents": 363,
+   "difference_count": 121,
+   "first": [
+    {
+     "collection": "image_ocr_text_bgesmallen",
+     "document_id": "doc_06d5a39c40",
+     "what": "vectors differ"
+    },
+    {
+     "collection": "image_ocr_text_bgesmallen",
+     "document_id": "doc_06f33e7a00",
+     "what": "vectors differ"
+    },
+    {
+     "collection": "image_ocr_text_bgesmallen",
+     "document_id": "doc_087da89518",
+     "what": "vectors differ"
+    },
+    {
+     "collection": "image_ocr_text_bgesmallen",
+     "document_id": "doc_0dcc8c6769",
+     "what": "vectors differ"
+    },
+    {
+     "collection": "image_ocr_text_bgesmallen",
+     "document_id": "doc_1128d1a9d8",
+     "what": "vectors differ"
+    }
+   ]
+  },
+  "signals": {
+   "pass": true,
+   "where": "minipeek (local)",
+   "searches": 13,
+   "clicks": 10,
+   "annotations": 0,
+   "by": "labels",
+   "examples": 9,
+   "from_heldout": 0,
+   "report": {
+    "interactions": 10,
+    "annotations": 0,
+    "unmapped_documents": 0,
+    "queries_without_text": 0,
+    "examples": 9
+   }
+  },
+  "round2": {
+   "pass": true,
+   "round1": 0.3229,
+   "round2": 0.3229,
+   "winner": "bgesmallen+ocr"
   }
  },
  "round1": {
@@ -215,20 +292,24 @@
    "stage:feature_search"
   ]
  },
- "error": "PushError: GET /v1/namespaces/proof-int-1796792852 -> 404: {\"success\":false,\"status\":404,\"error\":{\"message\":\"Namespace 'proof-int-1796792852' not found\",\"type\":\"NotFoundError\",\"details\":{\"resource\":\"namespace\",\"id\":\"proof-int-1796792852\",\"request_id\":\"cc6b183645284275875dc9a06ea4e1d5\"},\"code\":\"not_found_error\",\"help_url\":\"https://mixpeek.com/docs/resources/errors#not-found-error\"}}",
- "seconds": 608.9,
+ "round2": {
+  "winner": "bgesmallen+ocr",
+  "heldout": 0.3229
+ },
+ "namespace_deleted": true,
+ "seconds": 1364.2,
  "passed": [
   "registry",
   "outside",
   "winner",
+  "confirm",
   "mvs",
   "parquet",
-  "integrity_local"
- ],
- "failed": [
-  "confirm",
-  "integrity_cloud",
+  "integrity_local",
   "signals",
   "round2"
+ ],
+ "failed": [
+  "integrity_cloud"
  ]
 }

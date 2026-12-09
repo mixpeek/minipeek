@@ -184,10 +184,25 @@ def upsert_collections(api: str, key: str, tid: str, groups: dict[str, list[dict
     plans = {}
     for cname, rows in groups.items():
         remote = _req(api, key, tid, "GET", f"/v1/collections/{cname}")
-        vmap = (names or {}).get(cname) or vector_names(api, key, tid, cname)
+        vmap = dict((names or {}).get(cname) or vector_names(api, key, tid, cname))
         want = remote_dims(api, key, tid, cname)
-        for name, dim in sorted(_local_dims(rows).items()):
+        local = _local_dims(rows)
+        remote_names = set(want) | set(vmap.values())
+        for name in local:
+            if name in vmap or name in remote_names:
+                continue
+            # a local key named for minipeek's own model registration (a Hugging Face extractor's vectors live under
+            # <extractor>_<version>_embedding here): with one vector on each side, it is that index
+            if len(local) == 1 and len(remote_names) == 1:
+                vmap[name] = next(iter(remote_names))
+        for name, dim in sorted(local.items()):
             target = vmap.get(name, name)
+            if remote_names and target not in remote_names:
+                # Mixpeek drops a vector under an index the collection does not have, without an error (doc_pages
+                # proof, 12-09: 121 documents arrived with no vectors), so it is refused here instead
+                problems.append(f"collection {cname}: vector {name} maps to no vector index of the Mixpeek collection "
+                                f"(it has {', '.join(sorted(remote_names))}); pass names= to map it")
+                continue
             if target in want and want[target] != dim:
                 problems.append(f"collection {cname}: vector {name} has {dim} dimensions, Mixpeek's index {target} "
                                 f"has {want[target]}")

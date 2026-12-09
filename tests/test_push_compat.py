@@ -66,3 +66,36 @@ def test_a_compatible_push_upserts(monkeypatch):
     out = push.upsert_collections("https://api", "k", "ns_1", groups, "minipeek://ns")
     assert out["notes"]["documents"] == 1
     assert ("POST", "/v1/namespaces/ns_1/documents/upsert") in api.calls
+
+
+class _RecordingApi(_Api):
+    def __init__(self, dims):
+        super().__init__(dims)
+        self.bodies = []
+
+    def __call__(self, api, key, ns, method, path, body=None, **kw):
+        if method == "POST":
+            self.bodies.append(body)
+        return super().__call__(api, key, ns, method, path, body, **kw)
+
+
+def test_a_hugging_face_extractors_local_key_goes_to_its_one_index(monkeypatch):
+    """12-09 doc_pages proof: minipeek keeps a Hugging Face extractor's vectors under <extractor>_<version>_embedding;
+    Mixpeek's index is hf_<repo>_<commit>_1_0_0. With one vector on each side it is that index."""
+    hf = "hf_baai_bge_small_en_v1_5_5c38ec7c_1_0_0"
+    api = _RecordingApi({"ocr_text": {hf: 384}})
+    monkeypatch.setattr(push, "_req", api)
+    groups = {"ocr_text": [_doc(1, {"bge_small_hf_v1_embedding": [0.1] * 384}, "bge (onnx)")]}
+    push.upsert_collections("https://api", "k", "ns_1", groups, "minipeek://ns")
+    (body,) = api.bodies
+    assert list(body["documents"][0]["vectors"]) == [hf]
+
+
+def test_a_vector_with_no_index_on_mixpeek_is_refused_not_dropped(monkeypatch):
+    """Mixpeek drops a vector under an index the collection lacks, without an error: refused before any write."""
+    api = _RecordingApi({"notes": {"a_index": 384, "b_index": 384}})
+    monkeypatch.setattr(push, "_req", api)
+    groups = {"notes": [_doc(1, {"unknown_vec": [0.1] * 384}, "x (onnx)")]}
+    with pytest.raises(push.PushError, match="unknown_vec maps to no vector index"):
+        push.upsert_collections("https://api", "k", "ns_1", groups, "minipeek://ns")
+    assert not api.bodies
