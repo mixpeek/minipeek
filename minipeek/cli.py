@@ -73,6 +73,28 @@ def main(argv=None) -> int:
     s.add_argument("--field", default="source", help="the result field that names a sample")
     s.add_argument("--annotate", action="store_true", help="also annotate every shown result relevant or irrelevant")
     s.add_argument("--judge", metavar="CRITERIA", help="an LLM decides relevance (bills the configured provider)")
+    s = sub.add_parser("train", help="teacher to student: --flag fits the no-match flag on a collection's taxonomy features "
+                                     "(docs/TRAINING.md); otherwise a judge grades a retriever's results and students are gated")
+    s.add_argument("namespace")
+    s.add_argument("target", help="--flag: the collection of queries (articles); otherwise: the retriever")
+    s.add_argument("--flag", action="store_true")
+    s.add_argument("--rank", help="--flag: the taxonomy prefix whose top pick is served")
+    s.add_argument("--signals", default="", help="--flag: other taxonomy prefixes, comma-separated")
+    s.add_argument("--rerankers", default="", help="--flag: taxonomy prefixes whose retriever reranks")
+    s.add_argument("--fields", default="", help="--flag: numeric document fields, comma-separated")
+    s.add_argument("--matches", default="", help="--flag: a=b field pairs compared for equality, comma-separated")
+    s.add_argument("--keys", help="--flag: the field holding each taxonomy's ranked shared key, e.g. '{prefix}_vids'")
+    s.add_argument("--teacher", action="append", default=[], metavar="NAME=FILE",
+                   help="--flag: a teacher's answers (teacher.jsonl: id, best, relevant); repeat for each teacher")
+    s.add_argument("--gold", help="--flag: JSON {query id: [relevant ids]} human labels ([] = none fit)")
+    s.add_argument("--given", help="--flag: JSON {query id: [relevant ids]}, another truth to report")
+    s.add_argument("--id-field", default="document_id", help="--flag: the query document field the labels key on")
+    s.add_argument("--dataset", help="judge mode: JSON [{query, expect}] human labels (the gate)")
+    s.add_argument("--unlabelled", help="judge mode: JSON list of queries for the teacher")
+    s.add_argument("--criteria", help="judge mode: what relevant means")
+    s.add_argument("--teacher-k", type=int, default=20)
+    s.add_argument("--field", default="source")
+    s.add_argument("--no-reranker", action="store_true")
     s = sub.add_parser("up", help="start the API, the UI and print the MCP command (the default)")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8088)
@@ -285,6 +307,34 @@ def main(argv=None) -> int:
 
             print(json.dumps(import_dataset(a.dir, a.api, target=a.target, manifest=a.manifest, namespace=a.namespace), indent=1))
             return 0
+        if a.cmd == "train":
+            from . import train
+
+            ns = svc.ns(a.namespace)
+            csv = lambda v: [x for x in (v or "").split(",") if x]  # noqa: E731
+            if a.flag:
+                if not (a.rank and a.teacher and a.gold):
+                    print("train --flag needs --rank, --teacher NAME=FILE (at least one) and --gold", file=sys.stderr)
+                    return 2
+                teachers = {n: train.load_answers(f) for n, f in (t.split("=", 1) for t in a.teacher)}
+                gold = {k: set(v) for k, v in json.load(open(a.gold)).items()}
+                given = {k: set(v) for k, v in json.load(open(a.given)).items()} if a.given else None
+                rec = train.flag_run(svc, ns, a.target, rank=a.rank, signals=csv(a.signals), rerankers=csv(a.rerankers),
+                                     fields=csv(a.fields), matches=[m.split("=", 1) for m in csv(a.matches)],
+                                     keys=a.keys, teachers=teachers, gold=gold, given=given, id_field=a.id_field)
+            else:
+                if not (a.dataset and a.unlabelled and a.criteria):
+                    print("train needs --dataset, --unlabelled and --criteria (or --flag)", file=sys.stderr)
+                    return 2
+                from pathlib import Path
+
+                from .judge import Judge
+
+                judge = Judge(a.criteria, a.criteria, {}, Path(svc.store.root) / "judge")
+                rec = train.run(svc, ns, a.target, json.load(open(a.dataset)), json.load(open(a.unlabelled)), judge,
+                                k=a.teacher_k, field=a.field, reranker=not a.no_reranker)
+            print(json.dumps(rec, default=str))
+            return 0 if not rec.get("error") else 1
         if a.cmd == "simulate":
             from . import simulate
 

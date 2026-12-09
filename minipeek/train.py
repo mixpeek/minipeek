@@ -243,7 +243,7 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
 
     from . import flag
 
-    rows = svc.list_documents(ns, collection, {"limit": 1_000_000})["documents"]
+    rows = svc.list_documents(ns, collection, {"limit": 1_000_000})["results"]
     ids = [str(r.get(id_field)) for r in rows]
     gates = {n: flag.gate_teacher(t, gold) for n, t in teachers.items()}
     kept = {n: t for n, t in teachers.items() if gates[n]["passed"]}
@@ -262,7 +262,14 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
         return (np.array([top[i] in lab.get(ids[i], set()) for i in range(len(ids))]),
                 np.array([bool(lab.get(ids[i])) for i in range(len(ids))]))
 
+    if not any(top):
+        return {"error": f"no query has a top pick for rank '{rank}': check the taxonomy prefix"
+                         + (f" and that the documents carry {flag.key_path(keys, rank)}" if keys else ""), "gates": gates}
     truths = {"consensus": truth(cons["labels"])}
+    for name, (h, m) in truths.items():
+        if len(set(h)) < 2:
+            return {"error": f"the {name} truth has only one class (served top relevant: {bool(h[0])} for every query); "
+                             "the flag needs both", "gates": gates}
     if given:
         truths["given"] = truth(given)
     subsets = {"gold": [i for i, q in enumerate(ids) if q in gold]}

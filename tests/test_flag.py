@@ -77,3 +77,44 @@ def test_teacher_label_caches_and_drops_invented_ids(tmp_path):
     assert "speech: one two three" in seen[0] and "same story" in seen[0]
     teachers.label(items, "fake:m", tmp_path / "t.jsonl", "same story", ask=fake, log=None)
     assert len(seen) == 1  # resumed from the cache
+
+
+def test_train_flag_cli_runs_and_records(home, tmp_path, capsys):
+    import json
+
+    from minipeek import cli
+    from minipeek.service import Service
+
+    svc = Service()
+    assert svc.apply_manifest("""version: '1.0'
+namespaces: [{name: fl}]
+buckets: [{name: a, namespace: fl, schema: {properties: {text: {type: text}}}}]
+collections: [{name: arts, namespace: fl, source: {type: bucket, bucket: a},
+  feature_extractor: {feature_extractor_name: passthrough_extractor, version: v1}}]
+""")["success"]
+    ns = svc.ns("fl")
+    cid = ns.get("collections", "arts")["collection_id"]
+    rng = np.random.default_rng(1)
+    rows, gold, t1, t2 = [], {}, {}, {}
+    for i in range(40):
+        match = i % 3 != 0
+        top = 0.5 + 0.3 * match + rng.normal(0, 0.05)
+        rows.append({"document_id": f"q{i}", "collection_id": cid, "r_vids": [f"v{i}", "vx"], "s_vids": [f"v{i}" if match else "vy"],
+                     "_internal": {"_taxonomy_r_assignments": [{"id": "d1", "score": top}, {"id": "d2", "score": top - 0.1}],
+                                   "_taxonomy_s_assignments": [{"id": "e1", "score": 0.6}]}})
+        ans = {"id": f"q{i}", "best": f"v{i}" if match else None, "relevant": [f"v{i}"] if match else []}
+        t1[f"q{i}"] = t2[f"q{i}"] = ans
+        if i < 12:
+            gold[f"q{i}"] = [f"v{i}"] if match else []
+    ns.write_rows("collections", cid, rows)
+    for n, t in (("t1", t1), ("t2", t2)):
+        (tmp_path / f"{n}.jsonl").write_text("".join(json.dumps(a) + "\n" for a in t.values()))
+    (tmp_path / "gold.json").write_text(json.dumps(gold))
+    rc = cli.main(["train", "fl", "arts", "--flag", "--rank", "r", "--signals", "s", "--keys", "{prefix}_vids",
+                   "--teacher", f"t1={tmp_path / 't1.jsonl'}", "--teacher", f"t2={tmp_path / 't2.jsonl'}",
+                   "--gold", str(tmp_path / "gold.json")])
+    out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert rc == 0 and out["gates"]["t1"]["passed"] and out["cv"]["consensus"]["pass_rate"] >= 0.9
+    assert out["stages"][0]["stage_id"] == "json_transform" and set(out["cutoff_cv"]) == {"mean", "sd", "min", "max"}
+    assert out["model"]["spec"]["keys"] == "{prefix}_vids" and "s.agrees" in out["features"]
+    assert ns.find("collections", "mxp_training_runs") is not None
