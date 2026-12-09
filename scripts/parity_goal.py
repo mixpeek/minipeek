@@ -53,10 +53,15 @@ def flat(vals: list, kind: str, spreads: list | None = None) -> bool:
     if kind == "abs":
         return abs(b - a) < 0.005 and abs(c - b) < 0.005
     sp = (spreads or [None] * len(vals))[-3:]
+    # a run whose own repeats disagree by more than 10% measured the machine's other work, not minipeek: it cannot
+    # settle an axis (12-09 runs 10-12 at load 40: one import repeat took ~20x another, and a bar widened to that
+    # spread passed anything). The noise allowance is the runs' spread, capped at 10%.
+    if any(isinstance(x, (int, float)) and x > 0.10 for x in sp):
+        return False
 
     def bar(i, j):
         noise = max([x for x in (sp[i], sp[j]) if isinstance(x, (int, float))], default=0.0)
-        return max(0.03, noise)
+        return max(0.03, min(noise, 0.10))
 
     return all(abs(y - x) / max(abs(x), 1e-9) < bar(i, j) for (i, x), (j, y) in (((0, a), (1, b)), ((1, b), (2, c))))
 
