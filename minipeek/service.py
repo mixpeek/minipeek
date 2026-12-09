@@ -468,7 +468,7 @@ class Service:
                 d[field] = {k: top.get(k) for k in names} if names else {k: v for k, v in top.items() if not k.startswith("_")}
                 # As Mixpeek materialises a flat taxonomy (engine/taxonomies/processors.materialized_assignment_fields):
                 # the best match under _internal._taxonomy_<prefix>_*, and with top_k above 1 every kept match, ranked
-                label = lambda x: x.get("label") or x.get("name") or x.get("title")  # noqa: E731
+                label = lambda x: x.get("label") or x.get("name") or x.get("title") or x.get("cluster_label")  # noqa: E731
                 it = d.setdefault("_internal", {})
                 it.update({f"{base}taxonomy_id": tax["taxonomy_id"], f"{base}id": top.get("document_id"),
                            f"{base}label": label(top), f"{base}score": top.get("score"),
@@ -529,6 +529,40 @@ class Service:
                            "member_document_ids": members})
         run = {"run_id": new_id("executions"), "cluster_id": cl["cluster_id"], "status": "COMPLETED", "groups": groups,
                "centroids": centers.tolist(), "completed_at": now()}
+        # As Mixpeek writes a run (engine/clusters/entrypoint.py): an output collection named after the cluster, one
+        # centroid document per cluster (is_centroid, cluster_id, cluster_label, member_count, the centroid as its
+        # vector) and the members (is_centroid false, their cluster and distance to it). A flat taxonomy whose
+        # retriever searches the centroids turns the clusters into labels (clusters -> taxonomies).
+        oname = cl.get("output_collection_name") or cl["cluster_name"]
+        oc = ns.find("collections", oname)
+        if oc is None:
+            oc = ns.put("collections", {"collection_name": oname, "description": f"output of cluster {cl['cluster_name']}",
+                                        "source": {"type": "cluster", "cluster_ids": [cl["cluster_id"]]},
+                                        "feature_extractor": {"feature_extractor_name": "passthrough_extractor", "version": "v1"},
+                                        "taxonomy_applications": [], "metadata": {"cluster_id": cl["cluster_id"]},
+                                        "enabled": True, "created_at": now(),
+                                        "vector_indexes": [{"feature_uri": vc["feature_uri"], "name": out}]})
+        cl["output_collection_name"], cl["output_collection_ids"] = oname, [oc["collection_id"]]
+        odocs = []
+        for g in range(k):
+            idx = np.where(labels == g)[0]
+            gid, glabel = f"cl_{g}", f"Cluster {g}"
+            dist = np.linalg.norm(x[idx] - centers[g], axis=1) if len(idx) else np.zeros(0)
+            odocs.append({"document_id": f"doc_c{cl['cluster_id']}_{g}", "cluster_id": gid, "is_centroid": True,
+                          "cluster_label": glabel, "member_count": int(len(idx)), "member_ids": [],
+                          "metadata": {"source_cluster_ref": cl["cluster_id"], "variance": float(dist.var()) if len(dist) else None,
+                                       "intra_cluster_distance_mean": float(dist.mean()) if len(dist) else None,
+                                       "intra_cluster_distance_max": float(dist.max()) if len(dist) else None},
+                          "_vectors": {out: centers[g].astype(np.float32).tolist()}})
+            for j, i in enumerate(idx):
+                src = docs[i][1]
+                odocs.append({"document_id": f"doc_m{cl['cluster_id']}_{src['document_id']}", "cluster_id": gid,
+                              "is_centroid": False, "cluster_label": glabel, "source_document_id": src["document_id"],
+                              "distance_to_centroid": float(dist[j]),
+                              "metadata": {"source_cluster_ref": cl["cluster_id"]},
+                              "_vectors": {out: x[i].tolist()}})
+        ns.write_rows("collections", oc["collection_id"], [{**d, "collection_id": oc["collection_id"]} for d in odocs])
+        run["output_collection_id"] = oc["collection_id"]
         cl["last_run"] = run
         ns.put("clusters", cl)
         if cl.get("enrich_source_collection"):

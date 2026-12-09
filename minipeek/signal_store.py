@@ -40,7 +40,10 @@ def remember_execution(execution_id: str, retriever_id: str, inputs: dict) -> No
 
 
 def is_system(c: dict) -> bool:
-    return (c.get("source") or {}).get("type") == "system"
+    """A collection the platform makes, not one a manifest declares: signals (system), a cluster run's output
+    (cluster), or a collection loaded from an export with no manifest naming it (loaded). They are exported as .mvs
+    but left out of the namespace's manifest and of a document push."""
+    return (c.get("source") or {}).get("type") in ("system", "cluster", "loaded")
 
 
 def _now() -> str:
