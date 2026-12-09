@@ -16,6 +16,8 @@ and then:
 Billed on Mixpeek: video_search at 0.045 USD a minute (12-09 rate card), about 0.61 USD for the 811 s of clips."""
 from __future__ import annotations
 
+import os as _os
+_os.environ.setdefault("MIXPEEK_TRAFFIC", "internal")  # Mixpeek's own run: its API calls are internal traffic (minipeek/traffic.py)
 import argparse
 import datetime as dt
 import io

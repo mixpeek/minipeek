@@ -86,7 +86,9 @@ def remote_dims(api: str, key: str, ns: str, collection: str) -> dict[str, int]:
 
 def _req(api: str, key: str, ns: str | None, method: str, path: str, body: Any = None, raw: bytes | None = None,
          ctype: str = "application/json", query: str = "") -> Any:
-    headers = {"Authorization": f"Bearer {key}", "Content-Type": ctype}
+    from .traffic import mixpeek_headers
+
+    headers = mixpeek_headers({"Authorization": f"Bearer {key}", "Content-Type": ctype})
     if ns:
         headers["X-Namespace"] = ns
     if os.environ.get("MIXPEEK_LOOP"):  # a loop names itself so usage reads can attribute it

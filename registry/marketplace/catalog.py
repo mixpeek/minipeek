@@ -28,9 +28,12 @@ sys.path.insert(0, str(HERE))
 # byte-for-byte copy (explore reads cards with it too), held equal by tests/test_registry_fresh.py.
 sys.path.insert(0, str(HERE.parents[1]))
 from minipeek import _cards  # noqa: E402
+from minipeek.traffic import mark_internal, mixpeek_headers  # noqa: E402
+
+mark_internal()
 
 def _get(path: str):
-    with urllib.request.urlopen(urllib.request.Request(API + path), timeout=120) as f:
+    with urllib.request.urlopen(urllib.request.Request(API + path, headers=mixpeek_headers()), timeout=120) as f:
         return json.loads(f.read())
 
 
@@ -82,7 +85,8 @@ def registry_evidence(api: str = API, ns: str = "model-registry") -> list[dict]:
     if not key:
         return []
     r = urllib.request.Request(f"{api}/v1/buckets/evidence/objects/list", method="POST", data=json.dumps({"limit": 1000}).encode(),
-                               headers={"Authorization": f"Bearer {key}", "X-Namespace": ns, "Content-Type": "application/json"})
+                               headers=mixpeek_headers({"Authorization": f"Bearer {key}", "X-Namespace": ns,
+                                                        "Content-Type": "application/json"}))
     with urllib.request.urlopen(r, timeout=120) as f:
         return [o for o in json.loads(f.read()).get("results") or [] if o.get("subject_id") and o.get("delta") is not None]
 

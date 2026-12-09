@@ -12,6 +12,8 @@ serves the catalog's generated models.json); the registry adds evidence and noth
 """
 from __future__ import annotations
 
+import os as _os
+_os.environ.setdefault("MIXPEEK_TRAFFIC", "internal")  # Mixpeek's own run: its API calls are internal traffic (minipeek/traffic.py)
 import argparse
 import json
 import os
@@ -27,7 +29,9 @@ NS = "model-registry"
 
 def req(api: str, key: str | None, method: str, path: str, body=None, ns: str | None = None, raw: bytes | None = None,
         ctype: str = "application/json"):
-    h = {"Content-Type": ctype}
+    from minipeek.traffic import mixpeek_headers
+
+    h = mixpeek_headers({"Content-Type": ctype})
     if key:
         h["Authorization"] = f"Bearer {key}"
     if ns:

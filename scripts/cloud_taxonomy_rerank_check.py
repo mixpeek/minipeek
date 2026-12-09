@@ -4,6 +4,8 @@ before the article is ingested. Compares the article's stored assignment scores 
 (feature_search then rerank) and with feature_search alone. Prints one JSON line; the namespace is deleted.
 
     MIXPEEK_API_KEY=... python scripts/cloud_taxonomy_rerank_check.py"""
+import os as _os
+_os.environ.setdefault("MIXPEEK_TRAFFIC", "internal")  # Mixpeek's own run: its API calls are internal traffic (minipeek/traffic.py)
 import json
 import os
 import sys

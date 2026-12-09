@@ -17,6 +17,9 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from minipeek.traffic import mark_internal, mixpeek_headers  # noqa: E402
+
+mark_internal()
 
 HERE = Path(__file__).resolve().parent
 
@@ -28,7 +31,8 @@ def heldout(q: str) -> bool:
 def run(api: str, key: str, ns: str, retriever: str, q: str, inputs: dict | None = None) -> tuple[list[str], float, int]:
     body = json.dumps({"inputs": {"query": q, **(inputs or {})}}).encode()
     r = urllib.request.Request(f"{api}/v1/retrievers/{retriever}/execute", data=body, method="POST",
-                               headers={"Authorization": f"Bearer {key}", "X-Namespace": ns, "Content-Type": "application/json"})
+                               headers=mixpeek_headers({"Authorization": f"Bearer {key}", "X-Namespace": ns,
+                                                        "Content-Type": "application/json"}))
     t = time.time()
     with urllib.request.urlopen(r, timeout=120) as f:
         raw = f.read()

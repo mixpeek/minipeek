@@ -23,6 +23,9 @@ import subprocess
 import sys
 import urllib.request
 from pathlib import Path
+from minipeek.traffic import mark_internal, mixpeek_headers  # noqa: E402
+
+mark_internal()
 
 ROOT = Path(__file__).resolve().parents[2]
 M = ROOT / "registry" / "marketplace"
@@ -83,7 +86,8 @@ def listed() -> tuple[bool, str]:
         return False, "listing is not free"
     try:
         r = urllib.request.Request(d["execute_url"], method="POST", data=json.dumps({"inputs": {"query": "text embedding model"}}).encode(),
-                                   headers={"Content-Type": "application/json", "X-Mixpeek-Caller": "minipeek-registry-check"})
+                                   headers=mixpeek_headers({"Content-Type": "application/json",
+                                                            "X-Mixpeek-Caller": "minipeek-registry-check"}))
         with urllib.request.urlopen(r, timeout=60) as f:
             body = json.loads(f.read() or b"{}")
         n = len(body.get("documents") or body.get("results") or [])

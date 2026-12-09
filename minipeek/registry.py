@@ -18,6 +18,8 @@ from __future__ import annotations
 import json
 import os
 import urllib.request
+
+from .traffic import mixpeek_headers
 from datetime import date
 
 API = os.environ.get("MIXPEEK_REGISTRY_API", "https://api.mixpeek.com")
@@ -55,7 +57,7 @@ def catalog() -> list[dict]:
     if f.exists() and time.time() - f.stat().st_mtime < 86400:
         return json.loads(f.read_text()).get("models") or []
     try:
-        r = urllib.request.Request(f"{API}/v1/discovery/models?limit=500&view=full", headers={"User-Agent": "minipeek"})
+        r = urllib.request.Request(f"{API}/v1/discovery/models?limit=500&view=full", headers=mixpeek_headers())
         with urllib.request.urlopen(r, timeout=60) as fh:
             body = fh.read()
         d.mkdir(parents=True, exist_ok=True)
@@ -113,7 +115,8 @@ def candidates(items: list[dict], need: str) -> list[dict]:
 
 def _post(path: str, body: dict) -> dict:
     r = urllib.request.Request(API + path, data=json.dumps(body).encode(), method="POST",
-                               headers={"Authorization": f"Bearer {_key()}", "X-Namespace": NS, "Content-Type": "application/json"})
+                               headers=mixpeek_headers({"Authorization": f"Bearer {_key()}", "X-Namespace": NS,
+                                                        "Content-Type": "application/json"}))
     with urllib.request.urlopen(r, timeout=60) as f:
         return json.loads(f.read() or b"{}")
 
@@ -139,8 +142,8 @@ def _listing(query: str, kind: str | None = None, max_size_mb: float | None = No
     if commercial_only:
         inputs["commercial_only"] = True
     r = urllib.request.Request(f"{API}/v1/marketplace/catalog/{LISTING}/execute", method="POST",
-                               data=json.dumps({"inputs": inputs}).encode(), headers={"Content-Type": "application/json",
-                                                                                      "User-Agent": "minipeek"})
+                               data=json.dumps({"inputs": inputs}).encode(),
+                               headers=mixpeek_headers({"Content-Type": "application/json"}))
     with urllib.request.urlopen(r, timeout=60) as f:
         body = json.loads(f.read() or b"{}")
     return body.get("documents") or body.get("results") or []

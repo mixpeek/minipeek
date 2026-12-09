@@ -9,6 +9,8 @@ minipeek server and counts the ones that pass. --gaps lists the missing routes b
 """
 from __future__ import annotations
 
+import os as _os
+_os.environ.setdefault("MIXPEEK_TRAFFIC", "internal")  # Mixpeek's own run: its API calls are internal traffic (minipeek/traffic.py)
 import argparse
 import json
 import os

@@ -25,6 +25,8 @@ Prints one JSON line {"done": N, "total": 8, "summary": ...}; exits 0 only when 
 """
 from __future__ import annotations
 
+import os as _os
+_os.environ.setdefault("MIXPEEK_TRAFFIC", "internal")  # Mixpeek's own run: its API calls are internal traffic (minipeek/traffic.py)
 import hashlib
 import json
 import os
