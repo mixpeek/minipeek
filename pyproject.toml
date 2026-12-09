@@ -7,7 +7,7 @@ name = "minipeek"
 version = "0.1.1"
 description = "Iterate fast, then scale with Mixpeek: a local, single-process Mixpeek to decompose, cluster, classify and search multimodal data with the same API, manifests and .mvs files."
 readme = "README.md"
-license = "LicenseRef-Apache-2.0-with-Commons-Clause"
+license = "LicenseRef-MIT-with-Commons-Clause"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Mixpeek", email = "team@mixpeek.com" }]
