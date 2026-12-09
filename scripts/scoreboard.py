@@ -207,6 +207,7 @@ def parity(mixpeek: str) -> dict:
     a, b = d["routes"].split("/")
     runs = d.get("e2e_runs") or {}
     return {"routes_served": int(a), "routes_in_scope": int(b), "route_share": round(int(a) / int(b), 4),
+            "invented_routes": len(d.get("extra_minipeek_routes") or []), "e2e_scripts": len(runs),
             "e2e_steps": sum(v.get("steps_passed") or 0 for v in runs.values()),
             "e2e_failed": sum(not v.get("pass") for v in runs.values()),
             "e2e_failed_at": {k: v.get("failed_at") for k, v in runs.items() if not v.get("pass")},

@@ -6,7 +6,8 @@ decomposition, indexing and retrieval all show diminishing returns.
 
 An axis has reached diminishing returns when its key numbers moved less than the threshold in each of the last two
 run-to-run steps (3% for times, rates and sizes; 0.005 for scores). Parity is met only at full coverage: every
-in-scope route served and every listed Mixpeek e2e passing.
+listed Mixpeek e2e script passing (at least four) and no route outside Mixpeek's spec; the share of all routes is
+reported only (Ethan, 12-08 evening: the core APIs the full lifecycle needs).
 """
 from __future__ import annotations
 
@@ -51,8 +52,12 @@ def main() -> int:
     res = {}
     last = runs[-1] if runs else {}
     p = last.get("parity") or {}
-    res["parity"] = (p.get("route_share") == 1.0 and p.get("e2e_failed") == 0,
-                     f"routes {p.get('routes_served')}/{p.get('routes_in_scope')}, e2e failing {p.get('e2e_failed')}")
+    # Ethan, 12-08 evening: minipeek is "the core Mixpeek APIs that already exist, not necessarily every Mixpeek API,
+    # but the core ones needed for the full lifecycle". So parity is: every listed Mixpeek e2e script passes against
+    # minipeek, and minipeek serves no route Mixpeek does not have. The share of all routes is reported, not required.
+    res["parity"] = (p.get("e2e_failed") == 0 and (p.get("e2e_scripts") or 0) >= 4 and p.get("invented_routes") == 0,
+                     f"e2e {p.get('e2e_scripts', '?')} scripts, failing {p.get('e2e_failed')}; invented routes "
+                     f"{p.get('invented_routes', '?')}; routes {p.get('routes_served')}/{p.get('routes_in_scope')} (reported)")
     for axis, keys in AXES.items():
         ok = all(flat([get(r, k) for r in runs], kind) for k, _d, kind in keys)
         now = {k.split('.')[-1]: get(last, k) for k, _d, _kind in keys}

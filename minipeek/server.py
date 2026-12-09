@@ -521,6 +521,54 @@ def create_app(store: Store | None = None) -> FastAPI:
         return svc.apply_taxonomy(ns, tax, target)
 
     # clusters
+    # cluster triggers (Mixpeek's Cluster Triggers routes), registered before /v1/clusters/{id} routes
+    from . import cluster_triggers as ct
+
+    def _trig(fn, *a):
+        try:
+            return fn(*a)
+        except ct.TriggerError as e:
+            raise ApiError(422, str(e)) from None
+
+    @app.post("/v1/clusters/triggers")
+    def create_cluster_trigger(body: dict = Body(...), x_namespace: str = NS):
+        return _trig(ct.create, svc, svc.ns(x_namespace), body)
+
+    @app.post("/v1/clusters/triggers/list")
+    def list_cluster_triggers(body: dict | None = Body(None), x_namespace: str = NS):
+        return ct.listing(svc.ns(x_namespace), body or {})
+
+    @app.get("/v1/clusters/triggers/{tid}")
+    def get_cluster_trigger(tid: str, x_namespace: str = NS):
+        return ct.public(svc._get(svc.ns(x_namespace), "cluster_triggers", tid))
+
+    @app.patch("/v1/clusters/triggers/{tid}")
+    def update_cluster_trigger(tid: str, body: dict = Body(...), x_namespace: str = NS):
+        svc._get(svc.ns(x_namespace), "cluster_triggers", tid)
+        return _trig(ct.update, svc.ns(x_namespace), tid, body)
+
+    @app.delete("/v1/clusters/triggers/{tid}")
+    def delete_cluster_trigger(tid: str, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        svc._get(ns, "cluster_triggers", tid)
+        ns.delete("cluster_triggers", tid)
+        return {"trigger_id": tid, "deleted": True}
+
+    @app.post("/v1/clusters/triggers/{tid}/pause")
+    def pause_cluster_trigger(tid: str, x_namespace: str = NS):
+        svc._get(svc.ns(x_namespace), "cluster_triggers", tid)
+        return ct.set_status(svc.ns(x_namespace), tid, "paused")
+
+    @app.post("/v1/clusters/triggers/{tid}/resume")
+    def resume_cluster_trigger(tid: str, x_namespace: str = NS):
+        svc._get(svc.ns(x_namespace), "cluster_triggers", tid)
+        return ct.set_status(svc.ns(x_namespace), tid, "active")
+
+    @app.post("/v1/clusters/triggers/{tid}/history")
+    def cluster_trigger_history(tid: str, body: dict | None = Body(None), x_namespace: str = NS):
+        svc._get(svc.ns(x_namespace), "cluster_triggers", tid)
+        return ct.history(svc.ns(x_namespace), tid, body or {})
+
     @app.post("/v1/clusters")
     def create_cluster(body: dict = Body(...), x_namespace: str = NS):
         return svc.create_cluster(svc.ns(x_namespace), body)

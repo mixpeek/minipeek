@@ -31,13 +31,13 @@ import numpy as np
 
 from . import mvs
 
-RESOURCE_KINDS = ("buckets", "collections", "retrievers", "taxonomies", "clusters")
+RESOURCE_KINDS = ("buckets", "collections", "retrievers", "taxonomies", "clusters", "cluster_triggers")
 PREFIX = {"namespaces": "ns", "buckets": "bkt", "collections": "col", "retrievers": "ret", "taxonomies": "tax",
-          "clusters": "clu", "objects": "obj", "documents": "doc", "batches": "btch", "executions": "exe"}
+          "clusters": "clu", "cluster_triggers": "trig", "objects": "obj", "documents": "doc", "batches": "btch", "executions": "exe"}
 NAME_FIELD = {"buckets": "bucket_name", "collections": "collection_name", "retrievers": "retriever_name",
-              "taxonomies": "taxonomy_name", "clusters": "cluster_name"}
+              "taxonomies": "taxonomy_name", "clusters": "cluster_name", "cluster_triggers": "trigger_id"}
 ID_FIELD = {"buckets": "bucket_id", "collections": "collection_id", "retrievers": "retriever_id",
-            "taxonomies": "taxonomy_id", "clusters": "cluster_id"}
+            "taxonomies": "taxonomy_id", "clusters": "cluster_id", "cluster_triggers": "trigger_id"}
 POINT_ID = {"collections": "document_id", "buckets": "object_id"}
 GROUP_FIELD = {"collections": "collection_id", "buckets": "bucket_id"}
 SYSTEM = "mvs_bucket_"

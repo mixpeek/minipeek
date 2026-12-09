@@ -273,6 +273,10 @@ class Service:
         ns.save()
         events.emit("batch", ns.name, batch_id=bt["batch_id"], status=bt["status"], documents_written=bt["documents_written"],
                     errors=bt["errors"], seconds=round(bt["completed_at"] - bt["started_at"], 2))
+        if bt["documents_written"] and ns.list("cluster_triggers"):
+            from . import cluster_triggers  # re-clustering when the data changed (event and drift triggers)
+
+            bt["triggers_fired"] = cluster_triggers.on_batch(self, ns, bt)
         return bt
 
     def _extract_into(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool,

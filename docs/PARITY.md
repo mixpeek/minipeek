@@ -110,6 +110,8 @@ datasources and datasinks, `map/map_batches` (with `ActorPoolStrategy`), `filter
 | 12-08 | rerankers | any local ONNX cross-encoder by inference_name | served rerankers only; relevance_criteria read by decision models only | a model is served on Cloud (backend) |
 | 12-08 | vector index names in .mvs | named after the model output (`multilingual_e5_large_instruct_v1`) | named after the extractor (`text_extractor_v1_embedding`) | the shared extractors name them alike; `load_mvs` maps a single index meanwhile |
 | 12-08 | collection export names | export writes the namespace manifest beside the data | the export named its folder by collection id only | fixed in Mixpeek (exists.json carries collection_name), landing 12-08 |
+| 12-08 | cluster triggers: cron and interval | due triggers fire at the next batch completion (no scheduler process) | a scheduler fires them on time | minipeek gets a scheduler, or stays: staging runs are driven by batches |
+| 12-08 | taxonomy drift (js_divergence) | not evaluated | label distribution vs baseline from ClickHouse | needs the taxonomy label baseline locally (mxp_ signals) |
 
 ## Work state (kept here: the board is off for this lane)
 
@@ -122,6 +124,12 @@ Done, 12-08 (minipeek commits on main; Mixpeek commits landed through amux land)
   collection; cluster_label read on the on-demand and enrichment taxonomy paths
 - local signals (interactions, annotations, simulated user, imports) as Mixpeek stores them
 - training, local: judge grading, flag, distilled reranker, gate on human labels, runs in mxp_training_runs
+- parity bar per Ethan's rule: the listed Mixpeek e2e scripts pass (dev_e2e, edge_lineage, object_edges_traverse,
+  counts_truth) and no invented route; route share reported only
+- training to mxp-presales' Primis spec (docs/TRAINING.md): gated teachers, consensus, CV logistic flag deployed as
+  json_transform plus score_threshold, read path on existing stages; acceptance within 1.5 points
+- drift and re-clustering on Mixpeek's Cluster Triggers routes (event, conditional drift and volume, cosine_drift
+  against the last run's centroids), fired in process after each batch
 - integrity: digests, .mvs/Parquet round trips, minipeek -> Cloud -> minipeek verified (docs/integrity-roundtrip-2026-12-08.json)
 - lifecycle: clusters -> taxonomies (Mixpeek's output collection + flat taxonomy over centroids); flat taxonomy
   materialisation; text lifecycle proof 8/8 (docs/lifecycle-proof-text-2026-12-08.json)
