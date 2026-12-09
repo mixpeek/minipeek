@@ -254,7 +254,9 @@ class LocalVectorStoreProvider:
         off = int(cursor or 0)
         page = []
         for d in docs[off: off + limit]:
-            p = self._payload(d, select)
+            # the shard's scroll documents carry their point id as `id` beside the fields (the adapter's scroll shim
+            # reads doc["id"]); document_id stays for callers that read that
+            p = {"id": d.get("document_id"), **self._payload(d, select)}
             if with_vectors:
                 p["_vectors"] = d.get("_vectors") or {}
             page.append(p)

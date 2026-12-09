@@ -63,11 +63,23 @@ collections: [{name: notes, namespace: core, source: {type: bucket, bucket: b},
         clients=type("C", (), {"vector": adapter, "qdrant_db": adapter})(), params=params,
         embedding_data=([1.0, 0.0, 0.0, 0.0], IDX, cfg, None), filters=None, namespace_id=ns.id,
         collection_ids=[cid], collections_data=[coll])
+    # the read paths other stages take through the same adapter: attribute_filter and traverse_edge scroll through
+    # adapter.client.scroll, count_points, get_points by point id
+    # a caller's LogicalOperator, which the adapter compiles with Mixpeek's to_mvs_filter into the shard's format
+    flt = {"AND": [{"field": "text", "operator": "eq", "value": "the quarterly revenue report"}]}
+    pts, _nxt = await adapter.client.scroll(collection_name=ns.id, scroll_filter=flt, limit=10, with_payload=True)
+    scrolled = sorted(getattr(p, "id", None) for p in pts)
+    allpts, _ = await adapter.client.scroll(collection_name=ns.id, limit=2, with_payload=True)
+    got = await adapter.get_points(["d_pwd", "d_dog"])
+    reads = {"scroll_filtered": scrolled, "scroll_page": len(allpts),
+             "get_points": sorted(getattr(p, "id", None) or (p.get("document_id") if isinstance(p, dict) else None)
+                                  for p in got)}
+    reads_ok = reads == {"scroll_filtered": ["d_rev"], "scroll_page": 2, "get_points": ["d_dog", "d_pwd"]}
     ranked = [(r.document_id, round(float(r.score), 4)) for r in res]
     dumped = [r.model_dump() if hasattr(r, "model_dump") else dict(r) for r in res]
     hydrated = all(d.get("text") == texts[d["document_id"]][1] for d in dumped)
-    ok = bool(ranked) and ranked[0][0] == "d_dog" and len(ranked) == 3 and hydrated
-    print(json.dumps({"ok": ok, "ranked": ranked, "payload_hydrated": hydrated,
+    ok = bool(ranked) and ranked[0][0] == "d_dog" and len(ranked) == 3 and hydrated and reads_ok
+    print(json.dumps({"ok": ok, "ranked": ranked, "payload_hydrated": hydrated, "reads": reads,
                       "provider_calls": sorted(set(Recording.calls))}))
     return 0 if ok else 1
 
