@@ -318,6 +318,18 @@ class Service:
             cols = [scope_id(ns, c) for c in body.get("collection_identifiers") or body.get("collections") or []]
         except NotFound as e:
             raise ApiError(404, str(e)) from None
+        # Mixpeek's REST shape puts stage_id, parameters and run_if under config; a manifest writes them flat. Both are
+        # taken and kept flat (as the manifest export writes them)
+        flat = []
+        for s in body.get("stages") or []:
+            cfg = s.get("config") if isinstance(s.get("config"), dict) else {}
+            flat.append({**{k: v for k, v in s.items() if k != "config"}, **{k: v for k, v in cfg.items() if k not in s}})
+        for st in flat:  # Mixpeek's legacy query field `text` means `value` (TextQueryInput)
+            for sr in (st.get("parameters") or {}).get("searches") or []:
+                q = sr.get("query")
+                if isinstance(q, dict) and q.get("text") is not None and q.get("value") is None:
+                    sr["query"] = {**{k: v for k, v in q.items() if k != "text"}, "value": q["text"]}
+        body = {**body, "stages": flat}
         for i, s in enumerate(body.get("stages") or []):
             if not s.get("stage_id"):
                 raise ApiError(422, f"stage {i} ({s.get('stage_name') or 'unnamed'}) has no stage_id; each stage needs stage_id "

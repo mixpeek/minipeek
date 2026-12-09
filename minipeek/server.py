@@ -40,6 +40,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     NS = Header(None, alias="X-Namespace")
 
     @app.get("/v1/health")
+    @app.get("/healthz")
     def health():
         return {"status": "ok", "version": __version__, "store": str(svc.store.root)}
 
@@ -149,6 +150,37 @@ def create_app(store: Store | None = None) -> FastAPI:
         bt = svc.submit_batch(svc.ns(x_namespace), b, bid)
         return {"task_id": bid, "status": bt["status"], "additional_data": {"batch_id": bid}, "batch": bt}
 
+    # tasks: a batch runs in the submit call here, so its task is the batch, already finished (Mixpeek's TaskResponse)
+    def _task(task_id: str) -> dict:
+        for n in svc.store.namespaces():
+            bt = n.batches.get(task_id)
+            if bt is not None:
+                st = str(bt.get("status") or "PENDING")
+                return {"task_id": task_id, "task_type": "api_buckets_batches_process", "status": st,
+                        "inputs": {"batch_id": task_id, "bucket_id": bt.get("bucket_id"), "namespace_id": n.id},
+                        "outputs": {"documents_written": bt.get("documents_written") or {}},
+                        "additional_data": {"batch_id": task_id, "namespace_id": n.id},
+                        "error": "; ".join(e.get("error", "") for e in bt.get("errors") or [])[:2000] or None,
+                        "cancellation": None, "queue_position": None, "estimated_wait_minutes": None}
+        raise ApiError(404, f"task '{task_id}' not found")
+
+    @app.get("/v1/tasks/{task_id}")
+    def get_task(task_id: str):
+        return _task(task_id)
+
+    @app.delete("/v1/tasks/{task_id}")
+    def delete_task(task_id: str):
+        _task(task_id)  # a finished task has nothing to cancel
+        return {"task_id": task_id, "status": "COMPLETED", "message": "the task had already finished"}
+
+    @app.post("/v1/tasks/list")
+    def list_tasks(body: dict = Body(default={})):
+        rows = [_task(bid) for n in svc.store.namespaces() for bid in n.batches]
+        if body.get("status"):
+            rows = [r for r in rows if r["status"].lower() == str(body["status"]).lower()]
+        off, lim = int(body.get("offset") or 0), int(body.get("limit") or 100)
+        return {"results": rows[off: off + lim], "pagination": {"total": len(rows), "offset": off, "limit": lim}}
+
     @app.get("/v1/buckets/{b}/batches/{bid}")
     def get_batch(b: str, bid: str, x_namespace: str = NS):
         return svc._batch(svc.ns(x_namespace), bid)
@@ -256,7 +288,7 @@ def create_app(store: Store | None = None) -> FastAPI:
             raise ApiError(422, str(e)) from None
         return {"interaction_id": iid, "status": "recorded"}
 
-    @app.post("/v1/retrievers/interactions/bulk")
+    @app.post("/v1/retrievers/interactions/batch")
     def create_interactions(body: dict = Body(...), x_namespace: str = NS):
         from . import signal_store as ss
 
