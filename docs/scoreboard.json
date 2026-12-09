@@ -1,0 +1,77 @@
+{
+ "about": "scripts/scoreboard.py appends one run per measurement; scripts/parity_goal.py reads it",
+ "runs": [
+  {
+   "date": "2026-12-09T00:25:49Z",
+   "sha": "3a166a0",
+   "note": "baseline 12-08, before the shared core",
+   "parity": {
+    "routes_served": 62,
+    "routes_in_scope": 418,
+    "route_share": 0.1483,
+    "e2e_steps": 7,
+    "e2e_failed": 1,
+    "e2e_failed_at": {
+     "dev_e2e_test.py": "Test retriever (replay: /v1/events)"
+    },
+    "e2e_note": "from the 12-08 e2e loop run (hash embeddings, 20 objects), recorded by hand for the baseline"
+   },
+   "speed": {
+    "import_core_s": 0.258,
+    "import_core_peak_mb": 46.3,
+    "import_server_s": 0.487,
+    "cold_start_s": 1.474,
+    "idle_server_mb": 76.7,
+    "stop_s": 0.236,
+    "import_server_peak_mb": 68.2
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 1.288,
+     "texts_per_s": 726.6,
+     "peak_mb": 315.4,
+     "wall_s": 1.537
+    },
+    "e5": {
+     "load_s": 17.712,
+     "texts_per_s": 9.3,
+     "peak_mb": 1752.8,
+     "wall_s": 24.904
+    },
+    "siglip": {
+     "load_s": 1.893,
+     "texts_per_s": 6.7,
+     "peak_mb": 917.7,
+     "wall_s": 11.868
+    },
+    "bge_reranker": {
+     "load_s": 13.476,
+     "pairs_per_s": 18.9,
+     "peak_mb": 1625.5,
+     "wall_s": 16.123
+    }
+   },
+   "retrieval": {
+    "documents": 500,
+    "index_texts_per_s": 123.9,
+    "query_p50_ms": 4.5,
+    "query_p95_ms": 7.67,
+    "peak_mb": 386.4,
+    "wall_s": 4.873
+   },
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 20.26,
+    "explore_s": 668.5,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 3165.5,
+    "wall_s": 668.755
+   }
+  }
+ ]
+}

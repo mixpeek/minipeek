@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""The parity scoreboard (Ethan 12-08 19:23): every axis measured the same way each run, appended to docs/scoreboard.json.
+
+    python scripts/scoreboard.py [--mixpeek ~/Dev/mixpeek] [--note "what changed"] [--quick]
+
+Each measurement runs in a fresh process, so its time and peak memory are its own. Axes:
+
+  parity       in-scope Mixpeek routes served, and steps of Mixpeek's dev e2e that pass against minipeek
+  speed        import time (core, server), cold start to /healthz, stop
+  resources    peak RSS of the idle server; installed dependency count
+  models       load time and peak RSS per local model (ONNX session + first encode)
+  indexing     texts per second into a MiniLM collection (500 texts), its peak RSS
+  retrieval    p50 / p95 ms of a dense + BM25 retriever over those texts (100 queries)
+  decomposition  seconds per explore variant and the winner's held-out score on a fixed set (synth_long, MiniLM)
+
+docs/scoreboard.json keeps every run; scripts/parity_goal.py reads it.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PY = sys.executable
+BOARD = ROOT / "docs" / "scoreboard.json"
+
+
+def _child(code: str, env: dict | None = None, timeout: int = 900) -> dict:
+    """Run `code` in a fresh interpreter; it prints one JSON line. Adds its peak RSS (MB) and wall seconds."""
+    wrap = ("import json,resource,sys,time\nt0=time.time()\n" + code +
+            "\nout['peak_mb']=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/(1<<20 if sys.platform=='darwin' else 1<<10),1)"
+            "\nout.setdefault('wall_s',round(time.time()-t0,3))\nprint(json.dumps(out))")
+    p = subprocess.run([PY, "-c", wrap], cwd=ROOT, capture_output=True, text=True, timeout=timeout,
+                       env={**os.environ, "MINIPEEK_REGISTRY": "off", **(env or {})})
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"error": (p.stderr or p.stdout).strip().splitlines()[-1:] or ["no output"]}
+
+
+def free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def speed() -> dict:
+    out = {}
+    for name, mod in (("import_core", "minipeek.service"), ("import_server", "minipeek.server")):
+        r = _child(f"import {mod}\nout={{}}")
+        out[f"{name}_s"] = r.get("wall_s")
+        out[f"{name}_peak_mb"] = r.get("peak_mb")
+    home = tempfile.mkdtemp(prefix="sb-")
+    port = free_port()
+    t0 = time.time()
+    p = subprocess.Popen([PY, "-m", "minipeek.cli", "serve", "--port", str(port)], cwd=ROOT,
+                         env={**os.environ, "MINIPEEK_HOME": home, "MINIPEEK_REGISTRY": "off"},
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(600):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=1)
+            break
+        except Exception:
+            time.sleep(0.02)
+    out["cold_start_s"] = round(time.time() - t0, 3)
+    try:
+        import resource  # noqa: F401
+
+        rss = subprocess.run(["ps", "-o", "rss=", "-p", str(p.pid)], capture_output=True, text=True).stdout.strip()
+        out["idle_server_mb"] = round(int(rss) / 1024, 1) if rss else None
+    except Exception:  # noqa: BLE001
+        out["idle_server_mb"] = None
+    t1 = time.time()
+    p.send_signal(signal.SIGTERM)
+    p.wait(timeout=30)
+    out["stop_s"] = round(time.time() - t1, 3)
+    return out
+
+
+def deps() -> dict:
+    code = r"""
+import importlib.metadata as md, re
+seen, todo = set(), ['minipeek']
+while todo:
+    n = todo.pop()
+    k = n.lower().replace('_', '-')
+    if k in seen: continue
+    seen.add(k)
+    try: reqs = md.requires(n) or []
+    except md.PackageNotFoundError: continue
+    for r in reqs:
+        if 'extra ==' in r: continue
+        todo.append(re.split(r'[ ;<>=!~\[(]', r, 1)[0])
+out = {'deps': len(seen) - 1}
+"""
+    return {"core_deps": _child(code).get("deps")}
+
+
+MODELS = {"minilm": "all_minilm_l6_v2_v1", "e5": "multilingual_e5_large_instruct_v1", "siglip": "google_siglip_base_v1"}
+
+
+def models() -> dict:
+    out = {}
+    for name, key in MODELS.items():
+        r = _child(f"""
+from minipeek import embed
+t=time.time(); e=embed.OnnxEmbedder({key!r}); e.text(['warm up the session']); load=time.time()-t
+t=time.time(); e.text(['a sentence about something'] * 64); enc=time.time()-t
+out={{'load_s': round(load,3), 'texts_per_s': round(64/enc,1)}}""", env={"MINIPEEK_EMBEDDINGS": "onnx"})
+        out[name] = r
+    r = _child("""
+from minipeek import embed
+t=time.time(); rr=embed.reranker('BAAI__bge_reranker_v2_m3'); rr.score('q', ['warm']); load=time.time()-t
+t=time.time(); rr.score('a query', ['a document about it %d' % i for i in range(32)]); enc=time.time()-t
+out={'load_s': round(load,3), 'pairs_per_s': round(32/enc,1)}""")
+    out["bge_reranker"] = r
+    return out
+
+
+def index_and_retrieve() -> dict:
+    return _child(r"""
+import random, tempfile, os
+os.environ['MINIPEEK_HOME'] = tempfile.mkdtemp()
+from minipeek.service import Service
+svc = Service()
+words = ('data model search vector index query cluster label video image text audio frame page answer question '
+         'store fast local cloud agent retriever stage filter score rank fusion graph table field').split()
+rng = random.Random(7)
+texts = [' '.join(rng.choice(words) for _ in range(40)) for _ in range(500)]
+m = '''version: '1.0'
+namespaces: [{name: sb, feature_extractors: [{name: text_extractor, version: v1}],
+  payload_indexes: [{field_name: text, type: text}]}]
+buckets: [{name: b, namespace: sb, schema: {properties: {text: {type: text}}}}]
+collections: [{name: c, namespace: sb, source: {type: bucket, bucket: b}, feature_extractor: {feature_extractor_name: text_extractor,
+  version: v1, input_mappings: {text: text}, parameters: {embedding_model: all_minilm_l6_v2_v1}}}]
+retrievers: [{name: r, namespace: sb, collections: [c], input_schema: {query: {type: text}}, stages: [{stage_name: s,
+  stage_id: feature_search, stage_type: filter, parameters: {fusion: rrf, final_top_k: 10, searches: [
+  {feature_uri: "mixpeek://text_extractor@v1/all_minilm_l6_v2_v1", query: {input_mode: text, value: "{{INPUT.query}}"}, top_k: 50},
+  {feature_uri: "mixpeek://text_extractor@v1/all_minilm_l6_v2_v1", lexical: true, lexical_field: text, query: {input_mode: text, value: "{{INPUT.query}}"}, top_k: 50}]}}]}]
+'''
+assert svc.apply_manifest(m).get('success')
+ns = svc.ns('sb')
+svc.create_objects(ns, 'b', [{'text': x} for x in texts])
+t = time.time(); svc.create_batch(ns, 'b', {'auto_submit': True}); idx = time.time() - t
+n = svc.list_documents(ns, 'c', {'limit': 1})['pagination']['total']
+ms = []
+for i in range(100):
+    q = ' '.join(rng.choice(words) for _ in range(4))
+    t = time.time(); svc.execute(ns, 'r', {'inputs': {'query': q}}); ms.append((time.time() - t) * 1000)
+ms.sort()
+out = {'documents': n, 'index_texts_per_s': round(n / idx, 1) if idx else None, 'query_p50_ms': round(ms[50], 2),
+       'query_p95_ms': round(ms[94], 2)}
+""", env={"MINIPEEK_EMBEDDINGS": "onnx"})
+
+
+def decomposition() -> dict:
+    return _child(r"""
+import sys, tempfile, os
+os.environ['MINIPEEK_HOME'] = tempfile.mkdtemp()
+sys.path.insert(0, 'matrix')
+import build as mb
+from pathlib import Path
+from minipeek.service import Service
+from minipeek import explore as ex
+d = Path(tempfile.mkdtemp()); truth = mb.build('synth_long', d)
+exs = [{'query': x['query'], 'expect': x['expect']} for x in truth]
+r = ex.explore(Service(), 'find the report that answers a question', str(d / 'samples'), exs, name='sb',
+               criteria={'metric': 'f2', 'k': 1, 'start': {'text_model': 'minilm'}}, max_rounds=3)
+v = [x for x in r['variants'] if 'score' in x]
+out = {'variants': len(v), 's_per_variant': round(r.get('seconds', 0) / max(1, len(v)), 2),
+       'explore_s': r.get('seconds'), 'heldout_winner': (r.get('heldout') or {}).get('winner'),
+       'heldout_round0': (r.get('heldout') or {}).get('baseline'), 'winner': r.get('winner')}
+""", env={"MINIPEEK_EMBEDDINGS": "onnx"}, timeout=1800)
+
+
+def parity(mixpeek: str) -> dict:
+    p = subprocess.run([PY, "scripts/parity_check.py", "--mixpeek", mixpeek, "--e2e"], cwd=ROOT, capture_output=True, text=True)
+    try:
+        d = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"error": p.stderr[-300:]}
+    a, b = d["routes"].split("/")
+    runs = d.get("e2e_runs") or {}
+    return {"routes_served": int(a), "routes_in_scope": int(b), "route_share": round(int(a) / int(b), 4),
+            "e2e_steps": sum(v.get("steps_passed") or 0 for v in runs.values()),
+            "e2e_failed": sum(not v.get("pass") for v in runs.values()),
+            "e2e_failed_at": {k: v.get("failed_at") for k, v in runs.items() if not v.get("pass")},
+            "e2e_seconds": round(sum(v.get("seconds") or 0 for v in runs.values()), 1)}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mixpeek", default=os.environ.get("MIXPEEK_REPO", str(Path.home() / "Dev" / "mixpeek")))
+    ap.add_argument("--note", default="")
+    ap.add_argument("--quick", action="store_true", help="skip models, indexing and decomposition")
+    a = ap.parse_args()
+    sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    run = {"date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "sha": sha, "note": a.note,
+           "parity": parity(a.mixpeek), "speed": speed(), "resources": deps()}
+    if not a.quick:
+        run["models"] = models()
+        run["retrieval"] = index_and_retrieve()
+        run["decomposition"] = decomposition()
+    runs = json.loads(BOARD.read_text())["runs"] if BOARD.exists() else []
+    runs.append(run)
+    BOARD.write_text(json.dumps({"about": "scripts/scoreboard.py appends one run per measurement; scripts/parity_goal.py "
+                                          "reads it", "runs": runs}, indent=1) + "\n")
+    print(json.dumps(run))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

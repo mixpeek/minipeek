@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Is the parity goal met? Reads docs/scoreboard.json (scripts/scoreboard.py). One JSON line; exit 0 only when all pass.
+
+Ethan, 12-08 19:23: keep iterating until parity, speed, resource use, start/stop, model loading, functionality,
+decomposition, indexing and retrieval all show diminishing returns.
+
+An axis has reached diminishing returns when its key numbers moved less than the threshold in each of the last two
+run-to-run steps (3% for times, rates and sizes; 0.005 for scores). Parity is met only at full coverage: every
+in-scope route served and every listed Mixpeek e2e passing.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+BOARD = Path(__file__).resolve().parents[1] / "docs" / "scoreboard.json"
+
+# axis -> [(path into a run, "lower"|"higher", kind)]
+AXES = {
+    "speed": [("speed.import_server_s", "lower", "rel"), ("speed.cold_start_s", "lower", "rel")],
+    "start_stop": [("speed.cold_start_s", "lower", "rel"), ("speed.stop_s", "lower", "rel")],
+    "resources": [("speed.idle_server_mb", "lower", "rel"), ("resources.core_deps", "lower", "rel")],
+    "model_loading": [("models.minilm.load_s", "lower", "rel"), ("models.e5.load_s", "lower", "rel")],
+    "indexing": [("retrieval.index_texts_per_s", "higher", "rel")],
+    "retrieval": [("retrieval.query_p95_ms", "lower", "rel")],
+    "decomposition": [("decomposition.heldout_winner", "higher", "abs"), ("decomposition.s_per_variant", "lower", "rel")],
+    "functionality": [("parity.e2e_steps", "higher", "abs")],
+}
+
+
+def get(run: dict, path: str):
+    v = run
+    for p in path.split("."):
+        v = v.get(p) if isinstance(v, dict) else None
+    return v
+
+
+def flat(vals: list, kind: str) -> bool:
+    """The last two steps each moved less than the threshold."""
+    if len(vals) < 3 or any(v is None for v in vals[-3:]):
+        return False
+    a, b, c = vals[-3:]
+    if kind == "abs":
+        return abs(b - a) < 0.005 and abs(c - b) < 0.005
+    return all(abs(y - x) / max(abs(x), 1e-9) < 0.03 for x, y in ((a, b), (b, c)))
+
+
+def main() -> int:
+    runs = json.loads(BOARD.read_text())["runs"] if BOARD.exists() else []
+    res = {}
+    last = runs[-1] if runs else {}
+    p = last.get("parity") or {}
+    res["parity"] = (p.get("route_share") == 1.0 and p.get("e2e_failed") == 0,
+                     f"routes {p.get('routes_served')}/{p.get('routes_in_scope')}, e2e failing {p.get('e2e_failed')}")
+    for axis, keys in AXES.items():
+        ok = all(flat([get(r, k) for r in runs], kind) for k, _d, kind in keys)
+        now = {k.split('.')[-1]: get(last, k) for k, _d, _kind in keys}
+        res[axis] = (ok, f"{now}" + ("" if ok else " (still moving, or under 3 runs)"))
+    done = sum(ok for ok, _ in res.values())
+    failing = [f"{a}: {n}" for a, (ok, n) in res.items() if not ok]
+    print(json.dumps({"done": done, "total": len(res), "runs": len(runs),
+                      "summary": f"{done} of {len(res)}" + ("; next " + failing[0] if failing else "; all at diminishing returns"),
+                      "failing": failing}))
+    return 0 if done == len(res) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
