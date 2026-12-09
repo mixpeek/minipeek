@@ -100,3 +100,34 @@ datasources and datasinks, `map/map_batches` (with `ActorPoolStrategy`), `filter
 | 12-08 | vector index names in .mvs | named after the model output (`multilingual_e5_large_instruct_v1`) | named after the extractor (`text_extractor_v1_embedding`) | the shared extractors name them alike; `load_mvs` maps a single index meanwhile |
 | 12-08 | collection export names | export writes the namespace manifest beside the data | the export named its folder by collection id only | fixed in Mixpeek (exists.json carries collection_name), landing 12-08 |
 
+## Work state (kept here: the board is off for this lane)
+
+Done, 12-08 (minipeek commits on main; Mixpeek commits landed through amux land):
+
+- scoreboard + goal checker (`scripts/scoreboard.py`, `scripts/parity_goal.py`, ~/.amux/scripts/minipeek-parity-goal-check.sh)
+- miniray + contract suite (8/8 on miniray and real Ray 2.49.2)
+- design doc and spike in mixpeek `research/minipeek-parity/`
+- Mixpeek: lazy torch/transformers on the E5 path (text path import 7.1 -> 3.9 s); collection .mvs export names its
+  collection; cluster_label read on the on-demand and enrichment taxonomy paths
+- local signals (interactions, annotations, simulated user, imports) as Mixpeek stores them
+- training, local: judge grading, flag, distilled reranker, gate on human labels, runs in mxp_training_runs
+- integrity: digests, .mvs/Parquet round trips, minipeek -> Cloud -> minipeek verified (docs/integrity-roundtrip-2026-12-08.json)
+- lifecycle: clusters -> taxonomies (Mixpeek's output collection + flat taxonomy over centroids); flat taxonomy
+  materialisation; text lifecycle proof 8/8 (docs/lifecycle-proof-text-2026-12-08.json)
+- Mixpeek dev e2e against minipeek through retriever execute (fails at /v1/events replay)
+
+Queue, in order:
+
+1. Local `VectorStoreProvider` (Mixpeek's `mvs.protocol`, core methods) over minipeek's store, so Mixpeek's stages run
+   in minipeek (design step 3); then stages behind a flag (step 4), proven by Mixpeek's e2e.
+2. Events API (`/v1/events`, resource.executed) so dev_e2e_test passes its replay step; then add Mixpeek's next product
+   e2e scripts to `parity_check.E2E` one by one.
+3. Lifecycle proofs for image, video, audio and document sets (scripts/lifecycle_proof.py, with integrity stages),
+   smaller sets so a Cloud push takes minutes.
+4. Drift: new samples against a cluster run's centroids, re-cluster when they drift, taxonomy version bump.
+5. Speed/resources iteration from the scoreboard: server import (FastAPI 1.9 s), model loads are disk-bound (2.2 GB E5
+   cold; ORT optimisation level is not the lever, measured 12-08), explore seconds per variant (20 s).
+6. Training kinds into Mixpeek's auto-evaluation dispatch (after the core moves); a served Qwen3 reranker and taxonomy
+   matching through the retriever await Ethan (asked via mxp-presales 12-08).
+7. CI: mixpeek-cicd wires parity_check (asked 12-08 18:50).
+
