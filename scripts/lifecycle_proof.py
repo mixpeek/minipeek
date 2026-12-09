@@ -261,6 +261,10 @@ def main() -> int:
                 rc = integrity.verify(want, integrity.manifest(got))
                 stage("integrity_cloud", rc["ok"], namespace=t2, documents=rc["documents"],
                       difference_count=rc["difference_count"], first=rc["differences"][:5])
+            except push.PushError as e:
+                # push refuses vectors Mixpeek cannot take (a stand-in for a hosted model, Vertex multimodal for video)
+                # before writing anything: the stage is blocked by that divergence, and the local stages still run
+                stage("integrity_cloud", False, blocked_by="push refused the documents: " + str(e)[:400])
             finally:
                 try:
                     call("DELETE", f"/v1/namespaces/{t2}")
