@@ -100,6 +100,17 @@ datasources and datasinks, `map/map_batches` (with `ActorPoolStrategy`), `filter
    else they import (Mongo, Redis, object storage, settings). That list decides how much of the hand-written
    minipeek is replaced by Mixpeek's code.
 
+## Goal closed (Ethan, 12-09: "Mark it done")
+
+Delivered: minipeek serves only Mixpeek's core API (86 routes, none invented, enforced); Mixpeek's staging CI runs
+its four e2e scripts against minipeek, green 4/4 (required after 7 passing days, mixpeek-cicd); lifecycle proofs text
+10/10, image 10/10, document 10/10, audio 9/10, video 9/10 (the misses are the registry offering no outside model);
+.mvs and Parquet integrity verified both ways through Cloud; clusters -> taxonomies -> drift -> re-cluster as one
+tested chain; miniray, the local VectorStoreProvider (34 of 47 methods) and Mixpeek's own stages run opt-in;
+mxp-presales' training spec built and reproduced. Continuing under their owners: the speed axes' verdict from the
+nightly scoreboard (SCHED-3544, scripts/overnight_scoreboard.sh); Primis at 85% on Cloud (mxp-presales); publishing
+the core (Ethan: not yet).
+
 ## Known divergences (minipeek vs Mixpeek Cloud), each closed by the shared core or named here until it is
 
 | found | what | minipeek | Cloud | closes when |
