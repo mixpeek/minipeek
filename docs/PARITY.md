@@ -236,3 +236,9 @@ Mixpeek's openapi.json; minipeek invents none. Committed dates:
 - From 12-19: tier 2 (models, extractors, agents).
 - 12-19: a video_compose plugin (join ordered pieces as a playlist, a copy or a re-encode) and llm_enrich's
   scope: all on the plugin path, from Mixpeek's research/query-time-creation (Ethan 12-10 11:25 ET).
+
+## A customer demo's methods, run from its manifest (mxp-presales, 12-10; Ethan: models are free in minipeek)
+
+| capability | manifest form | minipeek | Cloud |
+|---|---|---|---|
+| Hub image embedders (CLIP, SigLIP, SigLIP2), with text-tower queries | `extractors: - {name, version, source: {huggingface: {repo, task: image-embedding}}}`, then the collection's `feature_extractor_name` | yes (transformers, get_image_features / get_text_features; SigLIP text padded to 64) | gap: Cloud's Hub import loads text embedders; image towers to be filed with backend |

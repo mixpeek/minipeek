@@ -188,8 +188,11 @@ class SiglipEmbedder:
     def text(self, texts: list[str], role: str = "document") -> np.ndarray:
         import torch
 
+        # SigLIP and SigLIP2 were trained on text padded to 64 tokens; CLIP pads to its batch
+        siglip = getattr(self.model.config, "model_type", "").startswith("siglip")
+        kw = {"padding": "max_length", "max_length": 64} if siglip else {"padding": True}
         with torch.no_grad():
-            x = self.proc(text=list(texts), padding="max_length", return_tensors="pt", truncation=True)
+            x = self.proc(text=list(texts), return_tensors="pt", truncation=True, **kw)
             return _unit(self.model.get_text_features(**x).numpy())
 
     def image(self, images: list[bytes]) -> np.ndarray:
@@ -555,8 +558,10 @@ def _embedder(output: str):
         return HashEmbedder()
     kind, model = MODELS[output]
     try:
-        if mode() == "onnx" or (mode() == "auto" and _onnx_ok()):
+        if kind != "hfimage" and (mode() == "onnx" or (mode() == "auto" and _onnx_ok())):
             return OnnxEmbedder(output)
+        if kind == "hfimage":  # a declared Hub image model (CLIP, SigLIP, SigLIP2): its own image and text towers
+            return SiglipEmbedder(model)
         return STEmbedder(model) if kind == "st" else SiglipEmbedder(model)
     except Exception as e:  # a missing or broken model install (an old torch, a NumPy mismatch) must not stop a run
         if mode() == "auto":

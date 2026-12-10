@@ -89,14 +89,14 @@ def cloud_index_name(repo: str, commit: str | None, model_version: str = "1.0.0"
 
 
 def register_huggingface(name: str, version: str, repo: str, revision: str | None, key: str, output: str | None = None,
-                         catalog_id: str | None = None, commit: str | None = None) -> dict:
+                         catalog_id: str | None = None, commit: str | None = None, base: str = "text_extractor") -> dict:
     """A manifest extractor with source.huggingface (Mixpeek imports the Hub snapshot and serves it as a text extractor;
     the bring-your-own-model template declares bge_small_hf this way). Here it runs the model's ONNX export from the
     catalog (embed.register made it runnable under `key`). Its feature URI is the one Mixpeek writes,
     mixpeek://<name>@<version>/<cloud_index_name(repo, commit)> (the document proof of 12-09 had a retriever refused on
     Cloud for naming the output `embedding`); the vectors are kept locally under `key`."""
     output = output or (cloud_index_name(repo, commit or revision) if (commit or revision) else "embedding")
-    spec = {"kind": "huggingface", "base": "text_extractor", "base_version": "v1", "model": key, "output": output,
+    spec = {"kind": "huggingface", "base": base, "base_version": "v1", "model": key, "output": output,
             "repo": repo, "revision": revision, "commit": commit, "catalog_id": catalog_id, "input_field": None,
             "description": f"{repo} from the Hugging Face Hub (source.huggingface)"}
     REGISTRY[f"{name}@{version}"] = spec
