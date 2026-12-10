@@ -1119,14 +1119,79 @@ def create_app(store: Store | None = None) -> FastAPI:
         return svc.create_taxonomy(svc.ns(x_namespace), body)
 
     @app.get("/v1/taxonomies/{t}")
-    def get_taxonomy(t: str, x_namespace: str = NS):
-        """TaxonomyResponse."""
+    def get_taxonomy(t: str, version: int | None = None, x_namespace: str = NS):
+        """TaxonomyResponse; `version` reads an earlier saved version, as on Cloud."""
         tax = svc._get(svc.ns(x_namespace), "taxonomies", t)
-        cfg = tax.get("config") or {}
+        if version is None or version == tax.get("version", 1):
+            return tax_view(tax)
+        h = next((h for h in tax.get("versions") or [] if h["version"] == version), None)
+        if h is None:
+            raise ApiError(404, f"taxonomy '{t}' has no version {version}")
+        return tax_view(tax, h)
+
+    def tax_view(tax: dict, version: dict | None = None) -> dict:
+        cfg = (version or tax).get("config") or {}
         return {"taxonomy_id": tax["taxonomy_id"], "taxonomy_name": tax.get("taxonomy_name"),
                 "description": tax.get("description"), "config": cfg, "retriever_id": cfg.get("retriever_id"),
                 "input_mappings": cfg.get("input_mappings"), "nodes": tax.get("labels") or None, "ready": True,
-                "version": tax.get("version", 1), "metadata": tax.get("metadata") or {}, "created_at": tax.get("created_at")}
+                "version": (version or tax).get("version", 1), "metadata": tax.get("metadata") or {},
+                "created_at": (version or tax).get("created_at", tax.get("created_at"))}
+
+    @app.patch("/v1/taxonomies/{t}")
+    def patch_taxonomy(t: str, body: dict = Body(default={}), x_namespace: str = NS):
+        """Cloud's PATCH: taxonomy_name, description and metadata only; the config changes through versions or a clone."""
+        ns = svc.ns(x_namespace)
+        tax = svc._get(ns, "taxonomies", t)
+        bad = set(body) - {"taxonomy_name", "description", "metadata"}
+        if bad:
+            raise ApiError(422, f"a taxonomy's {sorted(bad)} can't be patched: save a new version "
+                                f"(POST /v1/taxonomies/{{id}}/versions) or clone it")
+        tax.update({k: v for k, v in body.items() if v is not None})
+        ns.put("taxonomies", tax)
+        return tax_view(tax)
+
+    @app.delete("/v1/taxonomies/{t}")
+    def delete_taxonomy(t: str, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        tax = svc._get(ns, "taxonomies", t)
+        ns.delete("taxonomies", tax["taxonomy_id"])
+        return {"message": f"Taxonomy {tax['taxonomy_id']} deleted", "success": True}
+
+    @app.post("/v1/taxonomies/{t}/clone")
+    def clone_taxonomy(t: str, body: dict = Body(...), x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        src = svc._get(ns, "taxonomies", t)
+        if not body.get("taxonomy_name"):
+            raise ApiError(422, "taxonomy_name is required: the clone's name")
+        new = {k: copy.deepcopy(src.get(k)) for k in ("description", "config", "labels", "match_on", "match_field",
+                                                       "target_field")}
+        new.update({k: v for k, v in body.items() if v is not None})
+        made = svc.create_taxonomy(ns, new)
+        return {"taxonomy": tax_view(made), "source_taxonomy_id": src["taxonomy_id"]}
+
+    @app.post("/v1/taxonomies/{t}/versions")
+    def new_taxonomy_version(t: str, body: dict = Body(...), x_namespace: str = NS):
+        """Cloud's versions: the body's config becomes the next version and the current one; earlier ones stay."""
+        ns = svc.ns(x_namespace)
+        tax = svc._get(ns, "taxonomies", t)
+        if not isinstance(body.get("config"), dict):
+            raise ApiError(422, 'send {"config": {...}}, the new version\'s config')
+        hist = tax.setdefault("versions", [{"version": tax.get("version", 1), "config": copy.deepcopy(tax.get("config")),
+                                            "created_at": tax.get("created_at")}])
+        cfg = svc._config_ids(ns, dict(body["config"]))
+        v = {"version": max(h["version"] for h in hist) + 1, "config": cfg, "created_at": time.time()}
+        hist.append(v)
+        tax.update({"config": cfg, "version": v["version"]})
+        ns.put("taxonomies", tax)
+        return tax_view(tax)
+
+    @app.get("/v1/taxonomies/{t}/versions")
+    def list_taxonomy_versions(t: str, x_namespace: str = NS):
+        tax = svc._get(svc.ns(x_namespace), "taxonomies", t)
+        hist = tax.get("versions") or [{"version": tax.get("version", 1), "config": tax.get("config"),
+                                        "created_at": tax.get("created_at")}]
+        rows = [tax_view(tax, h) for h in sorted(hist, key=lambda h: -h["version"])]
+        return {"results": rows, "pagination": {"total": len(rows)}, "total_count": len(rows), "stats": None}
 
     @app.get("/v1/taxonomies")
     @app.post("/v1/taxonomies/list")

@@ -66,6 +66,10 @@
   ],
   [
    "DELETE",
+   "/v1/taxonomies/{t}"
+  ],
+  [
+   "DELETE",
    "/v1/triggers/{tid}"
   ],
   [
@@ -302,6 +306,10 @@
   ],
   [
    "GET",
+   "/v1/taxonomies/{t}/versions"
+  ],
+  [
+   "GET",
    "/v1/triggers"
   ],
   [
@@ -363,6 +371,10 @@
   [
    "PATCH",
    "/v1/retrievers/{retriever_id}"
+  ],
+  [
+   "PATCH",
+   "/v1/taxonomies/{t}"
   ],
   [
    "PATCH",
@@ -730,7 +742,15 @@
   ],
   [
    "POST",
+   "/v1/taxonomies/{t}/clone"
+  ],
+  [
+   "POST",
    "/v1/taxonomies/{t}/execute"
+  ],
+  [
+   "POST",
+   "/v1/taxonomies/{t}/versions"
   ],
   [
    "POST",
