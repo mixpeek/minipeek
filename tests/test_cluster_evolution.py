@@ -52,11 +52,16 @@ def test_drift_reclusters_and_the_taxonomy_follows(home):
 
     # a drift trigger, and k raised to 3 for the next run (Mixpeek's PATCH /v1/clusters/{id})
     trig = c.post("/v1/clusters/triggers", headers=H, json={"cluster_id": cl["cluster_id"], "trigger_type": "conditional",
-                                                           "schedule_config": {"condition_type": "drift", "threshold": 0.0}}).json()
+                                                           "schedule_config": {"condition_type": "drift", "threshold": 0.0,
+                                                                               "metric": "cosine_drift",
+                                                                               "cooldown_seconds": 0}}).json()
     got = c.patch(f"/v1/clusters/{cl['cluster_id']}", headers=H, json={"algorithm_params": {"n_clusters": 3}})
     assert got.status_code == 200, got.text
 
-    # a third topic arrives: the batch's drift re-clusters into three
+    # the first check after creation captures the baseline (the last run's centroids) and does not fire, as Cloud's
+    # evaluator does; then a third topic arrives, and the batch's drift re-clusters into three
+    first = add(["a note about the sea 0"])
+    assert not first.get("triggers_fired")
     bt = add([f"volcanic eruption lava ash {i}" for i in range(6)])
     assert any(f["trigger_reason"] == "drift" and f["status"] == "completed" for f in bt["triggers_fired"])
     out = ns.find("collections", "topics")
@@ -80,7 +85,8 @@ def test_drift_reclusters_and_the_taxonomy_follows(home):
     # the cluster the new run put it in (nearest centroid = its k-means assignment, for normalized vectors)
     notes = [d for d in ns.rows("collections", cid) if d["document_id"] in members]
     agree = sum(d.get("topic_cluster_id") == members[d["document_id"]] for d in notes)
-    # threshold 0: the lava note's batch re-clustered again, so all 19 notes are members of the latest run
-    assert len(notes) == 19 and agree == len(notes), (agree, len(notes))
+    # threshold 0: the lava note's batch re-clustered again, so all 20 notes (with the baseline batch's one) are
+    # members of the latest run
+    assert len(notes) == 20 and agree == len(notes), (agree, len(notes))
     assert c.get(f"/v1/clusters/triggers/{trig['trigger_id']}", headers=H).json()["execution_count"] == 2
     assert run1_clusters == {"cl_0", "cl_1"} and {x["cluster_id"] for x in cents} == {"cl_0", "cl_1", "cl_2"}

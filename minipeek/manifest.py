@@ -2,9 +2,9 @@
 
 Apply reads the same YAML `POST /v1/manifest/apply` takes: parameters (`${{ params.x }}`), namespaces, buckets,
 collections (bucket or collection sources, feature_extractor, taxonomy_applications), retrievers, taxonomies
-(inline labels with match_on, or a config), clusters and seed. It creates what is missing in dependency order, then
+(inline labels with match_on, or a config), clusters, triggers and seed. It creates what is missing in dependency order, then
 runs one batch per seeded bucket, as the platform's seed batches do. Sections minipeek doesn't run (alerts,
-triggers, webhooks, extractors, storage_connections, bucket_syncs) are reported as skipped,
+webhooks, storage_connections, bucket_syncs) are reported as skipped,
 with the reason, and never dropped quietly.
 
 Export writes the namespace back as a manifest with `${{ params.namespace }}` in place of the name, so the file you
@@ -21,7 +21,7 @@ import yaml
 
 from .store import Conflict
 
-SKIPPED_SECTIONS = ("alerts", "triggers", "webhooks", "storage_connections", "bucket_syncs")
+SKIPPED_SECTIONS = ("alerts", "webhooks", "storage_connections", "bucket_syncs")
 
 
 def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
@@ -104,7 +104,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                         "error": error})
 
     known = {"version", "metadata", "parameters", "namespaces", "buckets", "collections", "retrievers", "taxonomies",
-             "clusters", "seed", "edges", "acceptance", "extractors", *SKIPPED_SECTIONS}
+             "clusters", "triggers", "seed", "edges", "acceptance", "extractors", *SKIPPED_SECTIONS}
     unknown = sorted(set(m) - known)
     if unknown:  # a misspelled section ("seeds") would otherwise do nothing, silently
         raise ApiError(422, f"unknown manifest section(s) {', '.join(unknown)}; the sections are {', '.join(sorted(known))}")
@@ -119,10 +119,11 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         for name, status, err in declare_extractors(m.get("extractors") or []):
             res("extractor", name, None, status, error=err)
     if dry_run:
-        for kind in ("namespaces", "buckets", "taxonomies", "collections", "retrievers", "clusters"):
+        for kind in ("namespaces", "buckets", "taxonomies", "collections", "retrievers", "clusters", "triggers"):
             for item in m.get(kind) or []:
                 ns = svc.store.find_namespace(item.get("namespace") or item.get("name"))
-                exists = ns is not None and (kind == "namespaces" or ns.find(kind, item["name"]) is not None)
+                exists = ns is not None and (kind == "namespaces" or (_trigger_named(ns, item["name"]) if kind == "triggers"
+                                                                      else ns.find(kind, item["name"])) is not None)
                 res(kind[:-1] if kind != "taxonomies" else "taxonomy", item["name"], item.get("namespace"),
                     "exists" if exists else "would_create")
         for s in m.get("seed") or []:
@@ -208,6 +209,8 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                                                  "feature_uri": cl.get("feature_uri"), "algorithm": cl.get("algorithm"),
                                                  "vector_config": cl.get("vector_config"), "filters": cl.get("filters"),
                                                  "enrich_source_collection": cl.get("enrich_source_collection")})
+    for t in m.get("triggers") or []:
+        _apply_trigger(svc, ns_of(t), t, mode, res)
     seed_batches = []
     for s in m.get("seed") or []:
         ns = svc.ns(s.get("namespace") or default_ns)
@@ -233,6 +236,105 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
     if m.get("edges"):
         warnings.append(f"{len(m['edges'])} edges are kept on their objects only when written inline; edges: sections are not resolved here yet")
     return _summary(results, warnings, dry_run=False, seed_batches=seed_batches)
+
+
+def _trigger_named(ns, name: str) -> dict | None:
+    from .cluster_triggers import _unified
+
+    _unified(ns)
+    return next((t for t in ns.list("triggers") if t.get("status") != "disabled"
+                 and (t.get("name") or t["trigger_id"]) == name), None)
+
+
+def _apply_trigger(svc, ns, spec: dict, mode: str, res) -> None:
+    """A trigger as Mixpeek applies one (api/manifest/services.py resolve_trigger_action and resolve_trigger_schedule):
+    the action's and the schedule's name refs resolved to ids, matched to an existing trigger by name."""
+    from . import triggers
+    from .cluster_triggers import TriggerError
+    from .service import ApiError
+
+    at, ac = spec.get("action_type"), dict(spec.get("action_config") or {})
+    try:
+        ref = lambda kind, n: svc._get(ns, kind, n)[{"clusters": "cluster_id", "taxonomies": "taxonomy_id",  # noqa: E731
+                                                     "collections": "collection_id", "retrievers": "retriever_id"}[kind]]
+        if at == "cluster" and "cluster" in ac:
+            ac["cluster_id"] = ref("clusters", ac.pop("cluster"))
+        elif at == "taxonomy_enrichment" and "taxonomy" in ac:
+            ac["taxonomy_id"] = ref("taxonomies", ac.pop("taxonomy"))
+            if "collection" in ac:
+                ac["collection_id"] = ref("collections", ac.pop("collection"))
+        elif at == "retriever_execution" and "retriever" in ac:
+            ac["retriever_id"] = ref("retrievers", ac.pop("retriever"))
+        elif at == "collection_trigger" and "collection" in ac:
+            ac["collection_id"] = ref("collections", ac.pop("collection"))
+        if at == "cluster" and ac.get("output_collections") is not None:
+            outs = ac.pop("output_collections")
+            ac["output_collection_ids"] = [ref("collections", o) for o in ([outs] if isinstance(outs, str) else outs)]
+        sc = dict(spec.get("schedule_config") or {})
+        if "collection" in sc:
+            sc["collection_id"] = ref("collections", sc.pop("collection"))
+        if "collections" in sc:
+            refs = sc.pop("collections")
+            sc["collection_ids"] = [ref("collections", r) for r in (refs if isinstance(refs, list) else [refs])]
+        have = _trigger_named(ns, spec["name"])
+        if have is not None:
+            if mode == "create":
+                res("trigger", spec["name"], ns.name, "failed", error=f"trigger '{spec['name']}' already exists")
+            elif mode == "create_missing":
+                res("trigger", spec["name"], ns.name, "exists", have["trigger_id"])
+            else:
+                triggers.update(ns, have["trigger_id"], {"schedule_config": sc, "status": spec.get("status"),
+                                                         "description": spec.get("description"),
+                                                         "metadata": spec.get("metadata")})
+                res("trigger", spec["name"], ns.name, "updated", have["trigger_id"])
+            return
+        t = triggers.create(svc, ns, {"name": spec["name"], "description": spec.get("description"),
+                                      "metadata": spec.get("metadata"), "action_type": at, "action_config": ac,
+                                      "trigger_type": spec.get("trigger_type"), "schedule_config": sc,
+                                      "status": spec.get("status") or "active"})
+        res("trigger", spec["name"], ns.name, "created", t["trigger_id"])
+    except (ApiError, TriggerError, KeyError, ValueError) as e:
+        res("trigger", spec.get("name") or "?", ns.name, "failed", error=getattr(e, "message", str(e)))
+
+
+def _export_triggers(ns, P: str) -> list[dict]:
+    """Every trigger but a deleted (disabled) one, as Mixpeek's exporter writes it: ids as names (cluster, taxonomy,
+    retriever, collection, output_collections; a watched collection as collection/collections), a cron schedule as
+    its expression and timezone, any other schedule as its own keys."""
+    from .cluster_triggers import _unified
+
+    _unified(ns)
+
+    def nm(kind, rid):
+        rec = ns.find(kind, rid)
+        return rec[{"clusters": "cluster_name", "taxonomies": "taxonomy_name", "collections": "collection_name",
+                    "retrievers": "retriever_name"}[kind]] if rec else rid
+    out = []
+    for t in ns.list("triggers"):
+        if t.get("status") == "disabled":
+            continue
+        ac, at = dict(t.get("action_config") or {}), t["action_type"]
+        for key, kind, as_ in (("cluster_id", "clusters", "cluster"), ("taxonomy_id", "taxonomies", "taxonomy"),
+                               ("retriever_id", "retrievers", "retriever"), ("collection_id", "collections", "collection")):
+            if key in ac:
+                ac[as_] = nm(kind, ac.pop(key))
+        if at == "cluster" and isinstance(ac.get("output_collection_ids"), list):
+            ac["output_collections"] = [nm("collections", c) for c in ac.pop("output_collection_ids")]
+        sc = dict(t.get("schedule_config") or {})
+        if sc.get("cron_expression"):
+            sc = {"cron_expression": sc["cron_expression"], **({"timezone": sc["timezone"]} if sc.get("timezone") else {})}
+        else:
+            if sc.get("collection_id"):
+                sc["collection"] = nm("collections", sc.pop("collection_id"))
+            if sc.get("collection_ids"):
+                sc["collections"] = [nm("collections", c) for c in sc.pop("collection_ids")]
+            sc = {k: v for k, v in sc.items() if v is not None}
+        out.append({"name": t.get("name") or t["trigger_id"], "namespace": P,
+                    **({"description": t["description"]} if t.get("description") else {}),
+                    **({"metadata": t["metadata"]} if t.get("metadata") else {}),
+                    "action_type": at, "action_config": ac, "trigger_type": t["trigger_type"], "schedule_config": sc,
+                    "status": t.get("status") or "active"})
+    return out
 
 
 def _translate_update(kind, rec, ns, svc) -> dict:
@@ -372,6 +474,7 @@ def export(svc, ns, seed: bool = True) -> str:
                                     "parameters": cl["vector_config"].get("kmeans_parameters") or {}},
                       **({"enrich_source_collection": True} if cl.get("enrich_source_collection") else {})}
                      for cl in ns.list("clusters")]
+    m["triggers"] = _export_triggers(ns, P)
     _text_by_short_form(m)
     local = []
     if seed:
@@ -401,7 +504,7 @@ def export(svc, ns, seed: bool = True) -> str:
                                   "objects": part})
         if not m["seed"]:
             del m["seed"]
-    for k in ("taxonomies", "clusters"):
+    for k in ("taxonomies", "clusters", "triggers"):
         if not m[k]:
             del m[k]
     head = f"# Exported by minipeek from namespace {ns.name}. Apply with POST /v1/manifest/apply (Mixpeek) or minipeek apply.\n"

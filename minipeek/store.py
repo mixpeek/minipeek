@@ -31,13 +31,16 @@ import numpy as np
 
 from . import mvs
 
-RESOURCE_KINDS = ("buckets", "collections", "retrievers", "taxonomies", "clusters", "cluster_triggers")
+RESOURCE_KINDS = ("buckets", "collections", "retrievers", "taxonomies", "clusters", "cluster_triggers", "triggers",
+                  "taxonomy_events")
 PREFIX = {"namespaces": "ns", "buckets": "bkt", "collections": "col", "retrievers": "ret", "taxonomies": "tax",
-          "clusters": "clu", "cluster_triggers": "trig", "objects": "obj", "documents": "doc", "batches": "btch", "executions": "exe"}
+          "clusters": "clu", "cluster_triggers": "trig", "triggers": "trig", "taxonomy_events": "txe", "objects": "obj", "documents": "doc", "batches": "btch", "executions": "exe"}
 NAME_FIELD = {"buckets": "bucket_name", "collections": "collection_name", "retrievers": "retriever_name",
-              "taxonomies": "taxonomy_name", "clusters": "cluster_name", "cluster_triggers": "trigger_id"}
+              "taxonomies": "taxonomy_name", "clusters": "cluster_name", "cluster_triggers": "trigger_id",
+              "triggers": "trigger_id", "taxonomy_events": "event_id"}
 ID_FIELD = {"buckets": "bucket_id", "collections": "collection_id", "retrievers": "retriever_id",
-            "taxonomies": "taxonomy_id", "clusters": "cluster_id", "cluster_triggers": "trigger_id"}
+            "taxonomies": "taxonomy_id", "clusters": "cluster_id", "cluster_triggers": "trigger_id",
+            "triggers": "trigger_id", "taxonomy_events": "event_id"}
 POINT_ID = {"collections": "document_id", "buckets": "object_id"}
 GROUP_FIELD = {"collections": "collection_id", "buckets": "bucket_id"}
 SYSTEM = "mvs_bucket_"

@@ -70,7 +70,7 @@ def test_drift_and_event_triggers_recluster(home):
     h = c.post(f"/v1/clusters/triggers/{drift['trigger_id']}/history", headers=H, json={}).json()
     assert h["total"] == 1 and h["executions"][0]["metric_value"] > now - 0.01
     # the baseline is now the re-clustered centroids
-    assert ns.get("cluster_triggers", drift["trigger_id"])["_baseline"] == new["centroids"]
+    assert ns.get("triggers", drift["trigger_id"])["baseline_snapshot"]["centroids"] == new["centroids"]
     c.post(f"/v1/clusters/triggers/{drift['trigger_id']}/pause", headers=H)
 
     # the event trigger counts documents added once resumed

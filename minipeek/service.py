@@ -279,10 +279,11 @@ class Service:
         ns.save()
         events.emit("batch", ns.name, batch_id=bt["batch_id"], status=bt["status"], documents_written=bt["documents_written"],
                     errors=bt["errors"], seconds=round(bt["completed_at"] - bt["started_at"], 2))
-        if bt["documents_written"] and ns.list("cluster_triggers"):
-            from . import cluster_triggers  # re-clustering when the data changed (event and drift triggers)
+        if bt["documents_written"] and (ns.list("triggers") or ns.list("cluster_triggers")):
+            from . import cluster_triggers, triggers  # Mixpeek's triggers: re-cluster, re-enrich, run a retriever
 
-            bt["triggers_fired"] = cluster_triggers.on_batch(self, ns, bt)
+            cluster_triggers._unified(ns)
+            bt["triggers_fired"] = triggers.on_batch(self, ns, bt)
         return bt
 
     def _extract_into(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool,
@@ -654,6 +655,13 @@ class Service:
                                                 for x in res[:top_k]]
                 n += 1
         ns.write_rows("collections", c["collection_id"], rows)
+        from . import triggers  # the assignments, for a taxonomy drift trigger's label distribution
+
+        if tax.get("labels"):
+            assigned = [d.get(field) for d in sel if isinstance(d.get(field), str)]
+        else:
+            assigned = [(d.get("_internal") or {}).get(f"{base}label") for d in sel]
+        triggers.record_assignments(ns, tax["taxonomy_id"], assigned)
         out = {"taxonomy_id": tax["taxonomy_id"], "collection_id": c["collection_id"], "documents_enriched": n}
         return out
 

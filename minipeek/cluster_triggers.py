@@ -8,7 +8,8 @@ re-clustering when data changes, which is the drift half of the clusters -> taxo
   threshold. The baseline is the centroids of the last run, captured after each run.
 - interval and cron: due when next_scheduled_at has passed; minipeek has no scheduler process, so a due trigger fires
   at the next batch completion (the one divergence, listed in docs/PARITY.md).
-Evaluation runs in process when a batch completes; a fire is execute_cluster, recorded in the trigger's history.
+Cloud stores a cluster trigger as a unified trigger (action_type cluster; api/clusters/triggers/services.py), and so
+does minipeek: these routes are a view over minipeek/triggers.py, which evaluates every trigger the same way.
 """
 from __future__ import annotations
 
@@ -59,77 +60,90 @@ def _next_cron(expr: str, after: float) -> float | None:
     return None
 
 
-def _schedule(trig: dict, after: float) -> None:
-    sc = trig["schedule_config"]
-    if trig["trigger_type"] == "interval":
-        trig["_next"] = after + int(sc["interval_seconds"])
-    elif trig["trigger_type"] == "cron":
-        trig["_next"] = _next_cron(sc["cron_expression"], after)
-    else:
-        trig["_next"] = None
-    trig["next_scheduled_at"] = _iso(trig["_next"])
+def _unified(ns) -> None:
+    """Move records an older minipeek kept apart into the unified triggers, as Cloud stores every cluster trigger."""
+    from . import triggers
+
+    for old in list(ns.list("cluster_triggers")):
+        sc = {k: v for k, v in (old.get("schedule_config") or {}).items() if k in triggers.SCHEDULE[old["trigger_type"]]}
+        if old["trigger_type"] == "conditional":
+            sc.setdefault("metric", {"drift": "cosine_drift", "volume": "document_count"}.get(sc.get("condition_type")))
+        rec = {k: v for k, v in old.items() if k not in ("cluster_id", "execution_config", "last_execution_job_id",
+                                                         "_baseline", "_last_metric_value")}
+        rec.update({"action_type": "cluster", "schedule_config": sc, "last_execution_task_id": old.get("last_execution_job_id"),
+                    "action_config": {"cluster_id": old["cluster_id"]} if old.get("cluster_id") else dict(old.get("execution_config") or {}),
+                    "baseline_snapshot": {"centroids": old["_baseline"]} if old.get("_baseline") else None})
+        ns.put("triggers", rec)
+        ns.delete("cluster_triggers", old["trigger_id"])
 
 
-def public(t: dict) -> dict:
-    return {k: v for k, v in t.items() if not k.startswith("_")}
+def public(t: dict, ns=None) -> dict:
+    """A unified cluster trigger in this route's shape (api/clusters/triggers/services._to_cluster_model)."""
+    from . import triggers
+
+    out = triggers.public(t)
+    ac = t.get("action_config") or {}
+    cl = (ns.find("clusters", ac["cluster_id"]) if ns is not None and ac.get("cluster_id") else None) or {}
+    ec = ({"collection_ids": ac.get("collection_ids", []), "config": ac.get("config", {})} if ac.get("collection_ids")
+          else {"collection_ids": cl.get("collection_ids", []), "config": cl.get("config", {})})
+    out.update(cluster_id=ac.get("cluster_id"), execution_config=ec, last_execution_job_id=t.get("last_execution_task_id"))
+    return out
 
 
 def create(svc, ns, body: dict) -> dict:
-    tt = body.get("trigger_type")
-    if tt not in TYPES:
-        raise TriggerError(f"trigger_type must be one of {', '.join(TYPES)}")
-    sc = dict(body.get("schedule_config") or {})
-    missing = [k for k in REQUIRED[tt] if sc.get(k) in (None, "")]
-    if missing:
-        raise TriggerError(f"schedule_config for a {tt} trigger needs {', '.join(missing)}")
-    if tt == "event":
-        if sc["event_type"] not in EVENTS:
-            raise TriggerError(f"event_type must be one of {', '.join(EVENTS)}")
-        sc.setdefault("event_threshold", 1)
-        sc.setdefault("cooldown_seconds", 300)
-    if tt == "conditional":
-        if sc["condition_type"] not in CONDITIONS:
-            raise TriggerError(f"condition_type must be one of {', '.join(CONDITIONS)}")
-        sc.setdefault("metric", {"drift": "cosine_drift", "volume": "document_count"}.get(sc["condition_type"]))
-    if tt == "cron":
-        _next_cron(sc["cron_expression"], time.time())  # validates
-    cluster = svc._get(ns, "clusters", body["cluster_id"]) if body.get("cluster_id") else None
-    ec = body.get("execution_config") or ({"collection_ids": cluster["collection_ids"], "config": {}} if cluster else None)
-    if not cluster and not ec:
+    from . import triggers
+
+    _unified(ns)
+    if body.get("trigger_type") == "conditional":
+        sc = body.get("schedule_config") or {}
+        missing = [k for k in ("condition_type", "threshold", "metric") if sc.get(k) in (None, "")]
+        if missing:
+            raise TriggerError(f"schedule_config for a conditional trigger needs {', '.join(missing)}")
+    if body.get("cluster_id"):
+        ac = {"cluster_id": body["cluster_id"]}
+    elif body.get("execution_config"):
+        ac = dict(body["execution_config"])
+    else:
         raise TriggerError("a trigger needs cluster_id or execution_config")
-    now = time.time()
-    trig = {"cluster_id": cluster["cluster_id"] if cluster else None, "namespace_id": ns.id, "internal_id": "local",
-            "execution_config": ec, "trigger_type": tt, "schedule_config": sc,
-            "status": body.get("status") or "active", "last_triggered_at": None, "last_execution_job_id": None,
-            "next_scheduled_at": None, "execution_count": 0, "consecutive_failures": 0, "last_execution_status": None,
-            "last_execution_error": None, "event_counter": 0, "last_cooldown_at": None, "created_at": _iso(now),
-            "updated_at": _iso(now), "created_by": None, "description": body.get("description"), "_history": []}
-    _schedule(trig, now if not sc.get("start_immediately") else now - int(sc.get("interval_seconds") or 0))
-    if cluster and (cluster.get("last_run") or {}).get("centroids"):
-        trig["_baseline"] = cluster["last_run"]["centroids"]
-    return public(ns.put("cluster_triggers", trig))
+    if not ac.get("cluster_id"):
+        raise TriggerError("minipeek runs a cluster trigger on a cluster: send cluster_id")
+    t = triggers.create(svc, ns, {**{k: body.get(k) for k in ("trigger_type", "schedule_config", "status", "description")},
+                                  "action_type": "cluster", "action_config": ac})
+    return public(ns.get("triggers", t["trigger_id"]), ns)
 
 
 def get(ns, tid: str) -> dict:
-    return ns.get("cluster_triggers", tid)
+    _unified(ns)
+    t = ns.get("triggers", tid)
+    if t.get("action_type") != "cluster":
+        from .store import NotFound
+
+        raise NotFound("cluster_triggers", tid)
+    return t
 
 
 def listing(ns, body: dict) -> dict:
-    rows = [t for t in ns.list("cluster_triggers")
-            if all(not body.get(k) or t.get(k) == body[k] for k in ("cluster_id", "trigger_type", "status"))]
+    _unified(ns)
+    rows = [t for t in ns.list("triggers") if t.get("action_type") == "cluster"
+            and (not body.get("cluster_id") or (t.get("action_config") or {}).get("cluster_id") == body["cluster_id"])
+            and all(not body.get(k) or t.get(k) == body[k] for k in ("trigger_type", "status"))]
     rows.sort(key=lambda t: t.get(body.get("sort_by") or "created_at") or "", reverse=(body.get("direction") or "desc") == "desc")
     off, lim = int(body.get("offset") or 0), int(body.get("limit") or 50)
-    return {"results": [public(t) for t in rows[off: off + lim]], "total": len(rows), "offset": off, "limit": lim}
+    return {"results": [public(t, ns) for t in rows[off: off + lim]], "total": len(rows), "offset": off, "limit": lim}
 
 
 def update(ns, tid: str, body: dict) -> dict:
-    t = get(ns, tid)
-    for k in ("schedule_config", "description", "status"):
-        if k in body and body[k] is not None:
-            t[k] = {**t["schedule_config"], **body[k]} if k == "schedule_config" else body[k]
-    t["updated_at"] = _iso(time.time())
-    _schedule(t, time.time())
-    return public(ns.put("cluster_triggers", t))
+    from . import triggers
+
+    get(ns, tid)
+    triggers.update(ns, tid, {k: body.get(k) for k in ("schedule_config", "description", "status")})
+    return public(ns.get("triggers", tid), ns)
+
+
+def delete(ns, tid: str) -> dict:
+    get(ns, tid)
+    ns.delete("triggers", tid)
+    return {"trigger_id": tid, "deleted": True}
 
 
 def set_status(ns, tid: str, status: str) -> dict:
@@ -137,10 +151,10 @@ def set_status(ns, tid: str, status: str) -> dict:
 
 
 def history(ns, tid: str, body: dict) -> dict:
-    t = get(ns, tid)
-    h = list(reversed(t.get("_history") or []))
-    off, lim = int(body.get("offset") or 0), int(body.get("limit") or 50)
-    return {"trigger_id": tid, "executions": h[off: off + lim], "total": len(h), "offset": off, "limit": lim}
+    from . import triggers
+
+    get(ns, tid)
+    return triggers.history(ns, tid, int(body.get("offset") or 0), int(body.get("limit") or 50))
 
 
 # ---- evaluation ----------------------------------------------------------------------------------------------------
@@ -163,73 +177,3 @@ def cosine_drift(vectors: np.ndarray, centroids) -> float | None:
     v = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
     c = c / np.maximum(np.linalg.norm(c, axis=1, keepdims=True), 1e-12)
     return float(np.mean(1.0 - (v @ c.T).max(axis=1)))
-
-
-def _fire(svc, ns, t: dict, reason: str, value=None) -> None:
-    now = time.time()
-    entry = {"triggered_at": _iso(now), "trigger_reason": reason, "metric_value": value}
-    try:
-        run = svc.execute_cluster(ns, t["cluster_id"])
-        cl = svc._get(ns, "clusters", t["cluster_id"])
-        t["_baseline"] = (cl.get("last_run") or {}).get("centroids")
-        t.update({"last_execution_job_id": run["run_id"], "last_execution_status": "completed", "consecutive_failures": 0,
-                  "last_execution_error": None})
-        entry.update({"execution_id": run["run_id"], "run_id": run["run_id"], "status": "completed"})
-    except Exception as e:  # noqa: BLE001 - recorded on the trigger, as Mixpeek records a failed execution
-        t.update({"last_execution_status": "failed", "last_execution_error": str(e)[:500],
-                  "consecutive_failures": t.get("consecutive_failures", 0) + 1})
-        entry.update({"status": "failed", "error": str(e)[:500]})
-    t["execution_count"] = t.get("execution_count", 0) + 1
-    t["last_triggered_at"] = _iso(now)
-    t["event_counter"] = 0
-    t["last_cooldown_at"] = _iso(now)
-    t["_cooldown_until"] = now + int(t["schedule_config"].get("cooldown_seconds") or 0)
-    t.setdefault("_history", []).append(entry)
-    _schedule(t, now)
-
-
-def on_batch(svc, ns, batch: dict) -> list[dict]:
-    """Evaluate every active trigger after a batch; -> the history entries of the triggers that fired."""
-    fired = []
-    written_by_id = {}
-    for name, n in (batch.get("documents_written") or {}).items():
-        c = ns.find("collections", name)
-        if c:
-            written_by_id[c["collection_id"]] = n
-    for t in list(ns.list("cluster_triggers")):
-        if t.get("status") != "active" or not t.get("cluster_id"):
-            continue
-        cl = ns.find("clusters", t["cluster_id"])
-        if cl is None:
-            continue
-        sc, tt, now = t["schedule_config"], t["trigger_type"], time.time()
-        reason, value = None, None
-        if tt == "event":
-            watched = [sc["collection_id"]] if sc.get("collection_id") else cl["collection_ids"]
-            watched = [(ns.find("collections", w) or {}).get("collection_id", w) for w in watched]
-            n = sum(written_by_id.get(w, 0) for w in watched)
-            if sc["event_type"] == "batch_completed":
-                n = 1 if n or not sc.get("collection_id") else 0
-            t["event_counter"] = t.get("event_counter", 0) + n
-            if t["event_counter"] >= int(sc.get("event_threshold") or 1) and now >= t.get("_cooldown_until", 0):
-                reason, value = sc["event_type"], t["event_counter"]
-        elif tt == "conditional":
-            if sc["condition_type"] == "drift":
-                base = t.get("_baseline") or (cl.get("last_run") or {}).get("centroids")
-                value = cosine_drift(_vectors(svc, ns, cl), base) if base else None
-                if value is None and not base:
-                    reason = "no baseline yet"  # the first run captures one
-                elif value is not None and value > float(sc["threshold"]):
-                    reason = "drift"
-            elif sc["condition_type"] == "volume":
-                value = sum(len(ns.rows("collections", c)) for c in cl["collection_ids"])
-                if value > float(sc["threshold"]):
-                    reason = "volume"
-            t["_last_metric_value"] = value
-        elif t.get("_next") and now >= t["_next"]:
-            reason = tt
-        if reason:
-            _fire(svc, ns, t, reason, value)
-            fired.append(t["_history"][-1])
-        ns.put("cluster_triggers", t)
-    return fired
