@@ -454,7 +454,18 @@ def _doc_keys(ns, doc_ids: set[str], key_field: str | None) -> dict[str, str]:
     return out
 
 
-def labels_from_dataset(ns, dataset_id: str, *, id_field: str, key_field: str | None = None,
+def fetch_dataset(api: str, dataset_id: str, namespace: str, key: str | None = None) -> dict:
+    """A frozen evaluation dataset as any Mixpeek host serves it: GET /v1/retrievers/evaluations/datasets/{id}, the
+    same route on minipeek and on Mixpeek Cloud, so training reads the labels a host froze by changing only the host."""
+    import os
+
+    from .push import _req
+
+    return _req(api, key or os.environ.get("MIXPEEK_API_KEY", ""), namespace, "GET",
+                f"/v1/retrievers/evaluations/datasets/{dataset_id}")
+
+
+def labels_from_dataset(ns, dataset_id, *, id_field: str, key_field: str | None = None,
                         sources: list[str] | None = None) -> dict:
     """A frozen evaluation dataset (eval_datasets, from annotations as of a cutoff) as flag_run's inputs:
     gold {query: relevant keys} from the dataset's queries and its marked no-answer queries (an empty set), and
@@ -466,7 +477,8 @@ def labels_from_dataset(ns, dataset_id: str, *, id_field: str, key_field: str | 
 
     from . import eval_datasets
 
-    d = eval_datasets.get(ns, dataset_id)
+    d = dataset_id if isinstance(dataset_id, dict) else eval_datasets.get(ns, dataset_id)  # a record from any host
+    dataset_id = d.get("dataset_id")
     meta = d.get("metadata") or {}
 
     def qid(q):

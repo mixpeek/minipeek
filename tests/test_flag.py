@@ -300,6 +300,9 @@ def test_labels_come_from_a_frozen_dataset(home):
     assert out["cite"]["queries"] == 2 and out["cite"]["unmapped_documents"] == 0
     only = train.labels_from_dataset(ns, d["dataset_id"], id_field="url", key_field="vid", sources=["fable"])
     assert set(only["answers"]) == {"fable"} and out["cite"]["best_marked"] == 0
+    # a record fetched from any host (GET /v1/retrievers/evaluations/datasets/{id}) reads the same
+    rec = eval_datasets.get(ns, d["dataset_id"])
+    assert train.labels_from_dataset(ns, rec, id_field="url", key_field="vid")["gold"] == out["gold"]
     # the teacher's best pick is payload.best on its annotation (LABELS.md), not the first relevant label
     import json
 

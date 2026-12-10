@@ -96,6 +96,11 @@ def main(argv=None) -> int:
                    help="--flag: a frozen evaluation dataset id whose annotation sources are the teachers, instead of --teacher")
     s.add_argument("--teacher-sources", dest="teacher_sources",
                    help="--flag: the sources in --teacher-dataset to use as teachers, comma-separated (default: all)")
+    s.add_argument("--dataset-api", dest="dataset_api",
+                   help="--flag: read --gold-dataset and --teacher-dataset from this Mixpeek host (e.g. https://api.mixpeek.com, "
+                        "with MIXPEEK_API_KEY) instead of this namespace")
+    s.add_argument("--dataset-namespace", dest="dataset_namespace",
+                   help="--flag with --dataset-api: the host's namespace holding the datasets")
     s.add_argument("--key-field", dest="key_field",
                    help="--flag with a dataset: the labelled document's field holding the key the ranked lists carry (vid)")
     s.add_argument("--keys", help="--flag: the field holding each taxonomy's ranked shared key: a template "
@@ -347,12 +352,16 @@ def main(argv=None) -> int:
                 cites = {}
                 teachers = {n: train.load_answers(f) for n, f in (t.split("=", 1) for t in a.teacher)}
                 if a.teacher_dataset:
-                    tl = train.labels_from_dataset(ns, a.teacher_dataset, id_field=a.id_field, key_field=a.key_field,
+                    tds = (train.fetch_dataset(a.dataset_api, a.teacher_dataset, a.dataset_namespace) if a.dataset_api
+                           else a.teacher_dataset)
+                    tl = train.labels_from_dataset(ns, tds, id_field=a.id_field, key_field=a.key_field,
                                                    sources=csv(a.teacher_sources) or None)
                     teachers.update(tl["answers"])
                     cites["teacher_dataset"] = tl["cite"]
                 if a.gold_dataset:
-                    gl = train.labels_from_dataset(ns, a.gold_dataset, id_field=a.id_field, key_field=a.key_field)
+                    gds = (train.fetch_dataset(a.dataset_api, a.gold_dataset, a.dataset_namespace) if a.dataset_api
+                           else a.gold_dataset)
+                    gl = train.labels_from_dataset(ns, gds, id_field=a.id_field, key_field=a.key_field)
                     gold = gl["gold"]
                     cites["gold_dataset"] = gl["cite"]
                 else:
