@@ -317,3 +317,15 @@ def test_labels_come_from_a_frozen_dataset(home):
     marked = train.labels_from_dataset(ns, d2["dataset_id"], id_field="url", key_field="vid")
     assert marked["answers"]["opus"]["a1"] == {"best": "v1", "relevant": ["v0", "v1"]}
     assert marked["cite"]["best_marked"] == 1
+
+
+def test_fold_evaluation_needs_the_flag_stages_to_replace():
+    """R6: a retriever without match_flag and no_match_cutoff can't carry a fold's model; the run says so."""
+    from minipeek import train
+
+    class Svc:
+        def _get(self, ns, kind, ident):
+            return {"retriever_id": "ret_x", "stages": [{"stage_name": "search"}]}
+
+    out = train.eval_folds(Svc(), None, "ret_x", "ds_x", [([0], None, None, 0.5)], ["q0"], ["f"], {}, 0.1, "url")
+    assert "no match_flag" in out["error"]

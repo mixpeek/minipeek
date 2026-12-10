@@ -195,7 +195,7 @@ def _parts(t: tuple, n: int):
 
 def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on, C: float = 0.1, reps: int = 25,
                    subsets: dict[str, list[int]] | None = None, raw: np.ndarray | None = None, seed: int = 5,
-                   extra=None, score_on: str | None = None, teacher_weight: float = 1.0) -> dict:
+                   extra=None, score_on: str | None = None, teacher_weight: float = 1.0, on_fold=None) -> dict:
     """truths {name: (hit, match[, labelled])}: hit[i] says the served top is relevant, match[i] that any candidate
     is, labelled[i] that the source labelled query i. raw: a score to threshold instead of a model (the baseline).
     extra(tr, te) -> an (n, k) array of features made for that split alone, appended to X: a student reranker's
@@ -248,6 +248,8 @@ def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on, C: float =
             p = raw
         cut = best_cut(p, hs, ms, cut_on) if score_on is not None else best_cut(p, hit_t, match_t, tr)
         cuts.append(cut)
+        if on_fold is not None and raw is None and extra is None:  # each fold's model, for scoring it elsewhere (R6)
+            on_fold(list(te), sc, m, cut)
         for name, t in truths.items():
             h, mt, lab = _parts(t, n)
             te_n = list(te) if score_on is None else [i for i in te if lab[i]]  # unset: as before, every query

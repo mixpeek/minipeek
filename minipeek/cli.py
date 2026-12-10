@@ -101,6 +101,10 @@ def main(argv=None) -> int:
                         "with MIXPEEK_API_KEY) instead of this namespace")
     s.add_argument("--dataset-namespace", dest="dataset_namespace",
                    help="--flag with --dataset-api: the host's namespace holding the datasets")
+    s.add_argument("--eval-retriever", dest="eval_retriever",
+                   help="--flag with --score-on: score each fold through the evaluations API on this retriever (its "
+                        "match_flag and no_match_cutoff stages are the fold's model)")
+    s.add_argument("--eval-dataset", dest="eval_dataset", help="--flag with --eval-retriever: the dataset the folds are scored on")
     s.add_argument("--key-field", dest="key_field",
                    help="--flag with a dataset: the labelled document's field holding the key the ranked lists carry (vid)")
     s.add_argument("--keys", help="--flag: the field holding each taxonomy's ranked shared key: a template "
@@ -374,7 +378,8 @@ def main(argv=None) -> int:
                                      fields=csv(a.fields), matches=[m.split("=", 1) for m in csv(a.matches)],
                                      keys=keys, teachers=teachers, gold=gold, given=given, id_field=a.id_field,
                                      train_on=a.train_on, score_on=a.score_on, min_overlap=a.min_overlap,
-                                     unjudged=a.unjudged, teacher_weight=a.teacher_weight, cites=cites)
+                                     unjudged=a.unjudged, teacher_weight=a.teacher_weight, cites=cites,
+                                     eval_retriever=a.eval_retriever, eval_dataset=a.eval_dataset)
             else:
                 if not (a.dataset and a.unlabelled and a.criteria):
                     print("train needs --dataset, --unlabelled and --criteria (or --flag)", file=sys.stderr)

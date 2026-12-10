@@ -236,7 +236,8 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
              given: dict[str, set] | None = None, id_field: str = "document_id", C: float = 0.1,
              reps: int = 25, student=None, student_reps: int = 3, train_on: str = "consensus",
              score_on: str | None = None, min_overlap: int = 10, unjudged: str = "keep",
-             teacher_weight: float = 1.0, min_teachers: int = 2, cites: dict | None = None) -> dict[str, Any]:
+             teacher_weight: float = 1.0, min_teachers: int = 2, cites: dict | None = None,
+             eval_retriever: str | None = None, eval_dataset: str | None = None) -> dict[str, Any]:
     """Every document of `collection` is a query; its taxonomy assignments are the features. Teachers that fail the
     gate on `gold` are left out of the consensus. Reports the CV contract pass rate on the consensus truth (the
     decision number), the gold subset and the `given` truth, beside the raw rank-threshold baseline; fits the flag on
@@ -310,7 +311,12 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     if "teacher" in truths:
         rec["teacher_rows"] = int(truths["teacher"][2].sum())
     rec["baseline"] = flag.cross_validate(None, truths, tr_names, reps=reps, subsets=subsets, raw=X[:, 0], **cvk)
-    rec["cv"] = flag.cross_validate(X, truths, tr_names, C=C, reps=reps, subsets=subsets, **cvk)
+    folds: list = []
+    hook = ({"on_fold": lambda te, sc, m, cut: folds.append((te, sc, m, cut))} if eval_retriever and eval_dataset
+            and score_on else {})
+    rec["cv"] = flag.cross_validate(X, truths, tr_names, C=C, reps=reps, subsets=subsets, **cvk, **hook)
+    if folds:
+        rec["cv_eval"] = eval_folds(svc, ns, eval_retriever, eval_dataset, folds, ids, names, spec, C, id_field)
     rec["cutoff_cv"] = rec["cv"].pop("cutoff", None)
     if student is not None:
         rec["cv_student"] = flag.cross_validate(X, truths, tr_names, C=C, reps=student_reps, subsets=subsets,
@@ -516,3 +522,49 @@ def labels_from_dataset(ns, dataset_id, *, id_field: str, key_field: str | None 
             "cite": {"dataset_id": dataset_id, "dataset_name": d.get("dataset_name"), "as_of": meta.get("as_of"),
                      "queries": len(entries), "content_sha": digest, "unmapped_documents": len(docs - set(key)),
                      "best_marked": marked}}
+
+
+def eval_folds(svc, ns, retriever: str, dataset: str, folds: list, ids: list[str], names: list[str], spec: dict,
+               C: float, id_field: str) -> dict:
+    """mxp-presales' R6: each CV fold scored by Mixpeek's evaluations API, not by the flag's own contract. A fold's model
+    becomes the retriever's flag stages (match_flag, no_match_cutoff replaced), and runs as an evaluation candidate
+    over the human dataset with metrics hit at 1 and unjudged "false" (an unjudged top counts as wrong). The fold's
+    score is pass_rate_at_1 over its held-out queries: a hit at 1 for an answerable query, nothing returned for one
+    marked no_answer."""
+    import statistics
+
+    from . import eval_datasets, evaluations, flag
+
+    r = svc._get(ns, "retrievers", retriever)
+    base = r["stages"]
+    names_in = [s.get("stage_name") for s in base]
+    if "match_flag" not in names_in or "no_match_cutoff" not in names_in:
+        return {"error": f"retriever {retriever} has no match_flag and no_match_cutoff stages to replace"}
+    d = eval_datasets.get(ns, dataset)
+    q_art = {q["query_id"]: str((q.get("query_input") or {}).get(id_field))
+             for q in list(d["queries"]) + list((d.get("metadata") or {}).get("no_answer_queries") or [])}
+    cands = []
+    for i, (te, sc, m, cut) in enumerate(folds):
+        model = {"spec": spec, "features": names, "mean": sc.mean_.tolist(), "sd": sc.scale_.tolist(),
+                 "weights": m.coef_[0].tolist(), "intercept": float(m.intercept_[0]), "cutoff": float(cut), "C": C}
+        new = {s["stage_name"]: s for s in flag.stages(model)}
+        cands.append({"name": f"fold{i}", "stages": [new.get(s.get("stage_name"), s) for s in base]})
+    evals, scores = [], []
+    cfg = {"metrics": ["hit"], "k_values": [1], "unjudged": "false"}
+    for j in range(0, len(cands), 10):
+        out = evaluations.run(svc, ns, r["retriever_id"], {"dataset_name": d["dataset_id"], "evaluation_config": cfg,
+                                                          "candidates": cands[j: j + 10]})
+        evals += [c["evaluation_id"] for c in out["candidates"]]
+    for (te, *_), eid in zip(folds, evals):
+        held = {ids[i] for i in te}
+        rows = [x for x in evaluations.get(ns, r["retriever_id"], eid)["query_results"]
+                if q_art.get(x.get("query_id")) in held and x.get("status") != "skipped"]
+        passed = [(x.get("retrieved_count", 1) == 0) if x.get("no_answer") else bool((x.get("metrics") or {}).get("hit_at_1"))
+                  for x in rows]
+        if passed:
+            scores.append(sum(passed) / len(passed))
+    return {"pass_rate_at_1": round(statistics.mean(scores), 4) if scores else None,
+            "sd": round(statistics.pstdev(scores), 4) if scores else None, "folds": len(scores),
+            "metric": "evaluations pass_rate_at_1, unjudged false, per held-out fold", "dataset_id": d["dataset_id"],
+            "retriever_id": r["retriever_id"], "evaluation_ids": evals}
+
