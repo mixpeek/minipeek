@@ -278,6 +278,18 @@
   ],
   [
    "GET",
+   "/v1/retrievers/{r}/executions/{e}"
+  ],
+  [
+   "GET",
+   "/v1/retrievers/{r}/executions/{e}/profile"
+  ],
+  [
+   "GET",
+   "/v1/retrievers/{r}/executions/{e}/status"
+  ],
+  [
+   "GET",
    "/v1/tasks/{task_id}"
   ],
   [
@@ -675,6 +687,10 @@
   [
    "POST",
    "/v1/retrievers/{r}/execute"
+  ],
+  [
+   "POST",
+   "/v1/retrievers/{r}/execute/batch"
   ],
   [
    "POST",
