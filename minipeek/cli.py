@@ -89,6 +89,10 @@ def main(argv=None) -> int:
                    help="--flag: a teacher's answers (teacher.jsonl: id, best, relevant); repeat for each teacher")
     s.add_argument("--gold", help="--flag: JSON {query id: [relevant ids]} human labels ([] = none fit)")
     s.add_argument("--given", help="--flag: JSON {query id: [relevant ids]}, another truth to report")
+    s.add_argument("--train-on", dest="train_on", default="consensus", choices=["consensus", "teacher", "human", "both"],
+                   help="labels the flag trains on (teacher = the gated consensus)")
+    s.add_argument("--score-on", dest="score_on", choices=["human", "consensus"],
+                   help="labels the folds are split and scored on; human: Ethan's rule, teacher labels only train")
     s.add_argument("--id-field", default="document_id", help="--flag: the query document field the labels key on")
     s.add_argument("--dataset", help="judge mode: JSON [{query, expect}] human labels (the gate)")
     s.add_argument("--unlabelled", help="judge mode: JSON list of queries for the teacher")
@@ -328,7 +332,8 @@ def main(argv=None) -> int:
                 given = {k: set(v) for k, v in json.load(open(a.given)).items()} if a.given else None
                 rec = train.flag_run(svc, ns, a.target, rank=a.rank, signals=csv(a.signals), rerankers=csv(a.rerankers),
                                      fields=csv(a.fields), matches=[m.split("=", 1) for m in csv(a.matches)],
-                                     keys=a.keys, teachers=teachers, gold=gold, given=given, id_field=a.id_field)
+                                     keys=a.keys, teachers=teachers, gold=gold, given=given, id_field=a.id_field,
+                                     train_on=a.train_on, score_on=a.score_on)
             else:
                 if not (a.dataset and a.unlabelled and a.criteria):
                     print("train needs --dataset, --unlabelled and --criteria (or --flag)", file=sys.stderr)

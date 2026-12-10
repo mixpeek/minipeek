@@ -234,13 +234,19 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
              fields: list[str] | None = None, matches: list | None = None, keys=None,
              teachers: dict[str, dict], gold: dict[str, set],
              given: dict[str, set] | None = None, id_field: str = "document_id", C: float = 0.1,
-             reps: int = 25, student=None, student_reps: int = 3) -> dict[str, Any]:
+             reps: int = 25, student=None, student_reps: int = 3, train_on: str = "consensus",
+             score_on: str | None = None) -> dict[str, Any]:
     """Every document of `collection` is a query; its taxonomy assignments are the features. Teachers that fail the
     gate on `gold` are left out of the consensus. Reports the CV contract pass rate on the consensus truth (the
     decision number), the gold subset and the `given` truth, beside the raw rank-threshold baseline; fits the flag on
     every query, and records it with its deployable stages in mxp_training_runs. student: an oof_student(...)
     feature source; the flag with its out-of-fold scores is cross-validated too (cv_student, student_reps
-    repetitions, since each split trains three students)."""
+    repetitions, since each split trains three students).
+
+    train_on and score_on (Ethan's rule, 12-09: human labels score, teacher labels only train): score_on="human"
+    splits and scores only the gold queries; train_on is "human", "teacher" (the gated consensus) or "both" (a query's
+    human label where it has one, else the teachers'), and the held-out fold is never trained on. The defaults keep
+    the earlier run: train and score on the consensus."""
     import numpy as np
 
     from . import flag
@@ -262,13 +268,16 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
 
     def truth(lab):
         return (np.array([top[i] in lab.get(ids[i], set()) for i in range(len(ids))]),
-                np.array([bool(lab.get(ids[i])) for i in range(len(ids))]))
+                np.array([bool(lab.get(ids[i])) for i in range(len(ids))]),
+                np.array([ids[i] in lab for i in range(len(ids))]))
 
     if not any(top):
         return {"error": f"no query has a top pick for rank '{rank}': check the taxonomy prefix"
                          + (f" and that the documents carry {flag.key_path(keys, rank)}" if keys else ""), "gates": gates}
     truths = {"consensus": truth(cons["labels"])}
-    for name, (h, m) in truths.items():
+    if score_on is not None or train_on != "consensus":
+        truths["human"] = truth(gold)
+    for name, (h, m, _l) in truths.items():
         if len(set(h)) < 2:
             return {"error": f"the {name} truth has only one class (served top relevant: {bool(h[0])} for every query); "
                              "the flag needs both", "gates": gates}
@@ -277,18 +286,35 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     subsets = {"gold": [i for i, q in enumerate(ids) if q in gold]}
     rec: dict[str, Any] = {"queries": len(ids), "gates": gates, "teachers": sorted(kept),
                            "disagreements": cons["disagreements"], "features": names}
-    rec["baseline"] = flag.cross_validate(None, truths, "consensus", reps=reps, subsets=subsets, raw=X[:, 0])
-    rec["cv"] = flag.cross_validate(X, truths, "consensus", C=C, reps=reps, subsets=subsets)
+    sources = {"consensus": ["consensus"], "teacher": ["consensus"], "human": ["human"], "both": ["human", "consensus"]}
+    if train_on not in sources:
+        return {"error": f"train_on must be one of {', '.join(sorted(sources))}", "gates": gates}
+    tr_names = sources[train_on]
+    if score_on is not None and score_on not in truths:
+        return {"error": f"score_on must be one of {', '.join(sorted(truths))}", "gates": gates}
+    cvk = {"score_on": score_on} if score_on else {}
+    rec["train_on"], rec["score_on"] = train_on, score_on or "consensus"
+    rec["baseline"] = flag.cross_validate(None, truths, tr_names, reps=reps, subsets=subsets, raw=X[:, 0], **cvk)
+    rec["cv"] = flag.cross_validate(X, truths, tr_names, C=C, reps=reps, subsets=subsets, **cvk)
     rec["cutoff_cv"] = rec["cv"].pop("cutoff", None)
     if student is not None:
-        rec["cv_student"] = flag.cross_validate(X, truths, "consensus", C=C, reps=student_reps, subsets=subsets,
-                                                extra=student)
+        rec["cv_student"] = flag.cross_validate(X, truths, tr_names, C=C, reps=student_reps, subsets=subsets,
+                                                extra=student, **cvk)
         rec["cv_student"].pop("cutoff", None)
     rec["baseline"].pop("cutoff", None)
-    model = flag.fit(X, names, *truths["consensus"], C=C, spec=spec)
+    # the deployed flag fits on every query the training sources labelled (the human rows win where both did)
+    lab_any = np.zeros(len(ids), bool)
+    fit_hit, fit_match = np.zeros(len(ids), bool), np.zeros(len(ids), bool)
+    for nm in reversed(tr_names):
+        h, m_, lab = truths[nm]
+        fit_hit, fit_match, lab_any = np.where(lab, h, fit_hit), np.where(lab, m_, fit_match), lab_any | lab
+    if train_on == "consensus" and not score_on:  # the earlier run: every query, an unanswered one as no match
+        lab_any, fit_hit, fit_match = np.ones(len(ids), bool), truths["consensus"][0], truths["consensus"][1]
+    model = flag.fit(X[lab_any], names, fit_hit[lab_any], fit_match[lab_any], C=C, spec=spec)
     rec["model"] = model
     rec["stages"] = flag.stages(model)
-    rec["kept"] = rec["cv"]["consensus"]["pass_rate"] > rec["baseline"]["consensus"]["pass_rate"]
+    key = score_on or "consensus"
+    rec["kept"] = rec["cv"][key]["pass_rate"] > rec["baseline"][key]["pass_rate"]
     import secrets
     import time as _t
 

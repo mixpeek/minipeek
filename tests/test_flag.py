@@ -153,3 +153,34 @@ def test_json_transform_keeps_the_documents_id_and_only_the_template_keys():
     out = json_transform([{"document_id": "d1", "score": 0.9, "title": "x", "collection_id": "c"}],
                          {"template": '{"t": "{{ DOC.title }}"}'}, types.SimpleNamespace(inputs={}))
     assert out == [{"t": "x", "document_id": "d1"}]
+
+
+def test_human_labels_score_and_teacher_labels_only_train():
+    """Ethan's rule (12-09): with score_on, the folds are split and scored on the human-labelled queries only, the
+    flag trains on the chosen sources' labels, and a held-out query is never trained on."""
+    rng = np.random.default_rng(0)
+    n = 120
+    X = rng.normal(size=(n, 2))
+    truth = X[:, 0] > 0
+    human = np.zeros(n, bool)
+    human[:40] = True                                   # 40 human-labelled queries
+    noisy = truth ^ (rng.random(n) < 0.15)              # teachers are right 85% of the time, on every query
+    truths = {"human": (truth, np.ones(n, bool), human), "consensus": (noisy, np.ones(n, bool), np.ones(n, bool))}
+    seen = []
+
+    def extra(tr, te):
+        seen.append((set(tr), set(te)))
+        return np.zeros((n, 1))
+
+    cv = flag.cross_validate(X, truths, ["consensus"], reps=3, score_on="human", extra=extra)
+    assert cv["scored_on"] == "human" and cv["trained_on"] == ["consensus"]
+    assert cv["human"]["folds"] == 6
+    for tr, te in seen:
+        assert te <= set(range(40)) and len(te) == 20      # folds are halves of the human queries
+        assert not (tr & te) and len(tr) == n - 20         # everything else trains, the held-out half never
+    both = flag.cross_validate(X, truths, ["human", "consensus"], reps=3, score_on="human")
+    only_h = flag.cross_validate(X, truths, ["human"], reps=3, score_on="human")
+    assert both["human"]["folds"] == only_h["human"]["folds"] == 6
+    # unset, the earlier behaviour: split, trained and scored on one truth, every query scored
+    old = flag.cross_validate(X, {"t": (truth, np.ones(n, bool))}, "t", reps=3)
+    assert old["t"]["folds"] == 6 and "scored_on" not in old

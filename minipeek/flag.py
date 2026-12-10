@@ -165,20 +165,55 @@ def _fit(X, y, C):
     return sc, LogisticRegression(C=C, max_iter=3000).fit(sc.transform(X), y)
 
 
-def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on: str, C: float = 0.1, reps: int = 25,
+def _parts(t: tuple, n: int):
+    """A truth is (hit, match) or (hit, match, labelled): labelled[i] says this source labelled query i at all."""
+    hit, match = t[0], t[1]
+    lab = t[2] if len(t) > 2 else np.ones(n, bool)
+    return np.asarray(hit, bool), np.asarray(match, bool), np.asarray(lab, bool)
+
+
+def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on, C: float = 0.1, reps: int = 25,
                    subsets: dict[str, list[int]] | None = None, raw: np.ndarray | None = None, seed: int = 5,
-                   extra=None) -> dict:
-    """truths {name: (hit, match)}: hit[i] says the served top is relevant, match[i] that any candidate is. The flag
-    trains on train_on's hit; the cutoff is picked on the training fold's train_on contract; every truth is scored on
-    the held-out fold (and on each subset of it). raw: a score to threshold instead of a model (the baseline).
+                   extra=None, score_on: str | None = None) -> dict:
+    """truths {name: (hit, match[, labelled])}: hit[i] says the served top is relevant, match[i] that any candidate
+    is, labelled[i] that the source labelled query i. raw: a score to threshold instead of a model (the baseline).
     extra(tr, te) -> an (n, k) array of features made for that split alone, appended to X: a student reranker's
-    scores, out of fold (train.oof_student), so the flag never fits on scores a student saw in training."""
-    hit_t, match_t = truths[train_on]
+    scores, out of fold (train.oof_student), so the flag never fits on scores a student saw in training.
+
+    With score_on unset, every truth is split, trained and scored as before: train_on's hit trains the flag, its
+    contract picks the cutoff on the training fold, and every truth is scored on the held-out fold.
+
+    With score_on set (Ethan's rule: human labels score, teacher labels only train): the folds are 2 x reps over the
+    queries score_on labelled, stratified by its match. train_on is a truth name or a list of them in priority order
+    (["human", "consensus"]: a query's human label when it has one, else the teachers'). The flag trains on every
+    query those sources labelled except the held-out fold, the cutoff is picked on the same training queries, and only
+    the held-out fold's score_on labels are scored. Truths other than score_on are reported on the held-out fold too,
+    where they labelled it."""
+    n = len(X) if X is not None else len(raw)
+    if score_on is None:
+        name = train_on if isinstance(train_on, str) else train_on[0]
+        hit_t, match_t, _ = _parts(truths[name], n)
+        folds = splits(match_t, reps, seed)
+        lab_t = np.ones(n, bool)
+    else:
+        names = [train_on] if isinstance(train_on, str) else list(train_on)
+        hit_t, match_t, lab_t = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
+        for nm in reversed(names):  # the first name wins where several labelled a query
+            h, m, lab = _parts(truths[nm], n)
+            hit_t = np.where(lab, h, hit_t)
+            match_t = np.where(lab, m, match_t)
+            lab_t = lab_t | lab
+        hs, ms, ls = _parts(truths[score_on], n)
+        scored = [i for i in range(n) if ls[i]]
+        folds = ([[scored[j] for j in a], [scored[j] for j in b]] for a, b in splits(ms[scored], reps, seed))
     out: dict[str, Any] = {}
     rows = {name: [] for name in truths}
     sub = {f"{name}@{s}": [] for name in truths for s in (subsets or {})}
     cuts = []
-    for tr, te in splits(match_t, reps, seed):
+    for tr, te in folds:
+        if score_on is not None:
+            held = set(te)
+            tr = [i for i in range(n) if lab_t[i] and i not in held]
         if raw is None:
             if len(set(hit_t[tr])) < 2:
                 continue
@@ -189,10 +224,13 @@ def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on: str, C: fl
             p = raw
         cut = best_cut(p, hit_t, match_t, tr)
         cuts.append(cut)
-        for name, (h, mt) in truths.items():
-            rows[name].append(contract(p, cut, h, mt, te))
+        for name, t in truths.items():
+            h, mt, lab = _parts(t, n)
+            te_n = list(te) if score_on is None else [i for i in te if lab[i]]  # unset: as before, every query
+            if te_n:
+                rows[name].append(contract(p, cut, h, mt, te_n))
             for s, members in (subsets or {}).items():
-                te_s = [i for i in te if i in set(members)]
+                te_s = [i for i in te_n if i in set(members)]
                 if te_s:
                     sub[f"{name}@{s}"].append(contract(p, cut, h, mt, te_s))
     for k, v in {**rows, **sub}.items():
@@ -201,6 +239,8 @@ def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on: str, C: fl
     if cuts:  # how stable the threshold is across training folds, beside the in-sample deploy cutoff
         out["cutoff"] = {"mean": round(float(np.mean(cuts)), 6), "sd": round(float(np.std(cuts)), 6),
                          "min": round(float(np.min(cuts)), 6), "max": round(float(np.max(cuts)), 6)}
+    if score_on is not None:
+        out["scored_on"], out["trained_on"] = score_on, names
     return out
 
 
