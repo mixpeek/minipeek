@@ -997,6 +997,497 @@
     "peak_mb": 4088.0,
     "wall_s": 630.421
    }
+  },
+  {
+   "date": "2026-12-10T06:02:45Z",
+   "sha": "05f6251",
+   "note": "overnight 12-10 1/3, load 32.37 28.44 30.33",
+   "parity": {
+    "error": "ek/scripts/parity_check.py\", line 57, in minipeek_routes\n    from minipeek.server import create_app\n  File \"/Users/ethan/Dev/mixpeek-public/minipeek/minipeek/server.py\", line 15, in <module>\n    from fastapi import Body, FastAPI, Header, Query, Request\nModuleNotFoundError: No module named 'fastapi'\n"
+   },
+   "speed": {
+    "import_core_s": 0,
+    "_spread": {
+     "import_core_s": null,
+     "import_server_s": null,
+     "cold_start_s": 0.0286,
+     "stop_s": null
+    },
+    "import_core_peak_mb": 0,
+    "import_server_s": 0,
+    "import_server_peak_mb": 0,
+    "idle_server_mb": 0.0,
+    "cold_start_s": 90.37,
+    "stop_s": 0.0
+   },
+   "resources": {
+    "core_deps": 0
+   },
+   "models": {
+    "minilm": {
+     "error": [
+      "ModuleNotFoundError: No module named 'onnxruntime'"
+     ]
+    },
+    "e5": {
+     "error": [
+      "ModuleNotFoundError: No module named 'onnxruntime'"
+     ]
+    },
+    "siglip": {
+     "error": [
+      "ModuleNotFoundError: No module named 'onnxruntime'"
+     ]
+    },
+    "bge_reranker": {
+     "error": [
+      "ModuleNotFoundError: No module named 'onnxruntime'"
+     ]
+    },
+    "_spread": {
+     "minilm": {
+      "error": null
+     },
+     "e5": {
+      "error": null
+     },
+     "siglip": {
+      "error": null
+     },
+     "bge_reranker": {
+      "error": null
+     }
+    }
+   },
+   "retrieval": {
+    "error": [
+     "ModuleNotFoundError: No module named 'msgpack'"
+    ],
+    "_spread": {
+     "error": null
+    }
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "error": [
+     "ModuleNotFoundError: No module named 'msgpack'"
+    ]
+   }
+  },
+  {
+   "date": "2026-12-10T06:07:35Z",
+   "sha": "05f6251",
+   "note": "overnight 12-10 2/3, load 23.32 22.07 26.63",
+   "parity": {
+    "error": "ek/scripts/parity_check.py\", line 57, in minipeek_routes\n    from minipeek.server import create_app\n  File \"/Users/ethan/Dev/mixpeek-public/minipeek/minipeek/server.py\", line 15, in <module>\n    from fastapi import Body, FastAPI, Header, Query, Request\nModuleNotFoundError: No module named 'fastapi'\n"
+   },
+   "speed": {
+    "import_core_s": 0,
+    "_spread": {
+     "import_core_s": null,
+     "import_server_s": null,
+     "cold_start_s": 0.0097,
+     "stop_s": null
+    },
+    "import_core_peak_mb": 0,
+    "import_server_s": 0,
+    "import_server_peak_mb": 0,
+    "idle_server_mb": 0.0,
+    "cold_start_s": 91.15,
+    "stop_s": 0.0
+   },
+   "resources": {
+    "core_deps": 0
+   },
+   "models": {
+    "minilm": {
+     "error": [
+      "ModuleNotFoundError: No module named 'onnxruntime'"
+     ]
+    },
+    "e5": {
+     "error": [
+      "ModuleNotFoundError: No module named 'onnxruntime'"
+     ]
+    },
+    "siglip": {
+     "error": [
+      "ModuleNotFoundError: No module named 'onnxruntime'"
+     ]
+    },
+    "bge_reranker": {
+     "error": [
+      "ModuleNotFoundError: No module named 'onnxruntime'"
+     ]
+    },
+    "_spread": {
+     "minilm": {
+      "error": null
+     },
+     "e5": {
+      "error": null
+     },
+     "siglip": {
+      "error": null
+     },
+     "bge_reranker": {
+      "error": null
+     }
+    }
+   },
+   "retrieval": {
+    "error": [
+     "ModuleNotFoundError: No module named 'msgpack'"
+    ],
+    "_spread": {
+     "error": null
+    }
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "error": [
+     "ModuleNotFoundError: No module named 'msgpack'"
+    ]
+   }
+  },
+  {
+   "date": "2026-12-10T06:18:07Z",
+   "sha": "2727b92",
+   "note": "overnight 12-10 1/3, load 24.24 20.74 22.88",
+   "parity": {
+    "routes_served": 115,
+    "routes_in_scope": 413,
+    "route_share": 0.2785,
+    "invented_routes": 0,
+    "e2e_scripts": 4,
+    "e2e_steps": 11,
+    "e2e_failed": 0,
+    "e2e_failed_at": {},
+    "e2e_seconds": 58.4
+   },
+   "speed": {
+    "import_core_s": 0.165,
+    "_spread": {
+     "import_core_s": 29.3576,
+     "import_server_s": 16.2173,
+     "cold_start_s": 4.3908,
+     "stop_s": 0.1961
+    },
+    "import_core_peak_mb": 47.7,
+    "import_server_s": 0.451,
+    "import_server_peak_mb": 69.6,
+    "idle_server_mb": 76.7,
+    "cold_start_s": 0.673,
+    "stop_s": 0.204
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.597,
+     "texts_per_s": 1030.2,
+     "peak_mb": 295.9,
+     "wall_s": 0.781
+    },
+    "e5": {
+     "load_s": 2.381,
+     "texts_per_s": 32.9,
+     "peak_mb": 1771.0,
+     "wall_s": 4.555
+    },
+    "siglip": {
+     "load_s": 1.278,
+     "texts_per_s": 14.5,
+     "peak_mb": 853.0,
+     "wall_s": 5.882
+    },
+    "bge_reranker": {
+     "load_s": 1.948,
+     "pairs_per_s": 22.1,
+     "peak_mb": 1623.2,
+     "wall_s": 3.596
+    },
+    "_spread": {
+     "minilm": {
+      "load_s": 8.5243,
+      "texts_per_s": 0.048,
+      "peak_mb": null,
+      "wall_s": 7.7606
+     },
+     "e5": {
+      "load_s": 0.0832,
+      "texts_per_s": 0.0545,
+      "peak_mb": null,
+      "wall_s": 0.0468
+     },
+     "siglip": {
+      "load_s": 0.2856,
+      "texts_per_s": 0.014,
+      "peak_mb": null,
+      "wall_s": 0.0638
+     },
+     "bge_reranker": {
+      "load_s": 17.4281,
+      "pairs_per_s": 0.151,
+      "peak_mb": null,
+      "wall_s": 9.4861
+     }
+    }
+   },
+   "retrieval": {
+    "documents": 500,
+    "index_texts_per_s": 133.7,
+    "query_p50_ms": 4.04,
+    "query_p95_ms": 5.21,
+    "peak_mb": 385.5,
+    "wall_s": 4.466,
+    "_spread": {
+     "documents": null,
+     "index_texts_per_s": 0.0253,
+     "query_p50_ms": 0.0767,
+     "query_p95_ms": 0.8215,
+     "peak_mb": null,
+     "wall_s": 0.0943
+    }
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 21.51,
+    "explore_s": 709.8,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 3842.0,
+    "wall_s": 710.16
+   }
+  },
+  {
+   "date": "2026-12-10T06:34:40Z",
+   "sha": "2727b92",
+   "note": "overnight 12-10 2/3, load 30.85 34.76 30.35",
+   "parity": {
+    "routes_served": 115,
+    "routes_in_scope": 413,
+    "route_share": 0.2785,
+    "invented_routes": 0,
+    "e2e_scripts": 4,
+    "e2e_steps": 11,
+    "e2e_failed": 0,
+    "e2e_failed_at": {},
+    "e2e_seconds": 36.9
+   },
+   "speed": {
+    "import_core_s": 0.167,
+    "_spread": {
+     "import_core_s": 0.4012,
+     "import_server_s": 0.6524,
+     "cold_start_s": 0.1981,
+     "stop_s": 0.3112
+    },
+    "import_core_peak_mb": 46.0,
+    "import_server_s": 0.42,
+    "import_server_peak_mb": 67.4,
+    "idle_server_mb": 76.8,
+    "cold_start_s": 0.646,
+    "stop_s": 0.196
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.605,
+     "texts_per_s": 860.2,
+     "peak_mb": 321.5,
+     "wall_s": 0.808
+    },
+    "e5": {
+     "load_s": 2.69,
+     "texts_per_s": 24.4,
+     "peak_mb": 1767.9,
+     "wall_s": 5.471
+    },
+    "siglip": {
+     "load_s": 1.114,
+     "texts_per_s": 9.5,
+     "peak_mb": 895.8,
+     "wall_s": 8.22
+    },
+    "bge_reranker": {
+     "load_s": 7.84,
+     "pairs_per_s": 19.7,
+     "peak_mb": 1613.4,
+     "wall_s": 9.744
+    },
+    "_spread": {
+     "minilm": {
+      "load_s": 0.8909,
+      "texts_per_s": 0.7721,
+      "peak_mb": null,
+      "wall_s": 0.9431
+     },
+     "e5": {
+      "load_s": 0.3327,
+      "texts_per_s": 0.3556,
+      "peak_mb": null,
+      "wall_s": 0.3239
+     },
+     "siglip": {
+      "load_s": 0.1831,
+      "texts_per_s": 0.2179,
+      "peak_mb": null,
+      "wall_s": 0.1825
+     },
+     "bge_reranker": {
+      "load_s": 0.5954,
+      "pairs_per_s": 1.2644,
+      "peak_mb": null,
+      "wall_s": 0.7658
+     }
+    }
+   },
+   "retrieval": {
+    "documents": 500,
+    "index_texts_per_s": 89.0,
+    "query_p50_ms": 4.12,
+    "query_p95_ms": 5.42,
+    "peak_mb": 357.4,
+    "wall_s": 6.53,
+    "_spread": {
+     "documents": null,
+     "index_texts_per_s": 0.023,
+     "query_p50_ms": 1.7282,
+     "query_p95_ms": 5.0369,
+     "peak_mb": null,
+     "wall_s": 0.1227
+    }
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 18.8,
+    "explore_s": 620.3,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 3861.6,
+    "wall_s": 620.495
+   }
+  },
+  {
+   "date": "2026-12-10T06:47:50Z",
+   "sha": "2727b92",
+   "note": "overnight 12-10 3/3, load 42.85 31.17 30.82",
+   "parity": {
+    "routes_served": 115,
+    "routes_in_scope": 413,
+    "route_share": 0.2785,
+    "invented_routes": 0,
+    "e2e_scripts": 4,
+    "e2e_steps": 11,
+    "e2e_failed": 0,
+    "e2e_failed_at": {},
+    "e2e_seconds": 45.6
+   },
+   "speed": {
+    "import_core_s": 0.157,
+    "_spread": {
+     "import_core_s": 30.3631,
+     "import_server_s": 13.3498,
+     "cold_start_s": 0.0561,
+     "stop_s": 0.0669
+    },
+    "import_core_peak_mb": 46.8,
+    "import_server_s": 0.446,
+    "import_server_peak_mb": 67.9,
+    "idle_server_mb": 77.3,
+    "cold_start_s": 0.767,
+    "stop_s": 0.239
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.413,
+     "texts_per_s": 983.1,
+     "peak_mb": 297.6,
+     "wall_s": 0.619
+    },
+    "e5": {
+     "load_s": 2.318,
+     "texts_per_s": 33.0,
+     "peak_mb": 1753.2,
+     "wall_s": 4.385
+    },
+    "siglip": {
+     "load_s": 0.764,
+     "texts_per_s": 13.7,
+     "peak_mb": 867.2,
+     "wall_s": 5.58
+    },
+    "bge_reranker": {
+     "load_s": 2.039,
+     "pairs_per_s": 21.8,
+     "peak_mb": 1616.8,
+     "wall_s": 3.651
+    },
+    "_spread": {
+     "minilm": {
+      "load_s": 0.0533,
+      "texts_per_s": 0.6148,
+      "peak_mb": null,
+      "wall_s": 0.1955
+     },
+     "e5": {
+      "load_s": 0.4737,
+      "texts_per_s": 0.1498,
+      "peak_mb": null,
+      "wall_s": 0.2607
+     },
+     "siglip": {
+      "load_s": 0.8364,
+      "texts_per_s": 0.2569,
+      "peak_mb": null,
+      "wall_s": 0.3516
+     },
+     "bge_reranker": {
+      "load_s": 1.5307,
+      "pairs_per_s": 0.5139,
+      "peak_mb": null,
+      "wall_s": 1.0923
+     }
+    }
+   },
+   "retrieval": {
+    "documents": 500,
+    "index_texts_per_s": 97.7,
+    "query_p50_ms": 4.62,
+    "query_p95_ms": 12.72,
+    "peak_mb": 372.9,
+    "wall_s": 6.158,
+    "_spread": {
+     "documents": null,
+     "index_texts_per_s": 0.0361,
+     "query_p50_ms": 0.7013,
+     "query_p95_ms": 0.989,
+     "peak_mb": null,
+     "wall_s": 0.0822
+    }
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 22.03,
+    "explore_s": 727.1,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 3563.5,
+    "wall_s": 727.591
+   }
   }
  ]
 }
