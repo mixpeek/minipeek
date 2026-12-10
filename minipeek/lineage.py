@@ -152,5 +152,13 @@ def decomposition_tree(ns, object_id: str, include_document_ids: bool = False) -
             e["document_ids"] = [d["document_id"] for d in ds]
         cols.append(e)
     cols.sort(key=lambda e: (e["depth"], e["collection_name"] or ""))
-    return {"root_object_id": object_id, "root_bucket_id": root_bucket, "total_documents": len(docs),
+    if root_bucket:  # as Cloud: the object itself, a point in its bucket's system collection, comes first
+        from .store import SYSTEM
+
+        cols.insert(0, {"collection_id": SYSTEM + root_bucket, "collection_name": SYSTEM + root_bucket,
+                        "is_bucket_collection": True, "document_count": 1, "depth": 1,
+                        "feature_extractor_id": "passthrough_extractor_v1", "parent_collection_id": None,
+                        **({"document_ids": [object_id]} if include_document_ids else {})})
+    return {"root_object_id": object_id, "root_bucket_id": root_bucket,
+            "total_documents": sum(e["document_count"] for e in cols),
             "max_depth": max((e["depth"] for e in cols), default=0), "collections": cols}

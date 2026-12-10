@@ -38,9 +38,11 @@ def test_lineage_routes(home):
     od = c.get(f"/v1/objects/{oid}/documents", headers=H).json()
     assert od["total_documents"] == 2 and len(od["collections"]) == 2
     tree = c.get(f"/v1/objects/{oid}/decomposition-tree", params={"include_document_ids": True}, headers=H).json()
-    assert tree["max_depth"] == 2 and tree["total_documents"] == 2
-    assert [(e["collection_name"], e["depth"]) for e in tree["collections"]] == [("ads_c", 1), ("parts", 2)]
-    assert tree["collections"][1]["parent_collection_id"] == ns.find("collections", "ads_c")["collection_id"]
-    assert tree["collections"][1]["document_ids"] == [part["document_id"]]
+    # as Cloud answers it: the object's own point in its bucket's system collection comes first (replay probe 12-10)
+    assert tree["max_depth"] == 2 and tree["total_documents"] == 3
+    assert tree["collections"][0]["is_bucket_collection"] and tree["collections"][0]["document_ids"] == [oid]
+    assert [(e["collection_name"], e["depth"]) for e in tree["collections"][1:]] == [("ads_c", 1), ("parts", 2)]
+    assert tree["collections"][2]["parent_collection_id"] == ns.find("collections", "ads_c")["collection_id"]
+    assert tree["collections"][2]["document_ids"] == [part["document_id"]]
     assert c.get("/v1/objects/obj_nope/decomposition-tree", headers=H).status_code == 404
     assert c.get(f"/v1/collections/parts/documents/doc_nope/lineage", headers=H).status_code == 404

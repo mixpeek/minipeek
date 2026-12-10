@@ -53,3 +53,11 @@ What is left is values minipeek must compute, route by route: counts (`document_
 `taxonomy_count`, `vector_count`), a collection's `input_schema` and `output_schema`, `lifecycle_state`,
 `soft_delete`, `source_details`, `consistency`, Cloud's page-based pagination, a namespace's default
 `feature_extractors` and `payload_indexes`, and item 3 above. These are the 12-17 work.
+
+## Item 3, explained
+
+Cloud stores each object as a point in its bucket's internal collection, `mvs_bucket_<bucket_id>`, and the
+decomposition tree lists that collection first (`is_bucket_collection: true`, depth 1, one document) before any
+batch runs. minipeek keeps objects the same way and now lists it the same way. Still to check on Cloud: the depths
+it gives the extracted collections once a batch has run (minipeek keeps them at 1 and up, beside the bucket
+collection).

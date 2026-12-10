@@ -140,7 +140,7 @@ def http_sender(api: str, key: str | None) -> Sender:
     return send
 
 
-def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None) -> dict:
+def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None, keep: list | None = None) -> dict:
     ids: dict[str, str] = dict(ns_map or {})
     equal, mismatches, skipped = 0, [], 0
     for i, c in enumerate(calls):
@@ -151,6 +151,8 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
         status, got = send(c["method"], rewrite(c["path"], ids), rewrite(c.get("query") or "", ids),
                            rewrite(ns, ids) if ns else None, rewrite(c.get("body"), ids))
         learn(c.get("response"), got, ids)
+        if keep is not None:  # --keep-answers: the replayed host's answers, to see its values
+            keep.append({"call": i, "method": c["method"], "path": c["path"], "status": status, "response": got})
         want = normal(rewrite(c.get("response"), ids))
         diff = None if status == c.get("status") else f"status {c.get('status')} vs {status}"
         diff = diff or first_diff(want, normal(got))
@@ -169,10 +171,14 @@ def main(argv=None) -> int:
     ap.add_argument("--key-env", default="MIXPEEK_API_KEY", help="the environment variable holding the key")
     ap.add_argument("--namespace-map", action="append", default=[], metavar="RECORDED=REPLAYED")
     ap.add_argument("--out", default="matrix/replay-result.json")
+    ap.add_argument("--keep-answers", metavar="FILE", help="also write the replayed host's answers (JSONL)")
     a = ap.parse_args(argv)
     calls = [json.loads(x) for x in Path(a.recording).read_text().splitlines() if x.strip()]
     ns_map = dict(m.split("=", 1) for m in a.namespace_map)
-    res = replay(calls, http_sender(a.api, os.environ.get(a.key_env)), ns_map)
+    kept: list | None = [] if a.keep_answers else None
+    res = replay(calls, http_sender(a.api, os.environ.get(a.key_env)), ns_map, kept)
+    if kept is not None:
+        Path(a.keep_answers).write_text("".join(json.dumps(k) + "\n" for k in kept))
     res = {**res, "host": a.api, "recording": Path(a.recording).name}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=2) + "\n")
