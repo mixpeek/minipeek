@@ -214,6 +214,10 @@
   ],
   [
    "GET",
+   "/v1/retrievers/typeahead"
+  ],
+  [
+   "GET",
    "/v1/retrievers/{retriever_id}/evaluations"
   ],
   [
@@ -406,6 +410,10 @@
   ],
   [
    "POST",
+   "/v1/collections/{collection_identifier}/documents/schema/validate"
+  ],
+  [
+   "POST",
    "/v1/collections/{c}/documents"
   ],
   [
@@ -431,6 +439,14 @@
   [
    "POST",
    "/v1/manifest/apply"
+  ],
+  [
+   "POST",
+   "/v1/manifest/diff"
+  ],
+  [
+   "POST",
+   "/v1/manifest/validate"
   ],
   [
    "POST",

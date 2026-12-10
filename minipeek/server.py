@@ -9,6 +9,8 @@ Any bearer key is accepted: this is a local tool, bound to 127.0.0.1 unless you 
 from __future__ import annotations
 
 import json
+
+import yaml
 import time
 import os
 
@@ -561,6 +563,12 @@ def create_app(store: Store | None = None) -> FastAPI:
         except KeyError as e:
             raise ApiError(404, str(e).strip('"')) from None
         return Response(status_code=204)
+
+    @app.get("/v1/retrievers/typeahead")
+    def retriever_typeahead(q: str = Query(..., min_length=1, max_length=200), fields: str | None = None,
+                            limit: int = Query(10, ge=1, le=50), x_namespace: str = NS):
+        """Prefix suggestions for a search box: field values, collection names, recent searches (as Mixpeek's)."""
+        return dq.typeahead(svc.ns(x_namespace), q, [f.strip() for f in fields.split(",")] if fields else None, limit)
 
     @app.get("/v1/retrievers/{r}")
     def get_retriever(r: str, x_namespace: str = NS):
@@ -1150,6 +1158,42 @@ def create_app(store: Store | None = None) -> FastAPI:
         try:
             return svc.apply_manifest(text, mode=mode, dry_run=dry_run, params=params)
         except (ValueError, KeyError) as e:
+            raise ApiError(422, f"manifest: {e}") from None
+
+    async def _manifest_form(request: Request) -> tuple[str, dict]:
+        """manifest_file (multipart, as Mixpeek takes it) or the YAML as the body; parameters a JSON object."""
+        params: dict = {}
+        if request.headers.get("content-type", "").startswith("multipart/"):
+            form = await request.form()
+            f = form.get("manifest_file")
+            if f is None:
+                raise ApiError(422, "send the manifest as the multipart field manifest_file")
+            text = (await f.read()).decode() if hasattr(f, "read") else str(f)
+            if form.get("parameters"):
+                try:
+                    params = json.loads(form["parameters"])
+                except ValueError:
+                    raise ApiError(422, "parameters must be a JSON object") from None
+        else:
+            text = (await request.body()).decode()
+        params.update({k[len("param."):]: v for k, v in request.query_params.items() if k.startswith("param.")})
+        return text, params
+
+    @app.post("/v1/manifest/validate")
+    async def manifest_validate(request: Request):
+        from .manifest_check import validate
+
+        return validate(svc, *(await _manifest_form(request)))
+
+    @app.post("/v1/manifest/diff")
+    async def manifest_diff(request: Request, against_revision: str | None = None):
+        from .manifest_check import diff
+
+        if against_revision:
+            raise ApiError(422, "against_revision: minipeek keeps no manifest revisions; diff against the live namespace")
+        try:
+            return diff(svc, *(await _manifest_form(request)))
+        except (ValueError, yaml.YAMLError) as e:
             raise ApiError(422, f"manifest: {e}") from None
 
     @app.get("/v1/manifest/export", response_class=PlainTextResponse)

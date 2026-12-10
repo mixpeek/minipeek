@@ -2,11 +2,11 @@
 
 Computed by `scripts/api_coverage.py` from Mixpeek's `server/openapi.json` and minipeek's `minipeek/contract/contract.json`; rerun it whenever either changes. The goal (Ethan, 12-10): an app's whole backend runs on minipeek and moves to Mixpeek Cloud by changing only the host and the API key, with any manifest and any models. Routes are counted, not behavior; same-behavior proof per route is the record-and-replay comparison (docs/PARITY.md).
 
-minipeek serves **140 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
+minipeek serves **144 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
 
 | tier | served / Mixpeek | what it is |
 |---|---|---|
-| core | 132 / 253 | what an app's whole backend needs; minipeek builds all of it |
+| core | 136 / 253 | what an app's whole backend needs; minipeek builds all of it |
 | models | 8 / 42 | models, extractors and agents, after the core |
 | cloud | 0 / 269 | account, billing and hosted features: cloud only, refused by name |
 
@@ -19,16 +19,16 @@ minipeek serves **140 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Collections | core | 6 / 14 |
 | Taxonomies | core | 5 / 13 |
 | Cluster Executions | core | 0 / 7 |
-| Retrievers | core | 8 / 15 |
 | Discovery | core | 0 / 6 |
 | Namespace Snapshots | core | 0 / 6 |
+| Retrievers | core | 9 / 15 |
 | Bucket Objects | core | 5 / 10 |
-| Manifest | core | 2 / 7 |
 | Bucket Uploads | core | 3 / 7 |
-| Collection Documents | core | 15 / 19 |
 | BYO Documents | core | 2 / 5 |
 | Batches | core | 1 / 4 |
+| Collection Documents | core | 16 / 19 |
 | Health | core | 1 / 4 |
+| Manifest | core | 4 / 7 |
 | Namespaces | core | 8 / 11 |
 | Adhoc Retrievers | core | 1 / 3 |
 | Buckets | core | 5 / 7 |
@@ -102,16 +102,16 @@ minipeek serves **140 of Mixpeek's 564 operations**. Routes minipeek serves that
 - **Collections**: `GET /v1/collections/{collection_identifier}/features`, `GET /v1/collections/{collection_identifier}/reconciliation`, `POST /v1/collections/import/infer`, `POST /v1/collections/import/validate-mapping`, `POST /v1/collections/{collection_identifier}/clone`, `POST /v1/collections/{collection_identifier}/export`, `POST /v1/collections/{collection_identifier}/import`, `POST /v1/collections/{collection_identifier}/trigger`
 - **Taxonomies**: `DELETE /v1/taxonomies/{taxonomy_identifier}`, `GET /v1/taxonomies/{taxonomy_id}/versions`, `PATCH /v1/taxonomies/{taxonomy_identifier}`, `POST /v1/taxonomies/execute/{taxonomy_identifier}`, `POST /v1/taxonomies/from-documents`, `POST /v1/taxonomies/{taxonomy_identifier}/clone`, `POST /v1/taxonomies/{taxonomy_identifier}/nodes/from-documents`, `POST /v1/taxonomies/{taxonomy_id}/versions`
 - **Cluster Executions**: `GET /v1/clusters/{cluster_id}/executions`, `GET /v1/clusters/{cluster_id}/executions/{run_id}`, `GET /v1/clusters/{cluster_id}/executions/{run_id}/export`, `PATCH /v1/clusters/{cluster_id}/executions/{run_id}/labels`, `PATCH /v1/clusters/{cluster_id}/executions/{run_id}/name`, `POST /v1/clusters/{cluster_id}/executions/list`, `POST /v1/clusters/{cluster_id}/executions/{run_id}/cancel`
-- **Retrievers**: `GET /v1/retrievers/typeahead`, `GET /v1/retrievers/{retriever_id}/executions/{execution_id}`, `GET /v1/retrievers/{retriever_id}/executions/{execution_id}/profile`, `GET /v1/retrievers/{retriever_id}/executions/{execution_id}/status`, `POST /v1/retrievers/{retriever_id}/clone`, `POST /v1/retrievers/{retriever_id}/execute/batch`, `POST /v1/retrievers/{retriever_id}/execute/explain`
 - **Discovery**: `GET /v1/discovery`, `GET /v1/discovery/extractors`, `GET /v1/discovery/models`, `GET /v1/discovery/models/{model_id}`, `GET /v1/discovery/schema`, `GET /v1/discovery/stages`
 - **Namespace Snapshots**: `DELETE /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}`, `GET /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}`, `GET /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}/verify`, `POST /v1/namespaces/{namespace_identifier}/snapshots`, `POST /v1/namespaces/{namespace_identifier}/snapshots/list`, `POST /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}/restore`
+- **Retrievers**: `GET /v1/retrievers/{retriever_id}/executions/{execution_id}`, `GET /v1/retrievers/{retriever_id}/executions/{execution_id}/profile`, `GET /v1/retrievers/{retriever_id}/executions/{execution_id}/status`, `POST /v1/retrievers/{retriever_id}/clone`, `POST /v1/retrievers/{retriever_id}/execute/batch`, `POST /v1/retrievers/{retriever_id}/execute/explain`
 - **Bucket Objects**: `DELETE /v1/buckets/{bucket_identifier}/objects/{object_identifier}`, `GET /v1/buckets/{bucket_identifier}/objects`, `POST /v1/buckets/{bucket_identifier}/objects/aggregate`, `POST /v1/buckets/{bucket_identifier}/objects/bulk-soft-delete`, `PUT /v1/buckets/{bucket_identifier}/objects/{object_identifier}`
-- **Manifest**: `POST /v1/manifest/diff`, `POST /v1/manifest/export`, `POST /v1/manifest/generate`, `POST /v1/manifest/lint`, `POST /v1/manifest/validate`
 - **Bucket Uploads**: `DELETE /v1/buckets/{bucket_identifier}/uploads/{upload_id}`, `POST /v1/buckets/{bucket_identifier}/uploads/batch`, `POST /v1/buckets/{bucket_identifier}/uploads/confirm/batch`, `POST /v1/buckets/{bucket_identifier}/uploads/list`
-- **Collection Documents**: `GET /v1/collections/{collection_identifier}/documents/{document_id}/diagnostics`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/download`, `PATCH /v1/collections/{collection_identifier}/documents/{document_id}/acl`, `POST /v1/collections/{collection_identifier}/documents/schema/validate`
 - **BYO Documents**: `GET /v1/namespaces/{namespace_id}/documents/{document_id}`, `POST /v1/namespaces/{namespace_id}/promote`, `POST /v1/namespaces/{namespace_id}/promote/validate`
 - **Batches**: `GET /v1/batches/queue`, `GET /v1/batches/{batch_id}`, `POST /v1/batches/{batch_id}/cancel`
+- **Collection Documents**: `GET /v1/collections/{collection_identifier}/documents/{document_id}/diagnostics`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/download`, `PATCH /v1/collections/{collection_identifier}/documents/{document_id}/acl`
 - **Health**: `GET /v1/health/beat`, `GET /v1/health/deep`, `GET /v1/health/liveness`
+- **Manifest**: `POST /v1/manifest/export`, `POST /v1/manifest/generate`, `POST /v1/manifest/lint`
 - **Namespaces**: `POST /v1/namespaces/{namespace_identifier}/ensure-indexes`, `POST /v1/namespaces/{namespace_identifier}/sql`, `PUT /v1/namespaces/{namespace_identifier}`
 - **Adhoc Retrievers**: `GET /v1/retrievers/executions/{execution_id}`, `POST /v1/retrievers/executions/list`
 - **Buckets**: `PATCH /v1/buckets/{bucket_identifier}`, `PUT /v1/buckets/{bucket_identifier}`

@@ -254,3 +254,44 @@ def distinct(svc, ns, collection: str, req: dict) -> dict:
         vals = vals[: int(req["limit"])]
     return {"field": req["field"], "values": vals, "total_distinct": total,
             "query_info": {"collection_id": out["query_info"]["collection_id"]}}
+
+
+def typeahead(ns, q: str, fields: list[str] | None = None, limit: int = 10) -> dict:
+    """GET /v1/retrievers/typeahead, as Mixpeek's (api/retrievers/services.py typeahead): values of up to 5 fields
+    that start with q, with document counts, most first; collections whose name starts with q (any case); the
+    namespace's recent searches (query_summary) that start with q (any case), newest first; and one flat
+    suggestion list: recent searches, then values, then collection names, without case duplicates."""
+    from .signal_store import EXECUTIONS, _query_summary, flush_executions, is_system, rows
+
+    limit = max(1, min(int(limit or 10), 50))
+    fields = [f for f in (fields or []) if f][:5]
+    cols = [c for c in ns.list("collections") if not is_system(c)]
+    values = []
+    for f in fields:
+        counts: dict[str, int] = defaultdict(int)
+        for c in cols:
+            for d in ns.rows("collections", c["collection_id"]):
+                v = _get(d, f)
+                for x in (v if isinstance(v, list) else [v]):
+                    if x is not None and str(x).startswith(q):
+                        counts[str(x)] += 1
+        values += [{"field": f, "value": v, "count": n} for v, n in
+                   sorted(counts.items(), key=lambda kv: -kv[1])[:limit]]
+    values = sorted(values, key=lambda v: -v["count"])[:limit]
+    ql = q.casefold()
+    colls = [{"collection_id": c["collection_id"], "collection_name": c["collection_name"]} for c in cols
+             if str(c.get("collection_name") or "").casefold().startswith(ql)][:limit]
+    flush_executions(ns)
+    last: dict[str, str] = {}
+    for r in rows(ns, EXECUTIONS):
+        s = _query_summary(r.get("inputs"))
+        if s and s.casefold().startswith(ql):
+            last[s] = max(last.get(s, ""), str(r.get("occurred_at") or ""))
+    recent = [s for s, _ in sorted(last.items(), key=lambda kv: kv[1], reverse=True)][:limit]
+    flat, seen = [], set()
+    for t in [*recent, *(v["value"] for v in values), *(c["collection_name"] for c in colls)]:
+        if t.casefold() not in seen:
+            seen.add(t.casefold())
+            flat.append(t)
+    return {"query": q, "suggestions": flat[:limit], "values": values, "collections": colls,
+            "recent_searches": recent, "warnings": []}

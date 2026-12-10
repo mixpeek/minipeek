@@ -128,3 +128,39 @@ def test_lineage_models_and_triggers_answer_in_mixpeeks_shapes(home, openapi, mo
     check(openapi, "GET", "/v1/triggers/{trigger_id}", c.get(f"/v1/triggers/{tid}", headers=H))
     check(openapi, "POST", "/v1/triggers/list", c.post("/v1/triggers/list", headers=H, json={}))
     check(openapi, "GET", "/v1/triggers/{trigger_id}/history", c.get(f"/v1/triggers/{tid}/history", headers=H))
+
+
+def test_manifest_validate_and_diff(home, openapi):
+    svc = Service()
+    assert svc.apply_manifest(M)["success"]
+    c = TestClient(create_app(svc.store))
+    files = {"manifest_file": ("m.yaml", M.encode())}
+    v = c.post("/v1/manifest/validate", files=files)
+    check(openapi, "POST", "/v1/manifest/validate", v)
+    assert v.json()["valid"] and v.json()["resources"] == {"namespace": 1, "bucket": 1, "collection": 2}
+    bad = M.replace("bucket: ads}", "bucket: nope}") + "secret_use: x\n"
+    v = c.post("/v1/manifest/validate", files={"manifest_file": ("m.yaml", (bad + "# ${{ secrets.NOT_SET_HERE }}\n").encode())}).json()
+    assert not v["valid"] and "source bucket 'nope'" in v["errors"][0] and v["missing_secrets"] == ["NOT_SET_HERE"]
+    d = c.post("/v1/manifest/diff", files=files)
+    check(openapi, "POST", "/v1/manifest/diff", d)
+    assert d.json() == {"to_create": [], "in_system_only": [], "differences": []}, d.json()
+    changed = M.replace("{source_path: text}]}}\n- {name: parts", "{source_path: title}]}}\n- {name: parts") + \
+        "retrievers: [{name: r1, namespace: sh, collections: [ads_c], stages: []}]\n"
+    d = c.post("/v1/manifest/diff", files={"manifest_file": ("m.yaml", changed.encode())}).json()
+    assert [x["name"] for x in d["to_create"]] == ["r1"]
+    assert d["differences"][0]["name"] == "ads_c" and "differs" in d["differences"][0]["details"]
+
+
+def test_typeahead(home, openapi):
+    svc = Service()
+    assert svc.apply_manifest(M)["success"]
+    ns = svc.ns("sh")
+    svc.create_objects(ns, "ads", [{"text": t} for t in ("summer sale", "summer camp", "summer sale", "winter")])
+    svc.create_batch(ns, "ads", {"auto_submit": True})
+    c = TestClient(create_app(svc.store))
+    r = c.get("/v1/retrievers/typeahead", params={"q": "summer", "fields": "text"}, headers=H)
+    check(openapi, "GET", "/v1/retrievers/typeahead", r)
+    body = r.json()
+    assert body["values"][0] == {"field": "text", "value": "summer sale", "count": 4}  # two collections hold it
+    assert body["suggestions"][:2] == ["summer sale", "summer camp"]
+    assert c.get("/v1/retrievers/typeahead", params={"q": "AD"}, headers=H).json()["collections"][0]["collection_name"] == "ads_c"
