@@ -771,6 +771,30 @@ def create_app(store: Store | None = None) -> FastAPI:
             raise ApiError(404, str(e).strip('"')) from None
         return Response(status_code=204)
 
+    from . import executions as exx
+
+    def _ex(fn, *a):
+        try:
+            return fn(*a)
+        except exx.ExecutionError as e:
+            raise ApiError(e.status, str(e)) from None
+
+    @app.get("/v1/retrievers/{r}/executions/{e}")
+    def execution_detail(r: str, e: str, x_namespace: str = NS):
+        return _ex(exx.detail, svc, svc.ns(x_namespace), r, e)
+
+    @app.get("/v1/retrievers/{r}/executions/{e}/status")
+    def execution_status(r: str, e: str, x_namespace: str = NS):
+        return _ex(exx.status, svc, svc.ns(x_namespace), r, e)
+
+    @app.get("/v1/retrievers/{r}/executions/{e}/profile")
+    def execution_profile(r: str, e: str, x_namespace: str = NS):
+        return _ex(exx.profile, svc, svc.ns(x_namespace), r, e)
+
+    @app.post("/v1/retrievers/{r}/execute/batch")
+    def execute_batch(r: str, body: dict = Body(...), x_namespace: str = NS):
+        return _ex(exx.batch, svc, svc.ns(x_namespace), r, body)
+
     @app.get("/v1/retrievers/typeahead")
     def retriever_typeahead(q: str = Query(..., min_length=1, max_length=200), fields: str | None = None,
                             limit: int = Query(10, ge=1, le=50), x_namespace: str = NS):

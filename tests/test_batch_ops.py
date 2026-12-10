@@ -38,7 +38,8 @@ def test_batch_lifecycle(home):
     d = c.post(f"{B}/{d['batch_id']}/objects", headers=H, json={"object_ids": [objs[1]["object_id"]]}).json()
     assert len(d["object_ids"]) == 2
     assert c.post(f"{B}/{d['batch_id']}/objects", headers=H, json={"object_ids": ["obj_nope"]}).status_code == 404
-    assert c.patch(f"{B}/{d['batch_id']}", headers=H, json={"metadata": {"run": 1}}).json()["metadata"] == {"run": 1}
+    md = c.patch(f"{B}/{d['batch_id']}", headers=H, json={"metadata": {"run": 1}}).json()["metadata"]
+    assert md["run"] == 1 and {k for k, v in md.items() if v is not None} == {"run"}  # plus Cloud's metadata fields, null
     sa = c.post(f"{B}/submit-all", headers=H).json()
     assert sa["submitted"] == [d["batch_id"]] and sa["total"] == 1
     assert _wait(c, f"{B}/{d['batch_id']}", H)["status"] == "COMPLETED"

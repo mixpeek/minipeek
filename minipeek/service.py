@@ -704,7 +704,8 @@ class Service:
         record_execution(ns, execution_id=exe, retriever=r, status="completed",
                          duration_ms=(time.perf_counter() - t_all) * 1000, results_count=len(out),
                          execution_mode=mode or ("adhoc" if r["retriever_id"] == "adhoc" else "standard"),
-                         warnings=ctx.warnings, taxonomy_id=taxonomy_id, inputs=inputs, **planner_served(routing))
+                         warnings=ctx.warnings, taxonomy_id=taxonomy_id, inputs=inputs, **planner_served(routing),
+                         stage_statistics={"stages": stats, "total_duration_ms": round((time.perf_counter() - t_all) * 1000, 2)})
         if r["retriever_id"] != "adhoc":
             from . import platform_events
 
