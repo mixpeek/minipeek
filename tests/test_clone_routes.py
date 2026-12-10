@@ -28,7 +28,8 @@ def test_clones_and_put(home):
     assert rc["retriever"]["retriever_name"] == "find2" and rc["retriever"]["collection_ids"] == [cc["collection"]["collection_id"]]
     assert c.post("/v1/retrievers/find/clone", headers=H, json={}).status_code == 422
     p = c.put("/v1/namespaces/cl", json={"payload_indexes": [{"field_name": "text", "type": "keyword"}]}).json()
-    assert p["payload_indexes"] == [{"field_name": "text", "type": "keyword"}]
+    assert [{k: v for k, v in x.items() if k in ("field_name", "type")} for x in p["payload_indexes"]] == [
+        {"field_name": "text", "type": "keyword"}]  # with Cloud's field_schema and is_protected beside them
     c.post("/v1/namespaces", json={"namespace_name": "taken"})
     assert c.put("/v1/namespaces/cl", json={"namespace_name": "taken"}).status_code == 409
     assert c.put("/v1/namespaces/cl", json={"description": "x"}).status_code == 422

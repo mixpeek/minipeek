@@ -1578,6 +1578,14 @@ def create_app(store: Store | None = None) -> FastAPI:
 
         return validate(svc, *(await _manifest_form(request)))
 
+    @app.post("/v1/manifest/lint")
+    async def manifest_lint(request: Request, skip_rules: list[str] = Query(default=[])):
+        """Cloud's lint rules, with its codes and messages (manifest_lint.py); skip_rules repeats, as on Cloud."""
+        from .manifest_lint import lint
+
+        text, params = await _manifest_form(request)
+        return lint(text, params, [x for x in skip_rules if x] or None)
+
     @app.post("/v1/manifest/diff")
     async def manifest_diff(request: Request, against_revision: str | None = None):
         from .manifest_check import diff
