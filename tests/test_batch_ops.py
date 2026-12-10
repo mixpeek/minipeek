@@ -55,5 +55,9 @@ def test_batch_lifecycle(home):
     assert cx["status"] == "CANCELED" and cx["cancellation"]["batch_canceled"]
     fd = c.get(f"{B}/{d['batch_id']}/failed-documents", headers=H).json()
     assert fd["total_failures"] == 0 and fd["failed_documents"] == []
+    cid = ns.find("collections", "nc")["collection_id"]
+    before = len(ns.rows("collections", cid))
+    dd = c.delete(f"{B}/{d['batch_id']}/documents", headers=H).json()
+    assert dd["deleted"] == 2 and len(ns.rows("collections", cid)) == before - 2  # its 2 objects' documents
     assert c.delete(f"{B}/{d['batch_id']}", headers=H).json()["success"]
     assert c.get(f"{B}/{d['batch_id']}", headers=H).status_code == 404

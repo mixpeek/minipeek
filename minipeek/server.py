@@ -492,6 +492,31 @@ def create_app(store: Store | None = None) -> FastAPI:
         ns.save()
         return {"message": f"Batch {bid} deleted", "success": True}
 
+    @app.delete("/v1/buckets/{b}/batches/{bid}/documents")
+    def delete_batch_documents(b: str, bid: str, x_namespace: str = NS):
+        """Cloud's: every document the batch produced, at every tier: those rooted at its objects in the collections
+        it ran (its collection_ids, or every collection its bucket feeds, directly or through other collections)."""
+        ns = svc.ns(x_namespace)
+        bt = _bt_in(ns, b, bid)
+        roots = set(bt.get("object_ids") or [])
+        cols = ns.list("collections")
+        fed = {c["collection_id"] for c in cols if bt["bucket_id"] in ((c.get("source") or {}).get("bucket_ids") or [])}
+        if bt.get("collection_ids"):
+            fed &= set(bt["collection_ids"])
+        grew = True
+        while grew:
+            more = {c["collection_id"] for c in cols if set((c.get("source") or {}).get("collection_ids") or []) & fed} - fed
+            fed |= more
+            grew = bool(more)
+        deleted = 0
+        for cid in fed:
+            rows = ns.rows("collections", cid)
+            keep = [d for d in rows if d.get("root_object_id") not in roots]
+            if len(keep) != len(rows):
+                deleted += len(rows) - len(keep)
+                ns.write_rows("collections", cid, keep)
+        return {"message": f"Deleted all documents produced by batch '{bid}'.", "batch_id": bid, "deleted": deleted}
+
     @app.post("/v1/buckets/{b}/batches/{bid}/cancel")
     def cancel_batch(b: str, bid: str, reason: str | None = None, x_namespace: str = NS):
         ns = svc.ns(x_namespace)

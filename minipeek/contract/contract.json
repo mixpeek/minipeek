@@ -18,6 +18,10 @@
   ],
   [
    "DELETE",
+   "/v1/buckets/{b}/batches/{bid}/documents"
+  ],
+  [
+   "DELETE",
    "/v1/buckets/{b}/objects/{o}"
   ],
   [
