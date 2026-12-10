@@ -376,9 +376,11 @@ HF_RERANKERS: dict[str, dict] = {}
 DEFAULT_INSTRUCTION = "Given a web search query, retrieve relevant passages that answer the query"
 
 
-def register_reranker(name: str, repo: str, revision: str | None = None, max_tokens: int = 512,
+def register_reranker(name: str, repo: str, revision: str | None = None, max_tokens: int | None = None,
                       prompt: dict | None = None) -> None:
-    HF_RERANKERS[name] = {"repo": repo, "revision": revision, "max_tokens": int(max_tokens or 512),
+    """max_tokens None: the model's own length (its tokenizer's model_max_length), as an uploaded model trained at
+    384 must run at 384 (mxp-presales G20: forcing 512 changed long articles' scores)."""
+    HF_RERANKERS[name] = {"repo": repo, "revision": revision, "max_tokens": int(max_tokens) if max_tokens else None,
                           "prompt": {"query": (prompt or {}).get("query") or "{query}",
                                      "document": (prompt or {}).get("document") or "{document}"}}
     hf_reranker.cache_clear()
@@ -393,7 +395,8 @@ class HFReranker:
 
         self.spec = spec
         self.name = spec["repo"] + (f"@{spec['revision']}" if spec.get("revision") else "")
-        self.model = CrossEncoder(spec["repo"], revision=spec.get("revision"), max_length=spec["max_tokens"])
+        kw = {"max_length": spec["max_tokens"]} if spec.get("max_tokens") else {}
+        self.model = CrossEncoder(spec["repo"], revision=spec.get("revision"), **kw)
         self._cache: dict = {}
 
     def score(self, query: str, docs: list[str], batch: int = 16, instruction: str | None = None) -> list[float]:

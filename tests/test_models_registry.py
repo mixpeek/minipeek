@@ -82,3 +82,21 @@ collections: [{name: c, namespace: f1, source: {type: bucket, bucket: b},
     bad = retr("nope:v1")
     assert bad.status_code == 422 and "not uploaded" in bad.text
     assert "needs a score model" in retr("emb:e4").text
+
+
+def test_an_uploaded_cross_encoder_runs_at_its_own_length(monkeypatch):
+    """mxp-presales G20: a student trained at 384 tokens (its tokenizer's model_max_length) must score at 384; forcing
+    512 moved long articles' scores by up to 0.79. With no max_tokens given, CrossEncoder gets no max_length and
+    reads the model's own; a manifest's explicit max_tokens is still passed."""
+    import sys
+    import types
+
+    made = []
+    fake = types.ModuleType("sentence_transformers")
+    fake.CrossEncoder = lambda repo, **kw: made.append(kw) or types.SimpleNamespace(predict=lambda *a, **k: [])
+    monkeypatch.setitem(sys.modules, "sentence_transformers", fake)
+    embed.register_reranker("own_len", "/models/student")
+    embed.hf_reranker("own_len")
+    embed.register_reranker("set_len", "/models/student", max_tokens=384)
+    embed.hf_reranker("set_len")
+    assert made == [{"revision": None}, {"revision": None, "max_length": 384}]

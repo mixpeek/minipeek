@@ -39,7 +39,7 @@ def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
             out.append((name, "skipped", "minipeek runs extractors declared with source.huggingface; Mixpeek applies the rest"))
             continue
         if hf.get("task") in ("score", "rerank"):  # a cross-encoder: the rerank stage names it as <name>_<version>
-            embed.register_reranker(f"{name}_{ver}", hf["repo"], hf.get("revision"), hf.get("max_tokens") or 512,
+            embed.register_reranker(f"{name}_{ver}", hf["repo"], hf.get("revision"), hf.get("max_tokens"),
                                     hf.get("prompt"))
             out.append((name, "created", None))
             continue
