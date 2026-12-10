@@ -14,6 +14,10 @@
   ],
   [
    "DELETE",
+   "/v1/buckets/{b}/objects/{o}"
+  ],
+  [
+   "DELETE",
    "/v1/clusters/triggers/{tid}"
   ],
   [
@@ -99,6 +103,10 @@
   [
    "GET",
    "/v1/buckets/{b}/batches/{bid}"
+  ],
+  [
+   "GET",
+   "/v1/buckets/{b}/objects"
   ],
   [
    "GET",
@@ -422,7 +430,15 @@
   ],
   [
    "POST",
+   "/v1/buckets/{b}/objects/aggregate"
+  ],
+  [
+   "POST",
    "/v1/buckets/{b}/objects/batch"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{b}/objects/bulk-soft-delete"
   ],
   [
    "POST",
@@ -659,6 +675,10 @@
   [
    "POST",
    "/v1/triggers/{tid}/resume"
+  ],
+  [
+   "PUT",
+   "/v1/buckets/{b}/objects/{o}"
   ],
   [
    "PUT",

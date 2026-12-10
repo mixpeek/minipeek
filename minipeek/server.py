@@ -16,7 +16,7 @@ import time
 import os
 
 from fastapi import Body, FastAPI, Header, Query, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 from . import __version__, plugins, uploads
 from .service import ApiError, Service
@@ -228,6 +228,37 @@ def create_app(store: Store | None = None) -> FastAPI:
         if auto_process and objs:
             svc.create_batch(ns, b, {"object_ids": [o["object_id"] for o in objs], "auto_submit": True})
         return {"objects": [svc.object_view(ns, o, created=True) for o in objs], "succeeded": len(objs)}
+
+    from . import object_ops as oo
+
+    def _oo(fn, *a):
+        try:
+            return fn(*a)
+        except oo.ObjectError as e:
+            raise ApiError(e.status, str(e)) from None
+        except dq.QueryError as e:
+            raise ApiError(422, str(e)) from None
+
+    @app.get("/v1/buckets/{b}/objects")
+    def list_objects_get(b: str, request: Request, x_namespace: str = NS):
+        return svc.list_objects(svc.ns(x_namespace), b, {}, dict(request.query_params))
+
+    @app.put("/v1/buckets/{b}/objects/{o}")
+    def put_object(b: str, o: str, body: dict = Body(default={}), x_namespace: str = NS):
+        return _oo(oo.update, svc, svc.ns(x_namespace), b, o, body)
+
+    @app.delete("/v1/buckets/{b}/objects/{o}", status_code=204)
+    def delete_object(b: str, o: str, x_namespace: str = NS):
+        _oo(oo.delete, svc, svc.ns(x_namespace), b, o)
+        return Response(status_code=204)
+
+    @app.post("/v1/buckets/{b}/objects/bulk-soft-delete")
+    def bulk_soft_delete(b: str, body: dict = Body(...), x_namespace: str = NS):
+        return _oo(oo.soft_delete, svc, svc.ns(x_namespace), b, body)
+
+    @app.post("/v1/buckets/{b}/objects/aggregate")
+    def aggregate_objects(b: str, body: dict = Body(...), x_namespace: str = NS):
+        return _oo(oo.aggregate, svc, svc.ns(x_namespace), b, body)
 
     @app.post("/v1/buckets/{b}/objects/list")
     def list_objects(b: str, request: Request, body: dict | None = Body(None), x_namespace: str = NS):

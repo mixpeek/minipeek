@@ -41,6 +41,8 @@ from .stages import STAGES, StageError, render
 # ---- helpers ---------------------------------------------------------------------------------------------------
 
 
+from .object_ops import live as _live  # soft-deleted documents leave retrieval, as on Cloud
+
 def put(d: dict, path: str, value: Any) -> None:
     cur = d
     parts = path.split(".")
@@ -197,7 +199,7 @@ def feature_search(docs, p, ctx):
         if cached is not None:
             cand, m = cached
         else:
-            cand = [d for d in pool if (d.get("_vectors") or {}).get(out) is not None]
+            cand = [d for d in pool if (d.get("_vectors") or {}).get(out) is not None and _live(d)]
             m = np.asarray([d["_vectors"][out] for d in cand], dtype=np.float32) if cand else None
         if not cand:
             if pool:  # documents are here and none carries this feature's vector: minipeek did not embed it (MF-5253)
@@ -348,7 +350,7 @@ def _matrix(ctx, out: str):
         if key not in _MATS:
             for k in [k for k in _MATS if k[:3] == key[:3]]:
                 del _MATS[k]
-            cand = [d for d in rows if (d.get("_vectors") or {}).get(out) is not None]
+            cand = [d for d in rows if (d.get("_vectors") or {}).get(out) is not None and _live(d)]
             _MATS[key] = (cand, np.asarray([d["_vectors"][out] for d in cand], dtype=np.float32) if cand else np.zeros((0, 1), np.float32))
         parts.append(_MATS[key])
     cand = [d for c, _ in parts for d in c]
