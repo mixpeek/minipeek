@@ -299,4 +299,18 @@ def test_labels_come_from_a_frozen_dataset(home):
     assert out["cite"]["dataset_id"] == d["dataset_id"] and out["cite"]["as_of"] == "2026-12-10T00:00:00Z"
     assert out["cite"]["queries"] == 2 and out["cite"]["unmapped_documents"] == 0
     only = train.labels_from_dataset(ns, d["dataset_id"], id_field="url", key_field="vid", sources=["fable"])
-    assert set(only["answers"]) == {"fable"}
+    assert set(only["answers"]) == {"fable"} and out["cite"]["best_marked"] == 0
+    # the teacher's best pick is payload.best on its annotation (LABELS.md), not the first relevant label
+    import json
+
+    from minipeek import signal_store
+
+    signal_store.write(ns, signal_store.ANNOTATIONS, [{"document_id": "ann_best", "annotation_id": "ann_best",
+                                                       "label": "relevant", "payload": {"best": True}}])
+    prov = json.loads(json.dumps(d["metadata"]["provenance"]))
+    prov["q1"]["doc1"][0]["annotation_id"] = "ann_best"
+    d2 = eval_datasets.create(ns, {"dataset_name": "frozen2", "queries": d["queries"],
+                                   "metadata": {**d["metadata"], "provenance": prov}})
+    marked = train.labels_from_dataset(ns, d2["dataset_id"], id_field="url", key_field="vid")
+    assert marked["answers"]["opus"]["a1"] == {"best": "v1", "relevant": ["v0", "v1"]}
+    assert marked["cite"]["best_marked"] == 1

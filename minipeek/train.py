@@ -478,6 +478,13 @@ def labels_from_dataset(ns, dataset_id: str, *, id_field: str, key_field: str | 
     docs = {x for _, _, rel in entries for x in rel} | {x for p in prov.values() for x in p if x != "no_answer"}
     key = _doc_keys(ns, docs, key_field)
     gold = {a: {key[x] for x in rel if x in key} for _, a, rel in entries}
+    # the teacher's best pick is payload.best on its annotation (LABELS.md), read from the annotation itself since
+    # provenance keeps only label and source; without it, best is the first relevant label in the record's order
+    from . import signal_store as _ss
+
+    best_of = {r["annotation_id"]: bool((r.get("payload") or {}).get("best"))
+               for r in _ss.rows(ns, _ss.ANNOTATIONS) if r.get("annotation_id")} if prov else {}
+    marked = 0
     answers: dict[str, dict] = {}
     for q_id, a, _ in entries:
         for doc, anns in (prov.get(q_id) or {}).items():
@@ -488,8 +495,12 @@ def labels_from_dataset(ns, dataset_id: str, *, id_field: str, key_field: str | 
                 ans = answers.setdefault(src, {}).setdefault(a, {"best": None, "relevant": []})
                 if doc != "no_answer" and ann.get("label") == "relevant" and doc in key:
                     ans["relevant"].append(key[doc])
-                    ans["best"] = ans["best"] or key[doc]
+                    if best_of.get(ann.get("annotation_id")):
+                        ans["best"], marked = key[doc], marked + 1
+                    elif ans["best"] is None:
+                        ans["best"] = key[doc]
     digest = hashlib.sha256(json.dumps(d["queries"], sort_keys=True).encode()).hexdigest()[:16]
     return {"gold": gold, "answers": answers,
             "cite": {"dataset_id": dataset_id, "dataset_name": d.get("dataset_name"), "as_of": meta.get("as_of"),
-                     "queries": len(entries), "content_sha": digest, "unmapped_documents": len(docs - set(key))}}
+                     "queries": len(entries), "content_sha": digest, "unmapped_documents": len(docs - set(key)),
+                     "best_marked": marked}}
