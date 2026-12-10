@@ -375,6 +375,8 @@ def _llm_filter_batch(docs, p, ctx):
 
     from .llm import mlx_chat
 
+    if (p.get("provider") or "") != "mlx":
+        raise StageError("llm_filter batch mode runs a local model: provider mlx with model_name")
     env = SandboxedEnvironment()
     idf = p.get("id_field") or "document_id"
     line = env.from_string(p.get("candidate_template") or "- {{ DOC.document_id }}: {{ DOC.text }}")
@@ -382,8 +384,6 @@ def _llm_filter_batch(docs, p, ctx):
     user = env.from_string(p.get("user_template") or "Query: {{ INPUT.query }}\n\nCandidates:\n{{ CANDIDATES }}").render(
         INPUT=ctx.inputs, CANDIDATES=lines)
     system = render(p.get("criteria") or "", ctx.inputs)
-    if (p.get("provider") or "") != "mlx":
-        raise StageError("llm_filter batch mode runs a local model: provider mlx with model_name")
     ans = mlx_chat(p.get("model_name") or "", system, user, max_tokens=int(p.get("max_tokens") or 60),
                    temperature=float(p.get("temperature") or 0.0))
     m = _re.search(r"\{.*\}", ans, _re.S)
