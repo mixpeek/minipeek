@@ -126,6 +126,16 @@ collections: [{name: arts, namespace: fl, source: {type: bucket, bucket: a},
     mapped = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert rc == 0 and mapped["model"]["spec"]["keys"] == {"r": "r_vids", "s": "s_vids"}
     assert mapped["cv"]["consensus"] == out["cv"]["consensus"]
+    # R9: the same run from one spec file; a flag given on the command line wins over the file
+    import yaml
+
+    spec = tmp_path / "train.yaml"
+    spec.write_text(yaml.safe_dump({"flag": True, "rank": "r", "signals": ["s"], "keys": {"r": "r_vids", "s": "s_vids"},
+                                    "teacher": [f"t1={tmp_path / 't1.jsonl'}", f"t2={tmp_path / 't2.jsonl'}"],
+                                    "gold": str(tmp_path / "gold.json"), "min_overlap": 5}))
+    rc = cli.main(["train", "fl", "arts", "--spec", str(spec), "--min-overlap", "0"])
+    from_spec = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert rc == 0 and from_spec["cv"]["consensus"] == out["cv"]["consensus"] and from_spec["gates"]["t1"]["passed"]
 
 
 def test_oof_student_never_scores_a_query_it_trained_on():

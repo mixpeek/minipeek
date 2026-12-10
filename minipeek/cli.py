@@ -105,6 +105,9 @@ def main(argv=None) -> int:
                    help="--flag with --score-on: score each fold through the evaluations API on this retriever (its "
                         "match_flag and no_match_cutoff stages are the fold's model)")
     s.add_argument("--eval-dataset", dest="eval_dataset", help="--flag with --eval-retriever: the dataset the folds are scored on")
+    s.add_argument("--spec", help="a YAML file of these options (keys as the flag names with _ for -, e.g. train_on), "
+                                   "plus promote: {retriever, bar, stage}: the whole training run as one command; a flag "
+                                   "given on the command line wins")
     s.add_argument("--key-field", dest="key_field",
                    help="--flag with a dataset: the labelled document's field holding the key the ranked lists carry (vid)")
     s.add_argument("--keys", help="--flag: the field holding each taxonomy's ranked shared key: a template "
@@ -347,6 +350,24 @@ def main(argv=None) -> int:
 
             ns = svc.ns(a.namespace)
             csv = lambda v: [x for x in (v or "").split(",") if x]  # noqa: E731
+            promote = None
+            if a.spec:  # R9: the whole run from one file; a flag on the command line wins over the file
+                import yaml as _yaml
+
+                spec = _yaml.safe_load(open(a.spec)) or {}
+                promote = spec.pop("promote", None)
+                given = {x.lstrip("-").split("=")[0].replace("-", "_") for x in (argv or sys.argv[1:]) if x.startswith("--")}
+                for k, v in spec.items():
+                    if not hasattr(a, k):
+                        print(f"train --spec: unknown option {k!r}", file=sys.stderr)
+                        return 2
+                    if k in given:
+                        continue
+                    if k == "keys" and isinstance(v, dict):
+                        v = json.dumps(v)
+                    elif isinstance(v, list) and k not in ("teacher",):
+                        v = ",".join(map(str, v))
+                    setattr(a, k, v)
             if a.flag:
                 if not (a.rank and (a.gold or a.gold_dataset)
                         and (a.teacher or a.teacher_dataset or a.train_on == "human")):
@@ -391,6 +412,9 @@ def main(argv=None) -> int:
                 judge = Judge(a.criteria, a.criteria, {}, Path(svc.store.root) / "judge")
                 rec = train.run(svc, ns, a.target, json.load(open(a.dataset)), json.load(open(a.unlabelled)), judge,
                                 k=a.teacher_k, field=a.field, reranker=not a.no_reranker)
+            if promote and not rec.get("error"):
+                rec["promotion"] = train.promote(svc, ns, rec["training_run_id"], promote["retriever"],
+                                                 float(promote["bar"]), promote.get("stage") or "shadow")
             print(json.dumps(rec, default=str))
             return 0 if not rec.get("error") else 1
         if a.cmd == "simulate":

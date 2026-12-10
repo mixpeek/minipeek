@@ -71,3 +71,34 @@ trained ranker loses at this data size. Everything runs through Mixpeek's existi
 ## Data (a customer's, local only, never sent outside)
 
 67 articles with human gold and about 700 candidate videos, with speech and frames, kept in Mixpeek's private repo.
+
+## One command (R9)
+
+The whole run, from frozen labels to a gated promotion, is one `minipeek train` with a spec file. The keys are the
+command's own options, plus `promote`; a flag given on the command line wins over the file.
+
+```yaml
+# train.yaml
+flag: true
+rank: <rank taxonomy prefix>
+signals: [<signal taxonomy prefix>, ...]
+rerankers: [<reranker taxonomy prefix>]
+keys: {<prefix>: <field holding its ranked keys>, ...}
+id_field: url                      # the query's field in query_input
+key_field: vid                     # the labelled document's field the ranked lists carry
+gold_dataset: <frozen human dataset id>
+teacher_dataset: <frozen teacher dataset id>
+train_on: both                     # human labels score; teacher labels only train
+score_on: human
+eval_retriever: <retriever with match_flag and no_match_cutoff>
+eval_dataset: <frozen human dataset id>
+promote: {retriever: <retriever>, bar: 0.85, stage: shadow}
+```
+
+```
+minipeek train <namespace> <query collection> --spec train.yaml
+```
+
+It reads the frozen datasets (here, or from another host with `--dataset-api`), trains, scores every fold through
+`POST /v1/retrievers/{id}/evaluations` (pass_rate_at_1, unjudged false), records the run with its datasets and the
+namespace digest, and promotes it in shadow when it clears the bar and the deployed run.
