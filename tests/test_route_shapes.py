@@ -89,6 +89,15 @@ def test_lineage_models_and_triggers_answer_in_mixpeeks_shapes(home, openapi, mo
                  json={"updates": [{"document_id": top["document_id"], "update_data": {"note": "x"}}]}))
     check(openapi, "PUT", "/v1/collections/{collection_identifier}/documents/{document_id}",
           c.put(f"/v1/collections/ads_c/documents/{top['document_id']}", headers=H, json={"text": "an ad", "note": "y"}))
+    check(openapi, "POST", "/v1/collections/{collection_identifier}/documents/schema/validate",
+          c.post("/v1/collections/ads_c/documents/schema/validate", headers=H, json={"text": "x"}))
+    c.patch("/v1/collections/ads_c", headers=H, json={"document_schema": {"type": "object", "properties":
+                                                       {"text": {"type": "string"}}, "required": ["text"]},
+                                                       "schema_validation": "strict"})
+    v = c.post("/v1/collections/ads_c/documents/schema/validate", headers=H, json={"text": 3, "metadata": {"a": 1}}).json()
+    assert v == {"valid": False, "violations": ["text: 3 is not of type 'string'"], "schema_validation_mode": "strict"}
+    assert c.post("/v1/collections/ads_c/documents/schema/validate", headers=H, json={"text": "ok"}).json()["valid"]
+    c.patch("/v1/collections/ads_c", headers=H, json={"document_schema": None})
     check(openapi, "GET", "/v1/collections/{collection_identifier}", c.get("/v1/collections/ads_c", headers=H))
     check(openapi, "PATCH", "/v1/collections/{collection_identifier}",
           c.patch("/v1/collections/ads_c", headers=H, json={"description": "ads"}))

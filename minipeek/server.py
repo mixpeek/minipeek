@@ -930,6 +930,12 @@ def create_app(store: Store | None = None) -> FastAPI:
     def distinct_values(collection_identifier: str, body: dict = Body(...), x_namespace: str = NS):
         return _dq(dq.distinct, svc, svc.ns(x_namespace), collection_identifier, body)
 
+    @app.post("/v1/collections/{collection_identifier}/documents/schema/validate")
+    def validate_document_schema(collection_identifier: str, body: dict = Body(...), x_namespace: str = NS):
+        from .doc_edits import validate_schema
+
+        return validate_schema(svc, svc.ns(x_namespace), collection_identifier, body)
+
     # lineage and the decomposition tree (Mixpeek's Document Lineage and Collection Documents routes)
     from . import lineage as lg
 
