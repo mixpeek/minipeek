@@ -255,6 +255,9 @@ def create_app(store: Store | None = None) -> FastAPI:
 
         bt = svc._batch(ns, bid)
         bt.update({"status": "PROCESSING", "submitted_at": time.time()})
+        import copy
+
+        at_submit = copy.deepcopy(bt)  # the answer is the batch as submitted, not whatever the thread has made of it
 
         def run():
             try:
@@ -265,7 +268,7 @@ def create_app(store: Store | None = None) -> FastAPI:
                 ns.save()
 
         threading.Thread(target=run, name=f"batch-{bid}", daemon=True).start()
-        return bt
+        return at_submit
 
     @app.post("/v1/buckets/{b}/batches/{bid}/submit")
     def submit(b: str, bid: str, x_namespace: str = NS):

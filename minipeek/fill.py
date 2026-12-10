@@ -71,6 +71,9 @@ def fill(value: Any, schema: Any, depth: int = 0) -> Any:
                 value[k] = copy.deepcopy(ps.get("default", r.get("default")))
             elif _nullable(ps):
                 value[k] = None
+    elif isinstance(value, dict) and isinstance(s.get("additionalProperties"), dict):  # a map: fill each value
+        for k in list(value):
+            value[k] = fill(value[k], s["additionalProperties"], depth + 1)
     elif isinstance(value, list) and s.get("items"):
         return [fill(v, s["items"], depth + 1) for v in value]
     return value
