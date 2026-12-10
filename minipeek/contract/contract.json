@@ -330,6 +330,18 @@
   ],
   [
    "GET",
+   "/v1/taxonomies/{t}/analytics/available-steps"
+  ],
+  [
+   "GET",
+   "/v1/taxonomies/{t}/analytics/runs"
+  ],
+  [
+   "GET",
+   "/v1/taxonomies/{t}/analytics/runs/{run_id}"
+  ],
+  [
+   "GET",
    "/v1/taxonomies/{t}/versions"
   ],
   [
@@ -799,6 +811,18 @@
   [
    "POST",
    "/v1/taxonomies/list"
+  ],
+  [
+   "POST",
+   "/v1/taxonomies/{t}/analytics/paths"
+  ],
+  [
+   "POST",
+   "/v1/taxonomies/{t}/analytics/runs/{run_id}/rerun"
+  ],
+  [
+   "POST",
+   "/v1/taxonomies/{t}/analytics/transitions"
   ],
   [
    "POST",

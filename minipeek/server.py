@@ -1265,6 +1265,33 @@ def create_app(store: Store | None = None) -> FastAPI:
     def taxonomy_node_from_documents(t: str, body: dict = Body(...), x_namespace: str = NS):
         return _tp(tp.add_node, svc, svc.ns(x_namespace), t, body)
 
+    from . import taxonomy_analytics as ta  # Cloud's step analytics; AnalyticsError is an ApiError
+    TA = "/v1/taxonomies/{t}/analytics"
+
+    @app.post(TA + "/transitions")
+    def analytics_transitions(t: str, body: dict = Body(...), x_namespace: str = NS):
+        return ta.transitions(svc, svc.ns(x_namespace), t, body)
+
+    @app.post(TA + "/paths")
+    def analytics_paths(t: str, body: dict = Body(...), x_namespace: str = NS):
+        return ta.paths(svc, svc.ns(x_namespace), t, body)
+
+    @app.get(TA + "/available-steps")
+    def analytics_steps(t: str, request: Request, x_namespace: str = NS):
+        return ta.available_steps(svc, svc.ns(x_namespace), t, dict(request.query_params))
+
+    @app.get(TA + "/runs")
+    def analytics_runs(t: str, request: Request, x_namespace: str = NS):
+        return ta.list_runs(svc, svc.ns(x_namespace), t, dict(request.query_params))
+
+    @app.get(TA + "/runs/{run_id}")
+    def analytics_run(t: str, run_id: str, x_namespace: str = NS):
+        return ta.get_run(svc, svc.ns(x_namespace), t, run_id)
+
+    @app.post(TA + "/runs/{run_id}/rerun")
+    def analytics_rerun(t: str, run_id: str, x_namespace: str = NS):
+        return ta.rerun(svc, svc.ns(x_namespace), t, run_id)
+
     @app.patch("/v1/taxonomies/{t}")
     def patch_taxonomy(t: str, body: dict = Body(default={}), x_namespace: str = NS):
         """Cloud's PATCH: taxonomy_name, description and metadata only; the config changes through versions or a clone."""

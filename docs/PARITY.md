@@ -270,3 +270,7 @@ Mixpeek's openapi.json; minipeek invents none. Committed dates:
 | video_compose v1: join ordered pieces (clip files or time ranges) at playlist, copy or reencode, one bill of materials | a collection's `feature_extractor_name: video_compose` with `input_mappings: {pieces: <field>}` and `parameters: {level, width, height, fps}` | yes (compose.py from Mixpeek's prototype; video only, as the prototype) | planned: `server/engine/extractors/video_compose/v1/`, backend |
 | llm_enrich calling a plugin per candidate | `llm_enrich` with `feature_uri` | yes (built-in video_compose, or a declared Python plugin) | Cloud has it |
 | llm_enrich `scope: all` (one call over the ordered working set) and `persist: <collection>` | `llm_enrich {feature_uri, scope: all, persist}` | yes | planned with the stages owner; ahead of Cloud until it lands |
+- **Taxonomy step analytics rebuild events from documents.** Cloud logs each label assignment; minipeek keeps the
+  latest assignment on each document, so a document relabelled in place keeps only its last step, and without a
+  step_analytics timestamp field the document's own created or updated time stands in for the assignment time
+  (`minipeek/taxonomy_analytics.py`).

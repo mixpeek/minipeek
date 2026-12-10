@@ -2,13 +2,13 @@
 
 Computed by `scripts/api_coverage.py` from Mixpeek's `server/openapi.json` and minipeek's `minipeek/contract/contract.json`; rerun it whenever either changes. The goal (Ethan, 12-10): an app's whole backend runs on minipeek and moves to Mixpeek Cloud by changing only the host and the API key, with any manifest and any models. Routes are counted, not behavior; same-behavior proof per route is the record-and-replay comparison (docs/PARITY.md).
 
-minipeek serves **213 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
+minipeek serves **219 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
 
 | tier | served / Mixpeek | what it is |
 |---|---|---|
 | core | 197 / 253 | what an app's whole backend needs; minipeek builds all of it |
 | models | 8 / 42 | models, extractors and agents, after the core |
-| cloud | 8 / 269 | account, billing and hosted features: cloud only, refused by name |
+| cloud | 14 / 269 | account, billing and hosted features: cloud only, refused by name |
 
 ## By group
 
@@ -72,7 +72,6 @@ minipeek serves **213 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Public Templates API | cloud | 0 / 8 |
 | Published Retrievers | cloud | 0 / 8 |
 | Public Retriever API | cloud | 0 / 7 |
-| Taxonomy Analytics | cloud | 0 / 6 |
 | Organization API Keys | cloud | 0 / 5 |
 | Organization Audit | cloud | 0 / 5 |
 | Organization Users | cloud | 0 / 5 |
@@ -94,6 +93,7 @@ minipeek serves **213 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Quickstart | cloud | 0 / 1 |
 | Signup | cloud | 0 / 1 |
 | Organization Connections | cloud | 8 / 8 |
+| Taxonomy Analytics | cloud | 6 / 6 |
 
 ## Core routes not served yet
 
