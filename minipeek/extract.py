@@ -56,7 +56,8 @@ def default_output(name: str, version: str = "v1") -> str | None:
 
 TRANSCRIPTION_OUTPUT = "multilingual_e5_large_instruct_v1"  # Mixpeek's multimodal_extractor_v1_transcription_embedding
 SPLIT_BY = ("none", "characters", "words", "sentences", "paragraphs", "pages")
-SUPPORTED = ("text_extractor", "image_extractor", "multimodal_extractor", "passthrough_extractor", "face_identity_extractor")
+SUPPORTED = ("text_extractor", "image_extractor", "multimodal_extractor", "passthrough_extractor", "face_identity_extractor",
+             "audio_fingerprint_extractor")
 
 
 class ExtractError(ValueError):
@@ -77,6 +78,10 @@ def feature_uris(fe: dict) -> list[str]:
         return [f"mixpeek://{name}@{ver}/{out}"] if out else []
     if name == "passthrough_extractor":
         return []
+    if name == "audio_fingerprint_extractor":
+        from .audio import output_name
+
+        return [f"mixpeek://{name}@{ver}/{output_name(p.get('model'))}"]
     if name == "face_identity_extractor":
         from .faces import OUTPUT
 
@@ -274,6 +279,23 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             else:
                 _warn(d, "no image at the mapped input")
             docs.append(d)
+        elif name == "audio_fingerprint_extractor":  # one document per CLAP segment, as Mixpeek's (audio.py)
+            from . import audio as ax
+
+            ref = _input(row, fe, "audio") or _input(row, fe, "video")
+            if not ref:
+                d = _base(row, coll, from_collection)
+                _warn(d, "no audio at the mapped input")
+                docs.append(d)
+                continue
+            src = "audio" if _input(row, fe, "audio") else "video"
+            for sgm in ax.segments(str(media.local_path(ref)), p, src):
+                d = _base(row, coll, from_collection)
+                d.update({k: v for k, v in sgm.items() if not k.startswith("_")})
+                d["audio_url"] = ref
+                d["_vectors"] = {ax.output_name(p.get("model")): sgm["_vector"].tolist()}
+                d["_internal"]["embedder"] = sgm["embedding_model"]
+                docs.append(d)
         elif name == "face_identity_extractor":  # one document per face, as Mixpeek's (faces.py)
             from . import faces as fx
 

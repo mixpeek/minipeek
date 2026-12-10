@@ -10,7 +10,8 @@ from minipeek.stages import STAGES, StageError
 
 
 def test_every_stage_here_is_a_mixpeek_stage():
-    assert set(STAGES) <= set(catalog.specs())
+    assert set(STAGES) - set(catalog.LOCAL_ONLY) <= set(catalog.specs())
+    assert not set(catalog.LOCAL_ONLY) & set(catalog.specs()), "Mixpeek has this stage now: run it on its parameters"
 
 
 def test_resolve_fills_mixpeeks_defaults_and_keeps_the_callers():

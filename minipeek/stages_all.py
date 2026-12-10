@@ -1630,7 +1630,58 @@ def subscribed_listing(docs, p, ctx):
                      "retriever on Mixpeek, or copy its stages into a local retriever")
 
 
-ALL = {f.__name__: f for f in (attribute_filter, feature_search, llm_filter, query_expand, agent_search, sort_attribute,
+def audio_match(docs, p, ctx):
+    """Scores each candidate's whole recording against a query clip, one document per recording (its segment 0),
+    best first, as a customer's audio evaluation scored (mxp-presales, 12-10; audio.py). method: clap (the best
+    window-pair cosine over the recording's audio_fingerprint_extractor segments, the query cut the same way:
+    segment_duration_sec and segment_hop_sec, model), chromaprint (fpcalc of the query against the stored chromaprint,
+    best offset) or chroma (CENS, 12 key shifts). query is a URL, path or data URI, templated."""
+    from . import audio, media
+
+    ref = render(p.get("query"), ctx.inputs)
+    if not ref:
+        raise StageError("audio_match needs query: the audio clip to match")
+    path = str(media.local_path(ref))
+    method = p.get("method") or "clap"
+    by: dict = {}
+    for d in ctx.ns.all_documents():
+        if d.get("root_object_id") in {x.get("root_object_id") for x in docs}:
+            by.setdefault(d["root_object_id"], []).append(d)
+    if method == "clap":
+        model = p.get("model") or audio.DEFAULT_MODEL
+        out = audio.output_name(model)
+        y = audio.load(path, 48000)
+        Q = audio.clap_embed([w for _, w in audio.windows(y, 48000, float(p.get("segment_duration_sec", 10.0)),
+                                                        float(p.get("segment_hop_sec", 5.0)))], model)
+    elif method == "chromaprint":
+        q = audio.chromaprint(path)
+    elif method == "chroma":
+        q = audio.chroma_cens(path)
+    else:
+        raise StageError("audio_match method is clap, chromaprint or chroma")
+    scored = []
+    for root, segs in by.items():
+        segs = sorted(segs, key=lambda x: x.get("segment_index", 0))
+        if method == "clap":
+            vs = [x["_vectors"][out] for x in segs if (x.get("_vectors") or {}).get(out)]
+            if not vs:
+                continue
+            sc = audio.clap_score(Q, np.asarray(vs, dtype=np.float32))
+        else:
+            field = "chromaprint" if method == "chromaprint" else "chroma_cens"
+            stored = next((x[field] for x in segs if x.get(field) is not None), None)
+            if stored is None:
+                continue
+            sc = audio.fp_score(q, stored) if method == "chromaprint" else audio.chroma_score(q, stored)
+        r = dict(segs[0])
+        r["score"] = sc
+        put(r, f"scores.audio_match_{method}", sc)
+        scored.append(r)
+    scored.sort(key=lambda r: -r["score"])
+    return scored[: int(p["top_k"])] if p.get("top_k") else scored
+
+
+ALL = {f.__name__: f for f in (audio_match, attribute_filter, feature_search, llm_filter, query_expand, agent_search, sort_attribute,
                                sort_relevance, score_normalize, mmr, rerank, maxsim_rerank, group_by, limit, score_threshold,
                                deduplicate, sample, aggregate, temporal, moment_group, summarize, cluster, unwind,
                                json_transform, rag_prepare, document_enrich, traverse_edge, code_execution, llm_enrich,

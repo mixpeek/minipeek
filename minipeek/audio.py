@@ -1,0 +1,179 @@
+"""audio_fingerprint_extractor, as Mixpeek's (engine/extractors/audio_fingerprint_extractor/v1): CLAP embeds the audio
+in overlapping segments, one document per segment with segment_index, start_time_sec, end_time_sec, duration_sec,
+total_duration_sec, sample_rate, audio_source_type and embedding_model; the vector's index is named from the model
+(laion/clap-htsat-tiny -> laion__clap_htsat_tiny, Cloud's default).
+
+Parameters as Cloud's: segment_duration_sec (5.0), segment_hop_sec (2.5), sample_rate (48000),
+normalize_embeddings, max_audio_length_sec (120). Beyond Cloud's (docs/PARITY.md):
+    model            the CLAP repo (laion/clap-htsat-unfused, laion/larger_clap_music, ...)
+    chromaprint      true: fpcalc -raw over the whole track, on segment 0 as chromaprint [uint32]
+    chroma_cens      true: librosa CENS chroma (22050 Hz, hop 2048), on segment 0 as chroma_cens [12][T]
+
+The audio_match stage scores candidates against a query clip per object, as a customer's evaluation did
+(mxp-presales, 12-10): clap = the best window-pair cosine, chromaprint = the best-offset bit agreement, chroma = the
+best of 12 key shifts and time offsets of mean diagonal similarity.
+"""
+from __future__ import annotations
+
+import subprocess
+from functools import lru_cache
+
+import numpy as np
+
+EXTRACTOR = "audio_fingerprint_extractor"
+DEFAULT_MODEL = "laion/clap-htsat-tiny"
+
+
+class AudioError(ValueError):
+    pass
+
+
+KNOWN = ("laion/clap-htsat-tiny", "laion/clap-htsat-unfused", "laion/clap-htsat-fused", "laion/larger_clap_music",
+         "laion/larger_clap_general", "laion/larger_clap_music_and_speech")
+_BY_OUTPUT: dict[str, str] = {}
+
+
+def output_name(model: str | None) -> str:
+    m = model or DEFAULT_MODEL
+    out = m.replace("/", "__").replace("-", "_").replace(".", "_")
+    _BY_OUTPUT[out] = m
+    return out
+
+
+def model_for(output: str) -> str:
+    """The CLAP repo an index name came from (laion__larger_clap_music -> laion/larger_clap_music)."""
+    for m in KNOWN:
+        output_name(m)
+    return _BY_OUTPUT.get(output) or output.replace("__", "/", 1)
+
+
+@lru_cache(maxsize=4)
+def _clap(model: str):
+    import torch
+    from transformers import ClapModel, ClapProcessor
+
+    torch.set_num_threads(4)
+    return ClapModel.from_pretrained(model).eval(), ClapProcessor.from_pretrained(model)
+
+
+def load(path: str, sr: int, max_sec: float | None = None) -> np.ndarray:
+    import librosa
+
+    y, _ = librosa.load(path, sr=sr, mono=True, duration=max_sec)
+    return y
+
+
+def windows(y: np.ndarray, sr: int, seg: float, hop: float) -> list[tuple[float, np.ndarray]]:
+    L, H = int(sr * seg), int(sr * hop)
+    starts = list(range(0, max(1, len(y) - L + 1), H))
+    return [(s / sr, y[s: s + L]) for s in starts] or [(0.0, y)]
+
+
+def clap_embed(segs: list[np.ndarray], model: str, sr: int = 48000, normalize: bool = True) -> np.ndarray:
+    import torch
+
+    mdl, proc = _clap(model)
+    out = []
+    for i in range(0, len(segs), 16):
+        with torch.no_grad():
+            e = mdl.get_audio_features(**proc(audio=segs[i: i + 16], sampling_rate=sr, return_tensors="pt"))
+        if not torch.is_tensor(e):
+            e = getattr(e, "pooler_output", e[0])
+        out.append(e.numpy())
+    E = np.concatenate(out).astype(np.float32)
+    return E / np.linalg.norm(E, axis=1, keepdims=True) if normalize else E
+
+
+def chromaprint(path: str) -> list[int]:
+    r = subprocess.run(["fpcalc", "-raw", "-length", "0", path], capture_output=True, text=True)
+    line = next((x for x in r.stdout.splitlines() if x.startswith("FINGERPRINT=")), None)
+    if line is None:
+        raise AudioError(f"fpcalc found no fingerprint: {r.stderr.strip()[:160]}")
+    return [int(x) for x in line[12:].split(",") if x]
+
+
+def chroma_cens(path: str) -> np.ndarray:
+    import librosa
+
+    y, sr = librosa.load(path, sr=22050, mono=True)
+    return librosa.feature.chroma_cens(y=y, sr=sr, hop_length=2048)
+
+
+def segments(path: str, p: dict, source_type: str = "audio") -> list[dict]:
+    """The documents' fields for one audio file, each with its vector under _vector."""
+    sr = int(p.get("sample_rate", 48000))
+    seg, hop = float(p.get("segment_duration_sec", 5.0)), float(p.get("segment_hop_sec", 2.5))
+    model = p.get("model") or DEFAULT_MODEL
+    y = load(path, sr, float(p.get("max_audio_length_sec", 120.0)) or None)
+    total = len(y) / sr
+    ws = windows(y, sr, seg, hop)
+    E = clap_embed([w for _, w in ws], model, sr, p.get("normalize_embeddings", True) is not False)
+    out = []
+    for i, ((start, w), v) in enumerate(zip(ws, E)):
+        out.append({"segment_index": i, "start_time_sec": start, "end_time_sec": start + len(w) / sr,
+                    "duration_sec": len(w) / sr, "total_duration_sec": total, "sample_rate": sr,
+                    "audio_source_type": source_type, "embedding_model": model, "_vector": v})
+    if p.get("chromaprint"):
+        out[0]["chromaprint"] = chromaprint(path)
+    if p.get("chroma_cens"):
+        out[0]["chroma_cens"] = chroma_cens(path).tolist()
+    return out
+
+
+# ---- scoring a query clip against an object's stored features ----------------------------------------------------
+
+_POP = np.array([bin(i).count("1") for i in range(256)], dtype=np.uint8)
+
+
+def fp_score(q, c) -> float:
+    q, c = np.asarray(q, dtype=np.uint32), np.asarray(c, dtype=np.uint32)
+    n, best = len(q), 0.0
+    if n == 0 or len(c) < n:
+        return 0.0
+    for off in range(0, len(c) - n + 1):
+        x = np.bitwise_xor(q, c[off: off + n]).view(np.uint8)
+        best = max(best, 1 - _POP[x].reshape(-1, 4).sum(1).mean() / 32)
+    return float(best)
+
+
+def chroma_score(q, c) -> float:
+    q, c = np.asarray(q, dtype=np.float64), np.asarray(c, dtype=np.float64)
+    best, n = -1.0, q.shape[1]
+    qn = q / (np.linalg.norm(q, axis=0, keepdims=True) + 1e-9)
+    cn = c / (np.linalg.norm(c, axis=0, keepdims=True) + 1e-9)
+    T = cn.shape[1]
+    if T < n:
+        return best
+    for k in range(12):
+        sim = np.roll(qn, k, axis=0).T @ cn
+        d = np.array([np.trace(sim[:, o: o + n]) / n for o in range(0, T - n + 1, 2)])
+        best = max(best, float(d.max()))
+    return best
+
+
+def clap_score(q: np.ndarray, c: np.ndarray) -> float:
+    return float((np.asarray(q) @ np.asarray(c).T).max())
+
+
+class ClapEmbedder:
+    """The query side of feature_search: a clip's first segment as its CLAP vector, and the text tower for text."""
+
+    def __init__(self, model: str):
+        self.model, self.name = model, model
+
+    def audio(self, paths: list[str]) -> np.ndarray:
+        return np.stack([clap_embed([windows(load(p, 48000), 48000, 5.0, 2.5)[0][1]], self.model)[0] for p in paths])
+
+    def text(self, texts, role: str = "document") -> np.ndarray:
+        import torch
+
+        mdl, proc = _clap(self.model)
+        with torch.no_grad():
+            e = mdl.get_text_features(**proc(text=list(texts), return_tensors="pt", padding=True))
+        if not torch.is_tensor(e):
+            e = getattr(e, "pooler_output", e[0])
+        e = e.numpy()
+        return e / np.linalg.norm(e, axis=1, keepdims=True)
+
+    def image(self, images):
+        raise AudioError("audio_fingerprint_extractor searches by audio or text, not by an image")

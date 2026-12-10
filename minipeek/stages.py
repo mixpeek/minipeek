@@ -120,6 +120,8 @@ def _content_vec(ref: str, e) -> np.ndarray:
         return e.image([path.read_bytes()])[0]
     except Exception:
         pass
+    if hasattr(e, "audio"):  # an audio feature (audio_fingerprint_extractor): the clip's first segment
+        return e.audio([str(path)])[0]
     if media.video_info(str(path)).get("width"):
         return e.image([media.frame_at(str(path), 0.5)])[0]
     raise StageError(f"a content query must be a picture, a video or text: {ref[:80]!r} is neither")

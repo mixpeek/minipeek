@@ -17,6 +17,10 @@ from pathlib import Path
 
 from .stages import StageError
 
+# Stages minipeek runs that Mixpeek has no stage for yet. Stages are free in minipeek (docs/PARITY.md); each one is a
+# Cloud gap listed there, and a name here that Mixpeek's catalog gains fails tests/test_catalog.py so it is re-checked.
+LOCAL_ONLY = {"audio_match": "scores a query clip against each recording's audio fingerprint segments (PARITY.md)"}
+
 
 @lru_cache(maxsize=1)
 def specs() -> dict[str, dict[str, dict]]:
