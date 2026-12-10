@@ -222,7 +222,7 @@ def run(svc, ns, retriever: str, human: list[dict], unlabelled: list[str], judge
     return rec
 
 
-# ---- the Primis shape (docs/TRAINING.md): two gated teachers, consensus truth, a cross-validated logistic flag over
+# ---- the customer shape (docs/TRAINING.md): two gated teachers, consensus truth, a cross-validated logistic flag over
 # the features the collection's flat taxonomies wrote at ingest, deployed as json_transform plus score_threshold.
 
 def load_answers(path: str | Path) -> dict[str, dict]:

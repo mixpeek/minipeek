@@ -1,6 +1,6 @@
-"""The learned no-match flag, teachers and their consensus: the Primis training spec (docs/TRAINING.md), general.
+"""The learned no-match flag, teachers and their consensus: a customer's training spec (docs/TRAINING.md), general.
 
-A query (Primis: an article) has a ranked list of candidates. The flag answers one question per query: does the top
+A query (for example an article) has a ranked list of candidates. The flag answers one question per query: does the top
 candidate fit? It is a logistic regression over features that the query's flat taxonomies wrote at ingest
 (_internal._taxonomy_<prefix>_assignments, top_k ranked {id, label, score}), scored by the contract: a query with a
 relevant candidate passes when the flag keeps it and the top is relevant, and a query with none passes when the flag

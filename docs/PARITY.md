@@ -112,7 +112,7 @@ its four e2e scripts against minipeek, green 4/4 (required after 7 passing days,
 .mvs and Parquet integrity verified both ways through Cloud; clusters -> taxonomies -> drift -> re-cluster as one
 tested chain; miniray, the local VectorStoreProvider (34 of 47 methods) and Mixpeek's own stages run opt-in;
 mxp-presales' training spec built and reproduced. Continuing under their owners: the speed axes' verdict from the
-nightly scoreboard (SCHED-3544, scripts/overnight_scoreboard.sh); Primis at 85% on Cloud (mxp-presales); publishing
+nightly scoreboard (SCHED-3544, scripts/overnight_scoreboard.sh); a customer's training run at 85% on Cloud (mxp-presales); publishing
 the core (Ethan: not yet).
 
 ## Known divergences (minipeek vs Mixpeek Cloud), each closed by the shared core or named here until it is
@@ -148,7 +148,7 @@ Done, 12-08 (minipeek commits on main; Mixpeek commits landed through amux land)
 - training, local: judge grading, flag, distilled reranker, gate on human labels, runs in mxp_training_runs
 - parity bar per Ethan's rule: the listed Mixpeek e2e scripts pass (dev_e2e, edge_lineage, object_edges_traverse,
   counts_truth) and no invented route; route share reported only
-- training to mxp-presales' Primis spec (docs/TRAINING.md): gated teachers, consensus, CV logistic flag deployed as
+- training to mxp-presales' customer spec (docs/TRAINING.md): gated teachers, consensus, CV logistic flag deployed as
   json_transform plus score_threshold, read path on existing stages; acceptance within 1.5 points
 - drift and re-clustering on Mixpeek's Cluster Triggers routes (event, conditional drift and volume, cosine_drift
   against the last run's centroids), fired in process after each batch
@@ -200,7 +200,7 @@ Queue, in order:
    matching through the retriever await Ethan (asked via mxp-presales 12-08).
 7. CI: mixpeek-cicd wires parity_check (asked 12-08 18:50).
 
-## Training lifecycle (Ethan 12-09 ~20:55; mxp-presales' LIFECYCLE-CONTRACT.md R1-R9)
+## Training lifecycle (Ethan 12-09 ~20:55; mxp-presales' lifecycle contract R1-R9)
 
 Done: R4 + R5, miniray ray.train and ray.tune, one contract for miniray and Ray (79ecbbe; mixpeek
 research/minipeek-parity/TRAIN-TUNE-CONTRACT.md). Inputs for what is next:
@@ -211,8 +211,8 @@ research/minipeek-parity/TRAIN-TUNE-CONTRACT.md). Inputs for what is next:
   metadata.provenance.author = model id, never metadata.reviewed, label not_relevant (not "irrelevant"), retriever_id
   set, and one annotation per query with label no_answer for "none fit". Read the human set by dataset_id, and gate
   through POST /v1/retrievers/{id}/evaluations with candidates, not train.contract().
-- Primis data (mxp-presales): ~/.amux/tmp/mxp-presales/mpk/r18/home, namespace primis, 18,859 annotations in the
-  LABELS.md shape. Frozen: primis-human-r20 (ds_614db1fd7f79, 67) and primis-teacher-r20 (ds_7e77bfc056a7, 450).
+- Test data (mxp-presales, local only): a customer's labels as annotations in the LABELS.md shape, frozen as a human
+  dataset (67 queries) and a teacher dataset (450).
   Teachers are Opus and Fable only.
 - R6: score with pass_rate_at_1 and evaluation_config.unjudged "false" (exclude reads 95.5% where the truth is 91.0%).
   G10 closes with existing options: end the playlist with document_enrich strategy "replace", fields_to_merge

@@ -1,4 +1,4 @@
-"""The Primis flag on real minipeek primitives (mxp-presales' review of fccf6b0): each signal is a flat taxonomy over
+"""The learned flag on real minipeek primitives (mxp-presales' review of fccf6b0): each signal is a flat taxonomy over
 its OWN collection, so assignment ids differ across signals and agreement must compare a shared key (the vid lists the
 taxonomies' append enrichment writes); the IAB match compares the article's label with the top video's (the rank
 taxonomy's replace enrichment). Then the read path, existing stages only: the article document, json_transform

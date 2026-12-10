@@ -1,5 +1,5 @@
 """A flat taxonomy over a source collection, materialised at ingest with top_k: the fields Mixpeek writes
-(engine/taxonomies/processors.materialized_assignment_fields), so write-time matching (the Primis flag's score-list
+(engine/taxonomies/processors.materialized_assignment_fields), so write-time matching (the learned flag's score-list
 features, 12-08) runs the same primitive locally and on Mixpeek."""
 from minipeek.service import Service
 

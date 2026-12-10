@@ -1,5 +1,5 @@
 {
- "about": "minipeek.flag on mxp-presales' local Primis features and teacher answers (67 articles, 694 videos; Opus 5.5 and Gemini 4 Neon, both 20/20 on human gold; 4 match-or-none disagreements kept). Pass rates are the CV contract (2-fold x25, stratified), trained on consensus truth. Acceptance: within 1.5 points of mxp-presales' round 13 numbers on consensus truth. Only aggregate rates are recorded here; the data stays on this machine.",
+ "about": "minipeek.flag on mxp-presales' local customer features and teacher answers (67 articles, 694 videos; Opus 5.5 and Gemini 4 Neon, both 20/20 on human gold; 4 match-or-none disagreements kept). Pass rates are the CV contract (2-fold x25, stratified), trained on consensus truth. Acceptance: within 1.5 points of mxp-presales' round 13 numbers on consensus truth. Only aggregate rates are recorded here; the data stays on this machine.",
  "results": {
   "raw MiniLM threshold": {
    "spec_consensus": 78.3,

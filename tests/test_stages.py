@@ -233,7 +233,7 @@ def test_a_feature_no_document_carries_is_named_not_answered_empty():
 
 def test_json_transform_compiles_a_template_once():
     """A learned flag's json_transform template takes ~180 ms to compile and well under 1 ms to render; compiling it
-    per request put the Primis playlist read at 80 ms p50 against a 30 ms target. The compiled template is reused."""
+    per request put a customer's playlist read at 80 ms p50 against a 30 ms target. The compiled template is reused."""
     from minipeek import stages_all
     stages_all._template.cache_clear()
     p = {"template": '{"document_id": "{{ DOC.document_id }}", "n": {{ DOC.n + 1 }}}'}

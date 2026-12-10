@@ -1,7 +1,7 @@
-# minipeek train: the Primis spec
+# minipeek train: the customer spec
 
-Source: mxp-presales, 12-08 (Ethan: build minipeek's training to mxp-presales' Primis requirements and coordinate with
-them). Their code is in mixpeek `customers/primis/manifest-opt/` (TRAINING-STRATEGY.md, ITERATIONS.md rounds 6-14).
+Source: mxp-presales, 12-08 (Ethan: build minipeek's training to mxp-presales' customer requirements and coordinate with
+them). Their code is in Mixpeek's private repo.
 To port: teacher.py, teacher_check.py, round10_flag.py, round13_parity.py, round14_distil.py. Not round8_matcher.py: a
 trained ranker loses at this data size. Everything runs through Mixpeek's existing APIs and stores its record in MVS.
 
@@ -41,7 +41,7 @@ trained ranker loses at this data size. Everything runs through Mixpeek's existi
 
 ## Status
 
-- Done (minipeek.flag, train.flag_run): two gated teachers and the consensus rule; features from taxonomy assignments; the logistic flag, cross-validated over queries with three truths; deployment as json_transform (features computed in the template from the stored assignments, checked equal to the model under Jinja's sandbox) plus score_threshold. Acceptance on mxp-presales' local features: every configuration within 1.5 points (docs/primis-flag-acceptance-2026-12-08.json).
+- Done (minipeek.flag, train.flag_run): two gated teachers and the consensus rule; features from taxonomy assignments; the logistic flag, cross-validated over queries with three truths; deployment as json_transform (features computed in the template from the stored assignments, checked equal to the model under Jinja's sandbox) plus score_threshold. Acceptance on mxp-presales' local features: every configuration within 1.5 points (docs/flag-acceptance-2026-12-08.json).
 - Fixed after mxp-presales' review of fccf6b0: agreement compares a shared key (each taxonomy's ranked vid list from
   enrichment_fields with merge_mode append; `keys`), because assignment ids are each collection's own document ids;
   the IAB match compares the article's label with the top video's (the rank taxonomy's replace enrichment;
@@ -56,20 +56,18 @@ trained ranker loses at this data size. Everything runs through Mixpeek's existi
   by teacher votes; a torch MiniLM-L6 cross-encoder with BCE by default. flag_run(student=...) reports cv_student.
 - CLI: `minipeek train NS COLLECTION --flag --rank P --signals ... --keys '{prefix}_vids' --teacher NAME=FILE
   --gold gold.json`.
-- Open: running the read path on Cloud (asked of mxp-presales), and a recorded student run on Primis data.
+- Open: running the read path on Cloud (asked of mxp-presales), and a recorded student run on the customer's data.
 
 ## Gaps in minipeek train (160e0e5) against this spec, as reported
 
 - fit_flag fits one cutoff on the top score. Needs the multi-feature logistic flag over the taxonomy features.
 - The gate scores one fit on the human labels. Needs CV over articles and the three truth sets.
 - One teacher per run. Needs two teachers, the per-teacher gate and the consensus rule.
-- with_students puts rerank in the read-time retriever. For Primis the rerank runs at ingest inside the taxonomy
+- with_students puts rerank in the read-time retriever. For the customer the rerank runs at ingest inside the taxonomy
   (Cloud gap #1); the read path is json_transform plus score_threshold only.
 - The flag must fit on out-of-fold student reranker scores.
 - The judge's candidate text needs speech, not only the source field.
 
-## Data (Primis, local only, never sent outside)
+## Data (a customer's, local only, never sent outside)
 
-67 articles: 20 Spicy pages with Primis human gold (`rebuild/eval/playlists_all.json`) and 47 Daily Record Main
-Course. 694 videos from `rebuild/cache/all_items.json`. Speech: the first 60 s, faster-whisper base. Frames at 3, 12
-and 30 s.
+67 articles with human gold and about 700 candidate videos, with speech and frames, kept in Mixpeek's private repo.

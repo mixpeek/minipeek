@@ -1,5 +1,5 @@
 """minipeek.flag: teachers, consensus, the cross-validated flag, and its deployment as json_transform plus
-score_threshold (docs/TRAINING.md). Synthetic data; the Primis acceptance numbers are checked on local data only."""
+score_threshold (docs/TRAINING.md). Synthetic data; the customer's acceptance numbers are checked on local data only."""
 import types
 
 import numpy as np

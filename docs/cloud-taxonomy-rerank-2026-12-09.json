@@ -1,5 +1,5 @@
 {
- "question": "Does Mixpeek Cloud's flat taxonomy run its retriever's later stages (a rerank) when materializing? (Primis ask #1, approved by Ethan 12-09)",
+ "question": "Does Mixpeek Cloud's flat taxonomy run its retriever's later stages (a rerank) when materializing? (a customer's ask, approved by Ethan 12-09)",
  "script": "scripts/cloud_taxonomy_rerank_check.py",
  "answer": "Yes, since 2026-10-01 (mixpeek ff1c41b2502: taxonomies run through run_retriever_config). A rerank stage writes its score to score_field (default scores.rerank) and orders by it; the taxonomy stores each match's score field. With score_field: score the stored assignments are the reranker's.",
  "runs": [
