@@ -115,6 +115,11 @@ def import_dataset(d: str | Path, api: str, key: str | None = None, target: str 
             f"Content-Type: application/x-yaml\r\n\r\n").encode() + yaml.safe_dump(mf, sort_keys=False).encode() + f"\r\n--{boundary}--\r\n".encode()
     applied = _req(api, key, None, "POST", "/v1/manifest/apply", raw=body, ctype=f"multipart/form-data; boundary={boundary}",
                    query="?mode=create_missing")
+    if not applied.get("success"):  # the real cause, before a GET that would only answer 404 (studio-plg, 12-10)
+        errs = applied.get("errors") or [r for r in applied.get("resources") or [] if r.get("status") == "failed"]
+        raise PushError(f"the namespace manifest did not apply to {target}: "
+                        + "; ".join(str(e.get("error") or e.get("message") or e) if isinstance(e, dict) else str(e)
+                                    for e in errs[:10]) or str(applied)[:500])
     tns = _req(api, key, None, "GET", f"/v1/namespaces/{target}")
     tid = tns.get("namespace_id")
     return {"namespace_id": tid, "commits": plane.head(ns_id),
