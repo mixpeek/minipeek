@@ -601,10 +601,14 @@ async function openCurrent(force) {
   }
   const run = L.runs[cur.key];
   const shown = new Set(((run.res || {}).documents || []).map(d => d.document_id));
-  for (const p of cur.pooled || []) {  // pooled results the retriever did not return this time, read by id
-    if (shown.has(p.document_id) || L.pool[p.document_id] || !p.collection_id) continue;
-    try { L.pool[p.document_id] = await call("GET", `/v1/collections/${encodeURIComponent(p.collection_id)}/documents/${encodeURIComponent(p.document_id)}`); }
-    catch (e) { L.pool[p.document_id] = { document_id: p.document_id }; }
+  // pooled results the retriever did not return this time, read by id in one batch-get (as Studio does)
+  const missing = [...new Set((cur.pooled || []).map(p => p.document_id))].filter(id => !shown.has(id) && !L.pool[id]);
+  if (missing.length) {
+    try {
+      const got = await call("POST", "/v1/documents/batch-get", { document_ids: missing.slice(0, 1000), return_presigned_urls: true });
+      for (const d of got.documents || []) L.pool[d.document_id] = d;
+    } catch (e) { /* shown by id below */ }
+    for (const id of missing) if (!L.pool[id]) L.pool[id] = { document_id: id };
   }
   renderLive();
 }

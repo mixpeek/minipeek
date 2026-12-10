@@ -387,6 +387,30 @@ def create_app(store: Store | None = None) -> FastAPI:
         ns.write_rows("collections", cid, [x for x in rows if x["document_id"] != d])
         return {"document_id": d, "deleted": True}
 
+    @app.post("/v1/documents/batch-get")
+    def batch_get_documents(body: dict = Body(...), x_namespace: str = NS):
+        """Mixpeek's BatchGetDocumentsRequest -> BatchGetDocumentsResponse: the documents with these ids, from any
+        collection in the namespace, and the ids not found. return_presigned_urls is accepted; minipeek serves local
+        files, so there is nothing to sign."""
+        ids = body.get("document_ids")
+        if not isinstance(ids, list) or not ids or len(ids) > 1000 or not all(isinstance(i, str) for i in ids):
+            raise ApiError(422, "document_ids is a list of 1 to 1000 document ids")
+        unknown = set(body) - {"document_ids", "return_presigned_urls"}
+        if unknown:
+            raise ApiError(422, f"unknown field(s) {sorted(unknown)}")
+        from .service import public
+
+        ns = svc.ns(x_namespace)
+        wanted, found = set(ids), {}
+        for col in ns.list("collections"):
+            for row in ns.rows("collections", col["collection_id"]):
+                if row["document_id"] in wanted and row["document_id"] not in found:
+                    found[row["document_id"]] = public(row, False)
+            if len(found) == len(wanted):
+                break
+        return {"documents": [found[i] for i in dict.fromkeys(ids) if i in found],
+                "not_found": [i for i in dict.fromkeys(ids) if i not in found]}
+
     @app.get("/v1/collections/{c}/documents/{d}")
     def get_document(c: str, d: str, return_vectors: bool = False, x_namespace: str = NS):
         ns = svc.ns(x_namespace)

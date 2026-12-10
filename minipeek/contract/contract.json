@@ -346,6 +346,10 @@
   ],
   [
    "POST",
+   "/v1/documents/batch-get"
+  ],
+  [
+   "POST",
    "/v1/inference"
   ],
   [

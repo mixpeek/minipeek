@@ -772,3 +772,12 @@ def test_executions_list_returns_the_inputs_each_run_used(home):
     assert c.post("/v1/retrievers/search/executions/list", headers=h, json={"status": "failed"}).json()["results"] == []
     assert c.post(f"/v1/retrievers/{rid}/executions/list", headers=h, json={"filters": {"x": 1}}).status_code == 422
     assert c.post("/v1/retrievers/ret_nope/executions/list", headers=h, json={}).status_code == 404
+
+
+def test_documents_batch_get_returns_found_and_not_found(home):
+    c, h = _notes(home)
+    some = c.post("/v1/collections/notes_e5/documents/list", headers=h, json={"limit": 2}).json()
+    ids = [d["document_id"] for d in (some.get("results") or some.get("documents"))]
+    r = c.post("/v1/documents/batch-get", headers=h, json={"document_ids": ids + ["doc_missing"]}).json()
+    assert [d["document_id"] for d in r["documents"]] == ids and r["not_found"] == ["doc_missing"]
+    assert c.post("/v1/documents/batch-get", headers=h, json={"document_ids": []}).status_code == 422
