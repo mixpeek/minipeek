@@ -14,6 +14,10 @@
   ],
   [
    "DELETE",
+   "/v1/buckets/{b}/batches/{bid}"
+  ],
+  [
+   "DELETE",
    "/v1/buckets/{b}/objects/{o}"
   ],
   [
@@ -103,6 +107,10 @@
   [
    "GET",
    "/v1/buckets/{b}/batches/{bid}"
+  ],
+  [
+   "GET",
+   "/v1/buckets/{b}/batches/{bid}/failed-documents"
   ],
   [
    "GET",
@@ -302,6 +310,10 @@
   ],
   [
    "PATCH",
+   "/v1/buckets/{b}/batches/{bid}"
+  ],
+  [
+   "PATCH",
    "/v1/buckets/{b}/objects/{o}"
   ],
   [
@@ -414,11 +426,35 @@
   ],
   [
    "POST",
+   "/v1/buckets/{b}/batches/bulk-submit"
+  ],
+  [
+   "POST",
    "/v1/buckets/{b}/batches/list"
   ],
   [
    "POST",
+   "/v1/buckets/{b}/batches/submit-all"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{b}/batches/{bid}/cancel"
+  ],
+  [
+   "POST",
    "/v1/buckets/{b}/batches/{bid}/estimate-cost"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{b}/batches/{bid}/objects"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{b}/batches/{bid}/resubmit"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{b}/batches/{bid}/retry"
   ],
   [
    "POST",

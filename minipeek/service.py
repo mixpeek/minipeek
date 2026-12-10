@@ -412,6 +412,9 @@ class Service:
                         nxt.append((child, new_docs, True))
             frontier, tier = nxt, tier + 1
         bt["tiers"] = tier
+        if bt.get("status") == "CANCELED":  # canceled while it ran: the cancel stands
+            ns.save()
+            return bt
         bt["status"] = "COMPLETED" if not bt["errors"] else ("COMPLETED_WITH_ERRORS" if done else "FAILED")
         failed_objs = {e.get("object_id") for e in bt["errors"] if e.get("object_id")}
         whole_fail = bool(bt["errors"]) and not done

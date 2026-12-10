@@ -13,6 +13,8 @@ from pathlib import Path
 
 import yaml
 import time
+
+from .filters import matches
 import os
 
 from fastapi import Body, FastAPI, Header, Query, Request
@@ -369,6 +371,155 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.get("/v1/buckets/{b}/batches/{bid}")
     def get_batch(b: str, bid: str, x_namespace: str = NS):
         return svc._batch(svc.ns(x_namespace), bid)
+
+    # the rest of a batch's life, on Mixpeek's routes and answers (api/buckets/batches/controllers.py)
+    def _bt_in(ns, b, bid):
+        bt = svc._batch(ns, bid)
+        if bt["bucket_id"] != svc._get(ns, "buckets", b)["bucket_id"]:
+            raise ApiError(404, f"batch '{bid}' not found in bucket '{b}'")
+        return bt
+
+    @app.post("/v1/buckets/{b}/batches/{bid}/objects")
+    def add_batch_objects(b: str, bid: str, body: dict = Body(...), skip_validation: bool = False, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        bt = _bt_in(ns, b, bid)
+        if bt["status"] != "DRAFT":
+            raise ApiError(400, f"batch '{bid}' is {bt['status']}; objects are added to a DRAFT batch only")
+        ids = body.get("object_ids") or []
+        if not skip_validation:
+            have = {r["object_id"] for r in ns.rows("buckets", bt["bucket_id"])}
+            missing = [i for i in ids if i not in have]
+            if missing:
+                raise ApiError(404, f"objects not in the bucket: {missing[:10]}")
+        bt["object_ids"] = list(dict.fromkeys([*bt["object_ids"], *ids]))
+        ns.save()
+        return bt
+
+    @app.patch("/v1/buckets/{b}/batches/{bid}")
+    def patch_batch(b: str, bid: str, body: dict = Body(default={}), x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        bt = _bt_in(ns, b, bid)
+        unknown = set(body) - {"metadata", "batch_name"}
+        if unknown:
+            raise ApiError(422, f"a batch's {sorted(unknown)} can't be changed; metadata can")
+        if "metadata" in body:
+            bt["metadata"] = {**(bt.get("metadata") or {}), **(body["metadata"] or {})}
+        if "batch_name" in body:
+            bt["batch_name"] = body["batch_name"]
+        ns.save()
+        return bt
+
+    @app.delete("/v1/buckets/{b}/batches/{bid}")
+    def delete_batch(b: str, bid: str, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        bt = _bt_in(ns, b, bid)
+        if bt["status"] in ("PROCESSING", "QUEUED", "PENDING"):
+            bt["status"] = "CANCELED"
+        ns.batches.pop(bid, None)
+        ns.save()
+        return {"message": f"Batch {bid} deleted", "success": True}
+
+    @app.post("/v1/buckets/{b}/batches/{bid}/cancel")
+    def cancel_batch(b: str, bid: str, reason: str | None = None, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        bt = _bt_in(ns, b, bid)
+        reached = bt["status"] in ("DRAFT", "PROCESSING", "QUEUED", "PENDING")
+        if reached:
+            bt["status"] = "CANCELED"
+            bt["cancellation"] = {"reason": reason, "canceled_at": time.time()}
+            ns.save()
+        return {"task_id": bid, "task_type": "batch", "status": bt["status"], "inputs": None, "outputs": None,
+                "additional_data": {"batch_id": bid}, "error": None,
+                "cancellation": {"reason": reason, "batch_canceled": reached, "jobs_stopped": 0, "queued_dropped": int(reached)},
+                "queue_position": None, "estimated_wait_minutes": None}
+
+    @app.post("/v1/buckets/{b}/batches/submit-all")
+    def submit_all(b: str, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        bid_b = svc._get(ns, "buckets", b)["bucket_id"]
+        drafts = [x for x in ns.batches.values() if x["bucket_id"] == bid_b and x["status"] == "DRAFT"]
+        if not drafts:
+            return {"message": "No DRAFT batches found in this bucket.", "submitted": [], "failed": [], "total": 0}
+        submitted, failed = [], []
+        for x in drafts:
+            if not x.get("object_ids"):
+                failed.append({"batch_id": x["batch_id"], "error": "No objects or tiers"})
+                continue
+            submit_async(ns, b, x["batch_id"])
+            submitted.append(x["batch_id"])
+        return {"message": f"Submitted {len(submitted)} of {len(drafts)} DRAFT batches.", "submitted": submitted,
+                "failed": failed, "total": len(drafts)}
+
+    @app.post("/v1/buckets/{b}/batches/bulk-submit")
+    def bulk_submit(b: str, body: dict = Body(default={}), x_namespace: str = NS):
+        import secrets as _s
+
+        ns = svc.ns(x_namespace)
+        bk = svc._get(ns, "buckets", b)
+        ids = [r["object_id"] for r in ns.rows("buckets", bk["bucket_id"]) if matches(r, body.get("filters"))]
+        ids = list(dict.fromkeys(ids))[: int(body["max_objects"])] if body.get("max_objects") else list(dict.fromkeys(ids))
+        size = max(int(body.get("chunk_size") or 1000), 1)
+        out, failed = [], 0
+        for i in range(0, len(ids), size):
+            x = svc.create_batch(ns, b, {"object_ids": ids[i: i + size], "collection_ids": body.get("collection_ids") or [],
+                                         "dedup_strategy": body.get("dedup_strategy")})
+            submit_async(ns, b, x["batch_id"])
+            out.append({"batch_id": x["batch_id"], "object_count": len(ids[i: i + size]), "status": "PROCESSING"})
+        return {"batch_group_id": f"bgrp_{_s.token_hex(6)}", "total_objects": len(ids), "total_batches": len(out),
+                "submitted": len(out), "failed": failed, "chunk_size": size, "batches": out}
+
+    @app.post("/v1/buckets/{b}/batches/{bid}/resubmit")
+    def resubmit_batch(b: str, bid: str, from_tier: int = 0, auto_submit: bool = True, x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        bt = _bt_in(ns, b, bid)
+        if bt["status"] in ("PROCESSING", "QUEUED", "PENDING"):
+            raise ApiError(400, f"batch '{bid}' is still {bt['status']}; resubmit takes a finished batch")
+        bt.update({"status": "DRAFT", "errors": [], "documents_written": {}})
+        ns.save()
+        if not auto_submit:
+            return {"batch_id": bid, "status": "DRAFT", "submitted": False, "from_tier": from_tier,
+                    "object_count": len(bt["object_ids"]), "message": "Batch reset to DRAFT; submit it to run it."}
+        snap = submit_async(ns, b, bid)
+        return {"batch_id": bid, "status": snap["status"], "submitted": True, "from_tier": from_tier,
+                "object_count": len(bt["object_ids"]), "task_id": bid, "message": "Batch resubmitted."}
+
+    def _failures(bt):
+        return [{"object_id": e.get("object_id"), "source_document_id": e.get("source_document_id"),
+                 "collection_id": e.get("collection_id"), "tier_num": e.get("tier", 0), "error": e.get("error")}
+                for e in bt.get("errors") or []]
+
+    @app.get("/v1/buckets/{b}/batches/{bid}/failed-documents")
+    def failed_documents(b: str, bid: str, tier_num: int | None = None, collection_id: str | None = None,
+                         limit: int = 100, offset: int = 0, x_namespace: str = NS):
+        bt = _bt_in(svc.ns(x_namespace), b, bid)
+        rows = [f for f in _failures(bt) if (tier_num is None or f["tier_num"] == tier_num)
+                and (not collection_id or f["collection_id"] == collection_id)]
+        by: dict = {}
+        for f in rows:
+            by[f["collection_id"]] = by.get(f["collection_id"], 0) + 1
+        return {"batch_id": bid, "total_failures": len(rows), "limit": limit, "offset": offset,
+                "failed_documents": rows[offset: offset + limit], "summary": {"by_collection": by}}
+
+    @app.post("/v1/buckets/{b}/batches/{bid}/retry")
+    def retry_batch(b: str, bid: str, body: dict = Body(default={}), x_namespace: str = NS):
+        """Runs the failed objects again in a follow-up batch; minipeek's failures carry no transient/permanent
+        split, so transient_only and all retry the same records."""
+        ns = svc.ns(x_namespace)
+        bt = _bt_in(ns, b, bid)
+        if bt["status"] in ("PROCESSING", "QUEUED", "PENDING"):
+            raise ApiError(400, f"batch '{bid}' is still processing")
+        if bt["status"] == "COMPLETED":
+            raise ApiError(400, f"batch '{bid}' completed with no failures; resubmit it to run it again")
+        objs = list(dict.fromkeys(f["object_id"] for f in _failures(bt) if f["object_id"]
+                                  and (not body.get("tier_nums") or f["tier_num"] in body["tier_nums"])))
+        if not objs:
+            return {"batch_id": bid, "retry_status": "nothing_to_retry", "message": "No failed objects to retry.",
+                    "tiers_retried": [], "total_documents_retried": 0}
+        x = svc.create_batch(ns, b, {"object_ids": objs})
+        submit_async(ns, b, x["batch_id"])
+        return {"batch_id": bid, "retry_status": "retried", "message": f"Retrying {len(objs)} failed objects.",
+                "tiers_retried": sorted({f["tier_num"] for f in _failures(bt)}), "total_documents_retried": len(objs),
+                "follow_up_batch_id": x["batch_id"]}
 
     # uploads: Mixpeek's create, PUT, confirm, with this server's own URL in place of a presigned S3 one (uploads.py)
     @app.post("/v1/buckets/{b}/uploads")
