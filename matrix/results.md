@@ -2,11 +2,11 @@
 
 Computed by `scripts/api_coverage.py` from Mixpeek's `server/openapi.json` and minipeek's `minipeek/contract/contract.json`; rerun it whenever either changes. The goal (Ethan, 12-10): an app's whole backend runs on minipeek and moves to Mixpeek Cloud by changing only the host and the API key, with any manifest and any models. Routes are counted, not behavior; same-behavior proof per route is the record-and-replay comparison (docs/PARITY.md).
 
-minipeek serves **185 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
+minipeek serves **186 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
 
 | tier | served / Mixpeek | what it is |
 |---|---|---|
-| core | 169 / 253 | what an app's whole backend needs; minipeek builds all of it |
+| core | 170 / 253 | what an app's whole backend needs; minipeek builds all of it |
 | models | 8 / 42 | models, extractors and agents, after the core |
 | cloud | 8 / 269 | account, billing and hosted features: cloud only, refused by name |
 
@@ -25,12 +25,12 @@ minipeek serves **185 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Batches | core | 1 / 4 |
 | Collection Documents | core | 16 / 19 |
 | Health | core | 1 / 4 |
-| Manifest | core | 4 / 7 |
 | Namespaces | core | 8 / 11 |
 | Adhoc Retrievers | core | 1 / 3 |
 | Buckets | core | 5 / 7 |
 | Clusters | core | 7 / 9 |
 | Collection Lifecycle | core | 0 / 2 |
+| Manifest | core | 5 / 7 |
 | Retriever Evaluations | core | 7 / 9 |
 | Retrievers | core | 13 / 15 |
 | Source Adapter | core | 0 / 2 |
@@ -108,12 +108,12 @@ minipeek serves **185 of Mixpeek's 564 operations**. Routes minipeek serves that
 - **Batches**: `GET /v1/batches/queue`, `GET /v1/batches/{batch_id}`, `POST /v1/batches/{batch_id}/cancel`
 - **Collection Documents**: `GET /v1/collections/{collection_identifier}/documents/{document_id}/diagnostics`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/download`, `PATCH /v1/collections/{collection_identifier}/documents/{document_id}/acl`
 - **Health**: `GET /v1/health/beat`, `GET /v1/health/deep`, `GET /v1/health/liveness`
-- **Manifest**: `POST /v1/manifest/export`, `POST /v1/manifest/generate`, `POST /v1/manifest/lint`
 - **Namespaces**: `POST /v1/namespaces/{namespace_identifier}/ensure-indexes`, `POST /v1/namespaces/{namespace_identifier}/sql`, `PUT /v1/namespaces/{namespace_identifier}`
 - **Adhoc Retrievers**: `GET /v1/retrievers/executions/{execution_id}`, `POST /v1/retrievers/executions/list`
 - **Buckets**: `PATCH /v1/buckets/{bucket_identifier}`, `PUT /v1/buckets/{bucket_identifier}`
 - **Clusters**: `DELETE /v1/clusters/{cluster_id}`, `GET /v1/clusters/{cluster_id}/visualization`
 - **Collection Lifecycle**: `GET /v1/collections/{collection_identifier}/lifecycle`, `PATCH /v1/collections/{collection_identifier}/lifecycle`
+- **Manifest**: `POST /v1/manifest/generate`, `POST /v1/manifest/lint`
 - **Retriever Evaluations**: `GET /v1/evaluations`, `POST /v1/evaluations/score`
 - **Retrievers**: `POST /v1/retrievers/{retriever_id}/clone`, `POST /v1/retrievers/{retriever_id}/execute/explain`
 - **Source Adapter**: `GET /v1/buckets/{bucket_id}/source-adapter/status`, `POST /v1/buckets/{bucket_id}/source-adapter/refresh`

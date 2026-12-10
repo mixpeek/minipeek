@@ -482,7 +482,7 @@ def _portable_config(ns, cfg):
     return cfg
 
 
-def export(svc, ns, seed: bool = True) -> str:
+def export(svc, ns, seed: bool = True, manifest_name: str | None = None) -> str:
     """The namespace as a Mixpeek manifest. Blob references that are local files can't travel: they are listed in
     the header comment, and the seed keeps only objects whose blobs are URLs."""
     P = "${{ params.namespace }}"
@@ -506,7 +506,7 @@ def export(svc, ns, seed: bool = True) -> str:
     kept = list(ns.record.get("extractors") or [])  # what the namespace's manifests declared, as written
     have = {(x.get("name"), x.get("version", "v1")) for x in kept}
     declared = kept + [x for x in plugins.declared() if (x["name"], x["version"]) in used and (x["name"], x["version"]) not in have]
-    m: dict[str, Any] = {"version": "1.0", "metadata": {"name": ns.name, "description": ns.record.get("description") or
+    m: dict[str, Any] = {"version": "1.0", "metadata": {"name": manifest_name or ns.name, "description": ns.record.get("description") or
                                                        f"Exported from minipeek namespace {ns.name}"},
                          "parameters": [{"name": "namespace", "type": "string", "default": ns.name}],
                          **({"extractors": [{**x, "namespace": P} for x in declared]} if declared else {}),

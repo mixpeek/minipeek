@@ -1544,6 +1544,25 @@ def create_app(store: Store | None = None) -> FastAPI:
         except (ValueError, yaml.YAMLError) as e:
             raise ApiError(422, f"manifest: {e}") from None
 
+    @app.post("/v1/manifest/export")
+    def manifest_export_post(body: dict | list | None = Body(None), manifest_name: str = "exported-manifest",
+                             detail: str = "config", x_namespace: str = NS):
+        """Cloud's POST export: {namespace_ids, manifest_name, detail} or a bare list of namespace ids, else the
+        X-Namespace header; answers {manifest, format, manifest_name, warnings}."""
+        if isinstance(body, dict):
+            ids, manifest_name, detail = body.get("namespace_ids"), body.get("manifest_name") or manifest_name, \
+                body.get("detail") or detail
+        else:
+            ids = body
+        ids = ids or ([x_namespace] if x_namespace else [])
+        if len(ids) != 1:
+            raise ApiError(422, "minipeek exports one namespace per call: name it in namespace_ids or X-Namespace")
+        if detail == "stats":
+            raise ApiError(422, "detail stats (the read-only status section) isn't exported by minipeek; use config")
+        text = svc.export_manifest(svc.ns(ids[0]), manifest_name=manifest_name)
+        warns = [ln[len("# warning:"):].strip() for ln in text.splitlines() if ln.startswith("# warning:")]
+        return {"manifest": text, "format": "yaml", "manifest_name": manifest_name, "warnings": warns}
+
     @app.get("/v1/manifest/export", response_class=PlainTextResponse)
     def manifest_export(x_namespace: str = NS, namespace_id: str | None = None, seed: bool = True):
         """A namespace as a manifest: `namespace_id` (Mixpeek's query parameter) or the X-Namespace header."""

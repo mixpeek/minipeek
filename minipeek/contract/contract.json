@@ -590,6 +590,10 @@
   ],
   [
    "POST",
+   "/v1/manifest/export"
+  ],
+  [
+   "POST",
    "/v1/manifest/validate"
   ],
   [

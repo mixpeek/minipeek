@@ -164,3 +164,18 @@ def test_typeahead(home, openapi):
     assert body["values"][0] == {"field": "text", "value": "summer sale", "count": 4}  # two collections hold it
     assert body["suggestions"][:2] == ["summer sale", "summer camp"]
     assert c.get("/v1/retrievers/typeahead", params={"q": "AD"}, headers=H).json()["collections"][0]["collection_name"] == "ads_c"
+
+
+def test_manifest_export_post(home, openapi):
+    import yaml
+
+    svc = Service()
+    assert svc.apply_manifest(M)["success"]
+    c = TestClient(create_app(svc.store))
+    r = c.post("/v1/manifest/export", json={"namespace_ids": ["sh"], "manifest_name": "my-setup"})
+    check(openapi, "POST", "/v1/manifest/export", r)
+    body = r.json()
+    assert body["format"] == "yaml" and body["manifest_name"] == "my-setup"
+    assert yaml.safe_load(body["manifest"])["metadata"]["name"] == "my-setup"
+    assert c.post("/v1/manifest/export", headers=H).json()["manifest_name"] == "exported-manifest"
+    assert c.post("/v1/manifest/export", json=["sh", "other"]).status_code == 422

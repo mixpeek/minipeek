@@ -987,10 +987,10 @@ class Service:
             events.emit("apply", nsr.get("name"), created=r["created_count"], updated=r["updated_count"], failed=r["failed_count"])
         return r
 
-    def export_manifest(self, ns: Namespace, seed: bool = True) -> str:
+    def export_manifest(self, ns: Namespace, seed: bool = True, manifest_name: str | None = None) -> str:
         from .manifest import export
 
-        return export(self, ns, seed=seed)
+        return export(self, ns, seed=seed, manifest_name=manifest_name)
 
 
 @functools.lru_cache(maxsize=1)
