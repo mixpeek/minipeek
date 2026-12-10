@@ -234,3 +234,5 @@ Mixpeek's openapi.json; minipeek invents none. Committed dates:
 - 12-17: bucket syncs, jobs, metrics, source-adapter/status. Replay on cloud with field-by-field comparison.
 - 12-18: record and replay in CI on the customer's manifest.
 - From 12-19: tier 2 (models, extractors, agents).
+- 12-19: a video_compose plugin (join ordered pieces as a playlist, a copy or a re-encode) and llm_enrich's
+  scope: all on the plugin path, from Mixpeek's research/query-time-creation (Ethan 12-10 11:25 ET).
