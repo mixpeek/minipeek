@@ -17,9 +17,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
-from minipeek.traffic import mark_internal, mixpeek_headers  # noqa: E402
-
-mark_internal()
+os.environ.setdefault("MIXPEEK_TRAFFIC", "internal")  # Mixpeek's own run (minipeek/traffic.py)
 
 HERE = Path(__file__).resolve().parent
 
@@ -28,11 +26,19 @@ def heldout(q: str) -> bool:
     return int(hashlib.sha256(q.encode()).hexdigest(), 16) % 3 == 0
 
 
+def _traffic(h: dict) -> dict:
+    """minipeek/traffic.py's rule, inline: this script runs under whichever python3 the scheduler finds, which may not
+    have minipeek installed (12-09), so it imports only the standard library."""
+    if os.environ.get("MIXPEEK_TRAFFIC", "").strip().lower() == "internal":
+        h["X-Mixpeek-Traffic"] = "internal"
+    return h
+
+
 def run(api: str, key: str, ns: str, retriever: str, q: str, inputs: dict | None = None) -> tuple[list[str], float, int]:
     body = json.dumps({"inputs": {"query": q, **(inputs or {})}}).encode()
     r = urllib.request.Request(f"{api}/v1/retrievers/{retriever}/execute", data=body, method="POST",
-                               headers=mixpeek_headers({"Authorization": f"Bearer {key}", "X-Namespace": ns,
-                                                        "Content-Type": "application/json"}))
+                               headers=_traffic({"Authorization": f"Bearer {key}", "X-Namespace": ns,
+                                                 "Content-Type": "application/json", "User-Agent": "minipeek"}))
     t = time.time()
     with urllib.request.urlopen(r, timeout=120) as f:
         raw = f.read()

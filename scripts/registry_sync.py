@@ -27,11 +27,17 @@ ROOT = Path(__file__).resolve().parents[1]
 NS = "model-registry"
 
 
+def _traffic(h: dict) -> dict:
+    """minipeek/traffic.py's rule, inline: this script runs under whichever python3 the scheduler finds, which may not
+    have minipeek installed (12-09), so it imports only the standard library."""
+    if os.environ.get("MIXPEEK_TRAFFIC", "").strip().lower() == "internal":
+        h["X-Mixpeek-Traffic"] = "internal"
+    return h
+
+
 def req(api: str, key: str | None, method: str, path: str, body=None, ns: str | None = None, raw: bytes | None = None,
         ctype: str = "application/json"):
-    from minipeek.traffic import mixpeek_headers
-
-    h = mixpeek_headers({"Content-Type": ctype})
+    h = _traffic({"Content-Type": ctype, "User-Agent": "minipeek"})
     if key:
         h["Authorization"] = f"Bearer {key}"
     if ns:
