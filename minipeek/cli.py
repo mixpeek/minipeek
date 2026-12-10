@@ -90,6 +90,14 @@ def main(argv=None) -> int:
                    help="--flag: what happens to a teacher under --min-overlap")
     s.add_argument("--teacher-weight", dest="teacher_weight", type=float, default=1.0,
                    help="--flag with --score-on: the sample weight of a teacher-labelled training row")
+    s.add_argument("--gold-dataset", dest="gold_dataset",
+                   help="--flag: a frozen evaluation dataset id (from annotations) for the human truth, instead of --gold")
+    s.add_argument("--teacher-dataset", dest="teacher_dataset",
+                   help="--flag: a frozen evaluation dataset id whose annotation sources are the teachers, instead of --teacher")
+    s.add_argument("--teacher-sources", dest="teacher_sources",
+                   help="--flag: the sources in --teacher-dataset to use as teachers, comma-separated (default: all)")
+    s.add_argument("--key-field", dest="key_field",
+                   help="--flag with a dataset: the labelled document's field holding the key the ranked lists carry (vid)")
     s.add_argument("--keys", help="--flag: the field holding each taxonomy's ranked shared key: a template "
                                    "('{prefix}_vids') or a JSON map {prefix: field}")
     s.add_argument("--teacher", action="append", default=[], metavar="NAME=FILE",
@@ -331,12 +339,24 @@ def main(argv=None) -> int:
             ns = svc.ns(a.namespace)
             csv = lambda v: [x for x in (v or "").split(",") if x]  # noqa: E731
             if a.flag:
-                if not (a.rank and a.gold and (a.teacher or a.train_on == "human")):
-                    print("train --flag needs --rank, --gold and --teacher NAME=FILE (at least one, unless --train-on human)",
-                          file=sys.stderr)
+                if not (a.rank and (a.gold or a.gold_dataset)
+                        and (a.teacher or a.teacher_dataset or a.train_on == "human")):
+                    print("train --flag needs --rank, --gold or --gold-dataset, and --teacher NAME=FILE or "
+                          "--teacher-dataset (unless --train-on human)", file=sys.stderr)
                     return 2
+                cites = {}
                 teachers = {n: train.load_answers(f) for n, f in (t.split("=", 1) for t in a.teacher)}
-                gold = {k: set(v) for k, v in json.load(open(a.gold)).items()}
+                if a.teacher_dataset:
+                    tl = train.labels_from_dataset(ns, a.teacher_dataset, id_field=a.id_field, key_field=a.key_field,
+                                                   sources=csv(a.teacher_sources) or None)
+                    teachers.update(tl["answers"])
+                    cites["teacher_dataset"] = tl["cite"]
+                if a.gold_dataset:
+                    gl = train.labels_from_dataset(ns, a.gold_dataset, id_field=a.id_field, key_field=a.key_field)
+                    gold = gl["gold"]
+                    cites["gold_dataset"] = gl["cite"]
+                else:
+                    gold = {k: set(v) for k, v in json.load(open(a.gold)).items()}
                 given = {k: set(v) for k, v in json.load(open(a.given)).items()} if a.given else None
                 keys = a.keys
                 if keys and keys.lstrip().startswith("{") and keys.rstrip().endswith("}") and ":" in keys:
@@ -345,7 +365,7 @@ def main(argv=None) -> int:
                                      fields=csv(a.fields), matches=[m.split("=", 1) for m in csv(a.matches)],
                                      keys=keys, teachers=teachers, gold=gold, given=given, id_field=a.id_field,
                                      train_on=a.train_on, score_on=a.score_on, min_overlap=a.min_overlap,
-                                     unjudged=a.unjudged, teacher_weight=a.teacher_weight)
+                                     unjudged=a.unjudged, teacher_weight=a.teacher_weight, cites=cites)
             else:
                 if not (a.dataset and a.unlabelled and a.criteria):
                     print("train needs --dataset, --unlabelled and --criteria (or --flag)", file=sys.stderr)

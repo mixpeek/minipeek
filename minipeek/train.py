@@ -236,7 +236,7 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
              given: dict[str, set] | None = None, id_field: str = "document_id", C: float = 0.1,
              reps: int = 25, student=None, student_reps: int = 3, train_on: str = "consensus",
              score_on: str | None = None, min_overlap: int = 10, unjudged: str = "keep",
-             teacher_weight: float = 1.0, min_teachers: int = 2) -> dict[str, Any]:
+             teacher_weight: float = 1.0, min_teachers: int = 2, cites: dict | None = None) -> dict[str, Any]:
     """Every document of `collection` is a query; its taxonomy assignments are the features. Teachers that fail the
     gate on `gold` are left out of the consensus. Reports the CV contract pass rate on the consensus truth (the
     decision number), the gold subset and the `given` truth, beside the raw rank-threshold baseline; fits the flag on
@@ -343,6 +343,16 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     import secrets
     import time as _t
 
+    # what the run read (R3): the frozen datasets, and the namespace's content as one integrity digest
+    if cites:
+        rec["datasets"] = cites
+    try:
+        from . import integrity
+
+        rec["namespace_digest"] = integrity.of_namespace(ns)["digest"]
+    except Exception as e:  # noqa: BLE001 - a run is still recorded; the record says why it has no digest
+        rec["namespace_digest"] = None
+        rec["namespace_digest_error"] = str(e)[:200]
     rid = f"trn_{secrets.token_hex(6)}"
     signal_store.write(ns, TRAINING_RUNS, [{"document_id": rid, "training_run_id": rid, "kind": "flag",
                                             "collection": collection, "signal_type": "training_run",
@@ -424,3 +434,62 @@ def oof_student(queries: list[dict], teachers: dict[str, dict], trainer=torch_st
         return np.array([out.get(i, [0.0, 0.0]) for i in range(len(queries))])
 
     return extra
+
+
+# ---- labels from frozen evaluation datasets (mxp-presales' R1 and R3) -----------------------------------------------
+
+def _doc_keys(ns, doc_ids: set[str], key_field: str | None) -> dict[str, str]:
+    """document_id -> the shared key a ranked list carries (key_field on the labelled document, e.g. vid)."""
+    if not key_field:
+        return {d: d for d in doc_ids}
+    out, left = {}, set(doc_ids)
+    for c in ns.list("collections"):
+        if not left:
+            break
+        for r in ns.rows("collections", c["collection_id"]):
+            d = r.get("document_id")
+            if d in left and r.get(key_field) is not None:
+                out[d] = str(r[key_field])
+                left.discard(d)
+    return out
+
+
+def labels_from_dataset(ns, dataset_id: str, *, id_field: str, key_field: str | None = None,
+                        sources: list[str] | None = None) -> dict:
+    """A frozen evaluation dataset (eval_datasets, from annotations as of a cutoff) as flag_run's inputs:
+    gold {query: relevant keys} from the dataset's queries and its marked no-answer queries (an empty set), and
+    answers {source: {query: {best, relevant}}} per annotation source from metadata.provenance (a source's relevant
+    labels; no_answer is best None). A query is the row whose id_field equals its query_input's id_field. The record
+    names the dataset, its as_of and its content hash, so a run can cite exactly what it trained on."""
+    import hashlib
+    import json
+
+    from . import eval_datasets
+
+    d = eval_datasets.get(ns, dataset_id)
+    meta = d.get("metadata") or {}
+
+    def qid(q):
+        qi = q.get("query_input") or {}
+        return str(qi.get(id_field) if id_field in qi else next(iter(qi.values()), q.get("query_id")))
+    entries = [(q["query_id"], qid(q), q.get("relevant_documents") or []) for q in d["queries"]]
+    entries += [(q["query_id"], qid(q), []) for q in meta.get("no_answer_queries") or []]
+    prov = meta.get("provenance") or {}
+    docs = {x for _, _, rel in entries for x in rel} | {x for p in prov.values() for x in p if x != "no_answer"}
+    key = _doc_keys(ns, docs, key_field)
+    gold = {a: {key[x] for x in rel if x in key} for _, a, rel in entries}
+    answers: dict[str, dict] = {}
+    for q_id, a, _ in entries:
+        for doc, anns in (prov.get(q_id) or {}).items():
+            for ann in anns:
+                src = str(ann.get("source"))
+                if sources and src not in sources:
+                    continue
+                ans = answers.setdefault(src, {}).setdefault(a, {"best": None, "relevant": []})
+                if doc != "no_answer" and ann.get("label") == "relevant" and doc in key:
+                    ans["relevant"].append(key[doc])
+                    ans["best"] = ans["best"] or key[doc]
+    digest = hashlib.sha256(json.dumps(d["queries"], sort_keys=True).encode()).hexdigest()[:16]
+    return {"gold": gold, "answers": answers,
+            "cite": {"dataset_id": dataset_id, "dataset_name": d.get("dataset_name"), "as_of": meta.get("as_of"),
+                     "queries": len(entries), "content_sha": digest, "unmapped_documents": len(docs - set(key))}}

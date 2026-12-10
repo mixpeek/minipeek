@@ -270,3 +270,33 @@ def test_both_trains_on_agreed_teacher_rows_and_reports_them(monkeypatch):
     assert "error" not in rec, rec
     assert rec["teacher_rows"] == sum(1 for i in range(90) if i % 7)  # both answered and agreed
     assert rec["cv"]["human"]["folds"] == 6 and rec["model"]["cutoff"] is not None
+
+
+def test_labels_come_from_a_frozen_dataset(home):
+    """mxp-presales R1/R3: gold and teacher answers read from a frozen evaluation dataset (its queries, its marked
+    no-answer queries and its per-source provenance), mapped to the key the ranked lists carry, with a citation."""
+    from minipeek import eval_datasets, train
+    from minipeek.service import Service
+
+    svc = Service()
+    svc.create_namespace({"namespace_name": "fd"})
+    ns = svc.ns("fd")
+    ns.put("collections", {"collection_name": "videos", "source": {"type": "direct"}})
+    cid = ns.find("collections", "videos")["collection_id"]
+    ns.write_rows("collections", cid, [{"document_id": f"doc{i}", "vid": f"v{i}", "collection_id": cid} for i in range(3)])
+    rel = lambda src, lab, rev=False: {"annotation_id": "a", "label": lab, "reviewed": rev, "source": src, "version": 1}  # noqa: E731
+    d = eval_datasets.create(ns, {"dataset_name": "frozen", "queries": [
+        {"query_id": "q1", "query_input": {"url": "a1"}, "relevant_documents": ["doc0"]}], "metadata": {
+        "as_of": "2026-12-10T00:00:00Z",
+        "no_answer_queries": [{"query_id": "q2", "query_input": {"url": "a2"}, "marked": True, "judged": []}],
+        "provenance": {"q1": {"doc0": [rel("opus", "relevant"), rel("fable", "relevant")],
+                              "doc1": [rel("opus", "relevant"), rel("fable", "not_relevant")]},
+                       "q2": {"no_answer": [rel("opus", "no_answer")], "doc2": [rel("fable", "relevant")]}}}})
+    out = train.labels_from_dataset(ns, d["dataset_id"], id_field="url", key_field="vid")
+    assert out["gold"] == {"a1": {"v0"}, "a2": set()}
+    assert out["answers"]["opus"] == {"a1": {"best": "v0", "relevant": ["v0", "v1"]}, "a2": {"best": None, "relevant": []}}
+    assert out["answers"]["fable"]["a2"] == {"best": "v2", "relevant": ["v2"]}
+    assert out["cite"]["dataset_id"] == d["dataset_id"] and out["cite"]["as_of"] == "2026-12-10T00:00:00Z"
+    assert out["cite"]["queries"] == 2 and out["cite"]["unmapped_documents"] == 0
+    only = train.labels_from_dataset(ns, d["dataset_id"], id_field="url", key_field="vid", sources=["fable"])
+    assert set(only["answers"]) == {"fable"}
