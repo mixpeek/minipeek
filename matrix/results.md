@@ -2,11 +2,11 @@
 
 Computed by `scripts/api_coverage.py` from Mixpeek's `server/openapi.json` and minipeek's `minipeek/contract/contract.json`; rerun it whenever either changes. The goal (Ethan, 12-10): an app's whole backend runs on minipeek and moves to Mixpeek Cloud by changing only the host and the API key, with any manifest and any models. Routes are counted, not behavior; same-behavior proof per route is the record-and-replay comparison (docs/PARITY.md).
 
-minipeek serves **211 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
+minipeek serves **213 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
 
 | tier | served / Mixpeek | what it is |
 |---|---|---|
-| core | 195 / 253 | what an app's whole backend needs; minipeek builds all of it |
+| core | 197 / 253 | what an app's whole backend needs; minipeek builds all of it |
 | models | 8 / 42 | models, extractors and agents, after the core |
 | cloud | 8 / 269 | account, billing and hosted features: cloud only, refused by name |
 
@@ -20,15 +20,15 @@ minipeek serves **211 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Discovery | core | 0 / 6 |
 | Bucket Uploads | core | 3 / 7 |
 | BYO Documents | core | 2 / 5 |
-| Batches | core | 1 / 4 |
 | Collection Documents | core | 16 / 19 |
 | Health | core | 1 / 4 |
-| Adhoc Retrievers | core | 1 / 3 |
+| Batches | core | 2 / 4 |
 | Buckets | core | 5 / 7 |
 | Clusters | core | 7 / 9 |
 | Collection Lifecycle | core | 0 / 2 |
 | Namespaces | core | 9 / 11 |
 | Retriever Evaluations | core | 7 / 9 |
+| Adhoc Retrievers | core | 2 / 3 |
 | Collection Schema | core | 0 / 1 |
 | Feature Search | core | 0 / 1 |
 | Resource Search | core | 0 / 1 |
@@ -103,15 +103,15 @@ minipeek serves **211 of Mixpeek's 564 operations**. Routes minipeek serves that
 - **Discovery**: `GET /v1/discovery`, `GET /v1/discovery/extractors`, `GET /v1/discovery/models`, `GET /v1/discovery/models/{model_id}`, `GET /v1/discovery/schema`, `GET /v1/discovery/stages`
 - **Bucket Uploads**: `DELETE /v1/buckets/{bucket_identifier}/uploads/{upload_id}`, `POST /v1/buckets/{bucket_identifier}/uploads/batch`, `POST /v1/buckets/{bucket_identifier}/uploads/confirm/batch`, `POST /v1/buckets/{bucket_identifier}/uploads/list`
 - **BYO Documents**: `GET /v1/namespaces/{namespace_id}/documents/{document_id}`, `POST /v1/namespaces/{namespace_id}/promote`, `POST /v1/namespaces/{namespace_id}/promote/validate`
-- **Batches**: `GET /v1/batches/queue`, `GET /v1/batches/{batch_id}`, `POST /v1/batches/{batch_id}/cancel`
 - **Collection Documents**: `GET /v1/collections/{collection_identifier}/documents/{document_id}/diagnostics`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/download`, `PATCH /v1/collections/{collection_identifier}/documents/{document_id}/acl`
 - **Health**: `GET /v1/health/beat`, `GET /v1/health/deep`, `GET /v1/health/liveness`
-- **Adhoc Retrievers**: `GET /v1/retrievers/executions/{execution_id}`, `POST /v1/retrievers/executions/list`
+- **Batches**: `GET /v1/batches/queue`, `POST /v1/batches/{batch_id}/cancel`
 - **Buckets**: `PATCH /v1/buckets/{bucket_identifier}`, `PUT /v1/buckets/{bucket_identifier}`
 - **Clusters**: `DELETE /v1/clusters/{cluster_id}`, `GET /v1/clusters/{cluster_id}/visualization`
 - **Collection Lifecycle**: `GET /v1/collections/{collection_identifier}/lifecycle`, `PATCH /v1/collections/{collection_identifier}/lifecycle`
 - **Namespaces**: `POST /v1/namespaces/{namespace_identifier}/ensure-indexes`, `POST /v1/namespaces/{namespace_identifier}/sql`
 - **Retriever Evaluations**: `GET /v1/evaluations`, `POST /v1/evaluations/score`
+- **Adhoc Retrievers**: `GET /v1/retrievers/executions/{execution_id}`
 - **Collection Schema**: `POST /v1/collections/{collection_id}/sync-schema`
 - **Feature Search**: `POST /v1/features/search`
 - **Resource Search**: `POST /v1/resources/search`

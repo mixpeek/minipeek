@@ -50,3 +50,21 @@ def test_explain(home):
     st = x["execution_plan"][0]
     assert (st["stage_name"], st["estimated_input"], st["estimated_output"]) == ("s", 3, 3)
     assert x["estimated_cost"]["total_credits"] == 0.0 and x["total_estimated_stages"] == 1
+
+
+def test_adhoc_executions_and_batch_by_id(home):
+    svc = Service()
+    assert svc.apply_manifest(M)["success"]
+    ns = svc.ns("ex")
+    svc.create_objects(ns, "n", [{"text": "red shoe"}])
+    bt = svc.create_batch(ns, "n", {"auto_submit": True})
+    c = TestClient(create_app(svc.store))
+    H = {"X-Namespace": "ex"}
+    assert c.get(f"/v1/batches/{bt['batch_id']}", headers=H).json()["batch_id"] == bt["batch_id"]
+    c.post("/v1/retrievers/execute", headers=H, json={"collection_identifiers": ["nc"], "inputs": {"q": "shoe"}, "stages": [
+        {"stage_name": "s", "stage_id": "feature_search", "stage_type": "filter", "parameters": {"final_top_k": 2, "searches": [
+            {"feature_uri": "mixpeek://text_extractor@v1", "query": {"input_mode": "text", "value": "{{INPUT.q}}"}, "top_k": 2}]}}]})
+    c.post("/v1/retrievers/find/execute", headers=H, json={"inputs": {"q": "shoe"}})  # a saved retriever's run is not ad hoc
+    r = c.post("/v1/retrievers/executions/list", headers=H, json={}).json()
+    assert r["total"] == 1 and r["results"][0]["query_summary"] == "shoe"
+    assert c.post("/v1/retrievers/executions/list", headers=H, json={"count_only": True}).json()["results"] == []

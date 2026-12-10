@@ -98,6 +98,10 @@
   ],
   [
    "GET",
+   "/v1/batches/{bid}"
+  ],
+  [
+   "GET",
    "/v1/buckets"
   ],
   [
@@ -727,6 +731,10 @@
   [
    "POST",
    "/v1/retrievers/execute"
+  ],
+  [
+   "POST",
+   "/v1/retrievers/executions/list"
   ],
   [
    "POST",

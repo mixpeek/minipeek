@@ -441,6 +441,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         off, lim = int(body.get("offset") or 0), int(body.get("limit") or 100)
         return {"results": rows[off: off + lim], "pagination": {"total": len(rows), "offset": off, "limit": lim}}
 
+    @app.get("/v1/batches/{bid}")
+    def get_batch_any_bucket(bid: str, x_namespace: str = NS):
+        """Cloud's: one batch by id when its bucket isn't known."""
+        return svc._batch(svc.ns(x_namespace), bid)
+
     @app.get("/v1/buckets/{b}/batches/{bid}")
     def get_batch(b: str, bid: str, x_namespace: str = NS):
         return svc._batch(svc.ns(x_namespace), bid)
@@ -926,6 +931,26 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/v1/retrievers/{r}/execute/batch")
     def execute_batch(r: str, body: dict = Body(...), x_namespace: str = NS):
         return _ex(exx.batch, svc, svc.ns(x_namespace), r, body)
+
+    @app.post("/v1/retrievers/executions/list")
+    def list_adhoc_executions(body: dict | None = Body(None), limit: int = 20, offset: int = 0, x_namespace: str = NS):
+        """Cloud's namespace list of ad-hoc retriever executions, newest first; status and a time range filter it,
+        count_only answers the total alone."""
+        from .signal_store import EXECUTIONS, flush_executions, list_executions, rows as srows
+
+        ns = svc.ns(x_namespace)
+        b = body or {}
+        flush_executions(ns)
+        out = list_executions(ns, "adhoc", {"status": b["status"]} if b.get("status") else {}, 0, 10 ** 9)["results"]
+        if b.get("start_time"):
+            out = [x for x in out if str(x.get("created_at") or "") >= str(b["start_time"])]
+        if b.get("end_time"):
+            out = [x for x in out if str(x.get("created_at") or "") <= str(b["end_time"])]
+        if b.get("count_only"):
+            return {"results": [], "total": len(out), "pagination": {"total": len(out)}}
+        lim = min(int(limit), 100)
+        return {"results": out[offset: offset + lim], "total": len(out),
+                "pagination": {"total": len(out), "limit": lim, "offset": offset, "has_next": offset + lim < len(out)}}
 
     @app.get("/v1/retrievers/typeahead")
     def retriever_typeahead(q: str = Query(..., min_length=1, max_length=200), fields: str | None = None,
