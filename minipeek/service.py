@@ -341,7 +341,20 @@ class Service:
     # ---- retrievers ------------------------------------------------------------------------------------------
     def create_retriever(self, ns: Namespace, body: dict, existing: dict | None = None) -> dict:
         """CreateRetrieverRequest, or with `existing` the whole new state of that retriever (patch_retriever)."""
+        from . import models_registry
         from .stages import scope_id
+
+        for s in body.get("stages") or []:  # F1: a rerank's `model` is an uploaded score model, checked on save
+            prm = s.get("parameters") or (s.get("config") or {}).get("parameters") or {}
+            sid = s.get("stage_id") or (s.get("config") or {}).get("stage_id")
+            if sid == "rerank" and prm.get("model"):
+                m = models_registry.resolve(ns, prm["model"])
+                if m is None:
+                    raise ApiError(422, f"rerank model '{prm['model']}' is not uploaded to this namespace "
+                                        "(POST /v1/namespaces/{namespace_id}/models)")
+                if (m.get("task_type") or "") != "score":
+                    raise ApiError(422, f"rerank model '{prm['model']}' has task_type {m.get('task_type')!r}; a rerank "
+                                        "needs a score model")
 
         try:  # a collection, or a bucket read as its objects, as Mixpeek allows a retriever's collections to name
             cols = [scope_id(ns, c) for c in body.get("collection_identifiers") or body.get("collections") or []]

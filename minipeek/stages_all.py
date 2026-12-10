@@ -605,7 +605,14 @@ def rerank(docs, p, ctx):
     texts = [own(d)[: int(p.get("max_document_chars") or 2000)] for d in head]
     name = (p.get("inference_name") or "BAAI__bge_reranker_v2_m3").replace("__", "/").replace("_v2_m3", "-v2-m3")
     scores = None
-    iname = p.get("inference_name") or "BAAI__bge_reranker_v2_m3"
+    iname = p.get("model") or p.get("inference_name") or "BAAI__bge_reranker_v2_m3"
+    from . import models_registry  # F1: `model` names an uploaded score model (id or name:version); inference_name aliases
+
+    up = models_registry.resolve(ctx.ns, iname)
+    if up is not None:
+        if up["model_id"] not in embed.HF_RERANKERS:
+            models_registry._register(up)
+        iname = up["model_id"]
     if iname in embed.HF_RERANKERS and embed.mode() != "hash":  # a manifest-declared cross-encoder (task: score)
         scores = embed.hf_reranker(iname).score(q, texts, int(p.get("batch_size") or 32), p.get("relevance_criteria"))
     elif p.get("decision_model") or p.get("relevance_criteria"):

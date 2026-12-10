@@ -20,7 +20,8 @@ import time
 from pathlib import Path
 
 KIND = "models"
-SCORE_TASKS = ("score", "rerank", "classification", "cross-encoder")
+SCORE_TASKS = ("score",)
+ST_TASKS = ("embed", "score")  # F1: sentence-transformers' task_type is a closed set
 FORMATS = ("safetensors", "onnx", "pytorch", "huggingface")
 
 
@@ -48,6 +49,9 @@ def upload(svc, ns, data: bytes, form: dict) -> dict:
             raise ModelError(f"{k} is required")
     if form["model_format"] not in FORMATS:
         raise ModelError(f"model_format must be one of {', '.join(FORMATS)}")
+    if (form.get("framework") or "") == "sentence-transformers" and form.get("task_type") not in ST_TASKS:
+        raise ModelError(f"task_type for a sentence-transformers model is one of {', '.join(ST_TASKS)}, "
+                         f"got {form.get('task_type')!r}")
     mid = model_id(form["name"], form["version"])
     if ns.find(KIND, mid):
         raise FileExistsError(f"model '{mid}' already exists in this namespace; delete it or upload another version")
@@ -59,16 +63,21 @@ def upload(svc, ns, data: bytes, form: dict) -> dict:
         shutil.rmtree(out)
     try:
         with tarfile.open(arch) as t:
-            for mem in t.getmembers():
+            mems = [m for m in t.getmembers() if not Path(m.name).name.startswith("._")]  # macOS ._* files skipped
+            for mem in mems:
                 if mem.name.startswith("/") or ".." in Path(mem.name).parts:
                     raise ModelError(f"archive member {mem.name!r} leaves the model's folder")
-            t.extractall(out)
+            at_root = {str(Path(m.name)).lstrip("./") for m in mems if m.isfile()}
+            if form["model_format"] == "huggingface":
+                missing = [f for f in ("config.json", "model.safetensors") if f not in at_root]
+                if missing:
+                    raise ModelError(f"the archive needs {', '.join(missing)} at its root (F1: one .tar.gz with "
+                                     "config.json and model.safetensors, plus tokenizer files, at the root)")
+            t.extractall(out, members=mems)
     except tarfile.TarError as e:
         arch.unlink(missing_ok=True)
         raise ModelError(f"file is not a .tar.gz model archive: {e}") from None
-    # an archive of one top folder holds the model in that folder
-    kids = [p for p in out.iterdir()]
-    root = kids[0] if len(kids) == 1 and kids[0].is_dir() else out
+    root = out
     now = time.time()
     rec = {"model_id": mid, "namespace_id": ns.id, "name": form["name"], "version": str(form["version"]),
            "model_archive_url": arch.as_uri(), "model_format": form["model_format"],
@@ -80,6 +89,17 @@ def upload(svc, ns, data: bytes, form: dict) -> dict:
     ns.put(KIND, rec)
     return {"success": True, "model_id": mid, "deployment_status": "not_deployed", "endpoint": "",
             "model_archive_url": rec["model_archive_url"]}
+
+
+def resolve(ns, ref: str | None) -> dict | None:
+    """A registry reference, as F1's rerank `model` takes it: the model_id, or "name:version"."""
+    if not ref:
+        return None
+    m = ns.find(KIND, ref)
+    if m is None and ":" in ref:
+        name, ver = ref.split(":", 1)
+        m = ns.find(KIND, model_id(name, ver))
+    return m
 
 
 def _register(m: dict) -> str | None:
