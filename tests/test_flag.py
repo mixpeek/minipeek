@@ -329,3 +329,39 @@ def test_fold_evaluation_needs_the_flag_stages_to_replace():
 
     out = train.eval_folds(Svc(), None, "ret_x", "ds_x", [([0], None, None, 0.5)], ["q0"], ["f"], {}, 0.1, "url")
     assert "no match_flag" in out["error"]
+
+
+def test_promotion_is_gated_on_the_bar_and_the_deployed_run(home, monkeypatch):
+    """R8: a run reaches the retriever only when its score is at least the bar and at least the last promoted run's;
+    it lands as a planner candidate released in shadow, and the run records the decision and the manifest diff."""
+    from minipeek import signal_store, train
+    from minipeek.service import Service
+
+    svc = Service()
+    assert svc.apply_manifest("""version: '1.0'
+namespaces: [{name: pr}]
+buckets: [{name: b, namespace: pr, schema: {properties: {text: {type: string}}}}]
+collections: [{name: c, namespace: pr, source: {type: bucket, bucket: b},
+  feature_extractor: {feature_extractor_name: passthrough_extractor, version: v1, field_passthrough: [{source_path: text}]}}]
+retrievers:
+- {name: r, namespace: pr, collections: [c], input_schema: {text: {type: string}}, stages: [
+   {stage_name: match_flag, stage_id: json_transform, stage_type: apply, parameters: {template: '{"p_match": 1}'}},
+   {stage_name: no_match_cutoff, stage_id: score_threshold, stage_type: reduce, parameters: {score_field: p_match, min_score: 0.5}}]}
+""")["success"]
+    ns = svc.ns("pr")
+    flag_stages = [{"stage_name": "match_flag", "stage_id": "json_transform", "stage_type": "apply",
+                    "parameters": {"template": '{"p_match": 0.9}'}},
+                   {"stage_name": "no_match_cutoff", "stage_id": "score_threshold", "stage_type": "reduce",
+                    "parameters": {"score_field": "p_match", "min_score": 0.4}}]
+    runs = [{"document_id": f"trn_{n}", "training_run_id": f"trn_{n}", "score_on": "human",
+             "cv": {"human": {"pass_rate": s}}, "stages": flag_stages} for n, s in (("a", 0.87), ("b", 0.84), ("c", 0.90))]
+    signal_store.write(ns, train.TRAINING_RUNS, runs)
+    a = train.promote(svc, ns, "trn_a", "r", bar=0.85)
+    assert a["status"] == "promoted" and a["candidate"] == "flag-trn_a" and a["manifest_diff"]
+    planner = ns.find("retrievers", "r")["planner"]
+    assert planner["release"]["stage"] == "shadow" and planner["release"]["candidate"] == "flag-trn_a"
+    assert train.promote(svc, ns, "trn_b", "r", bar=0.85)["why"] == "score 0.84 is under the bar 0.85"
+    assert "deployed run's 0.87" in train.promote(svc, ns, "trn_b", "r", bar=0.80)["why"]
+    c = train.promote(svc, ns, "trn_c", "r", bar=0.85)
+    assert c["status"] == "promoted" and c["deployed_run"] == "trn_a"
+    assert [x["name"] for x in ns.find("retrievers", "r")["planner"]["candidates"]] == ["flag-trn_c"]

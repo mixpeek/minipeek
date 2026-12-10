@@ -24,6 +24,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -568,3 +569,68 @@ def eval_folds(svc, ns, retriever: str, dataset: str, folds: list, ids: list[str
             "metric": "evaluations pass_rate_at_1, unjudged false, per held-out fold", "dataset_id": d["dataset_id"],
             "retriever_id": r["retriever_id"], "evaluation_ids": evals}
 
+
+
+# ---- promotion, gated (mxp-presales' R8) ----------------------------------------------------------------------------
+
+def run_score(run: dict) -> float | None:
+    """A training run's score: its evaluations pass_rate_at_1 when it has one (R6), else its CV pass rate on the truth
+    it was scored on."""
+    ev = (run.get("cv_eval") or {}).get("pass_rate_at_1")
+    if ev is not None:
+        return float(ev)
+    cv = (run.get("cv") or {}).get(run.get("score_on") or "consensus") or {}
+    return cv.get("pass_rate")
+
+
+def promote(svc, ns, run_id: str, retriever: str, bar: float, stage: str = "shadow") -> dict:
+    """A training run's flag into the retriever, gated: its score is at least `bar` and at least the score of the
+    run promoted last on this retriever. Then its stages (match_flag, no_match_cutoff) become a planner candidate,
+    released at `stage` (shadow first: it serves the default path and records what the candidate would have done).
+    Uses PATCH /v1/retrievers/{id} with the planner block, as on Mixpeek. The run's record gets the decision, the
+    score it was judged on, the manifest diff and its hash."""
+    import difflib
+    import hashlib
+
+    runs = signal_store.rows(ns, TRAINING_RUNS)
+    run = next((r for r in runs if r.get("training_run_id") == run_id), None)
+    if run is None:
+        raise KeyError(f"training run '{run_id}' not found")
+    r = svc._get(ns, "retrievers", retriever)
+    score = run_score(run)
+    prior = sorted((x for x in runs if (x.get("promotion") or {}).get("status") == "promoted"
+                    and (x.get("promotion") or {}).get("retriever_id") == r["retriever_id"]),
+                   key=lambda x: (x.get("promotion") or {}).get("at") or 0)
+    deployed = prior[-1] if prior else None
+    deployed_score = run_score(deployed) if deployed else None
+    decision = {"retriever_id": r["retriever_id"], "at": time.time(), "score": score, "bar": bar,
+                "deployed_run": deployed and deployed["training_run_id"], "deployed_score": deployed_score}
+    why = None
+    if score is None:
+        why = "the run has no score"
+    elif score < bar:
+        why = f"score {score} is under the bar {bar}"
+    elif deployed_score is not None and score < deployed_score:
+        why = f"score {score} is under the deployed run's {deployed_score} ({deployed['training_run_id']})"
+    if why:
+        decision.update(status="refused", why=why)
+    else:
+        new = {s["stage_name"]: s for s in run.get("stages") or []}
+        base = r["stages"]
+        if not set(new) <= {s.get("stage_name") for s in base}:
+            decision.update(status="refused", why=f"retriever {retriever} has no {sorted(set(new))} stages to replace")
+        else:
+            before = svc.export_manifest(ns, seed=False)
+            name = f"flag-{run_id}"
+            planner = dict(r.get("planner") or {})
+            cands = [c for c in planner.get("candidates") or [] if not str(c.get("name", "")).startswith("flag-")]
+            cands.append({"name": name, "stages": [new.get(s.get("stage_name"), s) for s in base]})
+            planner.update(candidates=cands[-4:], release={"candidate": name, "stage": stage})
+            planner.setdefault("adaptation", "off")
+            svc.patch_retriever(ns, r["retriever_id"], {"planner": planner})
+            after = svc.export_manifest(ns, seed=False)
+            diff = "".join(difflib.unified_diff(before.splitlines(True), after.splitlines(True), "before", "after"))
+            decision.update(status="promoted", candidate=name, release_stage=stage, manifest_diff=diff,
+                            manifest_sha=hashlib.sha256(after.encode()).hexdigest()[:16])
+    signal_store.write(ns, TRAINING_RUNS, [{**run, "promotion": decision}])
+    return decision
