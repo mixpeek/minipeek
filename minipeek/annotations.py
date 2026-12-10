@@ -319,7 +319,8 @@ def listing(ns, body: dict | None = None, skip: int | None = None, limit: int | 
 # ---- datasets from annotations -----------------------------------------------------------------------------------
 
 SOURCE_DEFAULTS = {"retriever_id": None, "relevant_labels": ["relevant", "approved"], "entity": "document",
-                   "min_sources": 1, "source_field": "actor_id", "or_reviewed": False}
+                   "min_sources": 1, "source_field": "actor_id", "or_reviewed": False,
+                   "reviewed_only": False, "sources": None}
 
 
 def annotation_source(src: Any) -> dict:
@@ -339,6 +340,8 @@ def annotation_source(src: Any) -> dict:
         raise ss.SignalError("from_annotations.entity is 'document' or 'object'")
     if not isinstance(s["min_sources"], int) or s["min_sources"] < 1:
         raise ss.SignalError("from_annotations.min_sources is 1 or more")
+    if s["sources"] is not None and (not isinstance(s["sources"], list) or not all(isinstance(x, str) for x in s["sources"])):
+        raise ss.SignalError("from_annotations.sources is a list of source names")
     return s
 
 
@@ -371,6 +374,19 @@ def queries_from_annotations(annotations: list[dict], source: dict) -> tuple[lis
                 return "annotation:" + str(a.get("annotation_id") or "")
         return str(v)
 
+    def reviewed(a: dict) -> bool:
+        m = a.get("metadata") or {}
+        return isinstance(m, dict) and m.get("reviewed") is True
+
+    # reviewed_only: people's labels only (evaluation truth); sources: only these values at source_field (a
+    # training set's teacher models). As Mixpeek's AnnotationSource does.
+    wanted = set(source["sources"]) if source.get("sources") else None
+    annotations_read = len(annotations)
+    annotations = [a for a in annotations
+                   if not (source.get("reviewed_only") and not reviewed(a))
+                   and (wanted is None or source_of(a) in wanted)]
+    filtered_out = annotations_read - len(annotations)
+
     for a in sorted(annotations, key=lambda x: (str(x.get("updated_at") or ""), x.get("annotation_id") or "")):
         payload = a.get("payload") or {}
         qi = payload.get("query_input") if isinstance(payload, dict) else None
@@ -379,9 +395,12 @@ def queries_from_annotations(annotations: list[dict], source: dict) -> tuple[lis
             continue
         key = json.dumps(qi, sort_keys=True, separators=(",", ":"))
         q = by_query.setdefault(key, {"query_input": qi, "labels": {}, "spans": {}, "by_source": {}, "review": {},
-                                       "marked": False})
+                                       "marked": False, "prov": {}, "no_answer_by": []})
+        stamp = {"annotation_id": a.get("annotation_id"), "version": a.get("version"), "source": source_of(a),
+                 "label": a.get("label"), "reviewed": reviewed(a)}
         if a.get("label") == NO_ANSWER_LABEL:  # a judgment of the query, not of a result: it names no document
             q["marked"] = True
+            q["no_answer_by"].append(stamp)
             continue
         target = a.get("target") or None
         rid = a.get("document_id")
@@ -389,6 +408,7 @@ def queries_from_annotations(annotations: list[dict], source: dict) -> tuple[lis
             rid = target["object_id"]
         relevant = a.get("label") in source["relevant_labels"] or bool(target and target.get("expected"))
         q["labels"][rid] = relevant  # the latest judgment of a result wins
+        q["prov"].setdefault(rid, {})[stamp["source"]] = stamp  # latest per source
         if agreement:
             q["by_source"].setdefault(rid, {})[source_of(a)] = relevant
             meta_a = a.get("metadata") or {}
@@ -401,6 +421,7 @@ def queries_from_annotations(annotations: list[dict], source: dict) -> tuple[lis
                 q["spans"].setdefault(rid, []).append({"page": target["region"].get("page", 1),
                                                        "bbox": list(target["region"]["bbox"])})
     queries, spans, judged = [], {}, {}
+    provenance: dict[str, dict] = {}
     no_answer: list[dict] = []
     decided_by: dict[str, dict] = {}
     for key in sorted(by_query):
@@ -417,6 +438,10 @@ def queries_from_annotations(annotations: list[dict], source: dict) -> tuple[lis
                 why[rid] = "%d of %d sources" % (agree, source["min_sources"])
             q["spans"] = {r: s for r, s in q["spans"].items() if q["labels"].get(r)}
         qid = "q_" + hashlib.sha256(key.encode()).hexdigest()[:12]
+        prov: dict[str, Any] = {r: sorted(by.values(), key=lambda x: x["source"]) for r, by in sorted(q["prov"].items())}
+        if q["no_answer_by"]:
+            prov["no_answer"] = q["no_answer_by"]
+        provenance[qid] = prov
         rel = sorted(r for r, ok in q["labels"].items() if ok)
         if not rel:
             no_answer.append({"query_id": qid, "query_input": q["query_input"], "judged": sorted(q["labels"]),
@@ -429,7 +454,9 @@ def queries_from_annotations(annotations: list[dict], source: dict) -> tuple[lis
         if agreement:
             decided_by[qid] = why
     meta = {"source": "annotations", "as_of": _iso(source["as_of"]), "entity": source["entity"],
-            "relevant_labels": list(source["relevant_labels"]), "annotations_read": len(annotations),
+            "relevant_labels": list(source["relevant_labels"]), "annotations_read": annotations_read,
+            "annotations_filtered_out": filtered_out, "reviewed_only": bool(source.get("reviewed_only")),
+            "sources": list(source["sources"]) if source.get("sources") else None, "provenance": provenance,
             "skipped_without_query_input": skipped, "no_answer_query_count": len(no_answer),
             "no_answer_marked_count": sum(1 for n in no_answer if n["marked"]),
             "no_answer_queries": no_answer, "spans": spans, "judged": judged}

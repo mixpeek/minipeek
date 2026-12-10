@@ -428,3 +428,23 @@ def test_the_pages_own_bodies_round_trip(home):
     kinds = {a["label"]: a["target_kind"] for a in c.post("/v1/annotations/list", headers=h,
                                                           json={"limit": 100}).json()["results"]}
     assert kinds["no_answer"] == "execution" and kinds["partly"] == "rank"
+
+
+def test_reviewed_only_and_sources_select_labels_and_provenance_names_each_pair():
+    """Evaluation truth is people only; a training set reads the teachers it names; the dataset records which
+    annotation and version decided each pair (Mixpeek's AnnotationSource.reviewed_only and sources)."""
+    def a(aid, doc, label, author, reviewed=False, t=0, version=1):
+        m = {"provenance": {"author": author}, **({"reviewed": True} if reviewed else {})}
+        return _a(aid, doc, label, t=t, metadata=m, version=version)
+    anns = [a("a1", "d1", "relevant", "teacher-a"), a("a2", "d2", "relevant", "teacher-b"),
+            a("a3", "d2", "not_relevant", "ethan", reviewed=True, t=1, version=2),
+            a("a4", "d3", "relevant", "ethan", reviewed=True, t=2)]
+    sf = {"source_field": "metadata.provenance.author", "relevant_labels": ["relevant"]}
+    qs, meta = queries_from_annotations(anns, _src(reviewed_only=True, **sf))
+    assert [q["relevant_documents"] for q in qs] == [["d3"]] and meta["annotations_filtered_out"] == 2
+    qs, meta = queries_from_annotations(anns, _src(sources=["teacher-a", "teacher-b"], **sf))
+    assert [q["relevant_documents"] for q in qs] == [["d1", "d2"]]
+    qs, meta = queries_from_annotations(anns, _src(**sf))
+    d2 = meta["provenance"][qs[0]["query_id"]]["d2"]
+    assert [(p["source"], p["label"], p["version"], p["reviewed"]) for p in d2] == [
+        ("ethan", "not_relevant", 2, True), ("teacher-b", "relevant", 1, False)]
