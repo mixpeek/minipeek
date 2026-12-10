@@ -9,6 +9,7 @@ Any bearer key is accepted: this is a local tool, bound to 127.0.0.1 unless you 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import yaml
 import time
@@ -67,14 +68,30 @@ def create_app(store: Store | None = None) -> FastAPI:
         return {"status": "ok", "version": __version__, "store": str(svc.store.root)}
 
     # namespaces
+    def ns_view(rec: dict) -> dict:
+        """A namespace as Cloud answers it: with no feature_extractors or payload_indexes declared, Cloud's defaults
+        for a new namespace (contract/namespace_defaults.json, as Cloud answered on 12-10), and mode null unless one
+        was set. Answer only: the stored record, and so an exported manifest, keeps what was declared."""
+        d = _ns_defaults()
+        out = dict(rec)
+        if not out.get("feature_extractors"):
+            out["feature_extractors"] = d.get("feature_extractors", [])
+            out.setdefault("vector_inference_map", d.get("vector_inference_map"))
+        if not out.get("payload_indexes"):
+            out["payload_indexes"] = d.get("payload_indexes", [])
+        if out.get("mode") == "managed" and not rec.get("_mode_set"):
+            out["mode"] = None
+        out.pop("_mode_set", None)
+        return out
+
     @app.post("/v1/namespaces")
     def create_namespace(body: dict = Body(...)):
-        return svc.create_namespace(body)
+        return ns_view(svc.create_namespace(body))
 
     @app.get("/v1/namespaces")
     @app.post("/v1/namespaces/list")
     def list_namespaces():
-        rows = [n.record for n in svc.store.namespaces()]
+        rows = [ns_view(n.record) for n in svc.store.namespaces()]
         return {"results": rows, "pagination": {"total": len(rows)}}
 
     @app.post("/v1/namespaces/standalone")
@@ -112,7 +129,7 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.get("/v1/namespaces/{ident}")
     def get_namespace(ident: str):
-        return svc.ns(ident).record
+        return ns_view(svc.ns(ident).record)
 
     @app.patch("/v1/namespaces/{ident}")
     def update_namespace(ident: str, body: dict = Body(default={})):
@@ -122,7 +139,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         keep = {k: body[k] for k in ("description", "feature_extractors", "payload_indexes", "spend_budget", "metadata")
                 if k in body}
         svc.store.update_namespace(ns, keep)
-        return svc.ns(ident).record
+        return ns_view(svc.ns(ident).record)
 
     @app.delete("/v1/namespaces/{ident}")
     def delete_namespace(ident: str):
@@ -1425,3 +1442,8 @@ class _RecordCalls:
                "response": js(b"".join(out)) if "json" in status.get("type", "") else None}
         with open(self.path, "a") as f:
             f.write(json.dumps(rec, sort_keys=True) + "\n")
+
+
+def _ns_defaults() -> dict:
+    p = Path(__file__).parent / "contract" / "namespace_defaults.json"
+    return json.loads(p.read_text()) if p.exists() else {}

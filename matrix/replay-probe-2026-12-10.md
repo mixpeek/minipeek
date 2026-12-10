@@ -61,3 +61,25 @@ decomposition tree lists that collection first (`is_bucket_collection: true`, de
 batch runs. minipeek keeps objects the same way and now lists it the same way. Still to check on Cloud: the depths
 it gives the extracted collections once a batch has run (minipeek keeps them at 1 and up, beside the bucket
 collection).
+
+## Where it ended on 12-10: 10 of 11 equal
+
+Matched value by value against Cloud's own answers (`replay.py --keep-answers`): objects (status, lifecycle,
+document_count, the create-time consistency note, no empty metadata), object-list pagination and stats, new-bucket
+counts, distinct's empty query_info, the tree's bucket collection, collections (counts, lifecycle, input_schema,
+source_lineage, indexing status on reads, Cloud's passthrough output_schema), and a new namespace's defaults (three
+declared extractors, 31 system payload indexes, the vector inference map, mode null), answered only, so a stored
+namespace and its exported manifest keep what was declared.
+
+| run | equal |
+|---|---|
+| first probe | 2 of 11 |
+| answers filled from response models | 2 of 11 (differing keys per call down by 80 to 90%) |
+| objects, buckets, distinct, tree | 2 of 11, 6 calls down to 1 or 2 keys |
+| collections | 8 of 11 |
+| namespaces | **10 of 11** |
+
+The one left is a new namespace's `budget`: Cloud answers the organization's spend limits (daily and monthly, and
+what is spent), which come from the organization's billing settings and not from the API. minipeek has no
+organization billing (docs/PARITY.md), so this stays a known difference unless the recording's organization
+limits are given to minipeek.

@@ -7,6 +7,8 @@ import json
 import re
 
 import copy
+import functools
+from pathlib import Path
 import time
 from typing import Any
 
@@ -85,7 +87,8 @@ class Service:
     def create_namespace(self, body: dict) -> dict:
         rec = {"namespace_name": body["namespace_name"], "description": body.get("description"),
                "feature_extractors": body.get("feature_extractors") or [], "payload_indexes": body.get("payload_indexes") or [],
-               "mode": body.get("mode") or "managed", "created_at": now()}
+               "mode": body.get("mode") or "managed", "created_at": now(),
+               **({"_mode_set": True} if body.get("mode") else {})}
         if body.get("namespace_id"):
             rec["namespace_id"] = body["namespace_id"]
         try:
@@ -268,11 +271,49 @@ class Service:
         ns.write_rows("collections", rec["collection_id"], [])
         events.emit("resource", ns.name, action="created", type="collection", name=rec["collection_name"],
                     extractor=fe.get("feature_extractor_name"), source=src)
-        return self.collection_view(ns, rec)
+        return self.collection_view(ns, rec, created=True)
 
-    def collection_view(self, ns: Namespace, rec: dict) -> dict:
+    def collection_view(self, ns: Namespace, rec: dict, created: bool = False) -> dict:
+        """A collection as Cloud's answer carries it (matched against Cloud's answers, replay probe 12-10): counts,
+        lifecycle, the source bucket's schema as input_schema, source_lineage, indexing status on reads, and for a
+        passthrough collection Cloud's output_schema. Empty metadata and taxonomy_applications answer null."""
         out = copy.deepcopy(rec)
         out["document_count"] = len(ns.rows("collections", rec["collection_id"]))
+        cid = rec["collection_id"]
+        out.setdefault("lifecycle_state", "active")
+        out["retriever_count"] = sum(1 for r in ns.list("retrievers")
+                                     if cid in (r.get("collection_ids") or []) or rec.get("collection_name") in (r.get("collection_ids") or []))
+        out["taxonomy_count"] = len(rec.get("taxonomy_applications") or [])
+        for k in ("metadata", "taxonomy_applications"):
+            if not out.get(k):
+                out[k] = None
+        out.setdefault("payload_indexes", [])
+        if isinstance(out.get("feature_extractor"), dict):
+            out["feature_extractor"].setdefault("input_mappings", {})
+        out["indexing_status"], out["indexing_status_scoped"], out["vector_count"] = \
+            (None, None, None) if created else ("unknown", True, sum(1 for d in ns.rows("collections", cid) if d.get("_vectors")))
+        src = rec.get("source") or {}
+        props: dict = {}
+        for bid in (src.get("bucket_ids") or []) if src.get("type", "bucket") == "bucket" else []:
+            props.update(((ns.find("buckets", bid) or {}).get("bucket_schema") or {}).get("properties") or {})
+        out["input_schema"] = {"properties": copy.deepcopy(props)} if props else None
+        fe0 = copy.deepcopy(rec.get("feature_extractor") or {})
+        if fe0.get("feature_extractor_name"):
+            fe0.setdefault("version", "v1")
+            fe0.setdefault("feature_extractor_id", f"{fe0['feature_extractor_name']}_{fe0['version']}")
+            fe0.setdefault("input_mappings", {})
+        if fe0.get("feature_extractor_name") == "passthrough_extractor":
+            base = _passthrough_base()
+            fields = {}
+            for fp in fe0.get("field_passthrough") or []:
+                name = fp.get("target_path") or fp.get("source_path")
+                if name:
+                    fields[name] = copy.deepcopy(props.get(fp.get("source_path")) or {"type": "string"})
+            if fe0.get("include_all_source_fields"):
+                fields = {**copy.deepcopy(props), **fields}
+            out["output_schema"] = {"properties": {**fields, **copy.deepcopy(base)}}
+        out["source_lineage"] = [{"source_config": copy.deepcopy(src), "feature_extractor": copy.deepcopy(fe0),
+                                  "output_schema": copy.deepcopy(out.get("output_schema"))}]
         out["feature_uris"] = [v["feature_uri"] for v in rec.get("vector_indexes") or []]
         fe = out.get("feature_extractor")
         if isinstance(fe, dict) and fe.get("feature_extractor_name"):  # FeatureExtractorConfig's id: name + version
@@ -946,6 +987,12 @@ class Service:
         from .manifest import export
 
         return export(self, ns, seed=seed)
+
+
+@functools.lru_cache(maxsize=1)
+def _passthrough_base() -> dict:
+    p = Path(__file__).parent / "contract" / "passthrough_output_base.json"
+    return json.loads(p.read_text())["properties"] if p.exists() else {}
 
 
 def kmeans(x: np.ndarray, k: int, iters: int = 300, seed: int = 42) -> tuple[np.ndarray, np.ndarray]:

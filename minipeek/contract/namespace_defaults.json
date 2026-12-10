@@ -1,0 +1,336 @@
+{
+ "feature_extractors": [
+  {
+   "feature_extractor_id": "universal_extractor_v1",
+   "feature_extractor_name": "universal_extractor",
+   "params": null,
+   "version": "v1"
+  },
+  {
+   "feature_extractor_id": "passthrough_extractor_v1",
+   "feature_extractor_name": "passthrough_extractor",
+   "params": null,
+   "version": "v1"
+  },
+  {
+   "feature_extractor_id": "text_extractor_v1",
+   "feature_extractor_name": "text_extractor",
+   "params": null,
+   "version": "v1"
+  }
+ ],
+ "note": "What Mixpeek Cloud answers for a namespace created with no feature_extractors or payload_indexes, as it answered on 2026-12-10 (replay probe). minipeek/service.py create_namespace uses them as the defaults.",
+ "payload_indexes": [
+  {
+   "field_name": "_internal.internal_id",
+   "field_schema": {
+    "is_tenant": true,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.namespace_id",
+   "field_schema": {
+    "is_tenant": true,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.collection_id",
+   "field_schema": {
+    "is_tenant": true,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.document_id",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "bucket_id",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.created_at",
+   "field_schema": {
+    "analyzer": null,
+    "lowercase": true,
+    "max_token_len": 15,
+    "min_token_len": 2,
+    "tokenizer": "word",
+    "type": "datetime"
+   },
+   "is_protected": true,
+   "type": "datetime"
+  },
+  {
+   "field_name": "_internal.updated_at",
+   "field_schema": {
+    "analyzer": null,
+    "lowercase": true,
+    "max_token_len": 15,
+    "min_token_len": 2,
+    "tokenizer": "word",
+    "type": "datetime"
+   },
+   "is_protected": true,
+   "type": "datetime"
+  },
+  {
+   "field_name": "object_id",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.lineage.root_object_id",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.lineage.root_bucket_id",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.lineage.source_object_id",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.lineage.source_document_id",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.lineage.source_collection_id",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "batch_id",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "member_count",
+   "field_schema": {
+    "lookup": true,
+    "range": true,
+    "type": "integer"
+   },
+   "is_protected": true,
+   "type": "integer"
+  },
+  {
+   "field_name": "segment_index",
+   "field_schema": {
+    "lookup": true,
+    "range": true,
+    "type": "integer"
+   },
+   "is_protected": true,
+   "type": "integer"
+  },
+  {
+   "field_name": "segment_total",
+   "field_schema": {
+    "lookup": true,
+    "range": true,
+    "type": "integer"
+   },
+   "is_protected": true,
+   "type": "integer"
+  },
+  {
+   "field_name": "page_number",
+   "field_schema": {
+    "lookup": true,
+    "range": true,
+    "type": "integer"
+   },
+   "is_protected": true,
+   "type": "integer"
+  },
+  {
+   "field_name": "_internal._acl.read",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal._acl.public",
+   "field_schema": {
+    "analyzer": null,
+    "lowercase": true,
+    "max_token_len": 15,
+    "min_token_len": 2,
+    "tokenizer": "word",
+    "type": "bool"
+   },
+   "is_protected": true,
+   "type": "bool"
+  },
+  {
+   "field_name": "_internal._acl.owner",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.provenance.kind",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.provenance.produced_by",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.provenance.model",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.provenance.source",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.provenance.origin.source",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.provenance.origin.span",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "_internal.provenance.confidence",
+   "field_schema": {
+    "analyzer": null,
+    "lowercase": true,
+    "max_token_len": 15,
+    "min_token_len": 2,
+    "tokenizer": "word",
+    "type": "float"
+   },
+   "is_protected": true,
+   "type": "float"
+  },
+  {
+   "field_name": "_internal.provenance.produced_at",
+   "field_schema": {
+    "analyzer": null,
+    "lowercase": true,
+    "max_token_len": 15,
+    "min_token_len": 2,
+    "tokenizer": "word",
+    "type": "datetime"
+   },
+   "is_protected": true,
+   "type": "datetime"
+  },
+  {
+   "field_name": "_internal.metadata.batch_id",
+   "field_schema": {
+    "is_tenant": false,
+    "type": "keyword"
+   },
+   "is_protected": true,
+   "type": "keyword"
+  },
+  {
+   "field_name": "text",
+   "field_schema": {
+    "analyzer": null,
+    "lowercase": true,
+    "max_token_len": 15,
+    "min_token_len": 2,
+    "tokenizer": "word",
+    "type": "text"
+   },
+   "is_protected": false,
+   "type": "text"
+  }
+ ],
+ "vector_inference_map": {
+  "text_extractor_v1_embedding": "intfloat__multilingual_e5_large_instruct",
+  "universal_extractor_v1_embedding": "google__gemini_embedding_2"
+ }
+}
