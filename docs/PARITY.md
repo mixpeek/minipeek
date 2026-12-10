@@ -217,3 +217,20 @@ research/minipeek-parity/TRAIN-TUNE-CONTRACT.md). Inputs for what is next:
 - R6: score with pass_rate_at_1 and evaluation_config.unjudged "false" (exclude reads 95.5% where the truth is 91.0%).
   G10 closes with existing options: end the playlist with document_enrich strategy "replace", fields_to_merge
   [document_id, vid, title]; check that Cloud's replace keeps document_id.
+
+## API coverage for a customer app's whole backend (Ethan 12-10 09:14 and 09:42, via mxp-tubescience)
+
+The goal: a customer's app runs entirely on minipeek and moves to cloud by swapping only the host and API key, with
+any manifest and any models. The matrix lives in mixpeek customers/tubescience/stratrat/API-MATRIX-2026-12-10.md:
+minipeek serves 115 of Mixpeek's 564 operations, every one of them present in cloud. Every route below is in
+Mixpeek's openapi.json; minipeek invents none. Committed dates:
+
+- 12-12: matrix/results.md rebuilt around API coverage, generated from openapi.json and contract.json.
+- 12-13: the Library. Lineage, objects/{o}/decomposition-tree, the documents group, document bulk edit, PATCH
+  collections, aggregate, distinct, schema/validate. Also the call recorder.
+- 12-15: Intake. The batches set and objects list and delete, async the cloud way (a task, finished later).
+- 12-16: manifest validate/diff/export/generate/lint; taxonomies; retriever executions, execute/batch,
+  execute/explain, typeahead; namespaces PUT, clone, snapshots.
+- 12-17: bucket syncs, jobs, metrics, source-adapter/status. Replay on cloud with field-by-field comparison.
+- 12-18: record and replay in CI on the customer's manifest.
+- From 12-19: tier 2 (models, extractors, agents).
