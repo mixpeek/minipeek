@@ -501,6 +501,37 @@ def create_app(store: Store | None = None) -> FastAPI:
 
         return ss.listing(svc.ns(x_namespace), ss.INTERACTIONS, body)
 
+    @app.get("/v1/retrievers/interactions/{interaction_id}")
+    def get_interaction(interaction_id: str, x_namespace: str = NS):
+        """Mixpeek's InteractionResponse; 404 when there is no such interaction."""
+        from . import signal_store as ss
+
+        got = ss.get_interaction(svc.ns(x_namespace), interaction_id)
+        if got is None:
+            raise ApiError(404, "Interaction not found")
+        return got
+
+    @app.delete("/v1/retrievers/interactions/{interaction_id}")
+    def delete_interaction(interaction_id: str, x_namespace: str = NS):
+        """Idempotent, as Mixpeek's: 200 with a message even when the interaction is already gone."""
+        from . import signal_store as ss
+
+        return ss.delete_interaction(svc.ns(x_namespace), interaction_id)
+
+    @app.post("/v1/retrievers/{retriever_id}/executions/list")
+    def list_executions(retriever_id: str, body: dict = Body(default={}),
+                        limit: int | None = Query(None, ge=1, le=1000), offset: int | None = Query(None, ge=0, le=10000),
+                        x_namespace: str = NS):
+        """Mixpeek's ListExecutionsResponse: this retriever's runs, newest first, each with the inputs it ran with."""
+        from . import signal_store as ss
+
+        ns = svc.ns(x_namespace)
+        rid = svc._get(ns, "retrievers", retriever_id)["retriever_id"]
+        try:
+            return ss.list_executions(ns, rid, body, offset or 0, limit or 20)
+        except ss.SignalError as e:
+            raise ApiError(422, str(e)) from None
+
     # annotations: Mixpeek's AnnotationModel, BulkAnnotationsRequest and ListAnnotationsRequest (minipeek/annotations.py)
     @app.post("/v1/annotations")
     def create_annotation(body: dict = Body(...), x_namespace: str = NS):
@@ -547,6 +578,15 @@ def create_app(store: Store | None = None) -> FastAPI:
             return an.listing(svc.ns(x_namespace), body, skip, limit)
         except ss.SignalError as e:
             raise ApiError(422, str(e)) from None
+
+    @app.get("/v1/annotations/stats")
+    def annotation_stats(document_id: str | None = Query(None), collection_id: str | None = Query(None),
+                         x_namespace: str = NS):
+        """Mixpeek's AnnotationStatsResponse. Registered before /v1/annotations/{annotation_id}, which would take
+        "stats" as an id."""
+        from . import annotations as an
+
+        return an.stats(svc.ns(x_namespace), document_id, collection_id)
 
     @app.get("/v1/annotations/{annotation_id}")
     def get_annotation(annotation_id: str, x_namespace: str = NS):

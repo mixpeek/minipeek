@@ -30,11 +30,23 @@
   ],
   [
    "DELETE",
+   "/v1/retrievers/interactions/{interaction_id}"
+  ],
+  [
+   "DELETE",
    "/v1/retrievers/{r}"
   ],
   [
    "DELETE",
    "/v1/tasks/{task_id}"
+  ],
+  [
+   "DELETE",
+   "/v1/triggers/{tid}"
+  ],
+  [
+   "GET",
+   "/v1/annotations/stats"
   ],
   [
    "GET",
@@ -150,6 +162,10 @@
   ],
   [
    "GET",
+   "/v1/retrievers/interactions/{interaction_id}"
+  ],
+  [
+   "GET",
    "/v1/retrievers/stages"
   ],
   [
@@ -175,6 +191,18 @@
   [
    "GET",
    "/v1/taxonomies/{t}"
+  ],
+  [
+   "GET",
+   "/v1/triggers"
+  ],
+  [
+   "GET",
+   "/v1/triggers/{tid}"
+  ],
+  [
+   "GET",
+   "/v1/triggers/{tid}/history"
   ],
   [
    "PATCH",
@@ -203,6 +231,10 @@
   [
    "PATCH",
    "/v1/retrievers/{retriever_id}"
+  ],
+  [
+   "PATCH",
+   "/v1/triggers/{tid}"
   ],
   [
    "POST",
@@ -382,6 +414,10 @@
   ],
   [
    "POST",
+   "/v1/retrievers/{retriever_id}/executions/list"
+  ],
+  [
+   "POST",
    "/v1/retrievers/{r}/execute"
   ],
   [
@@ -399,10 +435,31 @@
   [
    "POST",
    "/v1/taxonomies/{t}/execute"
+  ],
+  [
+   "POST",
+   "/v1/triggers"
+  ],
+  [
+   "POST",
+   "/v1/triggers/list"
+  ],
+  [
+   "POST",
+   "/v1/triggers/{tid}/execute"
+  ],
+  [
+   "POST",
+   "/v1/triggers/{tid}/pause"
+  ],
+  [
+   "POST",
+   "/v1/triggers/{tid}/resume"
   ]
  ],
  "manifests": [
   "examples/ads.manifest.yaml",
+  "examples/lifecycle.manifest.yaml",
   "examples/notes.manifest.yaml"
  ],
  "note": "Checked by Mixpeek CI: every route must exist in Mixpeek's OpenAPI spec and every manifest must validate as a MixpeekManifest."

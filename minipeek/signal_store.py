@@ -7,6 +7,8 @@ it would there, a .mvs export of the namespace carries them, and `minipeek impor
 round's examples whether they came from minipeek or from Mixpeek.
 
     POST /v1/retrievers/interactions          (and /list, /bulk)    -> mxp_retriever_interactions
+    GET, DELETE /v1/retrievers/interactions/{interaction_id}        -> InteractionResponse, {message}
+    POST /v1/retrievers/{retriever_id}/executions/list              <- mxp_retriever_executions
     POST /v1/annotations                      (and /list, /bulk)    -> mxp_document_annotations
 
 A signal collection is a system collection: it is listed and exported as .mvs like any other, and left out of the
@@ -14,6 +16,8 @@ namespace's manifest and of a document push (Mixpeek makes its own on first use)
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import secrets
 import time
 from collections import OrderedDict
@@ -117,6 +121,82 @@ def create_interactions(ns: Namespace, bodies: list[dict]) -> list[str]:
     rows = [interaction_row(ns, b) for b in bodies]
     write(ns, INTERACTIONS, rows)
     return [r["interaction_id"] for r in rows]
+
+
+def interaction_response(row: dict) -> dict:
+    """A stored interaction row as Mixpeek's InteractionResponse (signals_read.signal_doc_to_interaction_row): the
+    snapshot kept under metadata comes back at the top level, and timestamp and occurred_at are the same instant."""
+    meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+
+    def or_none(v: Any) -> Any:
+        return v if v else None
+
+    return {"interaction_id": or_none(row.get("interaction_id")), "feature_id": row.get("feature_id") or "",
+            "interaction_type": row.get("interaction_type") or ["impression"], "position": int(row.get("position") or 0),
+            "metadata": meta, "query_snapshot": meta.get("query_snapshot"), "user_id": or_none(row.get("user_id")),
+            "session_id": or_none(row.get("session_id")), "execution_id": or_none(row.get("execution_id")),
+            "retriever_id": or_none(row.get("retriever_id")),
+            "feature_uri": or_none(row.get("feature_uri") or meta.get("feature_uri")),
+            "document_score": row.get("document_score"), "result_set_size": row.get("result_set_size"),
+            "timestamp": row.get("timestamp"), "occurred_at": row.get("timestamp")}
+
+
+def get_interaction(ns: Namespace, interaction_id: str) -> dict | None:
+    """GET /v1/retrievers/interactions/{interaction_id}: the interaction, or None (Mixpeek answers 404)."""
+    row = next((r for r in rows(ns, INTERACTIONS) if r.get("interaction_id") == interaction_id), None)
+    return interaction_response(row) if row else None
+
+
+def delete_interaction(ns: Namespace, interaction_id: str) -> dict:
+    """DELETE /v1/retrievers/interactions/{interaction_id}: idempotent, as Mixpeek's is (200 when already gone)."""
+    c = next((c for c in ns.list("collections") if c["collection_name"] == INTERACTIONS), None)
+    if c:
+        have = ns.rows("collections", c["collection_id"])
+        keep = [r for r in have if r.get("interaction_id") != interaction_id]
+        if len(keep) != len(have):
+            ns.write_rows("collections", c["collection_id"], keep)
+    return {"message": f"Interaction {interaction_id} deleted successfully"}
+
+
+def _query_summary(inputs: Any) -> str | None:
+    """Mixpeek's query_summary: the first non-empty text input, cut to 160 characters."""
+    if isinstance(inputs, dict):
+        for v in inputs.values():
+            if isinstance(v, str) and v.strip():
+                return v.strip()[:160]
+    return None
+
+
+def list_executions(ns: Namespace, retriever_id: str, body: dict | None = None, offset: int = 0,
+                    limit: int = 20) -> dict:
+    """POST /v1/retrievers/{retriever_id}/executions/list: ListExecutionsResponse, newest first, one
+    RetrieverExecutionSummary per run with the inputs it ran with (so the same search can run again)."""
+    body = body or {}
+    unknown = set(body) - {"filters", "sorts", "status"}
+    if unknown:
+        raise SignalError(f"unknown field(s) {sorted(unknown)}; the executions list takes filters, sorts and status")
+    if body.get("filters"):
+        raise SignalError("filters are not applied by the executions list; use status to narrow it")
+    if body.get("sorts"):
+        raise SignalError("sorts are not applied by the executions list")
+    flush_executions(ns)
+    out = [r for r in rows(ns, EXECUTIONS) if r.get("retriever_id") == retriever_id
+           and (not body.get("status") or r.get("status") == body["status"])]
+    out.sort(key=lambda r: str(r.get("occurred_at") or ""), reverse=True)
+    page = out[offset: offset + limit]
+    results = []
+    for r in page:
+        inputs = r.get("inputs") if isinstance(r.get("inputs"), dict) else None
+        results.append({"execution_id": r["execution_id"], "status": r.get("status") or "completed",
+                        "created_at": r.get("occurred_at"), "completed_at": r.get("occurred_at"),
+                        "duration_ms": r.get("duration_ms") or 0.0, "credits_used": 0.0,
+                        "total_processed": r.get("results_count") or 0, "total_returned": r.get("results_count") or 0,
+                        "cache_hit_rate": None,
+                        "inputs_hash": hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()[:16]
+                        if inputs else None,
+                        "query_summary": _query_summary(inputs), "inputs": inputs})
+    return {"results": results, "pagination": {"total": len(out), "limit": limit, "offset": offset,
+                                               "has_next": offset + limit < len(out)}}
 
 
 def create_annotations(ns: Namespace, bodies: list[dict], actor: str = "minipeek") -> list[dict]:

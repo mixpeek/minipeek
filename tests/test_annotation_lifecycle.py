@@ -390,44 +390,297 @@ def _page_js(*names):
     return "\n".join(out)
 
 
-def test_the_pages_own_bodies_round_trip(home):
-    """Runs annotationsFor and importRow from judge.html in node, posts what they build, and reads it back."""
+PURE = ("sortDeep", "queryKey", "queryInputOf", "hashSeed", "seededShuffle", "sourceOf", "isMine", "byTime",
+        "noAnswerDocumentId", "resumeJudgment", "candidatesFor", "bulkFor", "judgedQueryKeys", "otherSourceLabels",
+        "visibleOthers", "latestVotes", "cohensKappa", "kappaBySourcePair", "sourceCounts", "disagreementQueue",
+        "keyAction", "freezeBody", "smallSetWarning", "freezeSummary", "recentQueries", "lineToInput", "parsePasted")
+
+
+def _node(body, rid="ret_x", extra=()):
+    """Runs the page's own pure functions in node with `body` after them; `body` prints one JSON value."""
     import shutil
     import subprocess
 
     if not shutil.which("node"):
         pytest.skip("node is not installed")
+    js = ("const NO_ANSWER = 'no_answer'; const SMALL_SET = 60;\nconst L = { rid: %s, schemas: {} };\n"
+          "const $ = id => ({ value: 't7' });\nconst taskName = () => $('tname').value;\n" % json.dumps(rid)
+          + _page_js(*PURE, *extra) + "\n" + body)
+    return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+
+
+CTX = "{ rid: L.rid, task: 't7', reviewer: 'ana' }"
+
+
+def test_the_pages_own_bodies_round_trip(home):
+    """Runs bulkFor and importRow from judge.html in node, posts what they build, and reads it back."""
     c, h = _notes(home)
     rid = c.get("/v1/retrievers/search", headers=h).json()["retriever_id"]
     res = c.post(f"/v1/retrievers/{rid}/execute", headers=h, json={"inputs": {"query": "a lazy dog"}}).json()
     docs = res["documents"][:2]
-    js = ("const L = { rid: %s, schemas: {} };\nconst $ = id => ({ value: 't7' });\n" % json.dumps(rid)
-          + _page_js("inputsFor", "annotationsFor", "importRow")
-          + "\nconst taskName = () => $('tname').value;\n"
-          + "const res = %s;\n" % json.dumps({"execution_id": res["execution_id"], "documents": docs})
-          + "const judged = annotationsFor({ inputs: { query: 'a lazy dog' }, res, best: res.documents[0].document_id,"
-            " none: false, marks: { [res.documents[0].document_id]: 'relevant', [res.documents[1].document_id]: 'partly' } });\n"
-          + "const nothing = annotationsFor({ inputs: { query: 'a lazy dog' }, res, best: null, none: true,"
-            " marks: { [res.documents[0].document_id]: 'not_relevant', [res.documents[1].document_id]: 'not_relevant' } });\n"
-          + "const imported = [importRow({ query_input: 'pets', document_id: 'd9', label: 'relevant', author: 'kim' }),"
-            " importRow({ document_id: 'd8', label: 'relevant', metadata: { reviewed: true } })];\n"
-          + "console.log(JSON.stringify({ judged, nothing, imported }));\n")
-    out = json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+    d0, d1 = docs[0]["document_id"], docs[1]["document_id"]
+    out = _node(
+        "const res = %s;\nconst cands = candidatesFor(res.documents, []);\nconst input = { query: 'a lazy dog' };\n"
+        "const empty = () => ({ results: {}, noAnswer: null });\n"
+        "const judged = bulkFor({ marks: { %s: 'relevant', %s: 'partly' }, best: %s, none: false, prior: empty() }, cands, input, res.execution_id, %s);\n"
+        "const nothing = bulkFor({ marks: { %s: 'not_relevant', %s: 'not_relevant' }, best: null, none: true, prior: empty() }, cands, input, res.execution_id, %s);\n"
+        "const imported = [importRow({ query_input: 'pets', document_id: 'd9', label: 'relevant', author: 'kim' }),"
+        " importRow({ document_id: 'd8', label: 'relevant', metadata: { reviewed: true } })];\n"
+        "console.log(JSON.stringify({ judged, nothing, imported }));\n"
+        % (json.dumps({"execution_id": res["execution_id"], "documents": docs}), json.dumps(d0), json.dumps(d1),
+           json.dumps(d0), CTX, json.dumps(d0), json.dumps(d1), CTX),
+        rid=rid, extra=("inputsFor", "importRow"))
     j = out["judged"]
+    assert j["update"] == [] and j["delete"] == []
+    j = j["create"]
     assert [a["label"] for a in j] == ["relevant", "partly"]
     assert j[0]["payload"] == {"query_input": {"query": "a lazy dog"}, "best": True} and j[1]["payload"]["best"] is False
-    assert j[0]["metadata"] == {"reviewed": True, "task": "t7"} and j[1]["target"] == {"rank": 2}
-    assert j[0]["retriever_id"] == rid and j[0]["execution_id"] == res["execution_id"]
-    n = out["nothing"][-1]
+    # the label convention: a person's label names its author and says reviewed
+    assert j[0]["metadata"] == {"task": "t7", "reviewed": True, "reviewer": "ana", "provenance": {"author": "ana", "kind": "person"}}
+    assert j[1]["target"] == {"rank": 2} and j[0]["retriever_id"] == rid and j[0]["execution_id"] == res["execution_id"]
+    n = out["nothing"]["create"][-1]
     assert n["label"] == "no_answer" and n["document_id"] == res["execution_id"] and "target" not in n
     imp = out["imported"]
     assert imp[0]["payload"] == {"query_input": {"query": "pets"}} and imp[0]["metadata"]["provenance"] == {"author": "kim"}
     assert "reviewed" not in imp[1]["metadata"] and all(a["retriever_id"] == rid for a in imp)
-    r = c.post("/v1/annotations/bulk", headers=h, json={"create": j + out["nothing"] + imp}).json()
-    assert r["failed_count"] == 0 and r["created_count"] == len(j) + len(out["nothing"]) + 2
+    made = j + out["nothing"]["create"] + imp
+    r = c.post("/v1/annotations/bulk", headers=h, json={"create": made}).json()
+    assert r["failed_count"] == 0 and r["created_count"] == len(made)
     kinds = {a["label"]: a["target_kind"] for a in c.post("/v1/annotations/list", headers=h,
                                                           json={"limit": 100}).json()["results"]}
     assert kinds["no_answer"] == "execution" and kinds["partly"] == "rank"
+
+
+def _list(c, h, rid):
+    return c.post("/v1/annotations/list?limit=1000", headers=h, json={"retriever_id": rid}).json()["results"]
+
+
+def test_resume_prefills_this_reviewers_labels_and_a_second_save_updates_them(home):
+    """Opening a query again reads this reviewer's latest labels for it (matched on payload.query_input and author);
+    saving again updates those rows and deletes cleared ones, never adding duplicates."""
+    c, h = _notes(home)
+    rid = c.get("/v1/retrievers/search", headers=h).json()["retriever_id"]
+    res = c.post(f"/v1/retrievers/{rid}/execute", headers=h, json={"inputs": {"query": "pasta sauce"}}).json()
+    docs = res["documents"][:3]
+    ids = [d["document_id"] for d in docs]
+    page = json.dumps({"execution_id": res["execution_id"], "documents": docs})
+    first = _node("const res = %s; const input = { query: 'pasta sauce' };\n"
+                  "const d = resumeJudgment([], input, 'ana');\n"
+                  "d.marks[res.documents[0].document_id] = 'relevant'; d.best = res.documents[0].document_id;\n"
+                  "d.marks[res.documents[1].document_id] = 'not_relevant'; d.marks[res.documents[2].document_id] = 'partly';\n"
+                  "console.log(JSON.stringify(bulkFor(d, candidatesFor(res.documents, []), input, res.execution_id, %s)));"
+                  % (page, CTX), rid=rid)
+    assert len(first["create"]) == 3
+    assert c.post("/v1/annotations/bulk", headers=h, json=first).json()["created_count"] == 3
+    # someone else's label on the same query, and Ana's label on another query: neither is resumed as Ana's
+    c.post("/v1/annotations/bulk", headers=h, json={"create": [
+        {"document_id": ids[1], "label": "relevant", "retriever_id": rid, "payload": {"query_input": {"query": "pasta sauce"}},
+         "metadata": {"provenance": {"author": "kim"}}},
+        {"document_id": ids[1], "label": "relevant", "retriever_id": rid, "payload": {"query_input": {"query": "other"}},
+         "metadata": {"reviewer": "ana", "provenance": {"author": "ana"}}}]})
+    anns = _list(c, h, rid)
+    # a later run returns the results in a new order: ids[0] and ids[2] swap ranks 1 and 3, ids[1] stays at 2
+    again = json.dumps({"execution_id": "exe_later", "documents": [docs[2], docs[1], docs[0]]})
+    second = _node("const anns = %s; const res = %s; const input = { query: 'pasta sauce' };\n"
+                   "const d = resumeJudgment(anns, input, 'ana');\n"
+                   "const resumed = JSON.parse(JSON.stringify(d));\n"
+                   "const unchanged = bulkFor(d, candidatesFor(%s.documents, []), input, 'exe_1', %s);\n"
+                   "d.marks[%s] = 'partly';\n"
+                   "console.log(JSON.stringify({ resumed, unchanged, body: bulkFor(d, candidatesFor(res.documents, []), input, res.execution_id, %s) }));"
+                   % (json.dumps(anns), again, page, CTX, json.dumps(ids[1]), CTX), rid=rid)
+    r = second["resumed"]
+    assert r["marks"] == {ids[0]: "relevant", ids[1]: "not_relevant", ids[2]: "partly"} and r["best"] == ids[0]
+    assert set(r["prior"]["results"]) == set(ids) and r["none"] is False
+    assert second["unchanged"] == {"create": [], "update": [], "delete": []}  # nothing changed: nothing to send
+    b = second["body"]
+    by_doc = {a["document_id"]: a for a in anns if a["metadata"].get("reviewer") == "ana"
+              and a["payload"]["query_input"] == {"query": "pasta sauce"}}
+    # ids[1]'s label changed at the same rank (2): an update. ids[0] moved rank 1 -> 3 and ids[2] rank 3 -> 1:
+    # a target can't be updated, so the old row goes and a new one comes, never both kept
+    assert b["update"] == [{"annotation_id": by_doc[ids[1]]["annotation_id"], "label": "partly",
+                            "payload": {"query_input": {"query": "pasta sauce"}, "best": False},
+                            "metadata": {"task": "t7", "reviewed": True, "reviewer": "ana",
+                                         "provenance": {"author": "ana", "kind": "person"}}}]
+    assert sorted(b["delete"]) == sorted(by_doc[i]["annotation_id"] for i in (ids[0], ids[2]))
+    assert sorted(a["document_id"] for a in b["create"]) == sorted([ids[0], ids[2]])
+    out = c.post("/v1/annotations/bulk", headers=h, json=b).json()
+    assert out["failed_count"] == 0
+    mine = [a for a in _list(c, h, rid) if a["metadata"].get("reviewer") == "ana"
+            and a["payload"]["query_input"] == {"query": "pasta sauce"}]
+    assert len(mine) == 3 and len({a["document_id"] for a in mine}) == 3  # one row per result, no duplicates
+    assert {a["document_id"]: a["label"] for a in mine} == {ids[0]: "relevant", ids[1]: "partly", ids[2]: "partly"}
+    assert next(a for a in mine if a["document_id"] == ids[1])["version"] == 2
+    # nothing fits, then un-marking it, round-trips through the same prior id
+    nf = _node("const anns = %s; const input = { query: 'pasta sauce' };\n"
+               "const d = resumeJudgment(anns, input, 'ana'); d.none = true;\n"
+               "console.log(JSON.stringify(bulkFor(d, [], input, 'exe_9', %s)));" % (json.dumps(_list(c, h, rid)), CTX), rid=rid)
+    assert [a["label"] for a in nf["create"]] == ["no_answer"] and nf["create"][0]["document_id"] == "exe_9"
+    c.post("/v1/annotations/bulk", headers=h, json=nf)
+    undo = _node("const anns = %s; const input = { query: 'pasta sauce' };\n"
+                 "const d = resumeJudgment(anns, input, 'ana'); const was = d.none; d.none = false;\n"
+                 "console.log(JSON.stringify({ was, body: bulkFor(d, [], input, null, %s) }));" % (json.dumps(_list(c, h, rid)), CTX),
+                 rid=rid)
+    na = next(a for a in _list(c, h, rid) if a["label"] == "no_answer")
+    assert undo["was"] is True and undo["body"] == {"create": [], "update": [], "delete": [na["annotation_id"]]}
+
+
+def _vote(rid, q, doc, label, author, col=None, reviewed=False):
+    m = {"provenance": {"author": author}, **({"reviewed": True, "reviewer": author} if reviewed else {})}
+    return {"document_id": doc, "label": label, "retriever_id": rid, "payload": {"query_input": {"query": q}},
+            "metadata": m, **({"collection_id": col} if col else {})}
+
+
+def test_disagreement_queue_pools_every_labelled_result_and_blind_hides_others(home):
+    c, h = _notes(home)
+    rid = c.get("/v1/retrievers/search", headers=h).json()["retriever_id"]
+    res = c.post(f"/v1/retrievers/{rid}/execute", headers=h, json={"inputs": {"query": "a lazy dog"}}).json()
+    top = res["documents"][0]
+    c.post("/v1/annotations/bulk", headers=h, json={"create": [
+        _vote(rid, "a lazy dog", top["document_id"], "relevant", "model-a", top.get("collection_id")),
+        _vote(rid, "a lazy dog", top["document_id"], "not_relevant", "kim"),
+        _vote(rid, "a lazy dog", "doc_elsewhere", "relevant", "model-a", "col_z"),  # not in today's results
+        _vote(rid, "pasta sauce", "d4", "relevant", "model-a"), _vote(rid, "pasta sauce", "d4", "relevant", "kim"),
+        _vote(rid, "trains", "d5", "relevant", "kim"), _vote(rid, "trains", "d6", "partly", "model-a")]})
+    anns = _list(c, h, rid)
+    out = _node(
+        "const anns = %s; const res = %s;\nconst q = disagreementQueue(anns);\n"
+        "const cands = candidatesFor(res.documents, q[0].pooled);\n"
+        "const blindBefore = visibleOthers(anns, q[0].inputs, 'ana', true);\n"
+        "const open = visibleOthers(anns, q[0].inputs, 'ana', false);\n"
+        "console.log(JSON.stringify({ q, cands: cands.map(c => [c.document_id, c.rank, c.collection_id]), blindBefore, open }));"
+        % (json.dumps(anns), json.dumps({"execution_id": res["execution_id"], "documents": res["documents"]})), rid=rid)
+    q = out["q"]
+    # only "a lazy dog" disagrees: agreeing sources and sources on different results do not count
+    assert [x["inputs"] for x in q] == [{"query": "a lazy dog"}] and q[0]["disputed"] == 1
+    assert sorted(q[0]["sources"]) == ["kim", "model-a"]
+    assert {p["document_id"] for p in q[0]["pooled"]} == {top["document_id"], "doc_elsewhere"}
+    cands = out["cands"]
+    assert cands[0] == [top["document_id"], 1, top.get("collection_id")]
+    assert cands[-1] == ["doc_elsewhere", None, "col_z"] and len(cands) == len(res["documents"]) + 1
+    assert [x[0] for x in cands].count(top["document_id"]) == 1  # a pooled result the run returned is not shown twice
+    assert out["blindBefore"] == {}
+    assert sorted((x["source"], x["label"]) for x in out["open"][top["document_id"]]) == [("kim", "not_relevant"), ("model-a", "relevant")]
+    # a pooled result saves without a rank, as a result the retriever did not return
+    body = _node("const res = %s; const pooled = %s;\nconst cands = candidatesFor(res.documents, pooled);\n"
+                 "const d = { marks: {}, best: null, none: false, prior: { results: {}, noAnswer: null } };\n"
+                 "for (const c of cands) d.marks[c.document_id] = 'not_relevant';\n"
+                 "console.log(JSON.stringify(bulkFor(d, cands, { query: 'a lazy dog' }, res.execution_id, %s)));"
+                 % (json.dumps({"execution_id": res["execution_id"], "documents": res["documents"]}),
+                    json.dumps(q[0]["pooled"]), CTX), rid=rid)
+    pooled = next(a for a in body["create"] if a["document_id"] == "doc_elsewhere")
+    assert "target" not in pooled and pooled["collection_id"] == "col_z"
+    assert c.post("/v1/annotations/bulk", headers=h, json=body).json()["failed_count"] == 0
+    # once Ana has saved the query, blind mode shows the others' labels, and never her own
+    after = _node("const anns = %s;\nconsole.log(JSON.stringify(visibleOthers(anns, { query: 'a lazy dog' }, 'ana', true)));"
+                  % json.dumps(_list(c, h, rid)), rid=rid)
+    assert sorted((x["source"], x["label"]) for x in after[top["document_id"]]) == [("kim", "not_relevant"), ("model-a", "relevant")]
+    assert all(x["source"] != "ana" for v in after.values() for x in v)
+
+
+def test_agreement_kappa_by_source_pair():
+    """Cohen's kappa as Studio's agreement.ts computes it, on each pair's shared (query, result) labels."""
+    def a(aid, q, doc, label, who, t):
+        return {"annotation_id": aid, "document_id": doc, "label": label, "payload": {"query_input": {"query": q}},
+                "metadata": {"provenance": {"author": who}}, "updated_at": f"2026-01-01T00:00:{t:02d}+00:00"}
+    anns = [a("1", "q1", "d1", "relevant", "ana", 1), a("2", "q1", "d1", "relevant", "kim", 2),
+            a("3", "q1", "d2", "relevant", "ana", 3), a("4", "q1", "d2", "not_relevant", "kim", 4),
+            a("5", "q2", "d3", "not_relevant", "ana", 5), a("6", "q2", "d3", "not_relevant", "kim", 6),
+            a("7", "q2", "d4", "relevant", "ana", 7), a("8", "q2", "d4", "not_relevant", "kim", 8),
+            a("9", "q2", "d4", "not_relevant", "ana", 9),  # Ana's later label replaces her earlier one
+            a("10", "q2", "d4", "relevant", "bot", 10),
+            {**a("11", "q2", "exe_1", "no_answer", "bot", 11)}]  # a query-level mark is not a result
+    out = _node("const anns = %s;\nconsole.log(JSON.stringify({ pairs: kappaBySourcePair(anns), counts: sourceCounts(anns),"
+                " k: cohensKappa([['r','r'],['r','n'],['n','n'],['n','n']]), none: cohensKappa([]),"
+                " total: cohensKappa([['r','r'],['r','r']]) }));" % json.dumps(anns))
+    assert out["k"] == pytest.approx(0.5) and out["none"] is None and out["total"] is None
+    assert out["counts"] == {"ana": 4, "kim": 4, "bot": 1}
+    p = {(x["a"], x["b"]): x for x in out["pairs"]}
+    # ana vs kim: (r,r) (r,n) (n,n) (n,n): agreement 0.75, kappa 0.5
+    assert p[("ana", "kim")]["shared"] == 4 and p[("ana", "kim")]["agreement"] == pytest.approx(0.75)
+    assert p[("ana", "kim")]["kappa"] == pytest.approx(0.5)
+    assert (p[("ana", "bot")]["shared"], p[("ana", "bot")]["agreement"], p[("ana", "bot")]["kappa"]) == (1, 0, 0)
+    assert out["pairs"][0]["a"] == "ana" and out["pairs"][0]["b"] == "kim"
+
+
+def test_keyboard_maps_keys_to_actions_and_ignores_typing():
+    keys = [("1", {}), ("2", {}), ("3", {}), ("4", {}), ("b", {}), ("B", {}), ("n", {}), ("Enter", {}),
+            ("ArrowDown", {}), ("ArrowUp", {}), ("ArrowRight", {}), ("ArrowLeft", {}), ("x", {}),
+            ("1", {"target": {"tagName": "INPUT"}}), ("Enter", {"target": {"tagName": "textarea"}}),
+            ("b", {"target": {"tagName": "SELECT"}}), ("2", {"target": {"isContentEditable": True}}),
+            ("Enter", {"target": {"tagName": "BUTTON"}}), ("1", {"ctrlKey": True}), ("2", {"target": {"tagName": "BUTTON"}})]
+    out = _node("const ls = { labels: ['relevant', 'partly', 'not_relevant'], relevant: ['relevant', 'partly'] };\n"
+                "const keys = %s;\nconsole.log(JSON.stringify({ answered: keys.map(([key, e]) => keyAction({ key, ...e }, ls, true)),"
+                " failed: keyAction({ key: 'n' }, ls, false), custom: keyAction({ key: '2' }, { labels: ['safe', 'block'], relevant: ['safe'] }, true) }));"
+                % json.dumps(keys))
+    got = out["answered"]
+    assert got[:4] == [{"kind": "label", "label": "relevant"}, {"kind": "label", "label": "partly"},
+                       {"kind": "label", "label": "not_relevant"}, None]
+    assert got[4:8] == [{"kind": "best"}, {"kind": "best"}, {"kind": "none"}, {"kind": "save"}]
+    assert got[8:12] == [{"kind": "focus", "step": 1}, {"kind": "focus", "step": -1},
+                         {"kind": "query", "step": 1}, {"kind": "query", "step": -1}]
+    assert got[12:17] == [None] * 5  # unknown key, typing in a field
+    assert got[17] == {"kind": "save"}  # Enter with a button focused saves instead of clicking it again
+    assert got[18] is None  # a modifier
+    assert got[19] == {"kind": "label", "label": "partly"}  # a label key still works with a button focused
+    assert out["failed"] is None  # "nothing fits" only once the run answered
+    assert out["custom"] == {"kind": "label", "label": "block"}
+
+
+def test_freeze_selection_and_summary(home):
+    """The page's freeze body (reviewed_only, sources, source_field) against the server, and what it reports."""
+    c, h = _notes(home)
+    rid = c.get("/v1/retrievers/search", headers=h).json()["retriever_id"]
+    c.post("/v1/annotations/bulk", headers=h, json={"create": [
+        _vote(rid, "dogs", "d1", "relevant", "ana", reviewed=True), _vote(rid, "dogs", "d2", "relevant", "model-a"),
+        _vote(rid, "cats", "d3", "not_relevant", "ana", reviewed=True), _vote(rid, "cats", "d4", "relevant", "model-a"),
+        {"document_id": "exe_q", "label": "no_answer", "retriever_id": rid, "payload": {"query_input": {"query": "ufo"}},
+         "metadata": {"reviewed": True, "reviewer": "ana", "provenance": {"author": "ana"}}},
+        {"document_id": "d9", "label": "relevant", "retriever_id": rid, "metadata": {"reviewed": True}}]})
+    asof = _now()
+    bodies = _node("const o = { name: 'people', asOf: %s, rid: L.rid, relevant: ['relevant', 'partly'] };\n"
+                   "console.log(JSON.stringify({ people: freezeBody({ ...o, reviewedOnly: true, sources: [] }),"
+                   " teachers: freezeBody({ ...o, name: 'teachers', reviewedOnly: false, sources: ['model-a'] }),"
+                   " all: freezeBody({ ...o, name: 'all' }) }));" % json.dumps(asof), rid=rid)
+    fa = bodies["people"]["from_annotations"]
+    assert fa == {"as_of": asof, "retriever_id": rid, "relevant_labels": ["relevant", "partly"],
+                  "source_field": "metadata.provenance.author", "reviewed_only": True}
+    assert bodies["teachers"]["from_annotations"]["sources"] == ["model-a"] and "reviewed_only" not in bodies["teachers"]["from_annotations"]
+    assert set(bodies["all"]["from_annotations"]) == {"as_of", "retriever_id", "relevant_labels", "source_field"}
+    made = {}
+    for k, b in bodies.items():
+        r = c.post("/v1/retrievers/evaluations/datasets", headers=h, json=b)
+        assert r.status_code == 200, r.text
+        made[k] = r.json()
+    assert made["people"]["metadata"]["reviewed_only"] is True and made["teachers"]["metadata"]["sources"] == ["model-a"]
+    sums = _node("const d = %s;\nconsole.log(JSON.stringify(Object.fromEntries(Object.entries(d).map(([k, v]) => [k, freezeSummary(v)]))));"
+                 % json.dumps(made))
+    # people: dogs answered (d1), ufo marked nothing fits, cats unresolved (only a not-relevant label); model-a's
+    # two labels filtered out; the label without query_input skipped
+    assert {k: sums["people"][k] for k in ("answered", "marked", "unresolved", "skipped", "filteredOut")} == {
+        "answered": 1, "marked": 1, "unresolved": 1, "skipped": 1, "filteredOut": 2}
+    assert sums["people"]["warning"].startswith("With 1 query, one query moves a mean score by about 100 points")
+    assert {k: sums["teachers"][k] for k in ("answered", "marked", "unresolved", "filteredOut")} == {
+        "answered": 2, "marked": 0, "unresolved": 0, "filteredOut": 4}
+    assert sums["all"]["filteredOut"] == 0 and sums["all"]["answered"] == 2
+    w = _node("console.log(JSON.stringify([smallSetWarning(0), smallSetWarning(59), smallSetWarning(60)]));")
+    assert w[0] is None and "about 2 points" in w[1] and w[2] is None
+
+
+def test_recent_searches_queue_reruns_recorded_inputs(home):
+    """Recent searches: the executions list's recorded inputs, one per distinct query; pasted lines parse the same way."""
+    c, h = _notes(home)
+    rid = c.get("/v1/retrievers/search", headers=h).json()["retriever_id"]
+    for q in ("pasta sauce", "a lazy dog", "pasta sauce"):
+        c.post(f"/v1/retrievers/{rid}/execute", headers=h, json={"inputs": {"query": q}})
+    rows = c.post(f"/v1/retrievers/{rid}/executions/list?limit=200", headers=h, json={}).json()["results"]
+    rows.append({"execution_id": "old", "query_summary": "an old one", "inputs": None})
+    out = _node("const rows = %s;\nconsole.log(JSON.stringify({ recent: recentQueries(rows, 'query', L.rid),"
+                " again: recentQueries(rows.slice().reverse(), 'query', L.rid),"
+                " pasted: parsePasted('dogs\\n\\n{\\\"query\\\": \\\"cats\\\", \\\"k\\\": 2}\\ndogs\\n{broken', 'query') }));"
+                % json.dumps(rows), rid=rid)
+    assert sorted(q["inputs"]["query"] for q in out["recent"]) == ["a lazy dog", "an old one", "pasta sauce"]
+    assert out["recent"] == out["again"]  # the order is fixed per retriever, whatever order the list came in
+    assert [q["inputs"] for q in out["pasted"]] == [{"query": "dogs"}, {"query": "cats", "k": 2}, {"query": "{broken"}]
 
 
 def test_reviewed_only_and_sources_select_labels_and_provenance_names_each_pair():
@@ -457,3 +710,65 @@ def test_hit_scores_the_ranking_as_shown_when_unjudged_results_are_excluded():
     c = {"metrics": ["hit", "recall"]}
     m = _scores(["d1"], ["d1"], None, c, {"1": 1}, shown=["d9", "d1"])
     assert m["hit_at_1"] == 0.0 and m["recall_at_1"] == 1.0
+
+def test_annotation_stats_counts_per_label_as_mixpeek_does(home):
+    """GET /v1/annotations/stats: AnnotationStatsResponse {total, by_label}, narrowed by document_id or collection_id."""
+    c, h = _notes(home)
+    assert c.get("/v1/annotations/stats", headers=h).json() == {"total": 0, "by_label": {}}
+    c.post("/v1/annotations/bulk", headers=h, json={"create": [
+        {"document_id": "d1", "label": "relevant", "collection_id": "col_a"},
+        {"document_id": "d1", "label": "not_relevant", "collection_id": "col_a"},
+        {"document_id": "d2", "label": "relevant", "collection_id": "col_b"}]})
+    assert c.get("/v1/annotations/stats", headers=h).json() == {"total": 3, "by_label": {"relevant": 2, "not_relevant": 1}}
+    assert c.get("/v1/annotations/stats?document_id=d1", headers=h).json() == {
+        "total": 2, "by_label": {"relevant": 1, "not_relevant": 1}}
+    assert c.get("/v1/annotations/stats?collection_id=col_b", headers=h).json() == {"total": 1, "by_label": {"relevant": 1}}
+    assert c.get("/v1/annotations/stats?document_id=nope", headers=h).json() == {"total": 0, "by_label": {}}
+    # "stats" is a route, not an annotation id
+    assert c.get("/v1/annotations/stats", headers=h).status_code == 200
+
+
+def test_get_and_delete_one_interaction(home):
+    """GET /v1/retrievers/interactions/{id} answers Mixpeek's InteractionResponse (the snapshot at the top level) or
+    404; DELETE answers {message} and is idempotent."""
+    c, h = _notes(home)
+    rid = c.get("/v1/retrievers/search", headers=h).json()["retriever_id"]
+    res = c.post(f"/v1/retrievers/{rid}/execute", headers=h, json={"inputs": {"query": "a lazy dog"}}).json()
+    doc = res["documents"][0]["document_id"]
+    iid = c.post("/v1/retrievers/interactions", headers=h, json={
+        "feature_id": doc, "interaction_type": ["click"], "position": 2, "execution_id": res["execution_id"],
+        "session_id": "s1", "metadata": {"device": "laptop"}}).json()["interaction_id"]
+    got = c.get(f"/v1/retrievers/interactions/{iid}", headers=h)
+    assert got.status_code == 200, got.text
+    g = got.json()
+    assert (g["interaction_id"], g["feature_id"], g["interaction_type"], g["position"]) == (iid, doc, ["click"], 2)
+    assert g["retriever_id"] == rid and g["execution_id"] == res["execution_id"] and g["session_id"] == "s1"
+    assert g["query_snapshot"] == {"query": "a lazy dog"} and g["metadata"]["device"] == "laptop"
+    assert g["user_id"] is None and g["timestamp"] == g["occurred_at"]
+    assert c.get("/v1/retrievers/interactions/int_nope", headers=h).status_code == 404
+    d = c.delete(f"/v1/retrievers/interactions/{iid}", headers=h)
+    assert d.status_code == 200 and d.json() == {"message": f"Interaction {iid} deleted successfully"}
+    assert c.get(f"/v1/retrievers/interactions/{iid}", headers=h).status_code == 404
+    assert c.post("/v1/retrievers/interactions/list", headers=h, json={}).json()["pagination"]["total"] == 0
+    assert c.delete(f"/v1/retrievers/interactions/{iid}", headers=h).status_code == 200  # already gone: still 200
+
+
+def test_executions_list_returns_the_inputs_each_run_used(home):
+    """POST /v1/retrievers/{retriever_id}/executions/list: RetrieverExecutionSummary rows, newest first, with inputs
+    (what the judge page's Recent searches queue re-runs)."""
+    c, h = _notes(home)
+    rid = c.get("/v1/retrievers/search", headers=h).json()["retriever_id"]
+    for q in ("pasta sauce", "a lazy dog"):
+        c.post(f"/v1/retrievers/{rid}/execute", headers=h, json={"inputs": {"query": q}})
+    r = c.post(f"/v1/retrievers/{rid}/executions/list?limit=1", headers=h, json={})
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["pagination"] == {"total": 2, "limit": 1, "offset": 0, "has_next": True}
+    row = out["results"][0]
+    assert row["inputs"] == {"query": "a lazy dog"} and row["query_summary"] == "a lazy dog"
+    assert {"execution_id", "status", "created_at", "duration_ms", "credits_used", "total_processed",
+            "total_returned"} <= set(row) and row["status"] == "completed"
+    # the retriever's name works too, as on Mixpeek
+    assert c.post("/v1/retrievers/search/executions/list", headers=h, json={"status": "failed"}).json()["results"] == []
+    assert c.post(f"/v1/retrievers/{rid}/executions/list", headers=h, json={"filters": {"x": 1}}).status_code == 422
+    assert c.post("/v1/retrievers/ret_nope/executions/list", headers=h, json={}).status_code == 404

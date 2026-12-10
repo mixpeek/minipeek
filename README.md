@@ -177,14 +177,29 @@ Labels are a Mixpeek evaluation dataset, so the same file posts to `POST /v1/ret
 
 ### Judge, freeze, evaluate
 
-`minipeek serve` and open `/ui/judge`. Pick a retriever, paste queries one per line, and label what comes back
-(relevant, partly or not relevant, or a label set of your own), star the best result, or say nothing fits. Each
-verdict is a Mixpeek annotation written through `POST /v1/annotations/bulk`, with `payload.query_input` set to the
-inputs that ran. You can also import labels from a JSONL file; imported rows keep their author in
+`minipeek serve` and open `/ui/judge`. Enter your name, pick a retriever and a queue, and label one query at a time:
+relevant, partly or not relevant (or a label set of your own), star the best result, or mark nothing fits once the
+retriever has answered (a failed run offers Run again). Keys 1 to N label the highlighted result, B stars it, N marks
+nothing fits, Enter saves and moves on, Up and Down move between results, Left and Right between queries. Each label is
+a Mixpeek annotation written through `POST /v1/annotations/bulk` in the shape Mixpeek's Studio Judge writes:
+`payload.query_input` set to the inputs that ran, your name in `metadata.provenance.author` and `metadata.reviewer`,
+and `metadata.reviewed: true`. Opening a query you judged before loads your labels, and saving again updates those
+annotations in place.
+
+There are three queues. Pasted takes one query per line (a JSON object line is the whole inputs). Recent searches reads
+the retriever's executions (`POST /v1/retrievers/{retriever_id}/executions/list`) and runs each again with the inputs
+it recorded. Sources disagree lists queries where two authors' latest labels differ on some result, and shows every
+result anyone labelled for the query beside the current results. Blind mode, on by default there, hides other authors'
+labels until you save the query. The agreement panel counts each author's labels and gives Cohen's kappa for each pair
+on the results both labelled. You can also import labels from a JSONL file; imported rows keep their author in
 `metadata.provenance.author` and are never marked reviewed.
 
 Freeze dataset calls `POST /v1/retrievers/evaluations/datasets` with `from_annotations`, which reads the annotations
-as they stood at that moment. A query with no relevant result becomes a no-answer query in the dataset's metadata.
+as they stood at that moment, with authors named by `metadata.provenance.author`. People only sets `reviewed_only`, so
+a model's labels never become evaluation truth; Sources keeps only the authors you pick. The page then reports the
+queries with a right answer, those marked nothing fits, the unresolved ones (no relevant label and no mark, left out of
+scores), the labels skipped or filtered out, and warns when fewer than 60 queries have a right answer, since one query
+then moves a mean by about 100/N points. A query with no relevant result becomes a no-answer query in the dataset's metadata.
 Only those a judge marked "Nothing fits" (label `no_answer`) are scored as no-answer; one where every result shown was
 just not relevant is kept but not scored, since its right answer may never have been shown. Evaluate
 calls `POST /v1/retrievers/{retriever_id}/evaluations`, runs in the request, and reports Mixpeek's metrics

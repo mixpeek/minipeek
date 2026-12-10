@@ -3,6 +3,7 @@
     POST /v1/annotations         CreateAnnotationRequest            -> AnnotationResponse
     POST /v1/annotations/bulk    BulkAnnotationsRequest {create, update, delete} -> BulkAnnotationsResponse
     POST /v1/annotations/list    ListAnnotationsRequest (+ skip, limit)          -> ListAnnotationsResponse
+    GET  /v1/annotations/stats   ?document_id, ?collection_id                    -> AnnotationStatsResponse
     GET, PATCH, DELETE /v1/annotations/{annotation_id}                           -> AnnotationResponse, {deleted}
     GET  /v1/annotations/{annotation_id}/versions                                -> AnnotationVersionsResponse
     GET  /v1/annotations/{annotation_id}/versions/{version}                      -> AnnotationResponse
@@ -314,6 +315,18 @@ def listing(ns, body: dict | None = None, skip: int | None = None, limit: int | 
     lim = int(limit if limit is not None else body.get("limit") or 50)
     return {"results": out[off: off + lim], "total_count": len(out),
             "pagination": {"total": len(out), "offset": off, "limit": lim}}
+
+
+def stats(ns, document_id: str | None = None, collection_id: str | None = None) -> dict:
+    """AnnotationStatsResponse: how many annotations match, and how many per label (AnnotationService.get_stats)."""
+    by_label: dict[str, int] = {}
+    for r in ss.rows(ns, ss.ANNOTATIONS):
+        if document_id and r.get("target_document_id") != document_id:
+            continue
+        if collection_id and r.get("target_collection_id") != collection_id:
+            continue
+        by_label[r.get("label")] = by_label.get(r.get("label"), 0) + 1
+    return {"total": sum(by_label.values()), "by_label": by_label}
 
 
 # ---- datasets from annotations -----------------------------------------------------------------------------------
