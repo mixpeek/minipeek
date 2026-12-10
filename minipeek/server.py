@@ -1139,6 +1139,123 @@ def create_app(store: Store | None = None) -> FastAPI:
                 "total_documents": sum(g["member_count"] for g in groups), "member_counts_stale": False,
                 "groups": groups}
 
+    # storage connections and bucket syncs (connections.py, syncs.py), on Mixpeek's routes and models
+    from . import connections as cx
+    from . import syncs as sy
+
+    def _cx(fn, *a, **k):
+        try:
+            return fn(*a, **k)
+        except KeyError as e:
+            raise ApiError(404, str(e).strip("'\"")) from None
+        except cx.ConnectionError_ as e:
+            raise ApiError(422, str(e)) from None
+
+    def _sy(fn, *a, **k):
+        try:
+            return fn(*a, **k)
+        except sy.SyncError as e:
+            raise ApiError(e.status, str(e)) from None
+        except KeyError as e:
+            raise ApiError(404, str(e).strip("'\"")) from None
+        except cx.ConnectionError_ as e:
+            raise ApiError(422, str(e)) from None
+
+    @app.post("/v1/organizations/connections")
+    def connection_create(body: dict = Body(...)):
+        return _cx(cx.create, svc.store, body)
+
+    @app.post("/v1/organizations/connections/list")
+    def connection_list(body: dict | None = Body(None), limit: int = 20, offset: int = 0):
+        return _cx(cx.list_, svc.store, body, limit, offset)
+
+    @app.get("/v1/organizations/connections/{connection_identifier}")
+    def connection_get(connection_identifier: str):
+        return _cx(cx.get, svc.store, connection_identifier)
+
+    @app.patch("/v1/organizations/connections/{connection_identifier}")
+    def connection_patch(connection_identifier: str, body: dict = Body(...)):
+        return _cx(cx.patch, svc.store, connection_identifier, body)
+
+    @app.delete("/v1/organizations/connections/{connection_identifier}")
+    def connection_delete(connection_identifier: str):
+        return _cx(cx.delete, svc.store, connection_identifier)
+
+    @app.post("/v1/organizations/connections/{connection_identifier}/test")
+    def connection_test(connection_identifier: str):
+        return _cx(cx.test, svc.store, connection_identifier)
+
+    @app.get("/v1/organizations/connections/{connection_identifier}/folders")
+    def connection_folders(connection_identifier: str, path: str | None = None):
+        return _cx(cx.folders, svc.store, connection_identifier, path)
+
+    @app.get("/v1/organizations/connections/{connection_identifier}/files")
+    def connection_files(connection_identifier: str, path: str | None = None, max_results: int | None = None):
+        return _cx(cx.files, svc.store, connection_identifier, path, max_results)
+
+    SY = "/v1/buckets/{bucket_id}/syncs"
+
+    @app.post(SY)
+    def sync_create(bucket_id: str, body: dict = Body(...), x_namespace: str = NS):
+        return _sy(sy.create, svc, svc.ns(x_namespace), bucket_id, body)
+
+    @app.post(SY + "/list")
+    def sync_list(bucket_id: str, body: dict | None = Body(None), limit: int = 20, offset: int = 0, x_namespace: str = NS):
+        return _sy(sy.list_, svc, svc.ns(x_namespace), bucket_id, body, limit, offset)
+
+    @app.get(SY + "/{sync_config_id}")
+    def sync_get(bucket_id: str, sync_config_id: str, x_namespace: str = NS):
+        return _sy(sy.get, svc, svc.ns(x_namespace), bucket_id, sync_config_id)
+
+    @app.patch(SY + "/{sync_config_id}")
+    def sync_patch(bucket_id: str, sync_config_id: str, body: dict = Body(...), x_namespace: str = NS):
+        return _sy(sy.patch, svc, svc.ns(x_namespace), bucket_id, sync_config_id, body)
+
+    @app.delete(SY + "/{sync_config_id}")
+    def sync_delete(bucket_id: str, sync_config_id: str, x_namespace: str = NS):
+        return _sy(sy.delete, svc, svc.ns(x_namespace), bucket_id, sync_config_id)
+
+    @app.post(SY + "/{sync_config_id}/trigger")
+    def sync_trigger(bucket_id: str, sync_config_id: str, x_namespace: str = NS):
+        return _sy(sy.trigger, svc, svc.ns(x_namespace), bucket_id, sync_config_id)
+
+    @app.post(SY + "/{sync_config_id}/pause")
+    def sync_pause(bucket_id: str, sync_config_id: str, x_namespace: str = NS):
+        return _sy(sy.set_paused, svc, svc.ns(x_namespace), bucket_id, sync_config_id, True)
+
+    @app.post(SY + "/{sync_config_id}/resume")
+    def sync_resume(bucket_id: str, sync_config_id: str, x_namespace: str = NS):
+        return _sy(sy.set_paused, svc, svc.ns(x_namespace), bucket_id, sync_config_id, False)
+
+    @app.post(SY + "/{sync_config_id}/unlock")
+    def sync_unlock(bucket_id: str, sync_config_id: str, x_namespace: str = NS):
+        return _sy(sy.unlock, svc, svc.ns(x_namespace), bucket_id, sync_config_id)
+
+    @app.get(SY + "/{sync_config_id}/metrics")
+    def sync_metrics(bucket_id: str, sync_config_id: str, x_namespace: str = NS):
+        return _sy(sy.metrics, svc, svc.ns(x_namespace), bucket_id, sync_config_id)
+
+    @app.post(SY + "/{sync_config_id}/jobs")
+    def sync_jobs(bucket_id: str, sync_config_id: str, body: dict | None = Body(None), limit: int = 20, offset: int = 0,
+                  x_namespace: str = NS):
+        return _sy(sy.jobs, svc, svc.ns(x_namespace), bucket_id, sync_config_id, body, limit, offset)
+
+    @app.get(SY + "/{sync_config_id}/jobs/{sync_job_id}")
+    def sync_job(bucket_id: str, sync_config_id: str, sync_job_id: str, x_namespace: str = NS):
+        return _sy(sy.job, svc, svc.ns(x_namespace), bucket_id, sync_config_id, sync_job_id)
+
+    @app.post(SY + "/{sync_config_id}/dlq")
+    def sync_dlq(bucket_id: str, sync_config_id: str, body: dict | None = Body(None), x_namespace: str = NS):
+        return _sy(sy.dlq, svc, svc.ns(x_namespace), bucket_id, sync_config_id, body)
+
+    @app.post(SY + "/{sync_config_id}/dlq/requeue")
+    def sync_dlq_requeue(bucket_id: str, sync_config_id: str, body: dict | None = Body(None), x_namespace: str = NS):
+        return _sy(sy.requeue, svc, svc.ns(x_namespace), bucket_id, sync_config_id, body)
+
+    @app.post(SY + "/{sync_config_id}/dlq/bulk-mark-failed")
+    def sync_dlq_mark(bucket_id: str, sync_config_id: str, body: dict = Body(...), x_namespace: str = NS):
+        return _sy(sy.mark_failed, svc, svc.ns(x_namespace), bucket_id, sync_config_id, body)
+
     # the manifest
     @app.post("/v1/manifest/apply", openapi_extra={"requestBody": {"content": {
         "multipart/form-data": {"schema": {"type": "object", "properties": {"manifest_file": {"type": "string", "format": "binary"}}}},

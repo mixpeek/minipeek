@@ -6,6 +6,10 @@
   ],
   [
    "DELETE",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}"
+  ],
+  [
+   "DELETE",
    "/v1/buckets/{b}"
   ],
   [
@@ -31,6 +35,10 @@
   [
    "DELETE",
    "/v1/namespaces/{namespace_id}/models/{model_id}"
+  ],
+  [
+   "DELETE",
+   "/v1/organizations/connections/{connection_identifier}"
   ],
   [
    "DELETE",
@@ -71,6 +79,18 @@
   [
    "GET",
    "/v1/buckets"
+  ],
+  [
+   "GET",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}"
+  ],
+  [
+   "GET",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}/jobs/{sync_job_id}"
+  ],
+  [
+   "GET",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}/metrics"
   ],
   [
    "GET",
@@ -186,6 +206,18 @@
   ],
   [
    "GET",
+   "/v1/organizations/connections/{connection_identifier}"
+  ],
+  [
+   "GET",
+   "/v1/organizations/connections/{connection_identifier}/files"
+  ],
+  [
+   "GET",
+   "/v1/organizations/connections/{connection_identifier}/folders"
+  ],
+  [
+   "GET",
    "/v1/retrievers"
   ],
   [
@@ -258,6 +290,10 @@
   ],
   [
    "PATCH",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}"
+  ],
+  [
+   "PATCH",
    "/v1/buckets/{b}/objects/{o}"
   ],
   [
@@ -290,6 +326,10 @@
   ],
   [
    "PATCH",
+   "/v1/organizations/connections/{connection_identifier}"
+  ],
+  [
+   "PATCH",
    "/v1/retrievers/{retriever_id}"
   ],
   [
@@ -319,6 +359,46 @@
   [
    "POST",
    "/v1/buckets/list"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{bucket_id}/syncs"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{bucket_id}/syncs/list"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}/dlq"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}/dlq/bulk-mark-failed"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}/dlq/requeue"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}/jobs"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}/pause"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}/resume"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}/trigger"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{bucket_id}/syncs/{sync_config_id}/unlock"
   ],
   [
    "POST",
@@ -483,6 +563,18 @@
   [
    "POST",
    "/v1/namespaces/{namespace_id}/models/{model_id}/deploy"
+  ],
+  [
+   "POST",
+   "/v1/organizations/connections"
+  ],
+  [
+   "POST",
+   "/v1/organizations/connections/list"
+  ],
+  [
+   "POST",
+   "/v1/organizations/connections/{connection_identifier}/test"
   ],
   [
    "POST",
