@@ -155,3 +155,25 @@ def test_a_taxonomy_stores_its_retrievers_final_scores(home):
     direct = svc.execute(ns, "rr", {"inputs": {"query": text}})["documents"][:3]
     assert [round(x["score"], 6) for x in a] == [round(d["score"], 6) for d in direct]
     assert doc["rv"] == [d["vid"] for d in direct]
+
+
+def test_a_lexical_only_search_needs_no_feature_uri(home):
+    """As Mixpeek (MF-5281, 08b880d28b8): a feature_search whose only search is lexical names no feature_uri, and
+    manifest apply accepts it."""
+    svc = Service()
+    r = svc.apply_manifest("""version: '1.0'
+namespaces: [{name: lx}]
+buckets: [{name: b, namespace: lx, schema: {properties: {text: {type: string}}}}]
+collections: [{name: c, namespace: lx, source: {type: bucket, bucket: b},
+  feature_extractor: {feature_extractor_name: passthrough_extractor, version: v1, field_passthrough: [{source_path: text}]}}]
+retrievers:
+- {name: lex, namespace: lx, collections: [c], input_schema: {query: {type: string}}, stages: [{stage_name: s,
+   stage_id: feature_search, stage_type: filter, parameters: {final_top_k: 5, searches: [{lexical: true, lexical_field: text,
+   query: {input_mode: text, value: "{{INPUT.query}}"}, top_k: 5}]}}]}
+""")
+    assert r["success"] and not r.get("errors")
+    ns = svc.ns("lx")
+    svc.create_objects(ns, "b", [{"text": t} for t in ("red apple pie", "green apple", "blue car")])
+    svc.create_batch(ns, "b", {"auto_submit": True})
+    got = [d["text"] for d in svc.execute(ns, "lex", {"inputs": {"query": "apple"}})["documents"]]
+    assert sorted(got) == ["green apple", "red apple pie"]
