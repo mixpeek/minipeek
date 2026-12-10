@@ -218,10 +218,10 @@ research/minipeek-parity/TRAIN-TUNE-CONTRACT.md). Inputs for what is next:
   G10 closes with existing options: end the playlist with document_enrich strategy "replace", fields_to_merge
   [document_id, vid, title]; check that Cloud's replace keeps document_id.
 
-## API coverage for a customer app's whole backend (Ethan 12-10 09:14 and 09:42, via mxp-tubescience)
+## API coverage for a customer app's whole backend (Ethan 12-10 09:14 and 09:42)
 
 The goal: a customer's app runs entirely on minipeek and moves to cloud by swapping only the host and API key, with
-any manifest and any models. The matrix lives in mixpeek customers/tubescience/stratrat/API-MATRIX-2026-12-10.md:
+any manifest and any models. The matrix lives in Mixpeek's private repo (12-10):
 minipeek serves 115 of Mixpeek's 564 operations, every one of them present in cloud. Every route below is in
 Mixpeek's openapi.json; minipeek invents none. Committed dates:
 
