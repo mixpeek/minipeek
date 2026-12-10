@@ -2,11 +2,11 @@
 
 Computed by `scripts/api_coverage.py` from Mixpeek's `server/openapi.json` and minipeek's `minipeek/contract/contract.json`; rerun it whenever either changes. The goal (Ethan, 12-10): an app's whole backend runs on minipeek and moves to Mixpeek Cloud by changing only the host and the API key, with any manifest and any models. Routes are counted, not behavior; same-behavior proof per route is the record-and-replay comparison (docs/PARITY.md).
 
-minipeek serves **204 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
+minipeek serves **206 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
 
 | tier | served / Mixpeek | what it is |
 |---|---|---|
-| core | 188 / 253 | what an app's whole backend needs; minipeek builds all of it |
+| core | 190 / 253 | what an app's whole backend needs; minipeek builds all of it |
 | models | 8 / 42 | models, extractors and agents, after the core |
 | cloud | 8 / 269 | account, billing and hosted features: cloud only, refused by name |
 
@@ -29,7 +29,6 @@ minipeek serves **204 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Collection Lifecycle | core | 0 / 2 |
 | Namespaces | core | 9 / 11 |
 | Retriever Evaluations | core | 7 / 9 |
-| Source Adapter | core | 0 / 2 |
 | Taxonomies | core | 11 / 13 |
 | Collection Schema | core | 0 / 1 |
 | Feature Search | core | 0 / 1 |
@@ -50,6 +49,7 @@ minipeek serves **204 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Retriever Benchmarks | core | 4 / 4 |
 | Retriever Interactions | core | 5 / 5 |
 | Retriever Stages | core | 1 / 1 |
+| Source Adapter | core | 2 / 2 |
 | Tasks | core | 3 / 3 |
 | Triggers | core | 10 / 10 |
 | Agent Sessions | models | 0 / 11 |
@@ -112,7 +112,6 @@ minipeek serves **204 of Mixpeek's 564 operations**. Routes minipeek serves that
 - **Collection Lifecycle**: `GET /v1/collections/{collection_identifier}/lifecycle`, `PATCH /v1/collections/{collection_identifier}/lifecycle`
 - **Namespaces**: `POST /v1/namespaces/{namespace_identifier}/ensure-indexes`, `POST /v1/namespaces/{namespace_identifier}/sql`
 - **Retriever Evaluations**: `GET /v1/evaluations`, `POST /v1/evaluations/score`
-- **Source Adapter**: `GET /v1/buckets/{bucket_id}/source-adapter/status`, `POST /v1/buckets/{bucket_id}/source-adapter/refresh`
 - **Taxonomies**: `POST /v1/taxonomies/from-documents`, `POST /v1/taxonomies/{taxonomy_identifier}/nodes/from-documents`
 - **Collection Schema**: `POST /v1/collections/{collection_id}/sync-schema`
 - **Feature Search**: `POST /v1/features/search`

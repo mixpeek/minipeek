@@ -134,6 +134,22 @@ def create_app(store: Store | None = None) -> FastAPI:
     def get_namespace(ident: str):
         return ns_view(svc.ns(ident).record)
 
+    from . import source_adapter as sa
+
+    def _sa(fn, *a):
+        try:
+            return fn(*a)
+        except sa.AdapterError as e:
+            raise ApiError(e.status, str(e)) from None
+
+    @app.get("/v1/buckets/{b}/source-adapter/status")
+    def source_adapter_status(b: str, x_namespace: str = NS):
+        return _sa(sa.status, svc, svc.ns(x_namespace), b)
+
+    @app.post("/v1/buckets/{b}/source-adapter/refresh")
+    def source_adapter_refresh(b: str, x_namespace: str = NS):
+        return _sa(sa.refresh, svc, svc.ns(x_namespace), b)
+
     from . import snapshots as snap
 
     def _sn(fn, *a):

@@ -102,7 +102,8 @@ class Service:
     def create_bucket(self, ns: Namespace, body: dict) -> dict:
         rec = {"bucket_name": body["bucket_name"], "description": body.get("description"),
                "bucket_schema": body.get("bucket_schema") or body.get("schema") or {"properties": {}},
-               "unique_key": body.get("unique_key"), "metadata": body.get("metadata") or {}, "created_at": now()}
+               "unique_key": body.get("unique_key"), "metadata": body.get("metadata") or {}, "created_at": now(),
+               **({"source_adapter": body["source_adapter"]} if body.get("source_adapter") else {})}
         try:
             rec = ns.put("buckets", rec)
             events.emit("resource", ns.name, action="created", type="bucket", name=rec["bucket_name"])

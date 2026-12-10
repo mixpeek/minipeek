@@ -130,6 +130,10 @@
   ],
   [
    "GET",
+   "/v1/buckets/{b}/source-adapter/status"
+  ],
+  [
+   "GET",
    "/v1/buckets/{b}/uploads/{uid}"
   ],
   [
@@ -515,6 +519,10 @@
   [
    "POST",
    "/v1/buckets/{b}/objects/list"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{b}/source-adapter/refresh"
   ],
   [
    "POST",
