@@ -558,6 +558,10 @@
   ],
   [
    "POST",
+   "/v1/collections/{c}/clone"
+  ],
+  [
+   "POST",
    "/v1/collections/{c}/documents"
   ],
   [
@@ -690,6 +694,10 @@
   ],
   [
    "POST",
+   "/v1/retrievers/{r}/clone"
+  ],
+  [
+   "POST",
    "/v1/retrievers/{r}/execute"
   ],
   [
@@ -743,6 +751,10 @@
   [
    "PUT",
    "/v1/documents/{document_id}"
+  ],
+  [
+   "PUT",
+   "/v1/namespaces/{ident}"
   ]
  ],
  "manifests": [

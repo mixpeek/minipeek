@@ -8,6 +8,7 @@ Any bearer key is accepted: this is a local tool, bound to 127.0.0.1 unless you 
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -132,6 +133,20 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.get("/v1/namespaces/{ident}")
     def get_namespace(ident: str):
         return ns_view(svc.ns(ident).record)
+
+    @app.put("/v1/namespaces/{ident}")
+    def put_namespace(ident: str, body: dict = Body(default={})):
+        """Cloud's PUT: payload_indexes replaces the custom indexes, namespace_name renames (409 when taken), hold."""
+        ns = svc.ns(ident)
+        unknown = set(body) - {"namespace_name", "payload_indexes", "hold"}
+        if unknown:
+            raise ApiError(422, f"PUT takes namespace_name, payload_indexes and hold; use PATCH for {sorted(unknown)}")
+        new = body.get("namespace_name")
+        if new and new != ns.name and svc.store.find_namespace(new) is not None:
+            raise ApiError(409, f"a namespace named '{new}' already exists")
+        keep = {k: body[k] for k in ("namespace_name", "payload_indexes", "hold") if k in body}
+        svc.store.update_namespace(ns, keep)
+        return ns_view(svc.ns(ns.id).record)
 
     @app.patch("/v1/namespaces/{ident}")
     def update_namespace(ident: str, body: dict = Body(default={})):
@@ -712,6 +727,36 @@ def create_app(store: Store | None = None) -> FastAPI:
         return svc.upsert_documents(svc.ns(x_namespace), c, [body])
 
     # retrievers
+    @app.post("/v1/retrievers/{r}/clone")
+    def clone_retriever(r: str, body: dict = Body(...), x_namespace: str = NS):
+        """Cloud's clone: a new retriever from this one's configuration, with any field the body names replaced."""
+        ns = svc.ns(x_namespace)
+        src = svc._get(ns, "retrievers", r)
+        if not body.get("retriever_name"):
+            raise ApiError(422, "retriever_name is required: the clone's name")
+        keys = ("description", "stages", "input_schema", "budget_limits", "tags", "planner", "read_consistency",
+                "display_config")
+        new = {k: copy.deepcopy(src[k]) for k in keys if src.get(k) is not None}
+        new["collection_identifiers"] = list(src.get("collection_ids") or [])
+        new.update({k: v for k, v in body.items() if v is not None})
+        made = svc.create_retriever(ns, new)
+        return {"retriever": made, "source_retriever_id": src["retriever_id"]}
+
+    @app.post("/v1/collections/{c}/clone")
+    def clone_collection(c: str, body: dict = Body(...), x_namespace: str = NS):
+        """Cloud's clone: a new, empty collection from this one's configuration, with any field the body names
+        replaced; its documents come from processing its source, as on Cloud."""
+        ns = svc.ns(x_namespace)
+        src = svc._get(ns, "collections", c)
+        if not body.get("collection_name"):
+            raise ApiError(422, "collection_name is required: the clone's name")
+        keys = ("description", "source", "feature_extractor", "enabled", "metadata", "taxonomy_applications",
+                "retriever_transform", "schedule", "alert_applications", "cluster_applications", "tiering")
+        new = {k: copy.deepcopy(src[k]) for k in keys if src.get(k) is not None}
+        new.update({k: v for k, v in body.items() if v is not None})
+        made = svc.create_collection(ns, new)
+        return {"collection": made, "source_collection_id": src["collection_id"]}
+
     @app.post("/v1/retrievers")
     def create_retriever(body: dict = Body(...), x_namespace: str = NS):
         r = svc.create_retriever(svc.ns(x_namespace), body)
