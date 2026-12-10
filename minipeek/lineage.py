@@ -155,7 +155,10 @@ def decomposition_tree(ns, object_id: str, include_document_ids: bool = False) -
     if root_bucket:  # as Cloud: the object itself, a point in its bucket's system collection, comes first
         from .store import SYSTEM
 
-        cols.insert(0, {"collection_id": SYSTEM + root_bucket, "collection_name": SYSTEM + root_bucket,
+        import hashlib
+
+        cid = "col_" + hashlib.sha256((SYSTEM + root_bucket).encode()).hexdigest()[:10]  # an id of Cloud's shape
+        cols.insert(0, {"collection_id": cid, "collection_name": SYSTEM + root_bucket,
                         "is_bucket_collection": True, "document_count": 1, "depth": 1,
                         "feature_extractor_id": "passthrough_extractor_v1", "parent_collection_id": None,
                         **({"document_ids": [object_id]} if include_document_ids else {})})

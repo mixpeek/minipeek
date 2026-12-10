@@ -268,7 +268,8 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             d = _base(row, coll, from_collection)
             for k, v in row.items():
                 if not k.startswith("_") and k not in d and k not in ("object_id", "bucket_id", "blobs", "document_id",
-                                                                   "collection_id"):
+                                                                   "collection_id", "status", "last_batch_id",
+                                                                   "updated_at", "lifecycle_state"):
                     d.setdefault(k, v)
             docs.append(d)
         elif name == "text_extractor":

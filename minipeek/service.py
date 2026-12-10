@@ -162,12 +162,78 @@ class Service:
             ns.upsert_rows("buckets", b["bucket_id"], write, "object_id")
         return out
 
-    def list_objects(self, ns: Namespace, bucket_ident: str, body: dict | None = None) -> dict:
+    def object_view(self, ns: Namespace, row: dict, *, created: bool = False, count: bool = False) -> dict:
+        """An object as Cloud's ObjectResponse answers it: status PENDING until a batch has processed it, lifecycle
+        and processing fields, document_count on reads (documents made from it, its own bucket record not counted),
+        and on a create the WriteConsistency note on when it becomes searchable. Cloud's object has no metadata
+        field, so an empty one is not answered."""
+        out = {k: v for k, v in row.items() if not (k == "metadata" and not v)}
+        out.setdefault("status", "PENDING")
+        out.setdefault("lifecycle_state", "active")
+        out.setdefault("source_details", [])
+        out.setdefault("soft_delete", None)
+        out.setdefault("updated_at", row.get("created_at"))
+        out["document_count"] = (sum(1 for d in ns.all_documents() if d.get("root_object_id") == row["object_id"])
+                                 if count else None)
+        if created:
+            out["consistency"] = {
+                "retriever_visible": "after_processing", "recommended_header": None, "write_token_available": False,
+                "expected_visible_within_ms": None,
+                "poll": {"endpoint": f"GET /v1/buckets/{row['bucket_id']}/objects/{row['object_id']}",
+                         "field": "document_count", "ready_when": "> 0"},
+                "next_actions": [{"type": "await_processing", "detail": (
+                    "Object stored. It becomes a searchable document only after a collection processes this bucket. "
+                    "Ensure a collection targets the bucket, then poll the object until document_count > 0 (or check "
+                    "the batch/task status).")}]}
+        return out
+
+    def list_objects(self, ns: Namespace, bucket_ident: str, body: dict | None = None, query: dict | None = None) -> dict:
+        """Cloud's object list: filters, sort {field, direction} (creation order by default), and pagination by
+        limit or page_size (10), offset or page, or cursor; total only with include_total, and stats over the
+        matching objects."""
+        import base64
+
         b = self._get(ns, "buckets", bucket_ident)
-        body = body or {}
+        body, q = body or {}, query or {}
         rows = [r for r in ns.rows("buckets", b["bucket_id"]) if matches(r, body.get("filters"))]
-        off, lim = int(body.get("offset") or 0), int(body.get("limit") or 100)
-        return {"results": rows[off: off + lim], "pagination": {"total": len(rows), "offset": off, "limit": lim}}
+        srt = body.get("sort")
+        if isinstance(srt, dict) and srt.get("field"):
+            rows.sort(key=lambda r: (get(r, srt["field"]) is None, str(get(r, srt["field"]))),
+                      reverse=str(srt.get("direction", "asc")).startswith("desc"))
+
+        def pick(*keys):
+            for k in keys:
+                v = q.get(k) if q.get(k) is not None else body.get(k)
+                if v is not None:
+                    return v
+            return None
+        lim = int(pick("limit", "page_size") or 10)
+        cur = pick("cursor", "next_cursor", "after")
+        if cur:
+            try:
+                off = int(base64.urlsafe_b64decode(str(cur).encode()).decode())
+            except ValueError:
+                raise ApiError(422, "cursor is not one this list gave out") from None
+        elif pick("offset") is not None:
+            off = int(pick("offset"))
+        else:
+            off = (max(int(pick("page") or 1), 1) - 1) * lim
+        page = rows[off: off + lim]
+        more = off + lim < len(rows)
+        total = len(rows) if str(pick("include_total")).lower() == "true" else None
+        statuses: dict[str, int] = {}
+        for r in rows:
+            statuses[r.get("status") or "PENDING"] = statuses.get(r.get("status") or "PENDING", 0) + 1
+        blobs = sum(len(r.get("blobs") or []) for r in rows)
+        return {"results": [self.object_view(ns, r, count=True) for r in page],
+                "pagination": {"total": total, "page": off // lim + 1, "page_size": lim,
+                               "total_pages": -(-total // lim) if total is not None else None,
+                               "next_page": off // lim + 2 if more else None,
+                               "previous_page": off // lim if off >= lim else None,
+                               "next_cursor": base64.urlsafe_b64encode(str(off + lim).encode()).decode() if more else None},
+                "stats": {"total_objects": len(rows), "total_blobs": blobs,
+                          "avg_blobs_per_object": round(blobs / len(rows), 4) if rows else 0.0,
+                          "objects_by_status": statuses}}
 
     # ---- collections and documents --------------------------------------------------------------------------
     def _get(self, ns: Namespace, kind: str, ident: str) -> dict:
@@ -306,6 +372,12 @@ class Service:
             frontier, tier = nxt, tier + 1
         bt["tiers"] = tier
         bt["status"] = "COMPLETED" if not bt["errors"] else ("COMPLETED_WITH_ERRORS" if done else "FAILED")
+        failed_objs = {e.get("object_id") for e in bt["errors"] if e.get("object_id")}
+        whole_fail = bool(bt["errors"]) and not done
+        if rows:  # each object's own status, as Cloud sets it when the batch that includes it finishes
+            ns.upsert_rows("buckets", bt["bucket_id"], [
+                {**r, "status": "FAILED" if (whole_fail or r["object_id"] in failed_objs) else "COMPLETED",
+                 "last_batch_id": bt["batch_id"], "updated_at": now()} for r in rows], "object_id")
         bt["completed_at"] = now()
         ns.save()
         events.emit("batch", ns.name, batch_id=bt["batch_id"], status=bt["status"], documents_written=bt["documents_written"],

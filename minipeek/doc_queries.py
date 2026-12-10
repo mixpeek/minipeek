@@ -252,8 +252,7 @@ def distinct(svc, ns, collection: str, req: dict) -> dict:
     total = len(vals)
     if req.get("limit"):
         vals = vals[: int(req["limit"])]
-    return {"field": req["field"], "values": vals, "total_distinct": total,
-            "query_info": {"collection_id": out["query_info"]["collection_id"]}}
+    return {"field": req["field"], "values": vals, "total_distinct": total, "query_info": {}}  # Cloud's: empty
 
 
 def typeahead(ns, q: str, fields: list[str] | None = None, limit: int = 10) -> dict:

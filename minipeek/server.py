@@ -155,7 +155,9 @@ def create_app(store: Store | None = None) -> FastAPI:
     # buckets and objects
     @app.post("/v1/buckets")
     def create_bucket(body: dict = Body(...), x_namespace: str = NS):
-        return svc.create_bucket(svc.ns(x_namespace), body)
+        ns = svc.ns(x_namespace)
+        rec = svc.create_bucket(ns, body)
+        return {**rec, "object_count": 0, "total_size_bytes": 0}  # as Cloud answers a new bucket
 
     @app.get("/v1/buckets")
     @app.post("/v1/buckets/list")
@@ -200,7 +202,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         obj = svc.create_object(ns, b, body)
         if auto_process:
             svc.create_batch(ns, b, {"object_ids": [obj["object_id"]], "auto_submit": True})
-        return obj
+        return svc.object_view(ns, obj, created=True)
 
     @app.post("/v1/buckets/{b}/objects/batch")
     def create_objects(b: str, body: dict = Body(...), auto_process: bool = Query(False), x_namespace: str = NS):
@@ -208,11 +210,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         objs = svc.create_objects(ns, b, body.get("objects") or [])
         if auto_process and objs:
             svc.create_batch(ns, b, {"object_ids": [o["object_id"] for o in objs], "auto_submit": True})
-        return {"objects": objs, "succeeded": len(objs)}
+        return {"objects": [svc.object_view(ns, o, created=True) for o in objs], "succeeded": len(objs)}
 
     @app.post("/v1/buckets/{b}/objects/list")
-    def list_objects(b: str, body: dict | None = Body(None), x_namespace: str = NS):
-        return svc.list_objects(svc.ns(x_namespace), b, body)
+    def list_objects(b: str, request: Request, body: dict | None = Body(None), x_namespace: str = NS):
+        return svc.list_objects(svc.ns(x_namespace), b, body, dict(request.query_params))
 
     @app.patch("/v1/buckets/{b}/objects/{o}")
     def patch_object(b: str, o: str, body: dict = Body(default={}), x_namespace: str = NS):
@@ -232,7 +234,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         row = next((r for r in ns.rows("buckets", svc._get(ns, "buckets", b)["bucket_id"]) if r["object_id"] == o), None)
         if row is None:
             raise ApiError(404, f"object '{o}' not found")
-        return row
+        return svc.object_view(ns, row, count=True)
 
     # batches
     @app.post("/v1/buckets/{b}/batches")
