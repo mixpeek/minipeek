@@ -47,15 +47,23 @@ def public(doc: dict, vectors: bool = False) -> dict:
 class Service:
     def __init__(self, store: Store | None = None):
         self.store = store or Store()
+        self._declared: set[str] = set()  # namespaces whose manifest extractors this process has registered
 
     # ---- namespaces -----------------------------------------------------------------------------------------
     def ns(self, ident: str | None) -> Namespace:
         if not ident:
             raise ApiError(400, "no namespace: send the X-Namespace header (a namespace name or id)")
         try:
-            return self.store.namespace(ident)
+            ns = self.store.namespace(ident)
         except NotFound as e:
             raise ApiError(404, str(e)) from None
+        if ns.record.get("extractors") and ns.id not in self._declared:
+            # a manifest's extractors: live on the namespace, so a new process runs them again (mxp-presales G17)
+            self._declared.add(ns.id)
+            from .manifest import declare_extractors
+
+            declare_extractors(ns.record["extractors"])
+        return ns
 
     def create_namespace(self, body: dict) -> dict:
         rec = {"namespace_name": body["namespace_name"], "description": body.get("description"),
@@ -557,6 +565,23 @@ class Service:
                 "routing": routing if routing and routing.get("adaptation") == "on" else None}
 
     # ---- taxonomies ------------------------------------------------------------------------------------------
+    def _config_ids(self, ns: Namespace, cfg):
+        """A taxonomy config's names as ids, at any depth: `retriever: <name>` -> retriever_id, `collection: <name>`
+        -> collection_id (the reverse of Mixpeek's exporter's _portable_taxonomy_config)."""
+        if isinstance(cfg, dict):
+            out = {}
+            for k, v in cfg.items():
+                if k == "retriever" and isinstance(v, str) and "retriever_id" not in cfg:
+                    out["retriever_id"] = self._get(ns, "retrievers", v)["retriever_id"]
+                elif k == "collection" and isinstance(v, str) and "collection_id" not in cfg:
+                    out["collection_id"] = self._get(ns, "collections", v)["collection_id"]
+                else:
+                    out[k] = self._config_ids(ns, v)
+            return out
+        if isinstance(cfg, list):
+            return [self._config_ids(ns, x) for x in cfg]
+        return cfg
+
     def create_taxonomy(self, ns: Namespace, body: dict) -> dict:
         """A flat taxonomy, from inline labels (the manifest form, with match_on) or the API form (a retriever over
         a label collection)."""
@@ -567,6 +592,7 @@ class Service:
         # collection fails here, not as a taxonomy that matches nothing (Cloud's manifest path kept names and enriched
         # zero documents, mxp-presales 12-09)
         cfg = rec["config"] = dict(rec["config"])
+        cfg = rec["config"] = self._config_ids(ns, cfg)  # `retriever: <name>` / `collection: <name>`, as Cloud's apply
         if cfg.get("retriever_id"):
             cfg["retriever_id"] = self._get(ns, "retrievers", cfg["retriever_id"])["retriever_id"]
         if (cfg.get("source_collection") or {}).get("collection_id"):

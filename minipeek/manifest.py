@@ -146,6 +146,19 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
     def ns_of(item):
         return svc.ns(item.get("namespace") or default_ns)
 
+    # the manifest's extractors: entries are kept on their namespace, so an export writes them again and a new
+    # process registers them again (mxp-presales G17)
+    by_ns: dict = {}
+    for x in m.get("extractors") or []:
+        by_ns.setdefault(x.get("namespace") or default_ns, []).append({k: v for k, v in x.items() if k != "namespace"})
+    for nsname, entries in by_ns.items():
+        nsx = svc.store.find_namespace(nsname)
+        if nsx is not None:
+            keep = {(e.get("name"), e.get("version", "v1")): e for e in nsx.record.get("extractors") or []}
+            keep.update({(e.get("name"), e.get("version", "v1")): e for e in entries})
+            svc.store.update_namespace(nsx, {"extractors": list(keep.values())})
+            svc._declared.add(nsx.id)
+
     def put(kind, item, create_fn, body):
         ns = ns_of(item)
         have = ns.find(kind, item["name"])
@@ -176,6 +189,21 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         put("buckets", b, svc.create_bucket, {"bucket_name": b["name"], "description": b.get("description"),
                                               "bucket_schema": b.get("schema") or {"properties": {}},
                                               "unique_key": b.get("unique_key"), "metadata": b.get("metadata")})
+    for c in _order_collections(m.get("collections") or []):
+        src = c.get("source") or {}
+        source = {"type": "bucket", "bucket_ids": [src["bucket"]]} if src.get("type", "bucket") == "bucket" else \
+            {"type": "collection", "collection_ids": [src["collection"]]}
+        ns = ns_of(c)
+        # taxonomy_applications attach after the taxonomies exist, which is after the retrievers they search
+        # (Mixpeek resolves these references in passes after creating resources)
+        put("collections", c, svc.create_collection, {"collection_name": c["name"], "description": c.get("description"),
+                                                      "source": source, "feature_extractor": c.get("feature_extractor"),
+                                                      "taxonomy_applications": [], "metadata": c.get("metadata")})
+    for r in m.get("retrievers") or []:
+        put("retrievers", r, svc.create_retriever, {"retriever_name": r["name"], "description": r.get("description"),
+                                                    "collection_identifiers": r.get("collections") or [],
+                                                    "stages": r.get("stages") or [], "input_schema": r.get("input_schema") or {},
+                                                    **({"planner": r["planner"]} if r.get("planner") else {})})
     for t in m.get("taxonomies") or []:
         cfg = copy.deepcopy(t.get("config") or {})
         put("taxonomies", t, svc.create_taxonomy, {"taxonomy_name": t["name"], "description": t.get("description"),
@@ -184,26 +212,22 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                                                    "target_field": t.get("target_field"),
                                                    "labels": t.get("labels") or [{"label": n["name"], "description": n.get("description")}
                                                                                  for n in t.get("nodes") or []]})
-    for c in _order_collections(m.get("collections") or []):
-        src = c.get("source") or {}
-        source = {"type": "bucket", "bucket_ids": [src["bucket"]]} if src.get("type", "bucket") == "bucket" else \
-            {"type": "collection", "collection_ids": [src["collection"]]}
+    for c in m.get("collections") or []:
+        if not c.get("taxonomy_applications"):
+            continue
         ns = ns_of(c)
+        coll = ns.find("collections", c["name"])
+        if coll is None:
+            continue
         apps = []
-        for a in c.get("taxonomy_applications") or []:
+        for a in c["taxonomy_applications"]:
             tax = ns.find("taxonomies", a.get("taxonomy") or a.get("taxonomy_id"))
             if tax is None:
                 warnings.append(f"collection {c['name']}: taxonomy {a.get('taxonomy')} not found")
                 continue
             apps.append({"taxonomy_id": tax["taxonomy_id"], "execution_mode": a.get("execution_mode", "materialize")})
-        put("collections", c, svc.create_collection, {"collection_name": c["name"], "description": c.get("description"),
-                                                      "source": source, "feature_extractor": c.get("feature_extractor"),
-                                                      "taxonomy_applications": apps, "metadata": c.get("metadata")})
-    for r in m.get("retrievers") or []:
-        put("retrievers", r, svc.create_retriever, {"retriever_name": r["name"], "description": r.get("description"),
-                                                    "collection_identifiers": r.get("collections") or [],
-                                                    "stages": r.get("stages") or [], "input_schema": r.get("input_schema") or {},
-                                                    **({"planner": r["planner"]} if r.get("planner") else {})})
+        if apps or coll.get("taxonomy_applications"):
+            ns.put("collections", {**coll, "taxonomy_applications": apps})
     for cl in m.get("clusters") or []:
         put("clusters", cl, svc.create_cluster, {"cluster_name": cl["name"], "description": cl.get("description"),
                                                  "collection_ids": cl.get("source_collections") or [],
@@ -410,6 +434,24 @@ def _text_by_short_form(m: dict) -> None:
             m[k] = walk(m[k])
 
 
+def _portable_config(ns, cfg):
+    """A taxonomy config's ids as names, at any depth, as Mixpeek's exporter writes them (_portable_taxonomy_config):
+    retriever_id -> `retriever: <name>`, collection_id -> `collection: <name>`; an id that resolves to nothing stays."""
+    if isinstance(cfg, dict):
+        out = {}
+        for k, v in cfg.items():
+            if k == "retriever_id" and isinstance(v, str) and ns.find("retrievers", v):
+                out["retriever"] = ns.find("retrievers", v)["retriever_name"]
+            elif k == "collection_id" and isinstance(v, str) and ns.find("collections", v):
+                out["collection"] = ns.find("collections", v)["collection_name"]
+            else:
+                out[k] = _portable_config(ns, v)
+        return out
+    if isinstance(cfg, list):
+        return [_portable_config(ns, x) for x in cfg]
+    return cfg
+
+
 def export(svc, ns, seed: bool = True) -> str:
     """The namespace as a Mixpeek manifest. Blob references that are local files can't travel: they are listed in
     the header comment, and the seed keeps only objects whose blobs are URLs."""
@@ -431,7 +473,9 @@ def export(svc, ns, seed: bool = True) -> str:
     from . import plugins
 
     used = {(f["name"], f["version"]) for f in fes}
-    declared = [x for x in plugins.declared() if (x["name"], x["version"]) in used]
+    kept = list(ns.record.get("extractors") or [])  # what the namespace's manifests declared, as written
+    have = {(x.get("name"), x.get("version", "v1")) for x in kept}
+    declared = kept + [x for x in plugins.declared() if (x["name"], x["version"]) in used and (x["name"], x["version"]) not in have]
     m: dict[str, Any] = {"version": "1.0", "metadata": {"name": ns.name, "description": ns.record.get("description") or
                                                        f"Exported from minipeek namespace {ns.name}"},
                          "parameters": [{"name": "namespace", "type": "string", "default": ns.name}],
@@ -452,7 +496,7 @@ def export(svc, ns, seed: bool = True) -> str:
             if t.get("match_field"):
                 spec["match_field"] = t["match_field"]
         else:
-            spec["config"] = t["config"]
+            spec["config"] = _portable_config(ns, t["config"])
         m["taxonomies"].append(spec)
     m["collections"] = []
     for c in ns.list("collections"):
