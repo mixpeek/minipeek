@@ -12,3 +12,13 @@ def test_a_hub_image_model_registers_as_an_image_extractor(home):
     assert plug["base"] == "image_extractor" and plug["model"] == "clip_l_v1_embedding"
     assert embed.MODELS["clip_l_v1_embedding"] == ("hfimage", "openai/clip-vit-large-patch14")
     assert extract.feature_uris({"feature_extractor_name": "clip_l", "version": "v1"}) == ["mixpeek://clip_l@v1/clip_l_v1_embedding"]
+
+
+def test_clouds_hub_form_infers_an_image_model_from_its_framework(home):
+    """Cloud's form: namespace and a pinned revision, framework instead of task (CG-2, mxp-presales 12-10)."""
+    out = declare_extractors([{"name": "so400m", "version": "v1", "namespace": "x",
+                               "source": {"huggingface": {"repo": "google/siglip2-so400m-patch14-384",
+                                                          "revision": "a" * 40, "framework": "transformers"}}}])
+    assert out == [("so400m", "created", None)]
+    assert plugins.resolve("so400m", "v1")["base"] == "image_extractor"
+    assert embed.MODELS["so400m_v1_embedding"] == ("hfimage", "google/siglip2-so400m-patch14-384")

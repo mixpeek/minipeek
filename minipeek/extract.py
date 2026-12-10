@@ -126,6 +126,35 @@ def _input(row: dict, fe: dict, name: str) -> Any:
     return get(row, m)
 
 
+def _jpeg(img, max_side: int, quality: int = 85) -> bytes:
+    if max(img.size) > max_side:
+        img = img.copy()
+        img.thumbnail((max_side, max_side))
+    b = io.BytesIO()
+    img.save(b, format="JPEG", quality=quality)
+    return b.getvalue()
+
+
+def tile_grid(data: bytes, grid: dict) -> list[tuple[int, bytes]]:
+    """Cloud's tile_grid {cols 3, rows 2 (each 1 to 4), include_full_frame true}: tile 0 is the full frame (re-encoded
+    at 640 px when larger), then cols x rows non-overlapping crops row by row, JPEG q85 at most 448 px a side.
+    -> [(tile_index, bytes)]."""
+    from PIL import Image
+
+    g = grid if isinstance(grid, dict) else {}
+    cols, rows = int(g.get("cols", 3)), int(g.get("rows", 2))
+    if not (1 <= cols <= 4 and 1 <= rows <= 4):
+        raise ExtractError("tile_grid cols and rows are each 1 to 4")
+    img = Image.open(io.BytesIO(data)).convert("RGB")
+    w, h = img.size
+    out = [(0, data if max(w, h) <= 640 else _jpeg(img, 640))] if g.get("include_full_frame", True) else []
+    for r in range(rows):
+        for c in range(cols):
+            box = (c * w // cols, r * h // rows, (c + 1) * w // cols, (r + 1) * h // rows)
+            out.append((r * cols + c + 1, _jpeg(img.crop(box), 448)))
+    return out
+
+
 def region_crops(data: bytes, spec: dict) -> list[tuple[str, dict, bytes]]:
     """A grid of crops for small things in a big image (logos): grid n (3) at steps of W/(n+1), each crop `size`
     (0.5) of the side, saved as JPEG at `quality` (90) before embedding, as a customer's evaluation built them
@@ -255,6 +284,18 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                     d["_internal"]["embedder"] = emb.name
                 else:
                     _warn(d, "no text at the mapped input")
+                docs.append(d)
+        elif name == "image_extractor" and p.get("tile_grid") and _input(row, fe, "image"):
+            # Cloud's tile_grid (image_extractor/v1/processors/tiling.py): tile 0 the full frame, then cols x rows crops
+            ref = _input(row, fe, "image")
+            parts = tile_grid(media.read_bytes(ref), p["tile_grid"])
+            vecs = emb.image([b for _, b in parts])
+            key = f"{row.get('object_id') or row.get('root_object_id')}:0"
+            for (i, _), v in zip(parts, vecs):
+                d = _base(row, coll, from_collection)
+                d.update({"image_url": ref, "tile_index": i, "frame_key": key})
+                d["_vectors"] = {out_name: v.tolist()}
+                d["_internal"]["embedder"] = emb.name
                 docs.append(d)
         elif name == "image_extractor" and p.get("regions") and _input(row, fe, "image"):
             # regions: a grid of crops, one document each (and the whole image unless include_whole is false)

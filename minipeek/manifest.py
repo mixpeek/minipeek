@@ -27,6 +27,25 @@ SKIPPED_SECTIONS = ("alerts", "webhooks", "storage_connections", "bucket_syncs")
 IMAGE_TASKS = ("image-embedding", "image_embedding", "zero-shot-image-classification")
 
 
+IMAGE_MODEL_TYPES = ("clip", "siglip", "siglip2", "dinov2", "vit", "blip", "align")
+
+
+def _image_model(hf: dict) -> bool:
+    """As Cloud's extends_for_source (shared/extractors/org_model_source.py): framework transformers or onnx runs
+    under image_extractor, sentence-transformers under text_extractor; with no framework, an image-input model
+    (here: the repo's config names an image or image-text architecture) runs as an image model."""
+    fw = (hf.get("framework") or "").strip().lower()
+    if fw:
+        return fw in ("transformers", "onnx")
+    try:
+        from transformers import AutoConfig
+
+        mt = AutoConfig.from_pretrained(hf["repo"], revision=hf.get("revision")).model_type or ""
+    except Exception:  # no transformers, or the config can't be read: the text path decides
+        return False
+    return mt.split("_")[0] in IMAGE_MODEL_TYPES
+
+
 def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
     """Register each `extractors:` entry minipeek can run: a source.huggingface text model whose catalog record (read
     from the model registry, no key) names an ONNX export, tokenizer and encoding, or any Hub cross-encoder declared
@@ -46,7 +65,7 @@ def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
                                     hf.get("prompt"))
             out.append((name, "created", None))
             continue
-        if hf.get("task") in IMAGE_TASKS:  # a Hub image model (CLIP, SigLIP, SigLIP2): image vectors, text tower queries
+        if hf.get("task") in IMAGE_TASKS or _image_model(hf):  # a Hub image model (CLIP, SigLIP, SigLIP2): image vectors, text tower queries
             key = f"{name}_{ver}_embedding"
             embed.MODELS[key] = ("hfimage", hf["repo"])
             if hf.get("revision"):

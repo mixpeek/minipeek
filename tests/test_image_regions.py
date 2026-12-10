@@ -34,3 +34,21 @@ def test_regions_make_a_document_per_crop(home):
     assert len(docs) == 10 and docs[0]["region"] == "whole" and "region_box" not in docs[0]
     assert {d["region"] for d in docs[1:]} == {f"{x},{y}" for x in range(3) for y in range(3)}
     assert len({d["root_object_id"] for d in docs}) == 1 and all(d["_vectors"] for d in docs)
+
+
+def test_tile_grid_is_clouds(home):
+    from minipeek.extract import tile_grid
+
+    b = io.BytesIO()
+    Image.new("RGB", (1200, 600), "white").save(b, "PNG")
+    tiles = tile_grid(b.getvalue(), {"cols": 3, "rows": 2})
+    assert [i for i, _ in tiles] == list(range(7))
+    assert Image.open(io.BytesIO(tiles[0][1])).size == (640, 320) and Image.open(io.BytesIO(tiles[1][1])).size == (400, 300)
+    svc = Service()
+    assert svc.apply_manifest(M.replace("regions: {grid: 3, size: 0.5}", "tile_grid: {cols: 2, rows: 2}"))["success"]
+    ns = svc.ns("rg")
+    svc.create_objects(ns, "pics", [{"blobs": [{"property": "image", "type": "image",
+                                                "data": "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()}]}])
+    assert svc.create_batch(ns, "pics", {"auto_submit": True})["status"] == "COMPLETED"
+    docs = ns.rows("collections", ns.find("collections", "regions")["collection_id"])
+    assert sorted(d["tile_index"] for d in docs) == [0, 1, 2, 3, 4] and len({d["frame_key"] for d in docs}) == 1
