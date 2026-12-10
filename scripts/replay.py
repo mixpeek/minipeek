@@ -94,6 +94,27 @@ def first_diff(a: Any, b: Any, path: str = "$") -> str | None:
     return None if a == b else f"{path}: {json.dumps(a)[:80]} vs {json.dumps(b)[:80]}"
 
 
+def all_diffs(a: Any, b: Any, path: str = "$", out: list | None = None, cap: int = 40) -> list[str]:
+    """Every difference, not only the first, up to cap: what a gap list for one call is built from."""
+    out = [] if out is None else out
+    if len(out) >= cap:
+        return out
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in sorted(set(a) | set(b)):
+            if k not in a or k not in b:
+                out.append(f"{path}.{k}: only on {'the recording' if k in a else 'the replay'}")
+            else:
+                all_diffs(a[k], b[k], f"{path}.{k}", out, cap)
+    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for i, (x, y) in enumerate(zip(a, b)):
+            all_diffs(x, y, f"{path}[{i}]", out, cap)
+    else:
+        d = first_diff(a, b, path)
+        if d:
+            out.append(d)
+    return out
+
+
 Sender = Callable[[str, str, str, "str | None", Any], "tuple[int, Any]"]
 
 
@@ -136,7 +157,8 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
         if diff is None:
             equal += 1
         elif len(mismatches) < 50:
-            mismatches.append({"call": i, "method": c["method"], "path": c["path"], "diff": diff})
+            mismatches.append({"call": i, "method": c["method"], "path": c["path"], "diff": diff,
+                               "diffs": all_diffs(want, normal(got)) if status == c.get("status") else [diff]})
     return {"calls": len(calls) - skipped, "equal": equal, "skipped_uploads": skipped, "mismatches": mismatches}
 
 

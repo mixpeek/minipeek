@@ -1,0 +1,36 @@
+# Replay probe on Mixpeek Cloud, 2026-12-10
+
+An early run of `scripts/replay.py` ahead of the full replay (dated 12-17), to find where minipeek's answers differ
+from Cloud's before an app's recorded calls are replayed. The session records 11 calls on minipeek that start no
+extraction: create a namespace, a bucket, a passthrough collection and one object; read the object, list the
+objects, read the collection, validate a payload against the collection schema, distinct values, typeahead, and
+the object's decomposition tree. The same calls were replayed on api.mixpeek.com in a scratch namespace that was
+deleted afterwards.
+
+**Result: 2 of 11 answers equal** (schema/validate and typeahead).
+
+## What differs
+
+1. **Fields Cloud returns that minipeek leaves out.** This accounts for most of the count. A namespace answer
+   carries 37 keys minipeek omits (`budget`, `tiering`, `object_count`, `payload_indexes`, and others); a
+   collection 45 (`lifecycle_state`, `indexing_status`, `schema_validation`, `trigger_id`, `index_map`, and
+   others); a bucket 25; an object 10 (`status`, `consistency`, `document_count`, `lifecycle_state`, and others).
+   Most hold null or a default on a new resource. The durable fix is one mechanism: fill every answer from the
+   response model in Mixpeek's `openapi.json` (each missing property at its schema default, or null), rather than
+   adding fields route by route. Planned with the 12-17 replay.
+2. **Pagination of object lists.** Cloud answers `page`, `page_size`, `total_pages`, `next_page`,
+   `previous_page` and `next_cursor`, with `total` null. minipeek answers `limit` and `offset` with a count.
+3. **A new object's documents.** After one object is created in a bucket with a passthrough collection, and no
+   batch is submitted, Cloud's decomposition tree shows 1 document and minipeek's shows none. Cloud's object
+   create documentation says an object stays PENDING until a batch, so the source of Cloud's document is still to
+   be found. The collection answer's `trigger_id`, absent in minipeek, may be the cause. To be explained before
+   12-17, since it changes what an app sees right after a write.
+4. **Small shape differences.** `query_info.collection_id` on distinct is minipeek's only. An object's empty
+   `metadata` is minipeek's only. A namespace's `mode` is null on Cloud. A new Cloud namespace lists 3 feature
+   extractors and 31 payload indexes, and minipeek lists none.
+
+## How equality is judged
+
+`scripts/replay.py`: same status, and the same JSON after mapping each id the two hosts minted differently, with
+times and durations left out and numbers compared to 4 places. A key present on one side only is a difference,
+including a key whose value is null.
