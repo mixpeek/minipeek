@@ -244,3 +244,29 @@ def test_a_teacher_with_too_little_gold_overlap_is_not_gated(monkeypatch):
     assert kept["teachers"] == ["fable"], kept.get("error")
     dropped = train.flag_run(_FakeSvc(rows), None, "articles", teachers={"fable": few}, unjudged="drop", **keys)
     assert dropped.get("error") == "no teacher passed the gate"
+
+
+def test_teacher_truth_is_where_the_teachers_agree():
+    """Round 17's rule (mxp-presales G15): a teacher training row is a query whose served top every teacher judges the
+    same way; a split query is no row at all."""
+    a = {"q1": {"best": "v1", "relevant": []}, "q2": {"best": None, "relevant": []}, "q3": {"best": "x", "relevant": ["v3"]}}
+    b = {"q1": {"best": "v1", "relevant": []}, "q2": {"best": "v2", "relevant": []}, "q3": {"best": None, "relevant": []}}
+    top = {"q1": "v1", "q2": "v2", "q3": "v3", "q4": "v4"}
+    assert flag.agreed({"a": a, "b": b}, ["q1", "q2", "q3", "q4"], top) == {"q1": True}
+    assert flag.agreed({"a": a}, ["q1", "q2", "q3"], top, min_teachers=1) == {"q1": True, "q2": False, "q3": True}
+
+
+def test_both_trains_on_agreed_teacher_rows_and_reports_them(monkeypatch):
+    from minipeek import signal_store, train
+
+    monkeypatch.setattr(signal_store, "write", lambda *a, **k: None)
+    rows, gold = _rows(90)
+    t1 = {f"q{i}": {"best": f"v{i}" if i % 3 else None, "relevant": []} for i in range(90)}
+    t2 = {f"q{i}": {"best": f"v{i}" if i % 3 else None, "relevant": []} for i in range(90) if i % 7}
+    human = {q: g for q, g in gold.items() if int(q[1:]) < 30}
+    rec = train.flag_run(_FakeSvc(rows), None, "articles", rank="rank", signals=[], keys="{prefix}_vids",
+                         teachers={"t1": t1, "t2": t2}, gold=human, train_on="both", score_on="human", reps=3,
+                         teacher_weight=0.3, min_overlap=0)
+    assert "error" not in rec, rec
+    assert rec["teacher_rows"] == sum(1 for i in range(90) if i % 7)  # both answered and agreed
+    assert rec["cv"]["human"]["folds"] == 6 and rec["model"]["cutoff"] is not None

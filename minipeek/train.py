@@ -235,7 +235,8 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
              teachers: dict[str, dict], gold: dict[str, set],
              given: dict[str, set] | None = None, id_field: str = "document_id", C: float = 0.1,
              reps: int = 25, student=None, student_reps: int = 3, train_on: str = "consensus",
-             score_on: str | None = None, min_overlap: int = 10, unjudged: str = "keep") -> dict[str, Any]:
+             score_on: str | None = None, min_overlap: int = 10, unjudged: str = "keep",
+             teacher_weight: float = 1.0, min_teachers: int = 2) -> dict[str, Any]:
     """Every document of `collection` is a query; its taxonomy assignments are the features. Teachers that fail the
     gate on `gold` are left out of the consensus. Reports the CV contract pass rate on the consensus truth (the
     decision number), the gold subset and the `given` truth, beside the raw rank-threshold baseline; fits the flag on
@@ -282,6 +283,12 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     truths = {"consensus": truth(cons["labels"])} if kept else {}
     if score_on is not None or train_on != "consensus":
         truths["human"] = truth(gold)
+    if kept and train_on in ("teacher", "both"):
+        # round 17's teacher truth: the served top fits, as at least min_teachers kept teachers all agree; a query they
+        # split on is not a training row (the union consensus trains on their noise)
+        agr = flag.agreed(kept, ids, dict(zip(ids, top)), min(min_teachers, len(kept)))
+        truths["teacher"] = (np.array([bool(agr.get(q)) for q in ids]), np.array([bool(agr.get(q)) for q in ids]),
+                             np.array([q in agr for q in ids]))
     for name, (h, m, _l) in truths.items():
         h, m = h[_l], m[_l]  # a source's labelled queries only
         if len(set(h)) < 2:
@@ -292,14 +299,16 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     subsets = {"gold": [i for i, q in enumerate(ids) if q in gold]}
     rec: dict[str, Any] = {"queries": len(ids), "gates": gates, "teachers": sorted(kept),
                            "disagreements": cons["disagreements"], "features": names}
-    sources = {"consensus": ["consensus"], "teacher": ["consensus"], "human": ["human"], "both": ["human", "consensus"]}
+    sources = {"consensus": ["consensus"], "teacher": ["teacher"], "human": ["human"], "both": ["human", "teacher"]}
     if train_on not in sources:
         return {"error": f"train_on must be one of {', '.join(sorted(sources))}", "gates": gates}
     tr_names = sources[train_on]
     if score_on is not None and score_on not in truths:
         return {"error": f"score_on must be one of {', '.join(sorted(truths))}", "gates": gates}
-    cvk = {"score_on": score_on} if score_on else {}
+    cvk = {"score_on": score_on, "teacher_weight": teacher_weight} if score_on else {}
     rec["train_on"], rec["score_on"] = train_on, score_on or "consensus"
+    if "teacher" in truths:
+        rec["teacher_rows"] = int(truths["teacher"][2].sum())
     rec["baseline"] = flag.cross_validate(None, truths, tr_names, reps=reps, subsets=subsets, raw=X[:, 0], **cvk)
     rec["cv"] = flag.cross_validate(X, truths, tr_names, C=C, reps=reps, subsets=subsets, **cvk)
     rec["cutoff_cv"] = rec["cv"].pop("cutoff", None)
@@ -316,7 +325,17 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
         fit_hit, fit_match, lab_any = np.where(lab, h, fit_hit), np.where(lab, m_, fit_match), lab_any | lab
     if train_on == "consensus" and not score_on:  # the earlier run: every query, an unanswered one as no match
         lab_any, fit_hit, fit_match = np.ones(len(ids), bool), truths["consensus"][0], truths["consensus"][1]
-    model = flag.fit(X[lab_any], names, fit_hit[lab_any], fit_match[lab_any], C=C, spec=spec)
+    w = cut_rows = None
+    if score_on and train_on != "consensus":
+        rows_i = np.flatnonzero(lab_any)
+        own = truths[score_on][2][rows_i]
+        w = np.where(own, 1.0, float(teacher_weight))
+        cut_rows = [k for k in range(len(rows_i)) if own[k]]
+        hs_, ms_ = truths[score_on][0][rows_i], truths[score_on][1][rows_i]
+        fit_hit_c, fit_match_c = fit_hit.copy(), fit_match.copy()  # the cutoff reads the human labels on human rows
+        fit_hit_c[rows_i[own]], fit_match_c[rows_i[own]] = hs_[own], ms_[own]
+        fit_hit, fit_match = fit_hit_c, fit_match_c
+    model = flag.fit(X[lab_any], names, fit_hit[lab_any], fit_match[lab_any], C=C, spec=spec, w=w, cut_rows=cut_rows)
     rec["model"] = model
     rec["stages"] = flag.stages(model)
     key = score_on or "consensus"

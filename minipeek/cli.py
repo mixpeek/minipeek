@@ -88,6 +88,8 @@ def main(argv=None) -> int:
                    help="--flag: a teacher with fewer matched gold answers is not gated (kept or dropped per --unjudged)")
     s.add_argument("--unjudged", choices=["keep", "drop"], default="keep",
                    help="--flag: what happens to a teacher under --min-overlap")
+    s.add_argument("--teacher-weight", dest="teacher_weight", type=float, default=1.0,
+                   help="--flag with --score-on: the sample weight of a teacher-labelled training row")
     s.add_argument("--keys", help="--flag: the field holding each taxonomy's ranked shared key: a template "
                                    "('{prefix}_vids') or a JSON map {prefix: field}")
     s.add_argument("--teacher", action="append", default=[], metavar="NAME=FILE",
@@ -343,7 +345,7 @@ def main(argv=None) -> int:
                                      fields=csv(a.fields), matches=[m.split("=", 1) for m in csv(a.matches)],
                                      keys=keys, teachers=teachers, gold=gold, given=given, id_field=a.id_field,
                                      train_on=a.train_on, score_on=a.score_on, min_overlap=a.min_overlap,
-                                     unjudged=a.unjudged)
+                                     unjudged=a.unjudged, teacher_weight=a.teacher_weight)
             else:
                 if not (a.dataset and a.unlabelled and a.criteria):
                     print("train needs --dataset, --unlabelled and --criteria (or --flag)", file=sys.stderr)
