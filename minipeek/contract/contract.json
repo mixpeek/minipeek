@@ -42,6 +42,10 @@
   ],
   [
    "DELETE",
+   "/v1/namespaces/{ident}/snapshots/{sid}"
+  ],
+  [
+   "DELETE",
    "/v1/namespaces/{namespace_id}/models/{model_id}"
   ],
   [
@@ -199,6 +203,14 @@
   [
    "GET",
    "/v1/namespaces/{ident}"
+  ],
+  [
+   "GET",
+   "/v1/namespaces/{ident}/snapshots/{sid}"
+  ],
+  [
+   "GET",
+   "/v1/namespaces/{ident}/snapshots/{sid}/verify"
   ],
   [
    "GET",
@@ -638,7 +650,23 @@
   ],
   [
    "POST",
+   "/v1/namespaces/{ident}/clone"
+  ],
+  [
+   "POST",
    "/v1/namespaces/{ident}/documents/upsert"
+  ],
+  [
+   "POST",
+   "/v1/namespaces/{ident}/snapshots"
+  ],
+  [
+   "POST",
+   "/v1/namespaces/{ident}/snapshots/list"
+  ],
+  [
+   "POST",
+   "/v1/namespaces/{ident}/snapshots/{sid}/restore"
   ],
   [
    "POST",

@@ -134,6 +134,48 @@ def create_app(store: Store | None = None) -> FastAPI:
     def get_namespace(ident: str):
         return ns_view(svc.ns(ident).record)
 
+    from . import snapshots as snap
+
+    def _sn(fn, *a):
+        try:
+            return fn(*a)
+        except snap.SnapshotError as e:
+            raise ApiError(e.status, str(e)) from None
+
+    SN = "/v1/namespaces/{ident}/snapshots"
+
+    @app.post(SN)
+    def create_snapshot(ident: str, body: dict | None = Body(None)):
+        rec = _sn(snap.take, svc, svc.ns(ident), body)
+        return {"task_id": rec["task_id"], "snapshot_id": rec["snapshot_id"],
+                "message": f"Snapshot {rec['snapshot_id']} of {rec['namespace_name']} taken"}
+
+    @app.post(SN + "/list")
+    def list_snapshots(ident: str, body: dict | None = Body(None)):
+        return _sn(snap.list_, svc, svc.ns(ident), body)
+
+    @app.get(SN + "/{sid}")
+    def get_snapshot(ident: str, sid: str):
+        return _sn(snap.detail, svc, svc.ns(ident), sid)
+
+    @app.delete(SN + "/{sid}")
+    def delete_snapshot(ident: str, sid: str):
+        return _sn(snap.delete, svc, svc.ns(ident), sid)
+
+    @app.get(SN + "/{sid}/verify")
+    def verify_snapshot(ident: str, sid: str):
+        return _sn(snap.verify, svc, svc.ns(ident), sid)
+
+    @app.post(SN + "/{sid}/restore")
+    def restore_snapshot(ident: str, sid: str, body: dict | None = Body(None)):
+        return _sn(snap.restore, svc, svc.ns(ident), sid, body)
+
+    @app.post("/v1/namespaces/{ident}/clone")
+    def clone_namespace(ident: str, body: dict = Body(...)):
+        out = _sn(snap.clone, svc, svc.ns(ident), body)
+        out["namespace"] = ns_view(out["namespace"])
+        return out
+
     @app.put("/v1/namespaces/{ident}")
     def put_namespace(ident: str, body: dict = Body(default={})):
         """Cloud's PUT: payload_indexes replaces the custom indexes, namespace_name renames (409 when taken), hold."""
