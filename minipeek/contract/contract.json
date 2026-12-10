@@ -266,6 +266,10 @@
   ],
   [
    "PATCH",
+   "/v1/collections/{collection_identifier}"
+  ],
+  [
+   "PATCH",
    "/v1/collections/{collection_identifier}/documents/bulk"
   ],
   [

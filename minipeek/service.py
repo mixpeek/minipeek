@@ -208,6 +208,12 @@ class Service:
         out = copy.deepcopy(rec)
         out["document_count"] = len(ns.rows("collections", rec["collection_id"]))
         out["feature_uris"] = [v["feature_uri"] for v in rec.get("vector_indexes") or []]
+        fe = out.get("feature_extractor")
+        if isinstance(fe, dict) and fe.get("feature_extractor_name"):  # FeatureExtractorConfig's id: name + version
+            fe.setdefault("version", "v1")
+            fe.setdefault("feature_extractor_id", f"{fe['feature_extractor_name']}_{fe['version']}")
+        for k in ("created_at", "updated_at"):  # Mixpeek's times are ISO strings
+            out[k] = _iso_ts(out.get(k))
         return out
 
     def list_documents(self, ns: Namespace, coll_ident: str, body: dict | None = None) -> dict:
@@ -611,6 +617,49 @@ class Service:
         if isinstance(cfg, list):
             return [self._config_ids(ns, x) for x in cfg]
         return cfg
+
+    COLLECTION_MUTABLE = ("collection_name", "description", "taxonomy_applications", "enabled", "schedule",
+                          "alert_applications", "cluster_applications", "retriever_enrichments", "tiering",
+                          "input_mappings", "document_schema", "schema_validation", "feature_extractor_parameters",
+                          "field_passthrough", "include_all_source_fields", "metadata")
+
+    def patch_collection(self, ns: Namespace, ident: str, updates: dict) -> dict:
+        """PATCH /v1/collections/{c}: Mixpeek's mutable fields (CollectionMutableField) and its refusals. source
+        only detaches ({"type": "none"}); input_mappings, feature_extractor_parameters and field_passthrough land on
+        the feature extractor; anything else is refused naming the mutable fields and the clone route."""
+        if not isinstance(updates, dict):
+            raise ApiError(422, "the body is the fields to change")
+        c = dict(self._get(ns, "collections", ident))
+        updates = dict(updates)
+        if "source" in updates:
+            src = updates.pop("source")
+            if (src.get("type") if isinstance(src, dict) else src) != "none":
+                raise ApiError(422, 'source can only be DETACHED via {"type": "none"} (makes the collection standalone '
+                                    "after a completed migration). Changing source between bucket/collection types is "
+                                    "immutable; clone the collection instead (POST /v1/collections/{id}/clone).")
+            c["source"] = {"type": "none"}
+        rejected = sorted(k for k in updates if k not in self.COLLECTION_MUTABLE)
+        if rejected:
+            raise ApiError(422, f"Cannot update immutable fields: {', '.join(rejected)}. Mutable fields: "
+                                f"{', '.join(sorted(self.COLLECTION_MUTABLE))}. To change immutable fields like "
+                                "'source', clone the collection instead (POST /v1/collections/{collection_id}/clone).")
+        fe = dict(c.get("feature_extractor") or {})
+        for k, v in updates.items():
+            if k == "input_mappings":
+                fe["input_mappings"] = v
+            elif k == "feature_extractor_parameters":
+                fe["parameters"] = {**(fe.get("parameters") or {}), **(v or {})}
+            elif k == "field_passthrough":
+                fe["field_passthrough"] = v
+            elif k == "taxonomy_applications":
+                c[k] = [{**a, "taxonomy_id": self._get(ns, "taxonomies", a.get("taxonomy_id") or a.get("taxonomy"))["taxonomy_id"]}
+                        for a in v or []]
+            else:
+                c[k] = v
+        c["feature_extractor"] = fe
+        c["updated_at"] = now()
+        ns.put("collections", c)
+        return self.collection_view(ns, c)
 
     def create_taxonomy(self, ns: Namespace, body: dict) -> dict:
         """A flat taxonomy, from inline labels (the manifest form, with match_on) or the API form (a retriever over

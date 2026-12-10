@@ -89,6 +89,9 @@ def test_lineage_models_and_triggers_answer_in_mixpeeks_shapes(home, openapi, mo
                  json={"updates": [{"document_id": top["document_id"], "update_data": {"note": "x"}}]}))
     check(openapi, "PUT", "/v1/collections/{collection_identifier}/documents/{document_id}",
           c.put(f"/v1/collections/ads_c/documents/{top['document_id']}", headers=H, json={"text": "an ad", "note": "y"}))
+    check(openapi, "GET", "/v1/collections/{collection_identifier}", c.get("/v1/collections/ads_c", headers=H))
+    check(openapi, "PATCH", "/v1/collections/{collection_identifier}",
+          c.patch("/v1/collections/ads_c", headers=H, json={"description": "ads"}))
     check(openapi, "POST", "/v1/documents/list", c.post("/v1/documents/list", headers=H, json={}))
     check(openapi, "POST", "/v1/documents/list/batch", c.post("/v1/documents/list/batch", headers=H, json={"queries": [{"key": "a", "request": {}}]}))
     check(openapi, "GET", "/v1/documents/{document_id}", c.get(f"/v1/documents/{top['document_id']}", headers=H))

@@ -350,6 +350,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         ns = svc.ns(x_namespace)
         return svc.collection_view(ns, svc._get(ns, "collections", c))
 
+    @app.patch("/v1/collections/{collection_identifier}")
+    def patch_collection(collection_identifier: str, body: dict = Body(...), x_namespace: str = NS):
+        ns = svc.ns(x_namespace)
+        return svc.patch_collection(ns, collection_identifier, body)
+
     @app.delete("/v1/collections/{c}")
     def delete_collection(c: str, x_namespace: str = NS):
         return {"deleted": svc.ns(x_namespace).delete("collections", c)["collection_id"]}

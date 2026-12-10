@@ -106,3 +106,15 @@ def test_documents_across_the_namespace(home):
     assert [r["key"] for r in b["results"]] == ["kova", "x"]
     assert b["results"][0]["response"]["pagination"]["total"] == 1
     assert b["results"][1]["response"]["unknown_collection_ids"] == ["nope"]
+
+
+def test_patch_collection_takes_mixpeeks_mutable_fields(home):
+    c = _client(home)
+    r = c.patch("/v1/collections/ads_c", headers=H, json={"description": "ads", "metadata": {"team": "x"},
+                                                          "field_passthrough": [{"source_path": "brand"}]}).json()
+    assert r["description"] == "ads" and r["metadata"] == {"team": "x"}
+    assert r["feature_extractor"]["field_passthrough"] == [{"source_path": "brand"}]
+    bad = c.patch("/v1/collections/ads_c", headers=H, json={"feature_extractor": {}, "bogus": 1})
+    assert bad.status_code == 422 and "Cannot update immutable fields: bogus, feature_extractor" in bad.text
+    assert "clone" in c.patch("/v1/collections/ads_c", headers=H, json={"source": {"type": "bucket"}}).text
+    assert c.patch("/v1/collections/ads_c", headers=H, json={"source": {"type": "none"}}).json()["source"]["type"] == "none"
