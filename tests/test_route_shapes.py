@@ -82,6 +82,13 @@ def test_lineage_models_and_triggers_answer_in_mixpeeks_shapes(home, openapi, mo
                  json={"group_by": [{"field": "text"}], "aggregations": [{"function": "count", "alias": "n"}]}))
     check(openapi, "POST", "/v1/collections/{collection_identifier}/documents/distinct",
           c.post("/v1/collections/ads_c/documents/distinct", headers=H, json={"field": "text"}))
+    check(openapi, "PATCH", "/v1/collections/{collection_identifier}/documents/bulk",
+          c.patch("/v1/collections/ads_c/documents/bulk", headers=H, json={"update_data": {"metadata": {"seen": True}}}))
+    check(openapi, "POST", "/v1/collections/{collection_identifier}/documents/batch",
+          c.post("/v1/collections/ads_c/documents/batch", headers=H,
+                 json={"updates": [{"document_id": top["document_id"], "update_data": {"note": "x"}}]}))
+    check(openapi, "PUT", "/v1/collections/{collection_identifier}/documents/{document_id}",
+          c.put(f"/v1/collections/ads_c/documents/{top['document_id']}", headers=H, json={"text": "an ad", "note": "y"}))
     for path in (f"/v1/collections/parts/documents/{part['document_id']}/ancestors",
                  f"/v1/collections/ads_c/documents/{top['document_id']}/descendants",
                  f"/v1/collections/parts/documents/{part['document_id']}/lineage",

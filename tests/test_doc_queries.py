@@ -60,3 +60,31 @@ def test_distinct(home):
     assert r["values"][0] == {"value": "halden", "count": 2} and r["total_distinct"] == 3
     lim = c.post("/v1/collections/ads_c/documents/distinct", headers=H, json={"field": "brand", "limit": 1}).json()
     assert len(lim["values"]) == 1 and lim["total_distinct"] == 3
+
+
+def test_document_edits(home):
+    c = _client(home)
+    ids = [d["document_id"] for d in c.post("/v1/collections/ads_c/documents/list", headers=H, json={"limit": 10}).json()["results"]]
+    by_brand = lambda b: c.post("/v1/collections/ads_c/documents/aggregate", headers=H, json={  # noqa: E731
+        "aggregations": [{"function": "count", "alias": "n"}], "filters": {"metadata.review": b}}).json()["results"][0]["metrics"]["n"]
+    bulk = c.patch("/v1/collections/ads_c/documents/bulk", headers=H,
+                   json={"filters": {"brand": "halden"}, "update_data": {"metadata": {"review": "valid"}}}).json()
+    assert bulk["status"] == "PENDING"
+    task = c.get(f"/v1/tasks/{bulk['task_id']}").json()
+    assert task["status"] == "COMPLETED" and task["outputs"]["updated_count"] == 2 and by_brand("valid") == 2
+    b = c.post("/v1/collections/ads_c/documents/batch", headers=H, json={"updates": [
+        {"document_id": ids[0], "update_data": {"metadata": {"review": None}, "note": "x", "document_id": "hijack"}},
+        {"document_id": "doc_nope", "update_data": {"note": "y"}}]}).json()
+    assert (b["updated_count"], b["failed_count"]) == (1, 1) and b["results"][1]["success"] is False
+    got = c.get(f"/v1/collections/ads_c/documents/{ids[0]}", headers=H).json()
+    assert got["document_id"] == ids[0] and got["note"] == "x" and "review" not in (got.get("metadata") or {})
+    f = c.post("/v1/collections/ads_c/documents/batch", headers=H,
+               json={"filters": {"brand": "kova"}, "update_data": {"spend": 51}}).json()
+    assert f["updated_count"] == 1
+    put = c.put(f"/v1/collections/ads_c/documents/{ids[1]}", headers=H, json={"brand": "orrin", "document_id": "no"}).json()
+    assert put["document_id"] == ids[1] and put["brand"] == "orrin" and "spend" not in put
+    d = c.request("DELETE", "/v1/collections/ads_c/documents/batch", headers=H, json={"document_ids": [ids[2], "doc_nope"]}).json()
+    assert (d["deleted_count"], d["failed_count"]) == (1, 1)
+    d2 = c.request("DELETE", "/v1/collections/ads_c/documents/batch", headers=H, json={"filters": {"brand": "orrin"}}).json()
+    assert d2["deleted_count"] == 1
+    assert c.request("DELETE", "/v1/collections/ads_c/documents/batch", headers=H, json={}).status_code == 422

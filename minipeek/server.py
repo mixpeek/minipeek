@@ -272,6 +272,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         t = evaluations.task(svc, task_id)
         if t is not None:
             return t
+        from . import doc_edits
+
+        t = doc_edits.task(task_id)
+        if t is not None:
+            return t
         for n in svc.store.namespaces():
             bt = n.batches.get(task_id)
             if bt is not None:
@@ -361,6 +366,32 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.get("/v1/collections/{c}/documents/count")
     def count_documents(c: str, x_namespace: str = NS):
         return {"count": svc.list_documents(svc.ns(x_namespace), c, {"limit": 0})["total_documents"]}
+
+    # bulk and batch edits (Mixpeek's Collection Documents routes), before /documents/{d} so `bulk` and `batch`
+    # are not read as document ids
+    from . import doc_edits as de
+
+    def _de(fn, *a):
+        try:
+            return fn(*a)
+        except de.EditError as e:
+            raise ApiError(422, str(e)) from None
+
+    @app.patch("/v1/collections/{collection_identifier}/documents/bulk")
+    def bulk_update_documents(collection_identifier: str, body: dict = Body(...), x_namespace: str = NS):
+        return _de(de.bulk, svc, svc.ns(x_namespace), collection_identifier, body)
+
+    @app.post("/v1/collections/{collection_identifier}/documents/batch")
+    def batch_update_documents(collection_identifier: str, body: dict = Body(...), x_namespace: str = NS):
+        return _de(de.batch_update, svc, svc.ns(x_namespace), collection_identifier, body)
+
+    @app.delete("/v1/collections/{collection_identifier}/documents/batch")
+    def batch_delete_documents(collection_identifier: str, body: dict = Body(...), x_namespace: str = NS):
+        return _de(de.batch_delete, svc, svc.ns(x_namespace), collection_identifier, body)
+
+    @app.put("/v1/collections/{collection_identifier}/documents/{document_id}")
+    def replace_document(collection_identifier: str, document_id: str, body: dict = Body(...), x_namespace: str = NS):
+        return _de(de.replace, svc, svc.ns(x_namespace), collection_identifier, document_id, body)
 
     @app.patch("/v1/collections/{c}/documents/{d}")
     def patch_document(c: str, d: str, body: dict = Body(default={}), x_namespace: str = NS):

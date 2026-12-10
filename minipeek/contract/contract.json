@@ -14,6 +14,10 @@
   ],
   [
    "DELETE",
+   "/v1/collections/{collection_identifier}/documents/batch"
+  ],
+  [
+   "DELETE",
    "/v1/collections/{c}"
   ],
   [
@@ -258,6 +262,10 @@
   ],
   [
    "PATCH",
+   "/v1/collections/{collection_identifier}/documents/bulk"
+  ],
+  [
+   "PATCH",
    "/v1/collections/{c}/documents/{d}"
   ],
   [
@@ -375,6 +383,10 @@
   [
    "POST",
    "/v1/collections/{collection_identifier}/documents/aggregate"
+  ],
+  [
+   "POST",
+   "/v1/collections/{collection_identifier}/documents/batch"
   ],
   [
    "POST",
@@ -519,6 +531,10 @@
   [
    "POST",
    "/v1/triggers/{tid}/resume"
+  ],
+  [
+   "PUT",
+   "/v1/collections/{collection_identifier}/documents/{document_id}"
   ]
  ],
  "manifests": [
