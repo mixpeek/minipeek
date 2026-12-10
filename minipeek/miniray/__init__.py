@@ -25,6 +25,8 @@ def activate(force: bool = False) -> bool:
     """Put miniray first on the path as `ray`. False when real Ray is already imported (and force is not set)."""
     if "ray" in sys.modules and not force and getattr(sys.modules["ray"], "__version__", "") != "0.0-miniray":
         return False
+    if getattr(sys.modules.get("ray"), "__version__", "") == "0.0-miniray":
+        return True  # already active: a re-import would split ray.train's per-worker state between two copies
     for k in [k for k in sys.modules if k == "ray" or k.startswith("ray.")]:
         del sys.modules[k]
     if HERE not in sys.path:
