@@ -269,7 +269,7 @@ labelled examples, the questions alone (an LLM judge decides), nothing, a noisy 
 F1, NDCG, MRR, a latency budget or the judge. `python scripts/matrix.py` runs each row in a process of its own and
 scores the winner against the naive decomposition on the truth explore never tuned on, recording rounds to diminishing
 returns, the tree, wall time, peak memory, cost and whether it was one shot. CI runs the synthetic rows
-(`--ci`) and fails when one that was one shot no longer is. The latest full run is in `matrix/results.md`.
+(`--ci`) and fails when one that was one shot no longer is. The latest full run is in `matrix/decomposition-results-2026-12-07.md`; `matrix/results.md` is API coverage (`scripts/api_coverage.py`).
 
 ## Parity with Mixpeek, measured
 

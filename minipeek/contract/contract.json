@@ -26,6 +26,10 @@
   ],
   [
    "DELETE",
+   "/v1/namespaces/{namespace_id}/models/{model_id}"
+  ],
+  [
+   "DELETE",
    "/v1/retrievers/benchmarks/{benchmark_id}"
   ],
   [
@@ -139,6 +143,18 @@
   [
    "GET",
    "/v1/namespaces/{ident}/stats"
+  ],
+  [
+   "GET",
+   "/v1/namespaces/{namespace_id}/models"
+  ],
+  [
+   "GET",
+   "/v1/namespaces/{namespace_id}/models/available"
+  ],
+  [
+   "GET",
+   "/v1/namespaces/{namespace_id}/models/{model_id}"
   ],
   [
    "GET",
@@ -375,6 +391,22 @@
   [
    "POST",
    "/v1/namespaces/{ident}/documents/upsert"
+  ],
+  [
+   "POST",
+   "/v1/namespaces/{namespace_id}/models"
+  ],
+  [
+   "POST",
+   "/v1/namespaces/{namespace_id}/models/org/{model_id}/disable"
+  ],
+  [
+   "POST",
+   "/v1/namespaces/{namespace_id}/models/org/{model_id}/enable"
+  ],
+  [
+   "POST",
+   "/v1/namespaces/{namespace_id}/models/{model_id}/deploy"
   ],
   [
    "POST",
