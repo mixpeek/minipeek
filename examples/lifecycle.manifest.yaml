@@ -1,0 +1,136 @@
+# The notes manifest with the rest of the lifecycle: a taxonomy, a cluster and the triggers that re-cluster and
+# re-label when the data drifts or grows. scripts/parity.py --manifest examples/lifecycle.manifest.yaml round-trips
+# it through Mixpeek and back, resource by resource.
+version: "1.0"
+metadata:
+  name: lifecycle-demo
+  description: Notes searchable by meaning.
+parameters:
+  - {name: namespace, type: string, default: lifecycle-demo}
+namespaces:
+  - name: ${{ params.namespace }}
+    description: Notes searchable by meaning.
+    feature_extractors:
+      - {name: text_extractor, version: v1}
+buckets:
+  - name: notes
+    namespace: ${{ params.namespace }}
+    schema:
+      properties:
+        body: {type: text, required: true}
+        note_id: {type: string, required: true}
+        topic: {type: string}
+    unique_key: {fields: [note_id], default_policy: upsert}
+collections:
+  - name: notes_e5
+    namespace: ${{ params.namespace }}
+    source: {type: bucket, bucket: notes}
+    feature_extractor:
+      feature_extractor_name: text_extractor
+      version: v1
+      input_mappings: {text: body}
+      field_passthrough: [{source_path: note_id}, {source_path: topic}]
+retrievers:
+  - name: search
+    namespace: ${{ params.namespace }}
+    description: Notes closest in meaning to the query.
+    collections: [notes_e5]
+    input_schema:
+      query: {type: text, required: true}
+    stages:
+      - stage_name: find
+        stage_id: feature_search
+        stage_type: filter
+        parameters:
+          searches:
+            - feature_uri: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 10
+          final_top_k: 10
+  - name: by_topic
+    namespace: ${{ params.namespace }}
+    description: Notes of one topic, closest first.
+    collections: [notes_e5]
+    input_schema:
+      query: {type: text, required: true}
+      topic: {type: string, required: true}
+    stages:
+      - stage_name: topic
+        stage_id: attribute_filter
+        stage_type: filter
+        parameters:
+          conditions:
+            AND:
+              - {field: topic, operator: eq, value: "{{INPUT.topic}}"}
+      - stage_name: find
+        stage_id: feature_search
+        stage_type: filter
+        parameters:
+          searches:
+            - feature_uri: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 10
+          final_top_k: 10
+taxonomies:
+  - name: topic_guess
+    namespace: ${{ params.namespace }}
+    description: The likeliest topic of a note, from its meaning.
+    match_on: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+    target_field: topic_guess
+    labels:
+      - {label: pets, description: dogs cats and other animals at home}
+      - {label: money, description: saving spending prices and retirement}
+      - {label: travel, description: trains trips packing and weather}
+      - {label: cooking, description: baking bread and recipes}
+clusters:
+  - name: note_themes
+    namespace: ${{ params.namespace }}
+    source_collections: [notes_e5]
+    feature_uri: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+    algorithm: {name: kmeans, parameters: {n_clusters: 3}}
+triggers:
+  # paused, so the round trip recreates them without running anything on a schedule
+  - name: recluster_on_drift
+    namespace: ${{ params.namespace }}
+    action_type: cluster
+    action_config: {cluster: note_themes}
+    trigger_type: conditional
+    schedule_config: {condition_type: drift, threshold: 0.3, metric: cosine_drift}
+    status: paused
+  - name: recluster_on_growth
+    namespace: ${{ params.namespace }}
+    action_type: cluster
+    action_config: {cluster: note_themes}
+    trigger_type: conditional
+    schedule_config: {condition_type: volume, threshold: 0.5, metric: document_count_percent}
+    status: paused
+  - name: relabel_on_drift
+    namespace: ${{ params.namespace }}
+    action_type: taxonomy_enrichment
+    action_config: {taxonomy: topic_guess, collection: notes_e5}
+    trigger_type: conditional
+    schedule_config: {condition_type: drift, threshold: 0.3, metric: js_divergence}
+    status: paused
+  - name: recluster_nightly
+    namespace: ${{ params.namespace }}
+    action_type: cluster
+    action_config: {cluster: note_themes}
+    trigger_type: cron
+    schedule_config: {cron_expression: "0 3 * * *", timezone: UTC}
+    status: paused
+
+seed:
+  - bucket: notes
+    objects:
+      - {note_id: n01, topic: pets, texts: {body: "The dog sleeps all afternoon on the warm kitchen floor."}}
+      - {note_id: n02, topic: pets, texts: {body: "Our cat knocks every glass off the table at night."}}
+      - {note_id: n03, topic: pets, texts: {body: "Fresh food gave our old retriever his energy back."}}
+      - {note_id: n04, topic: food, texts: {body: "Slow-roasted tomatoes with garlic make a quick pasta sauce."}}
+      - {note_id: n05, topic: food, texts: {body: "Sourdough needs a lively starter and a long cold proof."}}
+      - {note_id: n06, topic: food, texts: {body: "A ripe avocado gives a little when you press it."}}
+      - {note_id: n07, topic: travel, texts: {body: "The night train from Vienna reaches Venice by breakfast."}}
+      - {note_id: n08, topic: travel, texts: {body: "Pack a light rain jacket for a week in Scotland."}}
+      - {note_id: n09, topic: travel, texts: {body: "Book mountain huts in the Dolomites months ahead."}}
+      - {note_id: n10, topic: money, texts: {body: "First box is fifty percent off with free delivery."}}
+      - {note_id: n11, topic: money, texts: {body: "Pay the card in full each month to avoid interest."}}
+      - {note_id: n12, topic: money, texts: {body: "An index fund spreads your savings across many companies."}}

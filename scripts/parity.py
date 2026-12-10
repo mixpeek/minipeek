@@ -12,7 +12,10 @@
    run once more.
 
 Each leg reports, per query, the top-k ids on both sides, whether the order matches, the overlap, and the largest
-score difference. Exit 0 only when every leg ranks every query's top k the same.
+score difference. The manifest and back legs also compare resources: every bucket, collection, retriever, taxonomy,
+cluster and trigger by name, and each trigger's action (by name refs), type, condition and status. Exit 0 only when
+every leg ranks every query's top k the same and no resource is missing or different. The Mixpeek namespaces are
+deleted at the end unless --keep.
 """
 
 from __future__ import annotations
@@ -42,15 +45,25 @@ def mixpeek_top(api, key, ns, retriever, q, field, inputs=None):
     return [(d.get(field) or (d.get("payload") or {}).get(field) or (d.get("metadata") or {}).get(field), d.get("score")) for d in docs]
 
 
-def wait_batches(api, key, ns, timeout=900):
-    t0 = time.time()
+def wait_batches(api, key, ns, timeout=900, resubmitted=None):
+    """Every batch in the namespace finished. A seed the apply left DRAFT (spend admission refused its submit; the
+    apply says so in its errors) is submitted once, the remedy Mixpeek's message names, and listed in resubmitted;
+    a draft is never waited on (12-10: a held seed made this loop wait out its 900 s)."""
+    t0, tried = time.time(), set()
     while time.time() - t0 < timeout:
         page = _req(api, key, ns, "POST", "/v1/batches/list", {"limit": 100})
         rows = page.get("results") or []
-        if rows and all(b.get("status") in ("COMPLETED", "COMPLETED_WITH_ERRORS", "FAILED") for b in rows):
+        for b in rows:
+            if b.get("status") == "DRAFT" and b["batch_id"] not in tried:
+                tried.add(b["batch_id"])
+                _req(api, key, ns, "POST", f"/v1/buckets/{b['bucket_id']}/batches/{b['batch_id']}/submit", {})
+                if resubmitted is not None:
+                    resubmitted.append(b["batch_id"])
+        if rows and all(b.get("status") in ("COMPLETED", "COMPLETED_WITH_ERRORS", "FAILED", "CANCELED") for b in rows):
             return rows
         time.sleep(5)
-    raise SystemExit(f"{ns}: batches still running after {timeout} s")
+    raise SystemExit(f"{ns}: batches still running after {timeout} s: "
+                     f"{[(b.get('batch_id'), b.get('status')) for b in rows]}")
 
 
 def compare(local, remote, k):
@@ -58,6 +71,37 @@ def compare(local, remote, k):
     ls, rs = dict(local[:k]), dict(remote[:k])
     diff = max((abs((ls[x] or 0) - (rs[x] or 0)) for x in set(a) & set(b) if ls.get(x) is not None and rs.get(x) is not None), default=None)
     return {"local": a, "mixpeek": b, "same_order": a == b, "overlap": len(set(a) & set(b)), "max_score_diff": diff}
+
+
+KINDS = ("buckets", "collections", "retrievers", "taxonomies", "clusters", "triggers")
+
+
+def _trigger_key(t: dict) -> dict:
+    sc = t.get("schedule_config") or {}
+    ac = t.get("action_config") or {}
+    refs = {k: ac[k] for k in ("cluster", "taxonomy", "collection", "retriever", "cluster_id", "taxonomy_id",
+                               "collection_id", "retriever_id") if ac.get(k)}  # what it acts on; a side's defaults aside
+    return {"action_type": t.get("action_type"), "acts_on": refs, "trigger_type": t.get("trigger_type"),
+            "status": t.get("status") or "active",
+            **{k: sc.get(k) for k in ("condition_type", "metric", "threshold", "cron_expression", "event_type") if sc.get(k) is not None}}
+
+
+def compare_resources(ours: dict, theirs: dict) -> dict:
+    """Every resource in our export by name, found in theirs; triggers compared on what decides when they run and
+    what they do."""
+    diffs, n = [], 0
+    for kind in KINDS:
+        a = {x["name"]: x for x in ours.get(kind) or []}
+        b = {x["name"]: x for x in theirs.get(kind) or []}
+        for name in sorted(set(a) | set(b)):
+            n += 1
+            if name not in b:
+                diffs.append(f"{kind[:-1]} {name}: missing on the other side")
+            elif name not in a:
+                diffs.append(f"{kind[:-1]} {name}: only on the other side")
+            elif kind == "triggers" and _trigger_key(a[name]) != _trigger_key(b[name]):
+                diffs.append(f"trigger {name}: {_trigger_key(a[name])} != {_trigger_key(b[name])}")
+    return {"compared": n, "differences": diffs}
 
 
 def main():
@@ -68,6 +112,7 @@ def main():
     ap.add_argument("--field", default="note_id")
     ap.add_argument("-k", type=int, default=5)
     ap.add_argument("--out", default="parity.json")
+    ap.add_argument("--keep", action="store_true", help="keep the Mixpeek namespaces")
     a = ap.parse_args()
     key = os.environ["MIXPEEK_API_KEY"]
     svc = minipeek.local()
@@ -85,8 +130,10 @@ def main():
     m_ns = a.prefix + "-m"
     t = time.time()
     out = push_manifest(svc, local_ns, a.api, key, target=m_ns, mode="create_missing")
-    batches = wait_batches(a.api, key, m_ns)
+    resubmitted: list = []
+    batches = wait_batches(a.api, key, m_ns, resubmitted=resubmitted)
     leg = {"apply": {k2: out.get(k2) for k2 in ("success", "created_count", "failed_count", "errors")},
+           "seed_resubmitted": resubmitted,
            "batches": [{k2: b.get(k2) for k2 in ("batch_id", "status")} for b in batches], "seconds": round(time.time() - t, 1),
            "queries": {q: compare(local[q], mixpeek_top(a.api, key, m_ns, "search", q, a.field), a.k) for q in QUERIES}}
     rec["legs"]["manifest"] = leg
@@ -126,7 +173,8 @@ def main():
         rec["legs"]["back"] = {"error": str(e)[:500]}
     else:
         back = yaml.safe_load(text_back) if isinstance(text_back, str) else text_back
-        for kind in ("buckets", "collections", "retrievers", "taxonomies", "clusters"):
+        rec["legs"]["manifest"]["resources"] = compare_resources(yaml.safe_load(svc.export_manifest(ns, seed=False)), back)
+        for kind in KINDS:
             back[kind] = [x for x in back.get(kind) or [] if x.get("namespace") in (m_ns, None) or "${{" in str(x.get("namespace"))]
         back["namespaces"] = [n for n in back.get("namespaces") or [] if n.get("name") == m_ns or "${{" in str(n.get("name"))]
         for p in back.get("parameters") or []:
@@ -135,25 +183,42 @@ def main():
         for n in back.get("namespaces") or []:
             if "${{" not in str(n.get("name")):
                 n["name"] = a.prefix + "-back"
-        for kind in ("buckets", "collections", "retrievers", "taxonomies", "clusters"):
+        for kind in KINDS:
             for x in back.get(kind) or []:
                 if "${{" not in str(x.get("namespace")):
                     x["namespace"] = a.prefix + "-back"
         back["seed"] = yaml.safe_load(text).get("seed")
         r = svc.apply_manifest(yaml.safe_dump(back, sort_keys=False))
         bns = svc.store.find_namespace(a.prefix + "-back")
-        rec["legs"]["back"] = {"apply": {k2: r.get(k2) for k2 in ("success", "created_count", "failed_count", "skipped_count")},
+        resources = compare_resources(yaml.safe_load(svc.export_manifest(ns, seed=False)),
+                                      yaml.safe_load(svc.export_manifest(bns, seed=False))) if bns else None
+        rec["legs"]["back"] = {"resources": resources, "apply": {k2: r.get(k2) for k2 in ("success", "created_count", "failed_count", "skipped_count")},
                                "errors": r.get("errors"), "warnings": r.get("warnings")[:10],
                                "queries": {q: compare(local[q], [(d.get(a.field), d.get("score")) for d in svc.execute(bns, "search", {"inputs": {"query": q}})["documents"]], a.k)
                                            for q in QUERIES} if bns and r.get("success") else None}
     ok = all(all(v["same_order"] for v in (leg.get("queries") or {}).values()) for leg in rec["legs"].values() if leg.get("queries"))
     rec["all_same_order"] = ok
+    res_ok = all(not (leg.get("resources") or {}).get("differences") for leg in rec["legs"].values())
+    rec["resources_match"] = res_ok
+    ok = ok and res_ok
+    if not a.keep:
+        rec["deleted"] = {}
+        for n in (m_ns, d_ns, l_ns):
+            try:
+                _req(a.api, key, None, "DELETE", f"/v1/namespaces/{n}")
+                rec["deleted"][n] = True
+            except Exception as e:  # noqa: BLE001 - recorded
+                rec["deleted"][n] = str(e)[:200]
     Path(a.out).write_text(json.dumps(rec, indent=1, default=str))
     for name, leg in rec["legs"].items():
         qs = leg.get("queries") or {}
         print(f"{name}: {sum(v['same_order'] for v in qs.values())}/{len(qs)} queries in the same order; "
               f"max score diff {max((v['max_score_diff'] or 0) for v in qs.values()) if qs else 'n/a'}"
-              + (f"; error {leg['error']}" if leg.get("error") else ""))
+              + (f"; error {leg['error']}" if leg.get("error") else "")
+              + (f"; resources: {len(leg['resources']['differences'])} differences of {leg['resources']['compared']}"
+                 if leg.get("resources") else ""))
+        for d in (leg.get("resources") or {}).get("differences") or []:
+            print("   ", d)
     return 0 if ok else 1
 
 
