@@ -151,10 +151,14 @@ class Namespace:
     # ---- configs -------------------------------------------------------------------------------------------
     def _save_resources(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
+        # batches first and both atomic: a reader that sees the new resources.json mtime must find the batches
+        # written with it, not a half-written or older batches.json (a lost resubmit, 12-10)
+        btmp = self.dir / "batches.json.tmp"
+        btmp.write_text(json.dumps(self.batches, indent=1, default=str))
+        os.replace(btmp, self.dir / "batches.json")
         tmp = self.dir / "resources.json.tmp"
         tmp.write_text(json.dumps(self._resources, indent=1, default=str))
         os.replace(tmp, self.dir / "resources.json")
-        (self.dir / "batches.json").write_text(json.dumps(self.batches, indent=1, default=str))
         self._res_mtime = (self.dir / "resources.json").stat().st_mtime_ns
 
     def save(self) -> None:
@@ -164,19 +168,20 @@ class Namespace:
     def refresh(self) -> None:
         """Read again what another process (an MCP agent, the CLI) wrote since this process last looked."""
         res = self.dir / "resources.json"
-        try:
-            m = res.stat().st_mtime_ns
-        except FileNotFoundError:
-            return
-        if m != getattr(self, "_res_mtime", None):
-            with self._lock:
-                loaded = json.loads(res.read_text())
-                for k in RESOURCE_KINDS:
-                    self._resources[k] = loaded.get(k, {})
-                b = self.dir / "batches.json"
-                if b.exists():
-                    self.batches = json.loads(b.read_text())
-                self._res_mtime = m
+        with self._lock:  # the same lock save() holds while it writes and records its mtime
+            try:
+                m = res.stat().st_mtime_ns
+            except FileNotFoundError:
+                return
+            if m == getattr(self, "_res_mtime", None):
+                return
+            loaded = json.loads(res.read_text())
+            for k in RESOURCE_KINDS:
+                self._resources[k] = loaded.get(k, {})
+            b = self.dir / "batches.json"
+            if b.exists():
+                self.batches = json.loads(b.read_text())
+            self._res_mtime = m
 
     def list(self, kind: str) -> list[dict]:
         self.refresh()
