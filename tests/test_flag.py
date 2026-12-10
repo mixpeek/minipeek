@@ -112,12 +112,20 @@ collections: [{name: arts, namespace: fl, source: {type: bucket, bucket: a},
     (tmp_path / "gold.json").write_text(json.dumps(gold))
     rc = cli.main(["train", "fl", "arts", "--flag", "--rank", "r", "--signals", "s", "--keys", "{prefix}_vids",
                    "--teacher", f"t1={tmp_path / 't1.jsonl'}", "--teacher", f"t2={tmp_path / 't2.jsonl'}",
-                   "--gold", str(tmp_path / "gold.json")])
+                   "--gold", str(tmp_path / "gold.json"), "--min-overlap", "0"])  # a small gold: judge on what overlaps
     out = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert rc == 0 and out["gates"]["t1"]["passed"] and out["cv"]["consensus"]["pass_rate"] >= 0.9
     assert out["stages"][0]["stage_id"] == "json_transform" and set(out["cutoff_cv"]) == {"mean", "sd", "min", "max"}
     assert out["model"]["spec"]["keys"] == "{prefix}_vids" and "s.agrees" in out["features"]
     assert ns.find("collections", "mxp_training_runs") is not None
+    # a JSON map names each taxonomy's key field (mxp-presales G12), with the same result
+    rc = cli.main(["train", "fl", "arts", "--flag", "--rank", "r", "--signals", "s",
+                   "--keys", json.dumps({"r": "r_vids", "s": "s_vids"}),
+                   "--teacher", f"t1={tmp_path / 't1.jsonl'}", "--teacher", f"t2={tmp_path / 't2.jsonl'}",
+                   "--gold", str(tmp_path / "gold.json"), "--min-overlap", "0"])
+    mapped = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert rc == 0 and mapped["model"]["spec"]["keys"] == {"r": "r_vids", "s": "s_vids"}
+    assert mapped["cv"]["consensus"] == out["cv"]["consensus"]
 
 
 def test_oof_student_never_scores_a_query_it_trained_on():
@@ -184,3 +192,55 @@ def test_human_labels_score_and_teacher_labels_only_train():
     # unset, the earlier behaviour: split, trained and scored on one truth, every query scored
     old = flag.cross_validate(X, {"t": (truth, np.ones(n, bool))}, "t", reps=3)
     assert old["t"]["folds"] == 6 and "scored_on" not in old
+
+
+class _FakeSvc:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def list_documents(self, ns, collection, body):
+        return {"results": self.rows}
+
+
+def _rows(n=60, seed=1):
+    rng = np.random.default_rng(seed)
+    rows, gold = [], {}
+    for i in range(n):
+        good = i % 3 != 0                                   # two in three queries have a match, served on top
+        top = rng.uniform(0.6, 0.9) if good else rng.uniform(0.1, 0.4)
+        rows.append({"document_id": f"q{i}", "rank_vids": [f"v{i}", f"w{i}"],
+                     "_taxonomy_rank_assignments": [{"id": f"v{i}", "score": top}, {"id": f"w{i}", "score": top - 0.05}]})
+        gold[f"q{i}"] = {f"v{i}"} if good else set()
+    return rows, gold
+
+
+def test_human_only_training_needs_no_teacher(monkeypatch):
+    """mxp-presales G13: train_on=human trains and scores on the gold alone; no teacher is required."""
+    from minipeek import signal_store, train
+
+    monkeypatch.setattr(signal_store, "write", lambda *a, **k: None)
+    rows, gold = _rows()
+    rec = train.flag_run(_FakeSvc(rows), None, "articles", rank="rank", signals=[], keys="{prefix}_vids",
+                         teachers={}, gold=gold, train_on="human", reps=3)
+    assert "error" not in rec, rec
+    assert rec["train_on"] == "human" and rec["score_on"] == "human" and rec["teachers"] == []
+    assert rec["cv"]["human"]["pass_rate"] > 0.8
+
+
+def test_a_teacher_with_too_little_gold_overlap_is_not_gated(monkeypatch):
+    """mxp-presales G14: 3 of 4 gold answers is not evidence; under min_overlap the teacher is kept unjudged (or
+    dropped with unjudged=drop), and its missing gold queries are listed for labelling."""
+    from minipeek import signal_store, train
+
+    monkeypatch.setattr(signal_store, "write", lambda *a, **k: None)
+    rows, gold = _rows()
+    few = {q: {"best": next(iter(g)) if g else None, "relevant": list(g)} for q, g in list(gold.items())[:6]}
+    few["q1"] = {"best": "w1", "relevant": []}             # one wrong: 3 of 4 matched gold answers right
+    g = flag.gate_teacher(few, gold, min_overlap=10)
+    assert g["passed"] is None and "under min_overlap" in g["unjudged"] and "q7" in g["gold_missing"]
+    assert flag.gate_teacher(few, gold)["passed"] is False  # the old gate, judged on 4 answers
+    keys = dict(rank="rank", signals=[], keys="{prefix}_vids", gold=gold, reps=3, train_on="both", score_on="human")
+    kept = train.flag_run(_FakeSvc(rows), None, "articles", teachers={"fable": few}, **keys)
+    assert kept["teachers"] == ["fable"], kept.get("error")
+    dropped = train.flag_run(_FakeSvc(rows), None, "articles", teachers={"fable": few}, unjudged="drop", **keys)
+    assert dropped.get("error") == "no teacher passed the gate"

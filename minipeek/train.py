@@ -235,7 +235,7 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
              teachers: dict[str, dict], gold: dict[str, set],
              given: dict[str, set] | None = None, id_field: str = "document_id", C: float = 0.1,
              reps: int = 25, student=None, student_reps: int = 3, train_on: str = "consensus",
-             score_on: str | None = None) -> dict[str, Any]:
+             score_on: str | None = None, min_overlap: int = 10, unjudged: str = "keep") -> dict[str, Any]:
     """Every document of `collection` is a query; its taxonomy assignments are the features. Teachers that fail the
     gate on `gold` are left out of the consensus. Reports the CV contract pass rate on the consensus truth (the
     decision number), the gold subset and the `given` truth, beside the raw rank-threshold baseline; fits the flag on
@@ -253,9 +253,14 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
 
     rows = svc.list_documents(ns, collection, {"limit": 1_000_000})["results"]
     ids = [str(r.get(id_field)) for r in rows]
-    gates = {n: flag.gate_teacher(t, gold) for n, t in teachers.items()}
-    kept = {n: t for n, t in teachers.items() if gates[n]["passed"]}
-    if not kept:
+    # min_overlap: a teacher with fewer matched gold answers is not judged; unjudged="keep" keeps it (recorded), "drop"
+    # leaves it out (mxp-presales G14). Human-only training needs no teacher at all (G13).
+    gates = {n: flag.gate_teacher(t, gold, min_overlap=min_overlap) for n, t in teachers.items()}
+    kept = {n: t for n, t in teachers.items()
+            if gates[n]["passed"] or (gates[n]["passed"] is None and unjudged == "keep")}
+    if train_on == "human":
+        score_on = score_on or "human"
+    elif not kept:
         return {"error": "no teacher passed the gate", "gates": gates}
     cons = flag.consensus(kept, ids)
     spec = {"rank": rank, "signals": signals, "rerankers": rerankers or [], "fields": fields or [],
@@ -274,10 +279,11 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     if not any(top):
         return {"error": f"no query has a top pick for rank '{rank}': check the taxonomy prefix"
                          + (f" and that the documents carry {flag.key_path(keys, rank)}" if keys else ""), "gates": gates}
-    truths = {"consensus": truth(cons["labels"])}
+    truths = {"consensus": truth(cons["labels"])} if kept else {}
     if score_on is not None or train_on != "consensus":
         truths["human"] = truth(gold)
     for name, (h, m, _l) in truths.items():
+        h, m = h[_l], m[_l]  # a source's labelled queries only
         if len(set(h)) < 2:
             return {"error": f"the {name} truth has only one class (served top relevant: {bool(h[0])} for every query); "
                              "the flag needs both", "gates": gates}

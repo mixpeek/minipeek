@@ -84,7 +84,12 @@ def main(argv=None) -> int:
     s.add_argument("--rerankers", default="", help="--flag: taxonomy prefixes whose retriever reranks")
     s.add_argument("--fields", default="", help="--flag: numeric document fields, comma-separated")
     s.add_argument("--matches", default="", help="--flag: a=b field pairs compared for equality, comma-separated")
-    s.add_argument("--keys", help="--flag: the field holding each taxonomy's ranked shared key, e.g. '{prefix}_vids'")
+    s.add_argument("--min-overlap", dest="min_overlap", type=int, default=10,
+                   help="--flag: a teacher with fewer matched gold answers is not gated (kept or dropped per --unjudged)")
+    s.add_argument("--unjudged", choices=["keep", "drop"], default="keep",
+                   help="--flag: what happens to a teacher under --min-overlap")
+    s.add_argument("--keys", help="--flag: the field holding each taxonomy's ranked shared key: a template "
+                                   "('{prefix}_vids') or a JSON map {prefix: field}")
     s.add_argument("--teacher", action="append", default=[], metavar="NAME=FILE",
                    help="--flag: a teacher's answers (teacher.jsonl: id, best, relevant); repeat for each teacher")
     s.add_argument("--gold", help="--flag: JSON {query id: [relevant ids]} human labels ([] = none fit)")
@@ -324,16 +329,21 @@ def main(argv=None) -> int:
             ns = svc.ns(a.namespace)
             csv = lambda v: [x for x in (v or "").split(",") if x]  # noqa: E731
             if a.flag:
-                if not (a.rank and a.teacher and a.gold):
-                    print("train --flag needs --rank, --teacher NAME=FILE (at least one) and --gold", file=sys.stderr)
+                if not (a.rank and a.gold and (a.teacher or a.train_on == "human")):
+                    print("train --flag needs --rank, --gold and --teacher NAME=FILE (at least one, unless --train-on human)",
+                          file=sys.stderr)
                     return 2
                 teachers = {n: train.load_answers(f) for n, f in (t.split("=", 1) for t in a.teacher)}
                 gold = {k: set(v) for k, v in json.load(open(a.gold)).items()}
                 given = {k: set(v) for k, v in json.load(open(a.given)).items()} if a.given else None
+                keys = a.keys
+                if keys and keys.lstrip().startswith("{") and keys.rstrip().endswith("}") and ":" in keys:
+                    keys = json.loads(keys)  # {prefix: field}; a template like '{prefix}_vids' has no colon
                 rec = train.flag_run(svc, ns, a.target, rank=a.rank, signals=csv(a.signals), rerankers=csv(a.rerankers),
                                      fields=csv(a.fields), matches=[m.split("=", 1) for m in csv(a.matches)],
-                                     keys=a.keys, teachers=teachers, gold=gold, given=given, id_field=a.id_field,
-                                     train_on=a.train_on, score_on=a.score_on)
+                                     keys=keys, teachers=teachers, gold=gold, given=given, id_field=a.id_field,
+                                     train_on=a.train_on, score_on=a.score_on, min_overlap=a.min_overlap,
+                                     unjudged=a.unjudged)
             else:
                 if not (a.dataset and a.unlabelled and a.criteria):
                     print("train needs --dataset, --unlabelled and --criteria (or --flag)", file=sys.stderr)

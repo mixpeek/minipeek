@@ -104,15 +104,21 @@ def features(doc: dict, rank: str, signals: Iterable[str] = (), rerankers: Itera
 
 # ---- teachers ------------------------------------------------------------------------------------------------------
 
-def gate_teacher(answers: dict[str, dict], gold: dict[str, set], min_best: float = 0.9, max_none: int = 1) -> dict:
+def gate_teacher(answers: dict[str, dict], gold: dict[str, set], min_best: float = 0.9, max_none: int = 1,
+                 min_overlap: int = 0) -> dict:
     """answers {qid: {best, relevant}}; gold {qid: relevant ids} on the human-labelled queries (an empty set means none
     fit). Passes when best is gold-relevant on at least min_best of the matched gold queries and the teacher says none
-    on at most max_none of them."""
+    on at most max_none of them. With fewer than min_overlap matched gold queries the teacher is not judged (passed
+None, unjudged says why). gold_missing lists the matched gold queries it has no answer for, to label next."""
     matched = [q for q, g in gold.items() if g and q in answers]
     good = sum(answers[q].get("best") in gold[q] for q in matched)
     said_none = sum(answers[q].get("best") is None for q in matched)
-    return {"best_relevant": good, "of": len(matched), "said_none": said_none,
-            "passed": bool(matched) and good >= math.ceil(min_best * len(matched)) and said_none <= max_none}
+    out = {"best_relevant": good, "of": len(matched), "said_none": said_none,
+           "gold_missing": sorted(q for q, g in gold.items() if g and q not in answers),
+           "passed": bool(matched) and good >= math.ceil(min_best * len(matched)) and said_none <= max_none}
+    if len(matched) < min_overlap:  # too few gold answers to judge: 3 of 4 is not evidence (mxp-presales G14)
+        out.update(passed=None, unjudged=f"{len(matched)} gold answers, under min_overlap {min_overlap}")
+    return out
 
 
 def consensus(teachers: dict[str, dict[str, dict]], queries: Iterable[str]) -> dict:
