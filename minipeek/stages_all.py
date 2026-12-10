@@ -22,6 +22,7 @@ import math
 import os
 import random
 import re
+import secrets
 import statistics
 import subprocess
 import sys
@@ -1307,7 +1308,64 @@ def code_execution(docs, p, ctx):
     return out_docs
 
 
+def _plugin_enrich(docs, p, ctx):
+    """llm_enrich with feature_uri: the plugin answers in place of a model, as on Cloud, called per candidate with
+    {prompt, document, media}. scope: all (Mixpeek's query-time creation design) calls it once with the ordered
+    working set, which becomes one document carrying its output; persist: <collection> also writes that document,
+    its lineage the pieces. Built in: mixpeek://video_compose@v1/compose."""
+    from . import embed, plugins
+    from .video_compose import piece_of, run
+
+    name, ver, _ = embed.parse_uri(p["feature_uri"])
+    cap = int(p.get("max_candidates") or 10)
+    field = p.get("output_field") or "summary"
+    params = p.get("parameters") or {}
+    if name == "video_compose":
+        call = lambda items: run(items, params)  # noqa: E731
+    else:
+        plug = plugins.resolve(name, ver)
+        if not plug or plug.get("kind") != "python":
+            raise StageError(f"llm_enrich feature_uri {p['feature_uri']}: no plugin {name}@{ver} is declared here")
+        from .extract import PluginContext
+
+        call = lambda items: plug["fn"]({"prompt": render(p.get("prompt") or "", ctx.inputs), "documents": items},  # noqa: E731
+                                        params, PluginContext({}))
+    if (p.get("scope") or "each") == "all":
+        work = docs[:cap]
+        items = [piece_of(d, p) for d in work] if name == "video_compose" else [doc_json(d) for d in work]
+        try:
+            res = call(items)
+        except ValueError as e:
+            raise StageError(f"llm_enrich scope all: {e}") from None
+        one = {"document_id": f"doc_{secrets.token_hex(6)}", field: res,
+               "source_document_ids": [d.get("document_id") for d in work], "score": 1.0}
+        if name == "video_compose" and isinstance(res, dict):
+            one["video_url"] = res.get("file")
+        if p.get("persist"):
+            cid = ctx.collection_id(p["persist"])
+            row = {**{k: v for k, v in one.items() if k != "score"},
+                   "_internal": {"lineage": {"pieces": [d.get("document_id") for d in work],
+                                             "source_type": "query", "produced_by": p["feature_uri"]}}}
+            ctx.ns.upsert_rows("collections", cid, [{**row, "collection_id": cid}], "document_id")
+            one["collection_id"] = cid
+        return [one]
+    out = []
+    for i, d in enumerate(docs):
+        r = dict(d)
+        if i < cap and when_ok(d, p.get("when")):
+            try:
+                put(r, field, call([piece_of(d, p)] if name == "video_compose" else [doc_json(d)]))
+            except ValueError as e:
+                put(r, field, {"error": str(e)})
+        out.append(r)
+    return out
+
+
 def llm_enrich(docs, p, ctx):
+    if p.get("feature_uri"):
+        return _plugin_enrich(docs, p, ctx)
+    if (p.get("scope") or "each") == "all":
+        raise StageError("llm_enrich scope all calls a plugin once over the working set: give feature_uri")
     cap = int(p.get("max_candidates") or 10)
     out = []
     for i, d in enumerate(docs):

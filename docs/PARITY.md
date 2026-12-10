@@ -262,3 +262,11 @@ Mixpeek's openapi.json; minipeek invents none. Committed dates:
 - **Explain estimates from minipeek's own facts.** `POST /v1/retrievers/{r}/execute/explain` answers Cloud's plan shape
   with inputs counted from the retriever's collections, outputs from each stage's top_k or limit, durations from its
   recent executions, and credits 0. Cloud estimates from its cost model, so these numbers differ by design.
+
+## video_compose and llm_enrich's plugin path (Mixpeek's query-time creation design, 12-10)
+
+| capability | manifest form | minipeek | Cloud |
+|---|---|---|---|
+| video_compose v1: join ordered pieces (clip files or time ranges) at playlist, copy or reencode, one bill of materials | a collection's `feature_extractor_name: video_compose` with `input_mappings: {pieces: <field>}` and `parameters: {level, width, height, fps}` | yes (compose.py from Mixpeek's prototype; video only, as the prototype) | planned: `server/engine/extractors/video_compose/v1/`, backend |
+| llm_enrich calling a plugin per candidate | `llm_enrich` with `feature_uri` | yes (built-in video_compose, or a declared Python plugin) | Cloud has it |
+| llm_enrich `scope: all` (one call over the ordered working set) and `persist: <collection>` | `llm_enrich {feature_uri, scope: all, persist}` | yes | planned with the stages owner; ahead of Cloud until it lands |

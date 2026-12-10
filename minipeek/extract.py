@@ -57,7 +57,7 @@ def default_output(name: str, version: str = "v1") -> str | None:
 TRANSCRIPTION_OUTPUT = "multilingual_e5_large_instruct_v1"  # Mixpeek's multimodal_extractor_v1_transcription_embedding
 SPLIT_BY = ("none", "characters", "words", "sentences", "paragraphs", "pages")
 SUPPORTED = ("text_extractor", "image_extractor", "multimodal_extractor", "passthrough_extractor", "face_identity_extractor",
-             "audio_fingerprint_extractor")
+             "audio_fingerprint_extractor", "video_compose")
 
 
 class ExtractError(ValueError):
@@ -77,6 +77,8 @@ def feature_uris(fe: dict) -> list[str]:
         out = plug.get("model") or base
         return [f"mixpeek://{name}@{ver}/{out}"] if out else []
     if name == "passthrough_extractor":
+        return []
+    if name == "video_compose":  # composes files; no vector
         return []
     if name == "audio_fingerprint_extractor":
         from .audio import output_name
@@ -361,6 +363,10 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                 docs.append(d)
     if name == "multimodal_extractor":
         docs.extend(_multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb))
+    if name == "video_compose":  # one composed document per row of pieces (video_compose.py)
+        from .video_compose import rows_to_docs
+
+        docs.extend(rows_to_docs(rows, fe, lambda r: _base(r, coll, from_collection)))
     return docs
 
 
