@@ -77,6 +77,11 @@ def test_lineage_models_and_triggers_answer_in_mixpeeks_shapes(home, openapi, mo
     c = TestClient(create_app(svc.store))
     part = next(d for d in ns.rows("collections", ns.find("collections", "parts")["collection_id"]))
     top = next(d for d in ns.rows("collections", ns.find("collections", "ads_c")["collection_id"]))
+    check(openapi, "POST", "/v1/collections/{collection_identifier}/documents/aggregate",
+          c.post("/v1/collections/ads_c/documents/aggregate", headers=H,
+                 json={"group_by": [{"field": "text"}], "aggregations": [{"function": "count", "alias": "n"}]}))
+    check(openapi, "POST", "/v1/collections/{collection_identifier}/documents/distinct",
+          c.post("/v1/collections/ads_c/documents/distinct", headers=H, json={"field": "text"}))
     for path in (f"/v1/collections/parts/documents/{part['document_id']}/ancestors",
                  f"/v1/collections/ads_c/documents/{top['document_id']}/descendants",
                  f"/v1/collections/parts/documents/{part['document_id']}/lineage",

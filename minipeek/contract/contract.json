@@ -374,6 +374,14 @@
   ],
   [
    "POST",
+   "/v1/collections/{collection_identifier}/documents/aggregate"
+  ],
+  [
+   "POST",
+   "/v1/collections/{collection_identifier}/documents/distinct"
+  ],
+  [
+   "POST",
    "/v1/collections/{c}/documents"
   ],
   [

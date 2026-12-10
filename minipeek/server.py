@@ -838,6 +838,23 @@ def create_app(store: Store | None = None) -> FastAPI:
         _cluster_trigger(x_namespace, tid)
         return ct.history(svc.ns(x_namespace), tid, body or {})
 
+    # aggregate and distinct over a collection's documents (Mixpeek's Collection Documents routes)
+    from . import doc_queries as dq
+
+    def _dq(fn, *a):
+        try:
+            return fn(*a)
+        except dq.QueryError as e:
+            raise ApiError(422, str(e)) from None
+
+    @app.post("/v1/collections/{collection_identifier}/documents/aggregate")
+    def aggregate_documents(collection_identifier: str, body: dict = Body(...), x_namespace: str = NS):
+        return _dq(dq.aggregate, svc, svc.ns(x_namespace), collection_identifier, body)
+
+    @app.post("/v1/collections/{collection_identifier}/documents/distinct")
+    def distinct_values(collection_identifier: str, body: dict = Body(...), x_namespace: str = NS):
+        return _dq(dq.distinct, svc, svc.ns(x_namespace), collection_identifier, body)
+
     # lineage and the decomposition tree (Mixpeek's Document Lineage and Collection Documents routes)
     from . import lineage as lg
 
