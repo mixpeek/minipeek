@@ -156,3 +156,53 @@ def diff(svc, text: str, params: dict | None = None) -> dict:
                 differences.append({"resource_type": kind, "name": k[1], "namespace": k[0], "action": "update",
                                     "details": "; ".join(parts)})
     return {"to_create": to_create, "in_system_only": only, "differences": differences}
+
+
+# ---- POST /v1/manifest/generate ------------------------------------------------------------------------------
+
+GENERATE_PROMPT = """Write a Mixpeek namespace manifest (YAML, version '1.0') for this request:
+
+{description}
+
+Use only these sections: namespaces, buckets, collections, retrievers, taxonomies. Every resource names its
+namespace. A collection reads a bucket (source: {{type: bucket, bucket: <name>}}) or another collection, and runs one
+feature_extractor (text_extractor, image_extractor, multimodal_extractor or passthrough_extractor, version v1) with
+input_mappings from the bucket's fields. A retriever searches collections with a feature_search stage whose
+feature_uri is mixpeek://<extractor>@v1 and whose query value is a template such as "{{{{INPUT.query}}}}", and
+declares that input in input_schema. Name the manifest {manifest_name}. Answer with the YAML only.
+
+A complete example of the format:
+
+{example}"""
+
+
+def generate(svc, description: str, manifest_name: str = "generated-manifest", rounds: int = 2,
+             inventory: dict | None = None) -> dict:
+    """Cloud's manifest generate: a model writes the manifest, validate() checks it, and its errors go back to the
+    model for up to `rounds` repairs. The model is minipeek's configured provider (llm.py). cost_estimate and quote
+    come from Cloud's billing, which minipeek doesn't have, so they answer null and a quote error."""
+    import re as _re
+    from pathlib import Path
+
+    from . import llm
+
+    if not description:
+        raise ValueError('send a JSON body {"description": "..."} or the `description` query parameter')
+    example = (Path(__file__).resolve().parents[1] / "examples" / "notes.manifest.yaml")
+    ex = example.read_text() if example.exists() else ""
+    prompt = GENERATE_PROMPT.format(description=description, manifest_name=manifest_name, example=ex[:4000])
+    text, result, n = "", None, 0
+    for n in range(rounds + 1):
+        raw, _ = llm.generate(prompt if n == 0 else
+                              f"{prompt}\n\nYour last manifest:\n{text}\n\nIt has these errors; answer the fixed YAML "
+                              f"only:\n" + "\n".join(result["errors"]), max_tokens=4000)
+        m = _re.search(r"```(?:yaml)?\s*(.*?)```", raw, _re.S)
+        text = (m.group(1) if m else raw).strip() + "\n"
+        result = validate(svc, text)
+        if result["valid"]:
+            break
+    return {"manifest": text, "format": "yaml", "manifest_name": manifest_name, "description": description,
+            "validation": result, "repair_rounds": n, "cost_estimate": None, "suggested": None,
+            "recommended_template": None,
+            "quote": None if inventory is None else {"error": "minipeek has no billing; Cloud quotes indexing and "
+                                                              "monthly prices for an inventory"}}

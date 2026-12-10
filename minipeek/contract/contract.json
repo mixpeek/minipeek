@@ -634,6 +634,10 @@
   ],
   [
    "POST",
+   "/v1/manifest/generate"
+  ],
+  [
+   "POST",
    "/v1/manifest/lint"
   ],
   [

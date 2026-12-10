@@ -1763,6 +1763,22 @@ def create_app(store: Store | None = None) -> FastAPI:
 
         return validate(svc, *(await _manifest_form(request)))
 
+    @app.post("/v1/manifest/generate")
+    def manifest_generate(body: dict | None = Body(None), description: str | None = None,
+                          manifest_name: str = "generated-manifest"):
+        """Cloud's generate: a model writes the manifest, validated and repaired up to twice (manifest_check.py)."""
+        from . import llm
+        from .manifest_check import generate
+
+        b = body or {}
+        try:
+            return generate(svc, b.get("description") or description, b.get("manifest_name") or manifest_name,
+                            inventory=b.get("inventory"))
+        except llm.LLMUnavailable as e:
+            raise ApiError(503, f"manifest generate needs a model: {e}") from None
+        except ValueError as e:
+            raise ApiError(422, str(e)) from None
+
     @app.post("/v1/manifest/lint")
     async def manifest_lint(request: Request, skip_rules: list[str] = Query(default=[])):
         """Cloud's lint rules, with its codes and messages (manifest_lint.py); skip_rules repeats, as on Cloud."""

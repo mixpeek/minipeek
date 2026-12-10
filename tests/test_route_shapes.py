@@ -179,3 +179,19 @@ def test_manifest_export_post(home, openapi):
     assert yaml.safe_load(body["manifest"])["metadata"]["name"] == "my-setup"
     assert c.post("/v1/manifest/export", headers=H).json()["manifest_name"] == "exported-manifest"
     assert c.post("/v1/manifest/export", json=["sh", "other"]).status_code == 422
+
+
+def test_manifest_generate_repairs_with_validation(home, openapi, monkeypatch):
+    from minipeek import llm
+
+    bad = "version: '1.0'\nnamespaces: [{name: g}]\ncollections:\n- {name: c, namespace: g, source: {type: bucket, bucket: nope}, feature_extractor: {feature_extractor_name: passthrough_extractor, version: v1}}\n"
+    good = "version: '1.0'\nnamespaces: [{name: g}]\nbuckets: [{name: nope, namespace: g, schema: {properties: {text: {type: string}}}}]\n" + bad.split("\n", 2)[2]
+    answers = iter([f"```yaml\n{bad}```", good])
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: (next(answers), None))
+    c = TestClient(create_app(Service().store))
+    r = c.post("/v1/manifest/generate", json={"description": "notes search", "manifest_name": "n"})
+    check(openapi, "POST", "/v1/manifest/generate", r)
+    body = r.json()
+    assert body["validation"]["valid"] and body["repair_rounds"] == 1 and "nope" in body["manifest"]
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: (_ for _ in ()).throw(llm.LLMUnavailable("no provider")))
+    assert c.post("/v1/manifest/generate", json={"description": "x"}).status_code == 503

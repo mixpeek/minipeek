@@ -2,11 +2,11 @@
 
 Computed by `scripts/api_coverage.py` from Mixpeek's `server/openapi.json` and minipeek's `minipeek/contract/contract.json`; rerun it whenever either changes. The goal (Ethan, 12-10): an app's whole backend runs on minipeek and moves to Mixpeek Cloud by changing only the host and the API key, with any manifest and any models. Routes are counted, not behavior; same-behavior proof per route is the record-and-replay comparison (docs/PARITY.md).
 
-minipeek serves **209 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
+minipeek serves **210 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
 
 | tier | served / Mixpeek | what it is |
 |---|---|---|
-| core | 193 / 253 | what an app's whole backend needs; minipeek builds all of it |
+| core | 194 / 253 | what an app's whole backend needs; minipeek builds all of it |
 | models | 8 / 42 | models, extractors and agents, after the core |
 | cloud | 8 / 269 | account, billing and hosted features: cloud only, refused by name |
 
@@ -31,7 +31,6 @@ minipeek serves **209 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Retriever Evaluations | core | 7 / 9 |
 | Collection Schema | core | 0 / 1 |
 | Feature Search | core | 0 / 1 |
-| Manifest | core | 6 / 7 |
 | Resource Search | core | 0 / 1 |
 | Annotations | core | 9 / 9 |
 | Bucket Objects | core | 10 / 10 |
@@ -42,6 +41,7 @@ minipeek serves **209 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Documents | core | 6 / 6 |
 | Events | core | 1 / 1 |
 | Inference | core | 1 / 1 |
+| Manifest | core | 7 / 7 |
 | Namespace Clone | core | 1 / 1 |
 | Namespace Snapshots | core | 6 / 6 |
 | Retriever Benchmarks | core | 4 / 4 |
@@ -114,7 +114,6 @@ minipeek serves **209 of Mixpeek's 564 operations**. Routes minipeek serves that
 - **Retriever Evaluations**: `GET /v1/evaluations`, `POST /v1/evaluations/score`
 - **Collection Schema**: `POST /v1/collections/{collection_id}/sync-schema`
 - **Feature Search**: `POST /v1/features/search`
-- **Manifest**: `POST /v1/manifest/generate`
 - **Resource Search**: `POST /v1/resources/search`
 
 Source: Mixpeek openapi.json, 564 operations.
