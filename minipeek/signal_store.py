@@ -113,8 +113,8 @@ def annotation_row(ns: Namespace, body: dict, actor: str = "minipeek") -> dict:
 
 def write(ns: Namespace, name: str, rows: list[dict]) -> None:
     c = collection(ns, name)
-    ns.upsert_rows("collections", c["collection_id"], [{**r, "collection_id": c["collection_id"]} for r in rows],
-                   "document_id")
+    ns.upsert_rows("collections", c["collection_id"],
+                   [{**to_stored(name, r), "collection_id": c["collection_id"]} for r in rows], "document_id")
 
 
 def create_interactions(ns: Namespace, bodies: list[dict]) -> list[str]:
@@ -206,9 +206,63 @@ def create_annotations(ns: Namespace, bodies: list[dict], actor: str = "minipeek
     return annotations.create(ns, bodies, actor)
 
 
+# An annotation document carries Mixpeek's stored field names (server/shared/collection/mxp_emit.py
+# annotation_signal_fields), so a .mvs of mxp_document_annotations holds the same rows on both hosts. The code here
+# works on the API's names; rows() and write() convert at the store. A row stored before this used the API's names
+# and reads either way.
+_STORED_NAMES = {"actor_id": "annotator_id", "payload": "annotation_payload", "target": "annotation_target",
+                 "created_at": "annotation_created_at", "updated_at": "occurred_at"}
+
+
+def _epoch(v: Any) -> float | None:
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str) and v:
+        try:
+            d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
+    return None
+
+
+def to_stored(name: str, row: dict) -> dict:
+    """A row as the store keeps it: Mixpeek's annotation record names for mxp_document_annotations."""
+    if name != ANNOTATIONS:
+        return row
+    out = {_STORED_NAMES.get(k, k): v for k, v in row.items()}
+    out["occurred_at_ts"] = _epoch(out.get("occurred_at"))
+    # Mixpeek leaves an absent judgment field out of the record rather than storing null
+    for k in ("confidence", "reasoning", "execution_id", "stage_name", "target_collection_id", "actor_type",
+              "annotation_payload", "annotation_target", "metadata"):
+        if out.get(k) is None:
+            out.pop(k, None)
+    return out
+
+
+def from_stored(name: str, row: dict) -> dict:
+    """A stored row under the API's names; a row written with the API's names passes through."""
+    if name != ANNOTATIONS:
+        return row
+    out = dict(row)
+    for api, stored in _STORED_NAMES.items():
+        if stored in out and api not in out:
+            out[api] = out.pop(stored)
+    out.pop("occurred_at_ts", None)
+    for k in ("confidence", "reasoning", "execution_id", "stage_name", "payload", "target", "metadata"):
+        out.setdefault(k, None)
+    return out
+
+
 def rows(ns: Namespace, name: str) -> list[dict]:
     c = next((c for c in ns.list("collections") if c["collection_name"] == name), None)
-    return ns.rows("collections", c["collection_id"]) if c else []
+    return [from_stored(name, r) for r in ns.rows("collections", c["collection_id"])] if c else []
+
+
+def replace_all(ns: Namespace, name: str, rows_: list[dict]) -> None:
+    """Rewrite the whole collection with these (API-named) rows, as the store keeps them."""
+    c = collection(ns, name)
+    ns.write_rows("collections", c["collection_id"], [to_stored(name, r) for r in rows_])
 
 
 def listing(ns: Namespace, name: str, body: dict | None = None) -> dict[str, Any]:

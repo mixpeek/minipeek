@@ -210,9 +210,8 @@ def bulk(ns, body: dict, actor: str = "minipeek") -> dict:
                             "error": f"Annotation '{aid}' not found"})
             n["failed"] += 1
     if gone:
-        c = ss.collection(ns, ss.ANNOTATIONS)
-        ns.write_rows("collections", c["collection_id"], [r for r in ss.rows(ns, ss.ANNOTATIONS)
-                                                          if r.get("annotation_id") not in gone])
+        ss.replace_all(ns, ss.ANNOTATIONS, [r for r in ss.rows(ns, ss.ANNOTATIONS)
+                                            if r.get("annotation_id") not in gone])
     return {"created_count": n["create"], "updated_count": n["update"], "deleted_count": n["delete"],
             "failed_count": n["failed"], "results": results}
 
@@ -256,8 +255,7 @@ def patch(ns, aid: str, body: dict, actor: str = "minipeek") -> dict:
 
 def delete(ns, aid: str) -> dict:
     get_row(ns, aid)
-    c = ss.collection(ns, ss.ANNOTATIONS)
-    ns.write_rows("collections", c["collection_id"], [r for r in ss.rows(ns, ss.ANNOTATIONS) if r.get("annotation_id") != aid])
+    ss.replace_all(ns, ss.ANNOTATIONS, [r for r in ss.rows(ns, ss.ANNOTATIONS) if r.get("annotation_id") != aid])
     return {"deleted": True, "annotation_id": aid}
 
 
