@@ -28,6 +28,8 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     if os.environ.get("MINIPEEK_RECORD_REQUESTS"):  # scripts/refresh_contract.py: the bodies Mixpeek's CI validates
         app.add_middleware(_RecordRequests, path=os.environ["MINIPEEK_RECORD_REQUESTS"])
+    if os.environ.get("MINIPEEK_RECORD_CALLS"):  # scripts/replay.py: whole calls, to replay on another host
+        app.add_middleware(_RecordCalls, path=os.environ["MINIPEEK_RECORD_CALLS"])
 
     @app.exception_handler(ApiError)
     async def _api_error(_req: Request, e: ApiError):
@@ -1201,3 +1203,56 @@ class _RecordRequests:
             with open(self.path, "a") as f:
                 f.write(json.dumps({"method": scope["method"], "path": scope["path"], "body": body,
                                     "status": status.get("code")}, sort_keys=True) + "\n")
+
+
+class _RecordCalls:
+    """Appends every /v1 call to a JSONL file: method, path, query string, X-Namespace, the JSON body, the status and
+    the JSON answer, so scripts/replay.py can send the same calls to another host (Mixpeek Cloud) and compare the
+    answers. Authorization is never written."""
+
+    def __init__(self, app, path: str):
+        self.app, self.path = app, path
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/v1/"):
+            return await self.app(scope, receive, send)
+        chunks, more = [], True
+        while more:
+            msg = await receive()
+            chunks.append(msg.get("body", b""))
+            more = msg.get("more_body", False)
+        raw = b"".join(chunks)
+        sent, status, out = False, {}, []
+
+        async def replay():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": raw, "more_body": False}
+            return await receive()
+
+        async def send_(msg):
+            if msg["type"] == "http.response.start":
+                status["code"] = msg["status"]
+                status["type"] = dict(msg.get("headers") or []).get(b"content-type", b"").decode()
+            elif msg["type"] == "http.response.body":
+                out.append(msg.get("body", b""))
+            await send(msg)
+
+        await self.app(scope, replay, send_)
+
+        def js(b: bytes):
+            try:
+                return json.loads(b) if b.strip() else None
+            except ValueError:
+                return None
+        headers = dict(scope.get("headers") or [])
+        ctype = headers.get(b"content-type", b"").decode()
+        rec = {"method": scope["method"], "path": scope["path"], "query": scope.get("query_string", b"").decode(),
+               "namespace": headers.get(b"x-namespace", b"").decode() or None,
+               "body": js(raw) if "json" in ctype or not ctype else None,
+               "body_type": None if "json" in ctype or not raw else ctype.split(";")[0],
+               "status": status.get("code"),
+               "response": js(b"".join(out)) if "json" in status.get("type", "") else None}
+        with open(self.path, "a") as f:
+            f.write(json.dumps(rec, sort_keys=True) + "\n")
