@@ -1199,6 +1199,22 @@ def create_app(store: Store | None = None) -> FastAPI:
                 "version": (version or tax).get("version", 1), "metadata": tax.get("metadata") or {},
                 "created_at": (version or tax).get("created_at", tax.get("created_at"))}
 
+    from . import taxonomy_promote as tp
+
+    def _tp(fn, *a):
+        try:
+            return fn(*a)
+        except tp.PromoteError as e:
+            raise ApiError(e.status, str(e)) from None
+
+    @app.post("/v1/taxonomies/from-documents")
+    def taxonomy_from_documents(body: dict = Body(...), x_namespace: str = NS):
+        return _tp(tp.from_documents, svc, svc.ns(x_namespace), body)
+
+    @app.post("/v1/taxonomies/{t}/nodes/from-documents")
+    def taxonomy_node_from_documents(t: str, body: dict = Body(...), x_namespace: str = NS):
+        return _tp(tp.add_node, svc, svc.ns(x_namespace), t, body)
+
     @app.patch("/v1/taxonomies/{t}")
     def patch_taxonomy(t: str, body: dict = Body(default={}), x_namespace: str = NS):
         """Cloud's PATCH: taxonomy_name, description and metadata only; the config changes through versions or a clone."""

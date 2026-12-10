@@ -778,6 +778,10 @@
   ],
   [
    "POST",
+   "/v1/taxonomies/from-documents"
+  ],
+  [
+   "POST",
    "/v1/taxonomies/list"
   ],
   [
@@ -787,6 +791,10 @@
   [
    "POST",
    "/v1/taxonomies/{t}/execute"
+  ],
+  [
+   "POST",
+   "/v1/taxonomies/{t}/nodes/from-documents"
   ],
   [
    "POST",
