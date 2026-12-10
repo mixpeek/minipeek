@@ -57,12 +57,17 @@ class Service:
             ns = self.store.namespace(ident)
         except NotFound as e:
             raise ApiError(404, str(e)) from None
-        if ns.record.get("extractors") and ns.id not in self._declared:
-            # a manifest's extractors: live on the namespace, so a new process runs them again (mxp-presales G17)
+        if ns.id not in self._declared:
+            # a manifest's extractors: and deployed models live on the namespace, so a new process runs them again
             self._declared.add(ns.id)
-            from .manifest import declare_extractors
+            if ns.record.get("extractors"):
+                from .manifest import declare_extractors
 
-            declare_extractors(ns.record["extractors"])
+                declare_extractors(ns.record["extractors"])
+            if ns.list("models"):
+                from . import models_registry
+
+                models_registry.redeploy_all(ns)
         return ns
 
     def create_namespace(self, body: dict) -> dict:

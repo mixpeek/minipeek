@@ -838,6 +838,61 @@ def create_app(store: Store | None = None) -> FastAPI:
         _cluster_trigger(x_namespace, tid)
         return ct.history(svc.ns(x_namespace), tid, body or {})
 
+    # a namespace's own models (Mixpeek's namespace models routes): upload an archive, deploy it, name it by model_id
+    from . import models_registry as mr
+
+    def _ns_of(namespace_id):
+        return svc.ns(namespace_id)
+
+    def _mr(fn, *a):
+        try:
+            return fn(*a)
+        except mr.ModelError as e:
+            raise ApiError(422, str(e)) from None
+        except FileExistsError as e:
+            raise ApiError(409, str(e)) from None
+
+    @app.post("/v1/namespaces/{namespace_id}/models")
+    async def upload_model(namespace_id: str, request: Request):
+        form = await request.form()
+        f = form.get("file")
+        if f is None or not hasattr(f, "read"):
+            raise ApiError(422, "file is required: the model archive (.tar.gz)")
+        data = await f.read()
+        fields = {k: form.get(k) for k in ("name", "version", "model_format", "framework", "task_type", "num_cpus",
+                                           "num_gpus", "memory_gb") if form.get(k) not in (None, "")}
+        return _mr(mr.upload, svc, _ns_of(namespace_id), data, fields)
+
+    @app.get("/v1/namespaces/{namespace_id}/models")
+    def list_models(namespace_id: str):
+        return mr.listing(_ns_of(namespace_id))
+
+    @app.get("/v1/namespaces/{namespace_id}/models/available")
+    def available_models(namespace_id: str):
+        ns = _ns_of(namespace_id)  # organization models: minipeek has one local organization and none of its own
+        return {"success": True, "models": [], "total": 0, "namespace_id": ns.id}
+
+    @app.post("/v1/namespaces/{namespace_id}/models/org/{model_id}/enable")
+    def enable_org_model(namespace_id: str, model_id: str, body: dict | None = Body(None)):
+        raise ApiError(404, f"organization model '{model_id}' not found: minipeek has no organization models; upload "
+                            "it to the namespace with POST /v1/namespaces/{namespace_id}/models")
+
+    @app.post("/v1/namespaces/{namespace_id}/models/org/{model_id}/disable")
+    def disable_org_model(namespace_id: str, model_id: str):
+        raise ApiError(404, f"organization model '{model_id}' not found")
+
+    @app.get("/v1/namespaces/{namespace_id}/models/{model_id}")
+    def get_model(namespace_id: str, model_id: str):
+        return mr.get(_ns_of(namespace_id), model_id)
+
+    @app.delete("/v1/namespaces/{namespace_id}/models/{model_id}")
+    def delete_model(namespace_id: str, model_id: str):
+        return mr.delete(svc, _ns_of(namespace_id), model_id)
+
+    @app.post("/v1/namespaces/{namespace_id}/models/{model_id}/deploy")
+    def deploy_model(namespace_id: str, model_id: str):
+        return mr.deploy(svc, _ns_of(namespace_id), model_id)
+
     # triggers (Mixpeek's Triggers routes: cluster, taxonomy_enrichment and retriever_execution actions)
     from . import triggers as tg
 
