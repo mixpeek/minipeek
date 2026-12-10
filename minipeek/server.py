@@ -838,6 +838,35 @@ def create_app(store: Store | None = None) -> FastAPI:
         _cluster_trigger(x_namespace, tid)
         return ct.history(svc.ns(x_namespace), tid, body or {})
 
+    # lineage and the decomposition tree (Mixpeek's Document Lineage and Collection Documents routes)
+    from . import lineage as lg
+
+    def _lg(fn, *a):
+        try:
+            return fn(*a)
+        except lg.LineageError as e:
+            raise ApiError(404, str(e)) from None
+
+    @app.get("/v1/collections/{collection_identifier}/documents/{document_id}/ancestors")
+    def document_ancestors(collection_identifier: str, document_id: str, x_namespace: str = NS):
+        return _lg(lg.ancestors, svc, svc.ns(x_namespace), collection_identifier, document_id)
+
+    @app.get("/v1/collections/{collection_identifier}/documents/{document_id}/descendants")
+    def document_descendants(collection_identifier: str, document_id: str, x_namespace: str = NS):
+        return _lg(lg.descendants, svc, svc.ns(x_namespace), collection_identifier, document_id)
+
+    @app.get("/v1/collections/{collection_id}/documents/{document_id}/lineage")
+    def document_lineage(collection_id: str, document_id: str, x_namespace: str = NS):
+        return _lg(lg.lineage, svc, svc.ns(x_namespace), collection_id, document_id)
+
+    @app.get("/v1/objects/{object_id}/documents")
+    def object_documents(object_id: str, collection_ids: list[str] | None = Query(None), x_namespace: str = NS):
+        return _lg(lg.object_documents, svc.ns(x_namespace), object_id, collection_ids)
+
+    @app.get("/v1/objects/{object_id}/decomposition-tree")
+    def decomposition_tree(object_id: str, include_document_ids: bool = False, x_namespace: str = NS):
+        return _lg(lg.decomposition_tree, svc.ns(x_namespace), object_id, include_document_ids)
+
     # a namespace's own models (Mixpeek's namespace models routes): upload an archive, deploy it, name it by model_id
     from . import models_registry as mr
 

@@ -2,11 +2,11 @@
 
 Computed by `scripts/api_coverage.py` from Mixpeek's `server/openapi.json` and minipeek's `minipeek/contract/contract.json`; rerun it whenever either changes. The goal (Ethan, 12-10): an app's whole backend runs on minipeek and moves to Mixpeek Cloud by changing only the host and the API key, with any manifest and any models. Routes are counted, not behavior; same-behavior proof per route is the record-and-replay comparison (docs/PARITY.md).
 
-minipeek serves **123 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
+minipeek serves **128 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
 
 | tier | served / Mixpeek | what it is |
 |---|---|---|
-| core | 115 / 253 | what an app's whole backend needs; minipeek builds all of it |
+| core | 120 / 253 | what an app's whole backend needs; minipeek builds all of it |
 | models | 8 / 42 | models, extractors and agents, after the core |
 | cloud | 0 / 269 | account, billing and hosted features: cloud only, refused by name |
 
@@ -16,7 +16,7 @@ minipeek serves **123 of Mixpeek's 564 operations**. Routes minipeek serves that
 |---|---|---|
 | Bucket Batches | core | 5 / 22 |
 | Bucket Syncs | core | 0 / 15 |
-| Collection Documents | core | 7 / 19 |
+| Collection Documents | core | 9 / 19 |
 | Collections | core | 5 / 14 |
 | Taxonomies | core | 5 / 13 |
 | Cluster Executions | core | 0 / 7 |
@@ -29,7 +29,6 @@ minipeek serves **123 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Bucket Uploads | core | 3 / 7 |
 | BYO Documents | core | 2 / 5 |
 | Batches | core | 1 / 4 |
-| Document Lineage | core | 0 / 3 |
 | Health | core | 1 / 4 |
 | Namespaces | core | 8 / 11 |
 | Adhoc Retrievers | core | 1 / 3 |
@@ -45,6 +44,7 @@ minipeek serves **123 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Resource Search | core | 0 / 1 |
 | Annotations | core | 9 / 9 |
 | Cluster Triggers | core | 8 / 8 |
+| Document Lineage | core | 3 / 3 |
 | Events | core | 1 / 1 |
 | Inference | core | 1 / 1 |
 | Retriever Benchmarks | core | 4 / 4 |
@@ -99,7 +99,7 @@ minipeek serves **123 of Mixpeek's 564 operations**. Routes minipeek serves that
 
 - **Bucket Batches**: `DELETE /v1/buckets/{bucket_identifier}/batches/{batch_id}`, `DELETE /v1/buckets/{bucket_identifier}/batches/{batch_id}/documents`, `GET /v1/buckets/{bucket_identifier}/batches/{batch_id}/audit`, `GET /v1/buckets/{bucket_identifier}/batches/{batch_id}/diagnose`, `GET /v1/buckets/{bucket_identifier}/batches/{batch_id}/failed-documents`, `GET /v1/buckets/{bucket_identifier}/batches/{batch_id}/logs`, `PATCH /v1/buckets/{bucket_identifier}/batches/{batch_id}`, `POST /v1/buckets/{bucket_identifier}/batches/bulk-submit`, `POST /v1/buckets/{bucket_identifier}/batches/submit-all`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/cancel`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/objects`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/resubmit`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/retry`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/tiers/{tier_num}/cancel`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/tiers/{tier_num}/heal`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/tiers/{tier_num}/jobs/{ray_job_id}/cancel`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/tiers/{tier_num}/retry`
 - **Bucket Syncs**: `DELETE /v1/buckets/{bucket_id}/syncs/{sync_config_id}`, `GET /v1/buckets/{bucket_id}/syncs/{sync_config_id}`, `GET /v1/buckets/{bucket_id}/syncs/{sync_config_id}/jobs/{sync_job_id}`, `GET /v1/buckets/{bucket_id}/syncs/{sync_config_id}/metrics`, `PATCH /v1/buckets/{bucket_id}/syncs/{sync_config_id}`, `POST /v1/buckets/{bucket_id}/syncs`, `POST /v1/buckets/{bucket_id}/syncs/list`, `POST /v1/buckets/{bucket_id}/syncs/{sync_config_id}/dlq`, `POST /v1/buckets/{bucket_id}/syncs/{sync_config_id}/dlq/bulk-mark-failed`, `POST /v1/buckets/{bucket_id}/syncs/{sync_config_id}/dlq/requeue`, `POST /v1/buckets/{bucket_id}/syncs/{sync_config_id}/jobs`, `POST /v1/buckets/{bucket_id}/syncs/{sync_config_id}/pause`, `POST /v1/buckets/{bucket_id}/syncs/{sync_config_id}/resume`, `POST /v1/buckets/{bucket_id}/syncs/{sync_config_id}/trigger`, `POST /v1/buckets/{bucket_id}/syncs/{sync_config_id}/unlock`
-- **Collection Documents**: `DELETE /v1/collections/{collection_identifier}/documents/batch`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/ancestors`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/descendants`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/diagnostics`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/download`, `PATCH /v1/collections/{collection_identifier}/documents/bulk`, `PATCH /v1/collections/{collection_identifier}/documents/{document_id}/acl`, `POST /v1/collections/{collection_identifier}/documents/aggregate`, `POST /v1/collections/{collection_identifier}/documents/batch`, `POST /v1/collections/{collection_identifier}/documents/distinct`, `POST /v1/collections/{collection_identifier}/documents/schema/validate`, `PUT /v1/collections/{collection_identifier}/documents/{document_id}`
+- **Collection Documents**: `DELETE /v1/collections/{collection_identifier}/documents/batch`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/diagnostics`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/download`, `PATCH /v1/collections/{collection_identifier}/documents/bulk`, `PATCH /v1/collections/{collection_identifier}/documents/{document_id}/acl`, `POST /v1/collections/{collection_identifier}/documents/aggregate`, `POST /v1/collections/{collection_identifier}/documents/batch`, `POST /v1/collections/{collection_identifier}/documents/distinct`, `POST /v1/collections/{collection_identifier}/documents/schema/validate`, `PUT /v1/collections/{collection_identifier}/documents/{document_id}`
 - **Collections**: `GET /v1/collections/{collection_identifier}/features`, `GET /v1/collections/{collection_identifier}/reconciliation`, `PATCH /v1/collections/{collection_identifier}`, `POST /v1/collections/import/infer`, `POST /v1/collections/import/validate-mapping`, `POST /v1/collections/{collection_identifier}/clone`, `POST /v1/collections/{collection_identifier}/export`, `POST /v1/collections/{collection_identifier}/import`, `POST /v1/collections/{collection_identifier}/trigger`
 - **Taxonomies**: `DELETE /v1/taxonomies/{taxonomy_identifier}`, `GET /v1/taxonomies/{taxonomy_id}/versions`, `PATCH /v1/taxonomies/{taxonomy_identifier}`, `POST /v1/taxonomies/execute/{taxonomy_identifier}`, `POST /v1/taxonomies/from-documents`, `POST /v1/taxonomies/{taxonomy_identifier}/clone`, `POST /v1/taxonomies/{taxonomy_identifier}/nodes/from-documents`, `POST /v1/taxonomies/{taxonomy_id}/versions`
 - **Cluster Executions**: `GET /v1/clusters/{cluster_id}/executions`, `GET /v1/clusters/{cluster_id}/executions/{run_id}`, `GET /v1/clusters/{cluster_id}/executions/{run_id}/export`, `PATCH /v1/clusters/{cluster_id}/executions/{run_id}/labels`, `PATCH /v1/clusters/{cluster_id}/executions/{run_id}/name`, `POST /v1/clusters/{cluster_id}/executions/list`, `POST /v1/clusters/{cluster_id}/executions/{run_id}/cancel`
@@ -112,7 +112,6 @@ minipeek serves **123 of Mixpeek's 564 operations**. Routes minipeek serves that
 - **Bucket Uploads**: `DELETE /v1/buckets/{bucket_identifier}/uploads/{upload_id}`, `POST /v1/buckets/{bucket_identifier}/uploads/batch`, `POST /v1/buckets/{bucket_identifier}/uploads/confirm/batch`, `POST /v1/buckets/{bucket_identifier}/uploads/list`
 - **BYO Documents**: `GET /v1/namespaces/{namespace_id}/documents/{document_id}`, `POST /v1/namespaces/{namespace_id}/promote`, `POST /v1/namespaces/{namespace_id}/promote/validate`
 - **Batches**: `GET /v1/batches/queue`, `GET /v1/batches/{batch_id}`, `POST /v1/batches/{batch_id}/cancel`
-- **Document Lineage**: `GET /v1/collections/{collection_id}/documents/{document_id}/lineage`, `GET /v1/objects/{object_id}/decomposition-tree`, `GET /v1/objects/{object_id}/documents`
 - **Health**: `GET /v1/health/beat`, `GET /v1/health/deep`, `GET /v1/health/liveness`
 - **Namespaces**: `POST /v1/namespaces/{namespace_identifier}/ensure-indexes`, `POST /v1/namespaces/{namespace_identifier}/sql`, `PUT /v1/namespaces/{namespace_identifier}`
 - **Adhoc Retrievers**: `GET /v1/retrievers/executions/{execution_id}`, `POST /v1/retrievers/executions/list`
