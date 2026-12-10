@@ -93,11 +93,14 @@ def _ids(docs: list[dict], field: str | None) -> list:
     return out
 
 
-def _scores(retrieved, relevant, rel_scores, c, cutoffs) -> dict[str, float]:
+def _scores(retrieved, relevant, rel_scores, c, cutoffs, shown=None) -> dict[str, float]:
+    """`shown`: the ranking as returned, before unjudged results were taken out. hit (and pass_rate) score it, an
+    unjudged result counting as not relevant, since they measure what the caller saw; the rest score `retrieved`."""
     m: dict[str, float] = {}
     for name in c["metrics"]:
         for label, k in cutoffs.items():
-            m[f"{name}_at_{label}"] = metric(name, retrieved, relevant, k, rel_scores)
+            ranked = shown if (name == "hit" and shown is not None) else retrieved
+            m[f"{name}_at_{label}"] = metric(name, ranked, relevant, k, rel_scores)
         if name in ("map", "mrr"):
             m[name] = metric(name, retrieved, relevant, None, rel_scores)
     return m
@@ -240,13 +243,14 @@ def _one(svc, ns, r: dict, dataset: dict, c: dict) -> dict:
         docs = runs[0][0]
         relevant = list(q.get("relevant_documents") or [])
         ids = _ids(docs, field)
+        shown = list(ids)
         judged = judged_by_query.get(qid)
         if judged is not None and c["unjudged"] == "exclude":
             known = set(judged) | set(relevant)
             review += [{"query_id": qid, "document_id": x, "rank": i} for i, x in enumerate(ids, 1) if x not in known]
             ids = [x for x in ids if x in known]
         cut = _cutoffs(c, len(relevant))
-        m = _scores(ids, relevant, q.get("relevance_scores"), c, cut)
+        m = _scores(ids, relevant, q.get("relevance_scores"), c, cut, shown=shown)
         row = {"query_id": qid, "status": "evaluated", "error": None, "retrieved_count": len(ids),
                "relevant_count": len(relevant), "metrics": m, "latency_ms": [round(ms, 1) for _, ms in runs],
                "credits": [None for _ in runs]}

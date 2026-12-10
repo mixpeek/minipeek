@@ -448,3 +448,12 @@ def test_reviewed_only_and_sources_select_labels_and_provenance_names_each_pair(
     d2 = meta["provenance"][qs[0]["query_id"]]["d2"]
     assert [(p["source"], p["label"], p["version"], p["reviewed"]) for p in d2] == [
         ("ethan", "not_relevant", 2, True), ("teacher-b", "relevant", 1, False)]
+
+
+def test_hit_scores_the_ranking_as_shown_when_unjudged_results_are_excluded():
+    """As Mixpeek does: a wrong, unjudged top result is what the caller saw, so hit@1 is 0 even under
+    unjudged "exclude"; recall still scores the condensed ranking."""
+    from minipeek.evaluations import _scores
+    c = {"metrics": ["hit", "recall"]}
+    m = _scores(["d1"], ["d1"], None, c, {"1": 1}, shown=["d9", "d1"])
+    assert m["hit_at_1"] == 0.0 and m["recall_at_1"] == 1.0
