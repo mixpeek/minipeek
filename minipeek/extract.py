@@ -19,6 +19,8 @@ skipped quietly.
 
 from __future__ import annotations
 
+import io
+
 import os
 import re
 import time
@@ -117,6 +119,27 @@ def _input(row: dict, fe: dict, name: str) -> Any:
     if isinstance(m, dict):
         m = m.get("path") or m.get("source_path") or m.get("field")
     return get(row, m)
+
+
+def region_crops(data: bytes, spec: dict) -> list[tuple[str, dict, bytes]]:
+    """A grid of crops for small things in a big image (logos): grid n (3) at steps of W/(n+1), each crop `size`
+    (0.5) of the side, saved as JPEG at `quality` (90) before embedding, as a customer's evaluation built them
+    (mxp-presales, 12-10). -> [(label "gx,gy", box as fractions {x1, y1, x2, y2}, bytes)]."""
+    from PIL import Image
+
+    spec = spec if isinstance(spec, dict) else {}
+    n, size, q = int(spec.get("grid", 3)), float(spec.get("size", 0.5)), int(spec.get("quality", 90))
+    im = Image.open(io.BytesIO(data)).convert("RGB")
+    W, H = im.size
+    out = []
+    for gx in range(n):
+        for gy in range(n):
+            x0, y0 = int(gx * W / (n + 1)), int(gy * H / (n + 1))
+            x1, y1 = x0 + int(W * size), y0 + int(H * size)
+            b = io.BytesIO()
+            im.crop((x0, y0, x1, y1)).save(b, "JPEG", quality=q)
+            out.append((f"{gx},{gy}", {"x1": x0 / W, "y1": y0 / H, "x2": min(x1, W) / W, "y2": min(y1, H) / H}, b.getvalue()))
+    return out
 
 
 def _warn(d: dict, msg: str) -> None:
@@ -227,6 +250,19 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                     d["_internal"]["embedder"] = emb.name
                 else:
                     _warn(d, "no text at the mapped input")
+                docs.append(d)
+        elif name == "image_extractor" and p.get("regions") and _input(row, fe, "image"):
+            # regions: a grid of crops, one document each (and the whole image unless include_whole is false)
+            ref = _input(row, fe, "image")
+            data = media.read_bytes(ref)
+            parts = ([("whole", None, data)] if (p["regions"] or {}).get("include_whole", True) else []) + \
+                region_crops(data, p["regions"])
+            vecs = emb.image([b for _, _, b in parts])
+            for (label, box, _), v in zip(parts, vecs):
+                d = _base(row, coll, from_collection)
+                d.update({"image_url": ref, "region": label, **({"region_box": box} if box else {})})
+                d["_vectors"] = {out_name: v.tolist()}
+                d["_internal"]["embedder"] = emb.name
                 docs.append(d)
         elif name == "image_extractor":
             ref = _input(row, fe, "image")
