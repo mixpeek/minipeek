@@ -28,6 +28,9 @@ def create_app(store: Store | None = None) -> FastAPI:
     app = FastAPI(title="minipeek", version=__version__,
                   description="A local, single-process Mixpeek: same API, same manifests, .mvs on disk.")
 
+    from .fill import FillResponses
+
+    app.add_middleware(FillResponses)  # innermost: the recorders below record the filled answer
     if os.environ.get("MINIPEEK_RECORD_REQUESTS"):  # scripts/refresh_contract.py: the bodies Mixpeek's CI validates
         app.add_middleware(_RecordRequests, path=os.environ["MINIPEEK_RECORD_REQUESTS"])
     if os.environ.get("MINIPEEK_RECORD_CALLS"):  # scripts/replay.py: whole calls, to replay on another host

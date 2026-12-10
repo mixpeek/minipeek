@@ -238,7 +238,9 @@ def test_judge_page_round_trip_freeze_and_evaluate(home, monkeypatch):
         "no_answer_queries": 1.0, "abstained": 0.0, "answered_wrongly": 1.0, "abstention_rate": 0.0}
     assert "abstention" not in ev and not any(k.startswith("pass_rate") for k in m)  # no hit metric asked for
     na = [q for q in ev["query_results"] if q.get("no_answer")]
-    assert na == [{"query_id": na[0]["query_id"], "status": "evaluated", "no_answer": True, "retrieved_count": 10}]
+    # Cloud's model answers error, metrics and relevant_count as null on a no-answer query
+    assert [{k: v for k, v in x.items() if v is not None} for x in na] == [
+        {"query_id": na[0]["query_id"], "status": "evaluated", "no_answer": True, "retrieved_count": 10}]
     # with hit: pass_rate_at_k over all five queries, a hit or a correct no-match
     s = c.post(f"/v1/retrievers/{rid}/evaluations", headers=h, json={
         "dataset_name": "t1-frozen", "evaluation_config": {"k_values": [10], "metrics": ["hit", "recall"]}}).json()

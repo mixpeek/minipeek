@@ -113,7 +113,9 @@ def test_patch_collection_takes_mixpeeks_mutable_fields(home):
     r = c.patch("/v1/collections/ads_c", headers=H, json={"description": "ads", "metadata": {"team": "x"},
                                                           "field_passthrough": [{"source_path": "brand"}]}).json()
     assert r["description"] == "ads" and r["metadata"] == {"team": "x"}
-    assert r["feature_extractor"]["field_passthrough"] == [{"source_path": "brand"}]
+    # Cloud's FieldPassthrough model answers its defaults too (default, required, target_path)
+    assert [{k: v for k, v in x.items() if v not in (None, False)} for x in r["feature_extractor"]["field_passthrough"]] \
+        == [{"source_path": "brand"}]
     bad = c.patch("/v1/collections/ads_c", headers=H, json={"feature_extractor": {}, "bogus": 1})
     assert bad.status_code == 422 and "Cannot update immutable fields: bogus, feature_extractor" in bad.text
     assert "clone" in c.patch("/v1/collections/ads_c", headers=H, json={"source": {"type": "bucket"}}).text

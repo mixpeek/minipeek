@@ -42,3 +42,44 @@ ids = re.compile(r"\b(obj|ns|col|ret|btch|doc|tax|clu|exec|evt|task|job)_[0-9a-f
 rows = sorted({ids.sub(lambda m: m.group(1) + "_id", line) for line in rec.read_text().splitlines() if line.strip()})
 (ROOT / "minipeek" / "contract" / "requests.jsonl").write_text("\n".join(rows) + "\n")
 print(f"{len(rows)} request bodies")
+
+# the response models: for each route minipeek serves, the schema Mixpeek's openapi.json declares for its success
+# answer, with every component it references. minipeek/fill.py fills an answer's missing properties from it, so an
+# answer carries the same keys Cloud's does (scripts/replay.py found most differences there, 12-10).
+spec_path = Path(os.environ.get("MIXPEEK_REPO") or ROOT.parent / "mixpeek") / "server" / "openapi.json"
+if spec_path.exists():
+    spec = json.loads(spec_path.read_text())
+    comps = spec["components"]["schemas"]
+
+    def norm(p: str) -> str:
+        return re.sub(r"\{[^}]+\}", "{}", p)
+    by = {(m.upper(), norm(p)): op for p, ops in spec["paths"].items() for m, op in ops.items() if isinstance(op, dict)}
+    schemas, need = {}, set()
+
+    def refs(x):
+        if isinstance(x, dict):
+            if "$ref" in x:
+                n = x["$ref"].split("/")[-1]
+                if n not in need:
+                    need.add(n)
+                    refs(comps.get(n))
+            for v in x.values():
+                refs(v)
+        elif isinstance(x, list):
+            for v in x:
+                refs(v)
+    for m, p in routes:
+        op = by.get((m, norm(p)))
+        if not op:
+            continue
+        r = op.get("responses") or {}
+        r = r.get("200") or r.get("201") or {}
+        sch = ((r.get("content") or {}).get("application/json") or {}).get("schema")
+        if sch:
+            schemas[f"{m} {norm(p)}"] = sch
+            refs(sch)
+    (ROOT / "minipeek" / "contract" / "response_models.json").write_text(json.dumps(
+        {"routes": schemas, "components": {n: comps[n] for n in sorted(need) if n in comps}}, sort_keys=True) + "\n")
+    print(f"{len(schemas)} response models, {len(need)} components")
+else:
+    print(f"response models not refreshed: no {spec_path}")

@@ -34,3 +34,22 @@ deleted afterwards.
 `scripts/replay.py`: same status, and the same JSON after mapping each id the two hosts minted differently, with
 times and durations left out and numbers compared to 4 places. A key present on one side only is a difference,
 including a key whose value is null.
+
+## Second run: answers filled from Cloud's response models
+
+`minipeek/fill.py` now fills every success answer from its route's response model (item 1 above). The same probe
+again gives 2 of 11 equal, with far fewer differences per call. Measured as differing keys per call:
+
+| call | before | after |
+|---|---|---|
+| create namespace | 37 | 5 |
+| create bucket | 26 | 16 (all inside `bucket_schema.properties`: Cloud answers each property's default, description, enum, examples, items, properties and required) |
+| create collection | 45 | 9 |
+| create object | 10 | 5 |
+| list objects | 20 | 11 |
+| get collection | 45 | 12 |
+
+What is left is values minipeek must compute, route by route: counts (`document_count`, `retriever_count`,
+`taxonomy_count`, `vector_count`), a collection's `input_schema` and `output_schema`, `lifecycle_state`,
+`soft_delete`, `source_details`, `consistency`, Cloud's page-based pagination, a namespace's default
+`feature_extractors` and `payload_indexes`, and item 3 above. These are the 12-17 work.

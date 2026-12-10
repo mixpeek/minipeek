@@ -99,7 +99,7 @@ def test_patch_retriever_sets_the_planner_and_its_evolution_hold(home):
     assert r["planner"]["evolution"] == {"paused": True, "pinned": "short", "approvals": ["build_spend"]}
     assert r["description"] == "routed"  # fields the patch leaves out keep their values
     r = c.patch(f"/v1/retrievers/{rid}", headers=h, json={"stages": _short(), "planner": None}).json()["retriever"]
-    assert "planner" not in r and len(_run(c, h, rid)["documents"]) == 3
+    assert r.get("planner") is None and len(_run(c, h, rid)["documents"]) == 3
     # refused as Mixpeek refuses them: a planner that names no path, and a breaking input_schema change
     assert c.patch(f"/v1/retrievers/{rid}", headers=h, json={"planner": _planner(pins=[{"candidate": "zz"}])}).status_code == 422
     assert c.patch(f"/v1/retrievers/{rid}", headers=h, json={"input_schema": {}}).status_code == 422
