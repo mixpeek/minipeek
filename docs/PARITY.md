@@ -194,3 +194,20 @@ Queue, in order:
    matching through the retriever await Ethan (asked via mxp-presales 12-08).
 7. CI: mixpeek-cicd wires parity_check (asked 12-08 18:50).
 
+## Training lifecycle (Ethan 12-09 ~20:55; mxp-presales' LIFECYCLE-CONTRACT.md R1-R9)
+
+Done: R4 + R5, miniray ray.train and ray.tune, one contract for miniray and Ray (79ecbbe; mixpeek
+research/minipeek-parity/TRAIN-TUNE-CONTRACT.md). Inputs for what is next:
+- R1/R3 (studio-plg, 513a17e): freeze with POST /v1/retrievers/evaluations/datasets {dataset_name, from_annotations:
+  {as_of, retriever_id, relevant_labels, source_field, reviewed_only, sources, min_sources, or_reviewed}}; cite
+  dataset_id (immutable). Eval truth = {reviewed_only: true}; train set = {source_field: "metadata.provenance.author",
+  sources: [model ids], or_reviewed: true}. train.teach() must write per studio/docs/annotations/LABELS.md:
+  metadata.provenance.author = model id, never metadata.reviewed, label not_relevant (not "irrelevant"), retriever_id
+  set, and one annotation per query with label no_answer for "none fit". Read the human set by dataset_id, and gate
+  through POST /v1/retrievers/{id}/evaluations with candidates, not train.contract().
+- Primis data (mxp-presales): ~/.amux/tmp/mxp-presales/mpk/r18/home, namespace primis, 18,859 annotations in the
+  LABELS.md shape. Frozen: primis-human-r20 (ds_614db1fd7f79, 67) and primis-teacher-r20 (ds_7e77bfc056a7, 450).
+  Teachers are Opus and Fable only.
+- R6: score with pass_rate_at_1 and evaluation_config.unjudged "false" (exclude reads 95.5% where the truth is 91.0%).
+  G10 closes with existing options: end the playlist with document_enrich strategy "replace", fields_to_merge
+  [document_id, vid, title]; check that Cloud's replace keeps document_id.
