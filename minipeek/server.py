@@ -377,6 +377,45 @@ def create_app(store: Store | None = None) -> FastAPI:
         except de.EditError as e:
             raise ApiError(422, str(e)) from None
 
+    # documents by id across the namespace (Mixpeek's Documents routes)
+    @app.post("/v1/documents/list")
+    def list_documents_anywhere(body: dict = Body(default={}), limit: int | None = None, offset: int | None = None,
+                                x_namespace: str = NS):
+        return _de(de.list_anywhere, svc, svc.ns(x_namespace), body, limit, offset)
+
+    @app.post("/v1/documents/list/batch")
+    def list_documents_batch(body: dict = Body(...), x_namespace: str = NS):
+        qs = body.get("queries")
+        if not isinstance(qs, list) or not qs or len(qs) > 10:
+            raise ApiError(422, "queries holds 1 to 10 {key, request}")
+        if any(not isinstance(q, dict) or not q.get("key") or not isinstance(q.get("request"), dict) for q in qs):
+            raise ApiError(422, "each query is {key, request}: a key and a POST /v1/documents/list body")
+        ns = svc.ns(x_namespace)
+        out = []
+        for q in qs:  # one failed query never fails the others
+            try:
+                out.append({"key": q["key"], "response": de.list_anywhere(svc, ns, q["request"]), "error": None})
+            except Exception as e:  # noqa: BLE001
+                out.append({"key": q["key"], "response": None, "error": str(e)[:500]})
+        return {"results": out}
+
+    @app.get("/v1/documents/{document_id}")
+    def get_document_anywhere(document_id: str, return_vectors: bool = False, x_namespace: str = NS):
+        from .service import public
+
+        hit = de.find(svc.ns(x_namespace), document_id)
+        if hit is None:
+            raise ApiError(404, f"document '{document_id}' not found in this namespace")
+        return public(hit[1], return_vectors)
+
+    @app.patch("/v1/documents/{document_id}")
+    def patch_document_anywhere(document_id: str, body: dict = Body(default={}), x_namespace: str = NS):
+        return _de(de.update_anywhere, svc.ns(x_namespace), document_id, body)
+
+    @app.put("/v1/documents/{document_id}")
+    def put_document_anywhere(document_id: str, body: dict = Body(default={}), x_namespace: str = NS):
+        return _de(de.update_anywhere, svc.ns(x_namespace), document_id, body)
+
     @app.patch("/v1/collections/{collection_identifier}/documents/bulk")
     def bulk_update_documents(collection_identifier: str, body: dict = Body(...), x_namespace: str = NS):
         return _de(de.bulk, svc, svc.ns(x_namespace), collection_identifier, body)
@@ -402,7 +441,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         hit = next((x for x in rows if x["document_id"] == d), None)
         if hit is None:
             raise ApiError(404, f"document '{d}' not found")
-        new = {**hit, **{k: v for k, v in body.items() if k not in ("object_id", "bucket_id", "document_id", "collection_id", "_internal", "_vectors", "created_at")}}
+        new = de._merge(hit, body)  # Mixpeek's PATCH: null removes a field, metadata merges by key
         ns.upsert_rows("collections", cid, [new], "document_id")
         from .service import public
 

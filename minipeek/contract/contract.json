@@ -138,6 +138,10 @@
   ],
   [
    "GET",
+   "/v1/documents/{document_id}"
+  ],
+  [
+   "GET",
    "/v1/events"
   ],
   [
@@ -267,6 +271,10 @@
   [
    "PATCH",
    "/v1/collections/{c}/documents/{d}"
+  ],
+  [
+   "PATCH",
+   "/v1/documents/{document_id}"
   ],
   [
    "PATCH",
@@ -406,6 +414,14 @@
   ],
   [
    "POST",
+   "/v1/documents/list"
+  ],
+  [
+   "POST",
+   "/v1/documents/list/batch"
+  ],
+  [
+   "POST",
    "/v1/inference"
   ],
   [
@@ -535,6 +551,10 @@
   [
    "PUT",
    "/v1/collections/{collection_identifier}/documents/{document_id}"
+  ],
+  [
+   "PUT",
+   "/v1/documents/{document_id}"
   ]
  ],
  "manifests": [

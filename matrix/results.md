@@ -2,11 +2,11 @@
 
 Computed by `scripts/api_coverage.py` from Mixpeek's `server/openapi.json` and minipeek's `minipeek/contract/contract.json`; rerun it whenever either changes. The goal (Ethan, 12-10): an app's whole backend runs on minipeek and moves to Mixpeek Cloud by changing only the host and the API key, with any manifest and any models. Routes are counted, not behavior; same-behavior proof per route is the record-and-replay comparison (docs/PARITY.md).
 
-minipeek serves **134 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
+minipeek serves **139 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
 
 | tier | served / Mixpeek | what it is |
 |---|---|---|
-| core | 126 / 253 | what an app's whole backend needs; minipeek builds all of it |
+| core | 131 / 253 | what an app's whole backend needs; minipeek builds all of it |
 | models | 8 / 42 | models, extractors and agents, after the core |
 | cloud | 0 / 269 | account, billing and hosted features: cloud only, refused by name |
 
@@ -23,7 +23,6 @@ minipeek serves **134 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Discovery | core | 0 / 6 |
 | Namespace Snapshots | core | 0 / 6 |
 | Bucket Objects | core | 5 / 10 |
-| Documents | core | 1 / 6 |
 | Manifest | core | 2 / 7 |
 | Bucket Uploads | core | 3 / 7 |
 | Collection Documents | core | 15 / 19 |
@@ -45,6 +44,7 @@ minipeek serves **134 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Annotations | core | 9 / 9 |
 | Cluster Triggers | core | 8 / 8 |
 | Document Lineage | core | 3 / 3 |
+| Documents | core | 6 / 6 |
 | Events | core | 1 / 1 |
 | Inference | core | 1 / 1 |
 | Retriever Benchmarks | core | 4 / 4 |
@@ -106,7 +106,6 @@ minipeek serves **134 of Mixpeek's 564 operations**. Routes minipeek serves that
 - **Discovery**: `GET /v1/discovery`, `GET /v1/discovery/extractors`, `GET /v1/discovery/models`, `GET /v1/discovery/models/{model_id}`, `GET /v1/discovery/schema`, `GET /v1/discovery/stages`
 - **Namespace Snapshots**: `DELETE /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}`, `GET /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}`, `GET /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}/verify`, `POST /v1/namespaces/{namespace_identifier}/snapshots`, `POST /v1/namespaces/{namespace_identifier}/snapshots/list`, `POST /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}/restore`
 - **Bucket Objects**: `DELETE /v1/buckets/{bucket_identifier}/objects/{object_identifier}`, `GET /v1/buckets/{bucket_identifier}/objects`, `POST /v1/buckets/{bucket_identifier}/objects/aggregate`, `POST /v1/buckets/{bucket_identifier}/objects/bulk-soft-delete`, `PUT /v1/buckets/{bucket_identifier}/objects/{object_identifier}`
-- **Documents**: `GET /v1/documents/{document_id}`, `PATCH /v1/documents/{document_id}`, `POST /v1/documents/list`, `POST /v1/documents/list/batch`, `PUT /v1/documents/{document_id}`
 - **Manifest**: `POST /v1/manifest/diff`, `POST /v1/manifest/export`, `POST /v1/manifest/generate`, `POST /v1/manifest/lint`, `POST /v1/manifest/validate`
 - **Bucket Uploads**: `DELETE /v1/buckets/{bucket_identifier}/uploads/{upload_id}`, `POST /v1/buckets/{bucket_identifier}/uploads/batch`, `POST /v1/buckets/{bucket_identifier}/uploads/confirm/batch`, `POST /v1/buckets/{bucket_identifier}/uploads/list`
 - **Collection Documents**: `GET /v1/collections/{collection_identifier}/documents/{document_id}/diagnostics`, `GET /v1/collections/{collection_identifier}/documents/{document_id}/download`, `PATCH /v1/collections/{collection_identifier}/documents/{document_id}/acl`, `POST /v1/collections/{collection_identifier}/documents/schema/validate`

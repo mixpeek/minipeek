@@ -6,10 +6,12 @@
     POST   /v1/collections/{c}/documents/batch    `updates` [{document_id, update_data}] (at most 1000, per-document
                                                   results), or `filters` + `update_data`
     DELETE /v1/collections/{c}/documents/batch    `document_ids` or `filters`, with an optional reason
-    PUT    /v1/collections/{c}/documents/{d}      the document's own fields replaced; ids, system fields and vectors kept
+    PUT    /v1/collections/{c}/documents/{d}      the fields sent set; fields omitted keep their values (as Mixpeek's
+                                                  PUT: it does not replace the whole document)
 
-An update never touches document_id, collection_id, _internal, _vectors, object_id, bucket_id or created_at; in
-`metadata` a key set to null is removed, as Mixpeek's patch does.
+An update never touches document_id, collection_id, _internal, _vectors, object_id, bucket_id or created_at; a
+top-level field set to null is removed, and in `metadata` each key sent is set and a key set to null removed, as
+Mixpeek's PATCH and PUT do.
 """
 from __future__ import annotations
 
@@ -46,6 +48,8 @@ def _merge(doc: dict, data: dict) -> dict:
                 else:
                     md[mk] = mv
             out["metadata"] = md
+        elif v is None:  # a top-level field set to null is removed
+            out.pop(k, None)
         else:
             out[k] = v
     return out
@@ -148,7 +152,7 @@ def replace(svc, ns, collection: str, document_id: str, body: dict) -> dict:
     old = next((r for r in ns.rows("collections", cid) if r["document_id"] == document_id), None)
     if old is None:
         raise ApiError(404, f"document '{document_id}' not found")
-    new = {**{k: v for k, v in old.items() if k in FIXED}, **{k: v for k, v in body.items() if k not in FIXED}}
+    new = _merge(old, body)
     ns.write_rows("collections", cid, [new if r["document_id"] == document_id else r for r in ns.rows("collections", cid)])
     return public(new)
 
@@ -156,3 +160,55 @@ def replace(svc, ns, collection: str, document_id: str, body: dict) -> dict:
 def task(task_id: str) -> dict | None:
     t = TASKS.get(task_id)
     return {k: v for k, v in t.items() if k != "created_at"} if t else None
+
+
+def find(ns, document_id: str) -> tuple[str, dict] | None:
+    """A document by id in any collection of the namespace: (collection_id, row)."""
+    for c in ns.list("collections"):
+        for r in ns.rows("collections", c["collection_id"]):
+            if r.get("document_id") == document_id:
+                return c["collection_id"], r
+    return None
+
+
+def update_anywhere(ns, document_id: str, body: dict) -> dict:
+    """PATCH and PUT /v1/documents/{id}: the fields sent set on the document, found in any collection."""
+    from .service import ApiError, public
+
+    hit = find(ns, document_id)
+    if hit is None:
+        raise ApiError(404, f"document '{document_id}' not found in this namespace")
+    cid, old = hit
+    new = _merge(old, body or {})
+    ns.upsert_rows("collections", cid, [new], "document_id")
+    return public(new)
+
+
+def list_anywhere(svc, ns, body: dict, limit: int | None = None, offset: int | None = None) -> dict:
+    """POST /v1/documents/list: documents across the namespace's collections (or the collection_ids named), with the
+    collection list's filters, sort and pagination. Signal collections (mxp_) are left out unless named."""
+    from .filters import get
+    from .service import public
+    from .signal_store import is_system
+
+    body = dict(body or {})
+    want = body.get("collection_ids")
+    cols, unknown = [], []
+    if want:
+        for ident in want:
+            c = ns.find("collections", ident)
+            (cols.append(c) if c else unknown.append(ident))
+    else:
+        cols = [c for c in ns.list("collections") if not is_system(c)]
+    f = coerce_filters(body.get("filters"))
+    rows = [r for c in cols for r in ns.rows("collections", c["collection_id"]) if matches(r, f)]
+    s = body.get("sort")
+    if isinstance(s, dict) and s.get("field"):
+        rows = sorted(rows, key=lambda r: (get(r, s["field"]) is None, str(get(r, s["field"]))),
+                      reverse=str(s.get("direction", "asc")).startswith("desc"))
+    off = int(offset if offset is not None else body.get("offset") or 0)
+    lim = int(limit if limit is not None else body.get("limit") or 10)
+    page = rows[off: off + lim]
+    return {"results": [public(r, bool(body.get("return_vectors"))) for r in page],
+            "pagination": {"total": len(rows), "offset": off, "limit": lim}, "total_documents": len(rows),
+            "unknown_collection_ids": unknown or None}

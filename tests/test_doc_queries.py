@@ -81,10 +81,28 @@ def test_document_edits(home):
     f = c.post("/v1/collections/ads_c/documents/batch", headers=H,
                json={"filters": {"brand": "kova"}, "update_data": {"spend": 51}}).json()
     assert f["updated_count"] == 1
-    put = c.put(f"/v1/collections/ads_c/documents/{ids[1]}", headers=H, json={"brand": "orrin", "document_id": "no"}).json()
-    assert put["document_id"] == ids[1] and put["brand"] == "orrin" and "spend" not in put
+    put = c.put(f"/v1/collections/ads_c/documents/{ids[1]}", headers=H,
+                json={"brand": "orrin", "document_id": "no", "tags": None}).json()
+    assert put["document_id"] == ids[1] and put["brand"] == "orrin" and "spend" in put and "tags" not in put
     d = c.request("DELETE", "/v1/collections/ads_c/documents/batch", headers=H, json={"document_ids": [ids[2], "doc_nope"]}).json()
     assert (d["deleted_count"], d["failed_count"]) == (1, 1)
     d2 = c.request("DELETE", "/v1/collections/ads_c/documents/batch", headers=H, json={"filters": {"brand": "orrin"}}).json()
     assert d2["deleted_count"] == 1
     assert c.request("DELETE", "/v1/collections/ads_c/documents/batch", headers=H, json={}).status_code == 422
+
+
+def test_documents_across_the_namespace(home):
+    c = _client(home)
+    lst = c.post("/v1/documents/list", headers=H, json={"filters": {"brand": "halden"}, "sort": {"field": "spend", "direction": "desc"}}).json()
+    assert [d["spend"] for d in lst["results"]] == [30, 10] and lst["pagination"]["total"] == 2
+    did = lst["results"][0]["document_id"]
+    assert c.get(f"/v1/documents/{did}", headers=H).json()["spend"] == 30
+    p = c.patch(f"/v1/documents/{did}", headers=H, json={"metadata": {"review": "valid"}, "tags": None}).json()
+    assert p["metadata"]["review"] == "valid" and "tags" not in p and p["spend"] == 30
+    assert c.put(f"/v1/documents/{did}", headers=H, json={"spend": 31}).json()["brand"] == "halden"
+    assert c.get("/v1/documents/doc_nope", headers=H).status_code == 404
+    b = c.post("/v1/documents/list/batch", headers=H, json={"queries": [
+        {"key": "kova", "request": {"filters": {"brand": "kova"}}}, {"key": "x", "request": {"collection_ids": ["nope"]}}]}).json()
+    assert [r["key"] for r in b["results"]] == ["kova", "x"]
+    assert b["results"][0]["response"]["pagination"]["total"] == 1
+    assert b["results"][1]["response"]["unknown_collection_ids"] == ["nope"]
