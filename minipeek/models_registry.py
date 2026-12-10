@@ -29,6 +29,12 @@ class ModelError(ValueError):
     pass
 
 
+def _now() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat()
+
+
 def model_id(name: str, version: str) -> str:
     return f"{name}_{str(version).replace('.', '_')}"
 
@@ -78,7 +84,7 @@ def upload(svc, ns, data: bytes, form: dict) -> dict:
         arch.unlink(missing_ok=True)
         raise ModelError(f"file is not a .tar.gz model archive: {e}") from None
     root = out
-    now = time.time()
+    now = _now()
     rec = {"model_id": mid, "namespace_id": ns.id, "name": form["name"], "version": str(form["version"]),
            "model_archive_url": arch.as_uri(), "model_format": form["model_format"],
            "model_hash": hashlib.sha256(data).hexdigest(), "deployed": False, "deployment_info": None,
@@ -118,8 +124,9 @@ def deploy(svc, ns, mid: str) -> dict:
     why = _register(m)
     if why:
         return {"success": False, "model_id": mid, "namespace_id": ns.id, "deployment_status": "failed", "message": why}
-    m.update(deployed=True, updated_at=time.time(),
-             deployment_info={"inference_name": mid, "deployed_at": time.time(), "runtime": "minipeek in process"})
+    m.update(deployed=True, updated_at=_now(),
+             deployment_info={"endpoint": f"minipeek://{ns.name}/models/{mid}", "base_image": "minipeek (in process)",
+                              "ray_cluster_url": None, "ray_deployment_name": mid, "deployed_at": _now()})
     ns.put(KIND, m)
     return {"success": True, "model_id": mid, "namespace_id": ns.id, "deployment_status": "deployed", "cached": True,
             "message": f"deployed; a rerank stage names it as inference_name {mid}"}

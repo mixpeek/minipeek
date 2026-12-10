@@ -37,7 +37,9 @@ def _doc(ns, svc, collection: str, document_id: str) -> tuple[dict, dict]:
 
 
 def _public(d: dict) -> dict:
-    out = {k: v for k, v in d.items() if k != "_vectors"}
+    from .service import public
+
+    out = public(d)
     out.setdefault("document_blobs", [])
     return out
 

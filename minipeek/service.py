@@ -36,9 +36,21 @@ def now() -> float:
     return time.time()
 
 
+def _iso_ts(v):
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        from datetime import datetime, timezone
+
+        return datetime.fromtimestamp(v, timezone.utc).isoformat()
+    return v
+
+
 def public(doc: dict, vectors: bool = False) -> dict:
-    """A document as the API returns it: _vectors only when asked."""
+    """A document as the API returns it: _vectors only when asked, and _internal's times as ISO strings, as Mixpeek's
+    InternalPayloadModel declares them (minipeek stores epoch seconds)."""
     out = {k: v for k, v in doc.items() if k != "_vectors"}
+    it = out.get("_internal")
+    if isinstance(it, dict) and any(isinstance(it.get(k), (int, float)) for k in ("created_at", "updated_at")):
+        out["_internal"] = {**it, **{k: _iso_ts(it[k]) for k in ("created_at", "updated_at") if k in it}}
     if vectors and doc.get("_vectors"):
         out["_vectors"] = {k: (v.tolist() if hasattr(v, "tolist") else v) for k, v in doc["_vectors"].items()}
     return out
