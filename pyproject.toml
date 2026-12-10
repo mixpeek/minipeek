@@ -32,6 +32,12 @@ models = ["onnxruntime>=1.17", "tokenizers>=0.15", "huggingface_hub>=0.20", "pil
 torch = ["sentence-transformers>=2.6", "transformers>=4.40", "torch>=2.1", "pillow>=10"]
 sql = ["duckdb>=1.0", "pyarrow>=14"]
 templates = ["jinja2>=3.1"]
+# the optional extractors and stages: face_identity_extractor, audio_fingerprint_extractor + audio_match,
+# llm_filter provider mlx (Apple silicon), and TrustMark watermarks
+faces = ["insightface>=0.7", "onnxruntime>=1.17", "pillow>=10"]
+audio = ["librosa>=0.10", "transformers>=4.40", "torch>=2.6"]
+mlx = ["mlx-lm>=0.20", "jinja2>=3.1"]
+watermark = ["trustmark>=0.8", "pillow>=10"]
 all = ["minipeek[server,models,sql,templates]"]
 # what scripts/parity_check.py --e2e needs (Mixpeek's staging job): the ONNX embedders the batches use, and the
 # packages Mixpeek's e2e drivers import (httpx, psutil, requests)

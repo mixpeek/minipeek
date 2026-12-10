@@ -194,7 +194,28 @@ def main(argv=None) -> int:
     s.add_argument("--port", type=int, default=5433)
     s.add_argument("--rebuild", action="store_true", help="rebuild the mvs-postgres image from mvs-format main")
     s.add_argument("--parquet", metavar="DIR", help="write each collection and bucket of NAMESPACE as DIR/<table>.parquet")
+    s = sub.add_parser("watermark", help="embed or decode an invisible TrustMark watermark in an image")
+    s.add_argument("action", choices=("embed", "decode"))
+    s.add_argument("image")
+    s.add_argument("--out", help="embed: where to write the marked PNG")
+    s.add_argument("--payload", help="embed: the bits to carry, e.g. 0101...")
+    s.add_argument("--model-type", default="Q")
+    s.add_argument("--encoding", default="BCH_SUPER")
     a = ap.parse_args(argv)
+    if a.cmd == "watermark":  # needs no store
+        from pathlib import Path
+
+        from . import watermark as wm
+
+        data = Path(a.image).read_bytes()
+        if a.action == "embed":
+            if not a.out or not a.payload:
+                ap.error("watermark embed needs --out and --payload")
+            Path(a.out).write_bytes(wm.embed(data, a.payload, a.model_type, a.encoding))
+            print(f"  wrote {a.out}")
+        else:
+            print(json.dumps(wm.decode(data, a.model_type, a.encoding)))
+        return 0
     if a.cmd is None:
         a = ap.parse_args(["up"] + (argv or sys.argv[1:]))
 
