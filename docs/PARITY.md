@@ -249,3 +249,13 @@ Mixpeek's openapi.json; minipeek invents none. Committed dates:
 | audio_fingerprint_extractor (CLAP per segment) | the collection's `feature_extractor_name: audio_fingerprint_extractor`, Cloud's parameters (segment_duration_sec, segment_hop_sec, sample_rate, max_audio_length_sec), plus `model`, `chromaprint: true`, `chroma_cens: true` | yes (documents as Cloud's; the index is named from the model, Cloud's default laion__clap_htsat_tiny) | Cloud has it with CLAP htsat-tiny only; gap: choosing the CLAP model, and the chromaprint and CENS track features |
 | matching a clip against recordings (reuse and cover detection) | an `audio_match` stage: `{query, method: clap, chromaprint or chroma, model, segment_duration_sec, segment_hop_sec, top_k}` | yes (one document per recording, best first) | gap: no stage scores a clip against a recording's segments or fingerprint |
 | invisible watermarks (Adobe TrustMark, variant Q, BCH_SUPER) | decode: `image_extractor` with `parameters: {watermark: {model_type: Q, encoding: BCH_SUPER}}` writes `watermark {present, payload}` on each document; embed: `minipeek watermark embed IMAGE --payload BITS --out FILE` (no route) | yes (trustmark; a 32-bit payload comes back exactly, a clean image reads absent; BCH_SUPER pads the payload to 40 data bits) | gap: Cloud has no watermark decode or embed |
+
+## Behaviour changes to match Cloud (12-10, found while serving StratRat's route families)
+
+- **Taxonomy execute writes nothing.** `POST /v1/taxonomies/{t}/execute` (and Cloud's older
+  `/v1/taxonomies/execute/{t}`) tests a taxonomy on 1 to 5 sample documents (`source_documents`, or the first five of
+  `source_collection_id`) and answers `{stats, results, matches}`, as Cloud does. minipeek used to write the labels into
+  `target_collection_id`. To label a collection, call `POST /v1/collections/{c}/apply-taxonomy {taxonomy_id}`.
+- **Batch submit answers the batch as submitted**, not whatever its background run has made of it.
+- **A new object is PENDING** until a batch processes it, then COMPLETED or FAILED.
+- **Answers carry Cloud's keys**: each success answer is filled from Cloud's response model (`minipeek/fill.py`).

@@ -22,7 +22,7 @@ from fastapi import Body, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 from . import __version__, plugins, uploads
-from .service import ApiError, Service
+from .service import ApiError, Service, public
 from .store import NotFound, Store
 
 
@@ -1134,14 +1134,56 @@ def create_app(store: Store | None = None) -> FastAPI:
         rows = [{k: v for k, v in t.items() if k != "label_vectors"} for t in svc.ns(x_namespace).list("taxonomies")]
         return {"results": rows, "pagination": {"total": len(rows)}}
 
-    @app.post("/v1/taxonomies/{t}/execute")
-    def execute_taxonomy(t: str, body: dict = Body(default={}), x_namespace: str = NS):
+    def _tax_test(t: str, body: dict, x_namespace: str):
+        """Cloud's taxonomy execute: a test of the taxonomy on 1 to 5 sample documents (source_documents, or the
+        first five of source_collection_id), answered at once as JoinResponse and saved nowhere. To label a
+        collection, use POST /v1/collections/{c}/apply-taxonomy."""
         ns = svc.ns(x_namespace)
         tax = svc._get(ns, "taxonomies", t)
-        target = body.get("target_collection_id") or body.get("source_collection_id")
-        if not target:
-            raise ApiError(422, "send target_collection_id, the collection to enrich")
-        return svc.apply_taxonomy(ns, tax, target)
+        docs = body.get("source_documents")
+        if not docs and body.get("source_collection_id"):
+            cid = svc._get(ns, "collections", body["source_collection_id"])["collection_id"]
+            docs = ns.rows("collections", cid)[:5]
+        if not docs:
+            raise ApiError(422, "send source_documents (1 to 5 sample documents) or source_collection_id; to label a "
+                                "whole collection use POST /v1/collections/{collection}/apply-taxonomy")
+        docs = [d if isinstance(d, dict) else {"document_id": str(d)} for d in docs][:5]
+        out = svc.apply_taxonomy(ns, tax, None, samples=docs)
+        res = [public(d) for d in out["labelled"]]
+        return {"stats": {"source_documents": len(docs), "enriched": out["documents_enriched"],
+                          "unmatched": len(docs) - out["documents_enriched"]},
+                "results": res, "matches": [{"document_id": d.get("document_id"),
+                                             "matched": i < len(res)} for i, d in enumerate(out["labelled"])]}
+
+    @app.post("/v1/taxonomies/{t}/execute")
+    def execute_taxonomy(t: str, body: dict = Body(default={}), x_namespace: str = NS):
+        return _tax_test(t, body, x_namespace)
+
+    @app.post("/v1/taxonomies/execute/{t}")
+    def execute_taxonomy_verb_first(t: str, body: dict = Body(default={}), x_namespace: str = NS):
+        return _tax_test(t, body, x_namespace)
+
+    @app.post("/v1/collections/{c}/apply-taxonomy")
+    def apply_taxonomy_route(c: str, body: dict = Body(...), x_namespace: str = NS):
+        """Cloud's backfill: label the collection's existing documents with the taxonomy and write them. It answers
+        a task (run before the answer here); scroll_filters narrows the documents."""
+        import secrets as _s
+
+        ns = svc.ns(x_namespace)
+        if not body.get("taxonomy_id"):
+            raise ApiError(422, "taxonomy_id is required")
+        tax = svc._get(ns, "taxonomies", body["taxonomy_id"])
+        col = svc._get(ns, "collections", c)
+        ids = None
+        if body.get("scroll_filters"):
+            from .doc_queries import coerce_filters
+
+            f = coerce_filters(body["scroll_filters"])
+            ids = [d["document_id"] for d in ns.rows("collections", col["collection_id"]) if matches(d, f)]
+        n = len(ids) if ids is not None else len(ns.rows("collections", col["collection_id"]))
+        svc.apply_taxonomy(ns, tax, col["collection_id"], ids)
+        return {"task_id": f"task_{_s.token_hex(8)}", "status": "COMPLETED", "collection_id": col["collection_id"],
+                "taxonomy_id": tax["taxonomy_id"], "estimated_documents": n, "already_running": False}
 
     # clusters
     # cluster triggers (Mixpeek's Cluster Triggers routes), registered before /v1/clusters/{id} routes

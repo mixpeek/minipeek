@@ -807,10 +807,17 @@ class Service:
         except Conflict as e:
             raise ApiError(409, str(e)) from None
 
-    def apply_taxonomy(self, ns: Namespace, tax: dict, coll_ident: str, document_ids: list[str] | None = None) -> dict:
-        c = self._get(ns, "collections", coll_ident)
-        rows = ns.rows("collections", c["collection_id"])
-        sel = [d for d in rows if document_ids is None or d["document_id"] in set(document_ids)]
+    def apply_taxonomy(self, ns: Namespace, tax: dict, coll_ident: str | None, document_ids: list[str] | None = None,
+                       samples: list[dict] | None = None) -> dict:
+        """Label a collection's documents and write them; with `samples`, label copies of those documents and write
+        nothing (Cloud's taxonomy execute, a test of the config)."""
+        if samples is not None:
+            c, rows = {"collection_id": None}, [copy.deepcopy(d) for d in samples]
+            sel = rows
+        else:
+            c = self._get(ns, "collections", coll_ident)
+            rows = ns.rows("collections", c["collection_id"])
+            sel = [d for d in rows if document_ids is None or d["document_id"] in set(document_ids)]
         field = tax.get("target_field") or "taxonomy"
         n = skipped = 0
         if tax.get("labels"):
@@ -877,6 +884,8 @@ class Service:
                     it[f"{base}assignments"] = [{"id": x.get("document_id"), "label": label(x), "score": x.get("score")}
                                                 for x in res[:top_k]]
                 n += 1
+        if samples is not None:
+            return {"labelled": sel, "documents_enriched": n, "documents_skipped": skipped}
         ns.write_rows("collections", c["collection_id"], rows)
         from . import triggers  # the assignments, for a taxonomy drift trigger's label distribution
 

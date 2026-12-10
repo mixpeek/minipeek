@@ -79,7 +79,7 @@ def test_drift_reclusters_and_the_taxonomy_follows(home):
     assert len(volcano_cluster) == 1 and new["topic_cluster_id"] in volcano_cluster
 
     # re-executing the taxonomy relabels every existing note against the current clusters
-    r = c.post(f"/v1/taxonomies/{tax['taxonomy_id']}/execute", headers=H, json={"target_collection_id": "notes_c"})
+    r = c.post("/v1/collections/notes_c/apply-taxonomy", headers=H, json={"taxonomy_id": tax["taxonomy_id"]})
     assert r.status_code == 200, r.text
     # cluster ids are per run (cl_0..), so "is a current id" cannot catch a stale label: each note's label must be
     # the cluster the new run put it in (nearest centroid = its k-means assignment, for normalized vectors)

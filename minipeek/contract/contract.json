@@ -558,6 +558,10 @@
   ],
   [
    "POST",
+   "/v1/collections/{c}/apply-taxonomy"
+  ],
+  [
+   "POST",
    "/v1/collections/{c}/clone"
   ],
   [
@@ -595,6 +599,10 @@
   [
    "POST",
    "/v1/manifest/export"
+  ],
+  [
+   "POST",
+   "/v1/manifest/lint"
   ],
   [
    "POST",
@@ -711,6 +719,10 @@
   [
    "POST",
    "/v1/taxonomies"
+  ],
+  [
+   "POST",
+   "/v1/taxonomies/execute/{t}"
   ],
   [
    "POST",

@@ -2,11 +2,11 @@
 
 Computed by `scripts/api_coverage.py` from Mixpeek's `server/openapi.json` and minipeek's `minipeek/contract/contract.json`; rerun it whenever either changes. The goal (Ethan, 12-10): an app's whole backend runs on minipeek and moves to Mixpeek Cloud by changing only the host and the API key, with any manifest and any models. Routes are counted, not behavior; same-behavior proof per route is the record-and-replay comparison (docs/PARITY.md).
 
-minipeek serves **189 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
+minipeek serves **192 of Mixpeek's 564 operations**. Routes minipeek serves that Mixpeek lacks: **0**.
 
 | tier | served / Mixpeek | what it is |
 |---|---|---|
-| core | 173 / 253 | what an app's whole backend needs; minipeek builds all of it |
+| core | 176 / 253 | what an app's whole backend needs; minipeek builds all of it |
 | models | 8 / 42 | models, extractors and agents, after the core |
 | cloud | 8 / 269 | account, billing and hosted features: cloud only, refused by name |
 
@@ -15,9 +15,9 @@ minipeek serves **189 of Mixpeek's 564 operations**. Routes minipeek serves that
 | group | tier | served / Mixpeek |
 |---|---|---|
 | Bucket Batches | core | 14 / 22 |
-| Taxonomies | core | 5 / 13 |
 | Cluster Executions | core | 0 / 7 |
 | Collections | core | 7 / 14 |
+| Taxonomies | core | 6 / 13 |
 | Discovery | core | 0 / 6 |
 | Namespace Snapshots | core | 0 / 6 |
 | Bucket Uploads | core | 3 / 7 |
@@ -29,13 +29,12 @@ minipeek serves **189 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Buckets | core | 5 / 7 |
 | Clusters | core | 7 / 9 |
 | Collection Lifecycle | core | 0 / 2 |
-| Manifest | core | 5 / 7 |
 | Namespaces | core | 9 / 11 |
 | Retriever Evaluations | core | 7 / 9 |
 | Source Adapter | core | 0 / 2 |
 | Collection Schema | core | 0 / 1 |
-| Collection Taxonomies | core | 0 / 1 |
 | Feature Search | core | 0 / 1 |
+| Manifest | core | 6 / 7 |
 | Namespace Clone | core | 0 / 1 |
 | Resource Search | core | 0 / 1 |
 | Retrievers | core | 14 / 15 |
@@ -43,6 +42,7 @@ minipeek serves **189 of Mixpeek's 564 operations**. Routes minipeek serves that
 | Bucket Objects | core | 10 / 10 |
 | Bucket Syncs | core | 15 / 15 |
 | Cluster Triggers | core | 8 / 8 |
+| Collection Taxonomies | core | 1 / 1 |
 | Document Lineage | core | 3 / 3 |
 | Documents | core | 6 / 6 |
 | Events | core | 1 / 1 |
@@ -98,9 +98,9 @@ minipeek serves **189 of Mixpeek's 564 operations**. Routes minipeek serves that
 ## Core routes not served yet
 
 - **Bucket Batches**: `DELETE /v1/buckets/{bucket_identifier}/batches/{batch_id}/documents`, `GET /v1/buckets/{bucket_identifier}/batches/{batch_id}/audit`, `GET /v1/buckets/{bucket_identifier}/batches/{batch_id}/diagnose`, `GET /v1/buckets/{bucket_identifier}/batches/{batch_id}/logs`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/tiers/{tier_num}/cancel`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/tiers/{tier_num}/heal`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/tiers/{tier_num}/jobs/{ray_job_id}/cancel`, `POST /v1/buckets/{bucket_identifier}/batches/{batch_id}/tiers/{tier_num}/retry`
-- **Taxonomies**: `DELETE /v1/taxonomies/{taxonomy_identifier}`, `GET /v1/taxonomies/{taxonomy_id}/versions`, `PATCH /v1/taxonomies/{taxonomy_identifier}`, `POST /v1/taxonomies/execute/{taxonomy_identifier}`, `POST /v1/taxonomies/from-documents`, `POST /v1/taxonomies/{taxonomy_identifier}/clone`, `POST /v1/taxonomies/{taxonomy_identifier}/nodes/from-documents`, `POST /v1/taxonomies/{taxonomy_id}/versions`
 - **Cluster Executions**: `GET /v1/clusters/{cluster_id}/executions`, `GET /v1/clusters/{cluster_id}/executions/{run_id}`, `GET /v1/clusters/{cluster_id}/executions/{run_id}/export`, `PATCH /v1/clusters/{cluster_id}/executions/{run_id}/labels`, `PATCH /v1/clusters/{cluster_id}/executions/{run_id}/name`, `POST /v1/clusters/{cluster_id}/executions/list`, `POST /v1/clusters/{cluster_id}/executions/{run_id}/cancel`
 - **Collections**: `GET /v1/collections/{collection_identifier}/features`, `GET /v1/collections/{collection_identifier}/reconciliation`, `POST /v1/collections/import/infer`, `POST /v1/collections/import/validate-mapping`, `POST /v1/collections/{collection_identifier}/export`, `POST /v1/collections/{collection_identifier}/import`, `POST /v1/collections/{collection_identifier}/trigger`
+- **Taxonomies**: `DELETE /v1/taxonomies/{taxonomy_identifier}`, `GET /v1/taxonomies/{taxonomy_id}/versions`, `PATCH /v1/taxonomies/{taxonomy_identifier}`, `POST /v1/taxonomies/from-documents`, `POST /v1/taxonomies/{taxonomy_identifier}/clone`, `POST /v1/taxonomies/{taxonomy_identifier}/nodes/from-documents`, `POST /v1/taxonomies/{taxonomy_id}/versions`
 - **Discovery**: `GET /v1/discovery`, `GET /v1/discovery/extractors`, `GET /v1/discovery/models`, `GET /v1/discovery/models/{model_id}`, `GET /v1/discovery/schema`, `GET /v1/discovery/stages`
 - **Namespace Snapshots**: `DELETE /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}`, `GET /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}`, `GET /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}/verify`, `POST /v1/namespaces/{namespace_identifier}/snapshots`, `POST /v1/namespaces/{namespace_identifier}/snapshots/list`, `POST /v1/namespaces/{namespace_identifier}/snapshots/{snapshot_id}/restore`
 - **Bucket Uploads**: `DELETE /v1/buckets/{bucket_identifier}/uploads/{upload_id}`, `POST /v1/buckets/{bucket_identifier}/uploads/batch`, `POST /v1/buckets/{bucket_identifier}/uploads/confirm/batch`, `POST /v1/buckets/{bucket_identifier}/uploads/list`
@@ -112,13 +112,12 @@ minipeek serves **189 of Mixpeek's 564 operations**. Routes minipeek serves that
 - **Buckets**: `PATCH /v1/buckets/{bucket_identifier}`, `PUT /v1/buckets/{bucket_identifier}`
 - **Clusters**: `DELETE /v1/clusters/{cluster_id}`, `GET /v1/clusters/{cluster_id}/visualization`
 - **Collection Lifecycle**: `GET /v1/collections/{collection_identifier}/lifecycle`, `PATCH /v1/collections/{collection_identifier}/lifecycle`
-- **Manifest**: `POST /v1/manifest/generate`, `POST /v1/manifest/lint`
 - **Namespaces**: `POST /v1/namespaces/{namespace_identifier}/ensure-indexes`, `POST /v1/namespaces/{namespace_identifier}/sql`
 - **Retriever Evaluations**: `GET /v1/evaluations`, `POST /v1/evaluations/score`
 - **Source Adapter**: `GET /v1/buckets/{bucket_id}/source-adapter/status`, `POST /v1/buckets/{bucket_id}/source-adapter/refresh`
 - **Collection Schema**: `POST /v1/collections/{collection_id}/sync-schema`
-- **Collection Taxonomies**: `POST /v1/collections/{collection_identifier}/apply-taxonomy`
 - **Feature Search**: `POST /v1/features/search`
+- **Manifest**: `POST /v1/manifest/generate`
 - **Namespace Clone**: `POST /v1/namespaces/{namespace_identifier}/clone`
 - **Resource Search**: `POST /v1/resources/search`
 - **Retrievers**: `POST /v1/retrievers/{retriever_id}/execute/explain`

@@ -56,8 +56,8 @@ def test_taxonomy_drift_reenriches_the_collection(env):
     svc, ns, c, add = env
     add([f"dogs cats puppies {i}" for i in range(8)] + ["stock market prices 0", "stock market prices 1"])
     tax = ns.find("taxonomies", "topic")
-    assert c.post(f"/v1/taxonomies/{tax['taxonomy_id']}/execute", headers=H,
-                  json={"target_collection_id": "notes_c"}).status_code == 200
+    assert c.post("/v1/collections/notes_c/apply-taxonomy", headers=H,
+                  json={"taxonomy_id": tax["taxonomy_id"]}).status_code == 200
     base = triggers.label_distribution(ns, tax["taxonomy_id"])
     assert set(base) == {"animals", "finance"} and base["animals"] > base["finance"]
 
@@ -209,3 +209,17 @@ triggers:
                            timeout=300, env={**os.environ, "PYTHONPATH": str(server)})
         assert p.returncode == 0, p.stderr[-2000:]
         assert sorted(json.loads(p.stdout.strip().splitlines()[-1])) == ["on_notes", "relabel"]
+
+
+def test_taxonomy_execute_tests_samples_and_writes_nothing(env):
+    """Cloud's taxonomy execute is a test on sample documents: it answers labels and saves nothing; apply-taxonomy
+    writes."""
+    svc, ns, c, add = env
+    add(["dogs cats puppies", "stock market prices"])
+    tax = ns.find("taxonomies", "topic")
+    cid = ns.find("collections", "notes_c")["collection_id"]
+    before = [dict(d) for d in ns.rows("collections", cid)]
+    r = c.post(f"/v1/taxonomies/{tax['taxonomy_id']}/execute", headers=H, json={"source_collection_id": "notes_c"}).json()
+    assert set(r) == {"stats", "results", "matches"} and r["stats"]["source_documents"] == 2
+    assert ns.rows("collections", cid) == before
+    assert c.post(f"/v1/taxonomies/{tax['taxonomy_id']}/execute", headers=H, json={}).status_code == 422
