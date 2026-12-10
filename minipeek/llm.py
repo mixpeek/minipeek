@@ -139,3 +139,24 @@ def _anthropic(prompt, *, text=None, images=None, schema=None, model=None, tempe
         except json.JSONDecodeError:
             parsed = None
     return out, parsed
+
+
+# ---- local models through MLX (Apple silicon): provider "mlx" -------------------------------------------------------
+
+_MLX: dict = {}
+
+
+def mlx_chat(model: str, system: str, user: str, *, max_tokens: int = 256, temperature: float = 0.0) -> str:
+    """One chat turn on a local MLX model (mlx_lm), greedy at temperature 0, as a customer's verifier ran it
+    (mxp-presales, 12-10: Qwen3-4B-Instruct-2507-4bit, max_tokens 60)."""
+    try:
+        from mlx_lm import generate, load
+        from mlx_lm.sample_utils import make_sampler
+    except ImportError:
+        raise LLMUnavailable("provider mlx needs mlx-lm (pip install mlx-lm, Apple silicon)") from None
+    if model not in _MLX:
+        _MLX[model] = load(model)
+    m, tok = _MLX[model]
+    msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user}]
+    text = tok.apply_chat_template(msgs, add_generation_prompt=True, tokenize=False)
+    return generate(m, tok, prompt=text, max_tokens=max_tokens, sampler=make_sampler(temp=float(temperature)))

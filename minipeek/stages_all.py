@@ -364,10 +364,45 @@ def _facet(docs, field):
     return [{"value": k, "count": n} for k, n in sorted(counts.items(), key=lambda x: -x[1])]
 
 
+def _llm_filter_batch(docs, p, ctx):
+    """One call over every candidate (batch: true): criteria is the system prompt, user_template lists the candidates
+    ({{CANDIDATES}}, each from candidate_template with DOC) beside the input, and the model answers {"ids": [...]};
+    the candidates whose id_field it names are kept, in their order. Jinja templates (sandboxed), so a template can
+    cut the input ({{ INPUT.query[:600] }}), as a customer's verifier did (mxp-presales, 12-10)."""
+    import re as _re
+
+    from jinja2.sandbox import SandboxedEnvironment
+
+    from .llm import mlx_chat
+
+    env = SandboxedEnvironment()
+    idf = p.get("id_field") or "document_id"
+    line = env.from_string(p.get("candidate_template") or "- {{ DOC.document_id }}: {{ DOC.text }}")
+    lines = "\n".join(line.render(DOC=d) for d in docs)
+    user = env.from_string(p.get("user_template") or "Query: {{ INPUT.query }}\n\nCandidates:\n{{ CANDIDATES }}").render(
+        INPUT=ctx.inputs, CANDIDATES=lines)
+    system = render(p.get("criteria") or "", ctx.inputs)
+    if (p.get("provider") or "") != "mlx":
+        raise StageError("llm_filter batch mode runs a local model: provider mlx with model_name")
+    ans = mlx_chat(p.get("model_name") or "", system, user, max_tokens=int(p.get("max_tokens") or 60),
+                   temperature=float(p.get("temperature") or 0.0))
+    m = _re.search(r"\{.*\}", ans, _re.S)
+    try:
+        ids = [str(i) for i in json.loads(m.group(0)).get("ids", [])] if m else []
+    except (ValueError, AttributeError):
+        ids = []
+    keep = set(ids)
+    if p.get("include_reasoning"):
+        ctx.meta["reasoning"] = {"answer": ans, "ids": ids}
+    return [d for d in docs if str(get(d, idf)) in keep]
+
+
 def llm_filter(docs, p, ctx):
     cap = int(p.get("max_candidates") or 10)
     if len(docs) > cap:
         raise StageError(f"llm_filter got {len(docs)} candidates, over max_candidates {cap}; cut the list first")
+    if p.get("batch"):
+        return _llm_filter_batch(docs, p, ctx)
     out, reasons = [], []
     for d in docs:
         video = None
