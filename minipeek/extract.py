@@ -33,6 +33,25 @@ DEFAULT_OUTPUT = {
     "image_extractor": "google_siglip_base_v1",
     "multimodal_extractor": "vertex_multimodal_embedding",
 }
+# Mixpeek's multimodal_extractor v2 embeds with gemini-embedding-2 and names its vector that; SigLIP stands in here
+DEFAULT_OUTPUT_BY_VERSION = {("multimodal_extractor", "v2"): "gemini-embedding-2"}
+
+
+def default_output(name: str, version: str = "v1") -> str | None:
+    """The output a short URI (mixpeek://<extractor>@<version>) or an extractor with no model parameter resolves to:
+    the version's own, a declared plugin's single vector, else the extractor's default. None when there isn't one."""
+    if (name, version) in DEFAULT_OUTPUT_BY_VERSION:
+        return DEFAULT_OUTPUT_BY_VERSION[(name, version)]
+    plug = plugins.resolve(name, version)
+    if plug and plug.get("kind") == "huggingface":
+        return plug["model"]  # its vectors are kept by model (embed.parse_uri)
+    if plug and plug.get("kind") == "python":
+        return plug["vectors"][0] if len(plug["vectors"]) == 1 else None
+    if plug:
+        return plug.get("model") or DEFAULT_OUTPUT.get(plug["base"])
+    return DEFAULT_OUTPUT.get(name)
+
+
 TRANSCRIPTION_OUTPUT = "multilingual_e5_large_instruct_v1"  # Mixpeek's multimodal_extractor_v1_transcription_embedding
 SPLIT_BY = ("none", "characters", "words", "sentences", "paragraphs", "pages")
 SUPPORTED = ("text_extractor", "image_extractor", "multimodal_extractor", "passthrough_extractor")
@@ -57,7 +76,7 @@ def feature_uris(fe: dict) -> list[str]:
     if name == "passthrough_extractor":
         return []
     if name == "multimodal_extractor":  # the visual vector, and the spoken words' E5 vector when asked for
-        out = [] if p.get("run_multimodal_embedding") is False else [p.get("model") or p.get("embedding_model") or DEFAULT_OUTPUT[name]]
+        out = [] if p.get("run_multimodal_embedding") is False else [p.get("model") or p.get("embedding_model") or default_output(name, ver)]
         if p.get("run_transcription_embedding"):
             out.append(TRANSCRIPTION_OUTPUT)
         return [f"mixpeek://{name}@{ver}/{o}" for o in out]

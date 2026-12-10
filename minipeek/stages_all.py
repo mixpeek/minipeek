@@ -1372,7 +1372,7 @@ def taxonomy_enrich(docs, p, ctx):
         L = np.asarray(t["label_vectors"], dtype=np.float32)
         for d in docs:
             r = copy.deepcopy(d)
-            v = (d.get("_vectors") or {}).get(uri)
+            v = embed.match_vector(d, uri, t.get("match_field"))
             if v is not None and when_ok(d, p.get("when")):
                 sc = L @ np.asarray(v, dtype=np.float32)
                 order = [i for i in np.argsort(-sc)[: int(p.get("top_k") or 3)] if sc[i] >= float(p.get("min_score") or 0.0)]

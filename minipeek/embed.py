@@ -8,6 +8,7 @@ instead, MINIPEEK_EMBEDDINGS=torch runs them through those:
     all_minilm_l6_v2_v1                sentence-transformers/all-MiniLM-L6-v2     text, 384
     google_siglip_base_v1              google/siglip-base-patch16-224             text and image, 768
     vertex_multimodal_embedding        a stand-in: SigLIP base (Vertex is a hosted model; scores differ)
+    gemini-embedding-2                 a stand-in: SigLIP base (multimodal_extractor v2's hosted model; scores differ)
 
 MINIPEEK_EMBEDDINGS=hash (or no model libraries) uses a deterministic hashing embedder instead: fast and dependency
 free, good for wiring tests, useless for judging quality. Every document records which embedder made its vectors
@@ -34,11 +35,13 @@ ONNX = {  # output -> (repo, model file(s), tokenizer file, max tokens)
                               "tokenizer.json", 64),
 }
 ONNX["vertex_multimodal_embedding"] = ONNX["google_siglip_base_v1"]
+ONNX["gemini-embedding-2"] = ONNX["google_siglip_base_v1"]
 MODELS = {
     "multilingual_e5_large_instruct_v1": ("st", "intfloat/multilingual-e5-large-instruct"),
     "all_minilm_l6_v2_v1": ("st", "sentence-transformers/all-MiniLM-L6-v2"),
     "google_siglip_base_v1": ("siglip", "google/siglip-base-patch16-224"),
     "vertex_multimodal_embedding": ("siglip", "google/siglip-base-patch16-224"),
+    "gemini-embedding-2": ("siglip", "google/siglip-base-patch16-224"),
 }
 # Mixpeek prefixes e5 text by role: queries "query: ",
 # indexed documents "passage: ". A vector made without the prefix doesn't line up with one made with it.
@@ -521,6 +524,22 @@ class Cached:
         return self._get(keys, lambda idx: self.inner.image([images[i] for i in idx]))
 
 
+def match_vector(doc: dict, output: str, match_field: str | None = None):
+    """The vector a flat taxonomy scores a document by: the one stored for `output`, else, as Mixpeek does, the
+    document's `match_field` text embedded with that model. None when it has neither."""
+    v = (doc.get("_vectors") or {}).get(output)
+    if v is not None or not match_field:
+        return v
+    from .filters import get
+
+    text = get(doc, match_field)
+    if isinstance(text, list):
+        text = " ".join(str(x) for x in text if x is not None)
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return embedder(output).text([text], role="query")[0]
+
+
 @lru_cache(maxsize=None)
 def embedder(output: str):
     """The embedder for a feature URI's output name (or a full URI), with its vectors cached by content."""
@@ -553,9 +572,9 @@ def parse_uri(uri: str) -> tuple[str, str, str]:
     model the collection embeds with; here that is the extractor's default output."""
     short = re.match(r"^mixpeek://([^@/]+)@([^/]+)$", uri or "")
     if short:
-        from minipeek.extract import DEFAULT_OUTPUT
+        from minipeek.extract import default_output
 
-        out = DEFAULT_OUTPUT.get(short.group(1))
+        out = default_output(short.group(1), short.group(2))
         if not out:
             raise ValueError(f"{uri!r} names no output, and {short.group(1)} has no single default one")
         return short.group(1), short.group(2), out

@@ -562,7 +562,7 @@ class Service:
         a label collection)."""
         rec = {"taxonomy_name": body.get("taxonomy_name") or body.get("name"), "description": body.get("description"),
                "config": body.get("config") or {}, "labels": body.get("labels") or [], "match_on": body.get("match_on"),
-               "target_field": body.get("target_field") or "taxonomy", "created_at": now()}
+               "match_field": body.get("match_field"), "target_field": body.get("target_field") or "taxonomy", "created_at": now()}
         # names resolve to ids when the taxonomy is made, as Mixpeek's API stores them; a missing retriever or source
         # collection fails here, not as a taxonomy that matches nothing (Cloud's manifest path kept names and enriched
         # zero documents, mxp-presales 12-09)
@@ -590,13 +590,14 @@ class Service:
         rows = ns.rows("collections", c["collection_id"])
         sel = [d for d in rows if document_ids is None or d["document_id"] in set(document_ids)]
         field = tax.get("target_field") or "taxonomy"
-        n = 0
+        n = skipped = 0
         if tax.get("labels"):
             out = embed.parse_uri(tax["match_on"])[2]
             lv = np.asarray(tax["label_vectors"], dtype=np.float32)
             for d in sel:
-                v = (d.get("_vectors") or {}).get(out)
+                v = embed.match_vector(d, out, tax.get("match_field"))
                 if v is None:
+                    skipped += 1
                     continue
                 sc = lv @ np.asarray(v, dtype=np.float32)
                 i = int(np.argmax(sc))
@@ -663,6 +664,11 @@ class Service:
             assigned = [(d.get("_internal") or {}).get(f"{base}label") for d in sel]
         triggers.record_assignments(ns, tax["taxonomy_id"], assigned)
         out = {"taxonomy_id": tax["taxonomy_id"], "collection_id": c["collection_id"], "documents_enriched": n}
+        if skipped:
+            # named, so a taxonomy that matched nothing reads as unmatched documents rather than an empty success
+            out["documents_skipped"] = skipped
+            out["warnings"] = [f"{skipped} document(s) have no vector for {tax.get('match_on')} and no text at "
+                               f"match_field {tax.get('match_field')!r}, so they were not classified"]
         return out
 
     # ---- clusters --------------------------------------------------------------------------------------------

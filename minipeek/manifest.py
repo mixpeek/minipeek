@@ -180,6 +180,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         cfg = copy.deepcopy(t.get("config") or {})
         put("taxonomies", t, svc.create_taxonomy, {"taxonomy_name": t["name"], "description": t.get("description"),
                                                    "config": cfg, "match_on": t.get("match_on"),
+                                                   "match_field": t.get("match_field"),
                                                    "target_field": t.get("target_field"),
                                                    "labels": t.get("labels") or [{"label": n["name"], "description": n.get("description")}
                                                                                  for n in t.get("nodes") or []]})
@@ -448,6 +449,8 @@ def export(svc, ns, seed: bool = True) -> str:
             spec["description"] = t["description"]
         if t.get("labels"):
             spec.update({"type": "flat", "match_on": t["match_on"], "target_field": t.get("target_field"), "labels": t["labels"]})
+            if t.get("match_field"):
+                spec["match_field"] = t["match_field"]
         else:
             spec["config"] = t["config"]
         m["taxonomies"].append(spec)
