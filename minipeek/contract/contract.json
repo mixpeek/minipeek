@@ -762,6 +762,10 @@
   ],
   [
    "POST",
+   "/v1/retrievers/{r}/execute/explain"
+  ],
+  [
+   "POST",
    "/v1/tasks/list"
   ],
   [

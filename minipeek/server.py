@@ -894,6 +894,10 @@ def create_app(store: Store | None = None) -> FastAPI:
     def execution_profile(r: str, e: str, x_namespace: str = NS):
         return _ex(exx.profile, svc, svc.ns(x_namespace), r, e)
 
+    @app.post("/v1/retrievers/{r}/execute/explain")
+    def execute_explain(r: str, body: dict | None = Body(None), x_namespace: str = NS):
+        return _ex(exx.explain, svc, svc.ns(x_namespace), r, body)
+
     @app.post("/v1/retrievers/{r}/execute/batch")
     def execute_batch(r: str, body: dict = Body(...), x_namespace: str = NS):
         return _ex(exx.batch, svc, svc.ns(x_namespace), r, body)

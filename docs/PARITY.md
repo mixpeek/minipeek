@@ -259,3 +259,6 @@ Mixpeek's openapi.json; minipeek invents none. Committed dates:
 - **Batch submit answers the batch as submitted**, not whatever its background run has made of it.
 - **A new object is PENDING** until a batch processes it, then COMPLETED or FAILED.
 - **Answers carry Cloud's keys**: each success answer is filled from Cloud's response model (`minipeek/fill.py`).
+- **Explain estimates from minipeek's own facts.** `POST /v1/retrievers/{r}/execute/explain` answers Cloud's plan shape
+  with inputs counted from the retriever's collections, outputs from each stage's top_k or limit, durations from its
+  recent executions, and credits 0. Cloud estimates from its cost model, so these numbers differ by design.

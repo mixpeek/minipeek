@@ -80,3 +80,36 @@ def batch(svc, ns, retriever: str, body: dict) -> dict:
     done = sum(1 for x in results if x["status"] == "completed")
     return {"retriever_id": r["retriever_id"], "total_queries": len(qs), "completed": done, "failed": len(qs) - done,
             "results": results, "optimization_applied": True, "total_duration_ms": round((time.time() - t0) * 1000, 1)}
+
+
+def explain(svc, ns, retriever: str, body: dict | None = None) -> dict:
+    """POST /v1/retrievers/{r}/execute/explain: Cloud's plan shape from minipeek's own facts, nothing run. Inputs are
+    the documents in the retriever's collections, each stage's output its top_k or limit, durations the mean of the
+    retriever's recent executions per stage (0 when it has none), and credits 0, since minipeek bills nothing. Cloud
+    estimates from its cost model, so the numbers differ by design (docs/PARITY.md)."""
+    r = svc._get(ns, "retrievers", retriever)
+    n_in = sum(len(ns.rows("collections", c)) for c in r.get("collection_ids") or [] if ns.find("collections", c))
+    flush_executions(ns)
+    past = [x.get("stage_statistics") or {} for x in rows(ns, EXECUTIONS) if x.get("retriever_id") == r["retriever_id"]][-20:]
+    plan, flow = [], n_in
+    for i, st in enumerate(r.get("stages") or []):
+        p = st.get("parameters") or {}
+        out = int(p.get("final_top_k") or p.get("top_k") or p.get("limit") or flow or 0)
+        out = min(out, flow) if flow else out
+        name = st.get("stage_name") or st.get("stage_id")
+        ds = [((s.get("stages") or {}).get(name) or {}).get("duration_ms") for s in past]
+        ds = [d for d in ds if isinstance(d, (int, float))]
+        plan.append({"stage_index": i, "stage_name": name, "stage_type": st.get("stage_type") or "filter",
+                     "estimated_input": flow, "estimated_output": out,
+                     "estimated_efficiency": round(out / flow, 4) if flow else 1.0, "estimated_cost_credits": 0.0,
+                     "estimated_duration_ms": round(sum(ds) / len(ds), 2) if ds else 0.0, "cache_likely": False,
+                     "optimization_notes": [], "warnings": [], "cold_start_s": None, "model": p.get("model")})
+        flow = out
+    total = round(sum(s["estimated_duration_ms"] for s in plan), 2)
+    slow = sorted(plan, key=lambda s: -s["estimated_duration_ms"])[:1] if total else []
+    return {"retriever_id": r["retriever_id"], "retriever_name": r.get("retriever_name"),
+            "estimated_cost": {"total_credits": 0.0, "total_duration_ms": total}, "execution_plan": plan,
+            "optimization_suggestions": [], "total_estimated_stages": len(plan),
+            "bottleneck_stages": [s["stage_name"] for s in slow], "routing": None, "understanding": None,
+            "answerability": None, "optimization_level": "none", "optimization_applied": False,
+            "optimization_details": None}

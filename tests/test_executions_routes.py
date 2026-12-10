@@ -35,3 +35,18 @@ def test_executions_and_batch(home):
     assert (b["total_queries"], b["completed"], b["failed"]) == (2, 2, 0)
     assert [len(x["documents"]) for x in b["results"]] == [1, 1] and all(x["execution_id"] for x in b["results"])
     assert c.post("/v1/retrievers/find/execute/batch", headers=H, json={"queries": [{"inputs": {}}] * 17}).status_code == 422
+
+
+def test_explain(home):
+    svc = Service()
+    assert svc.apply_manifest(M)["success"]
+    ns = svc.ns("ex")
+    svc.create_objects(ns, "n", [{"text": t} for t in ("red shoe", "blue shoe", "green hat")])
+    svc.create_batch(ns, "n", {"auto_submit": True})
+    c = TestClient(create_app(svc.store))
+    H = {"X-Namespace": "ex"}
+    c.post("/v1/retrievers/find/execute", headers=H, json={"inputs": {"q": "shoe"}})
+    x = c.post("/v1/retrievers/find/execute/explain", headers=H, json={"inputs": {"q": "shoe"}}).json()
+    st = x["execution_plan"][0]
+    assert (st["stage_name"], st["estimated_input"], st["estimated_output"]) == ("s", 3, 3)
+    assert x["estimated_cost"]["total_credits"] == 0.0 and x["total_estimated_stages"] == 1
