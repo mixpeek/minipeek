@@ -15,6 +15,10 @@ simulate, load-mvs, the UI) are clients of those APIs, not new API surface. `scr
 minipeek /v1 route Mixpeek lacks (`extra_minipeek_routes` must stay empty), and `tests/test_no_invented_routes.py`
 fails the build when a route outside Mixpeek's spec appears.
 
+The rule limits routes, request bodies and response shapes, and nothing else (Ethan, 12-10). Models, extractors,
+retriever stages and methods are free in minipeek. When minipeek runs a capability that Cloud lacks, that is a Cloud
+gap: file it with Mixpeek's backend as a dated requirement, and keep the capability in the manifest.
+
 ## The goal, formal (Ethan, 12-08 ~19:50)
 
 minipeek is Mixpeek core: minimal, the staging tier for CI/CD, and open source. It runs the full lifecycle (decomposition,
