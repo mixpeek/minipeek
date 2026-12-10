@@ -1,0 +1,103 @@
+{
+ "date": "2026-12-10",
+ "manifest": "examples/lifecycle.manifest.yaml",
+ "api": "https://api.mixpeek.com",
+ "prefix": "mp-lifecycle-1210c",
+ "reached": "manifest leg: Mixpeek applied minipeek's export and recreated every resource; its own export read back",
+ "stopped": "seed batch refused at submit: Mixpeek's internal and test organizations had spent $13.96 of their $10.00 shared daily line (resets 00:00 UTC). No limit raised; the namespace was deleted.",
+ "earlier": "01:00 UTC run: refused by the org spend pause (spend_paused, velocity $5.18/h)",
+ "cloud_export": {
+  "buckets": [
+   "topic_guess-labels",
+   "notes"
+  ],
+  "collections": [
+   "notes_e5",
+   "topic_guess-labels"
+  ],
+  "retrievers": [
+   "topic_guess-lookup",
+   "search",
+   "by_topic"
+  ],
+  "taxonomies": [
+   "topic_guess"
+  ],
+  "clusters": [
+   "note_themes"
+  ],
+  "triggers": [
+   "relabel_on_drift",
+   "recluster_on_growth",
+   "recluster_on_drift",
+   "recluster_nightly"
+  ]
+ },
+ "triggers": [
+  {
+   "name": "relabel_on_drift",
+   "action_type": "taxonomy_enrichment",
+   "action_config": {
+    "collection_id": "col_ef3a4de937",
+    "taxonomy": "topic_guess"
+   },
+   "trigger_type": "conditional",
+   "status": "paused",
+   "schedule": {
+    "condition_type": "drift",
+    "threshold": 0.3,
+    "metric": "js_divergence"
+   }
+  },
+  {
+   "name": "recluster_on_growth",
+   "action_type": "cluster",
+   "action_config": {
+    "cluster": "note_themes"
+   },
+   "trigger_type": "conditional",
+   "status": "paused",
+   "schedule": {
+    "condition_type": "volume",
+    "threshold": 0.5,
+    "metric": "document_count_percent"
+   }
+  },
+  {
+   "name": "recluster_on_drift",
+   "action_type": "cluster",
+   "action_config": {
+    "cluster": "note_themes"
+   },
+   "trigger_type": "conditional",
+   "status": "paused",
+   "schedule": {
+    "condition_type": "drift",
+    "threshold": 0.3,
+    "metric": "cosine_drift"
+   }
+  },
+  {
+   "name": "recluster_nightly",
+   "action_type": "cluster",
+   "action_config": {
+    "cluster": "note_themes"
+   },
+   "trigger_type": "cron",
+   "status": "paused",
+   "schedule": {
+    "cron_expression": "0 3 * * *"
+   }
+  }
+ ],
+ "findings": [
+  "Mixpeek bug: the export keeps a taxonomy_enrichment trigger's collection as an id (collection_id: col_...), so a re-apply elsewhere targets the source namespace's collection; filed with mixpeek-frustrations",
+  "divergence: for an inline-label taxonomy Cloud creates a labels bucket, a labels collection and a lookup retriever, and exports them; minipeek creates none",
+  "round-trip by name: cluster, taxonomy, retrievers search and by_topic, and three of four triggers with action, type, condition, threshold and status"
+ ],
+ "not_measured": [
+  "query order on Mixpeek (the seed never ran)",
+  "the documents and .mvs legs",
+  "the back leg into minipeek"
+ ]
+}
