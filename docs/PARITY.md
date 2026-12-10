@@ -242,3 +242,4 @@ Mixpeek's openapi.json; minipeek invents none. Committed dates:
 | capability | manifest form | minipeek | Cloud |
 |---|---|---|---|
 | Hub image embedders (CLIP, SigLIP, SigLIP2), with text-tower queries | `extractors: - {name, version, source: {huggingface: {repo, task: image-embedding}}}`, then the collection's `feature_extractor_name` | yes (transformers, get_image_features / get_text_features; SigLIP text padded to 64) | gap: Cloud's Hub import loads text embedders; image towers to be filed with backend |
+| face_identity_extractor (SCRFD + ArcFace r100, 512-d per face) | the collection's `feature_extractor_name: face_identity_extractor`, parameters as Cloud's (detection_threshold, min_face_size, max_faces_per_image, output_mode) | yes (insightface antelopev2, det_size 640; documents as Cloud's) | Cloud has it; divergence: minipeek runs scrfd_10g for every `detection_model` value (Cloud defaults to scrfd_2.5g) |

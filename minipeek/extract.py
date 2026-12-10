@@ -54,7 +54,7 @@ def default_output(name: str, version: str = "v1") -> str | None:
 
 TRANSCRIPTION_OUTPUT = "multilingual_e5_large_instruct_v1"  # Mixpeek's multimodal_extractor_v1_transcription_embedding
 SPLIT_BY = ("none", "characters", "words", "sentences", "paragraphs", "pages")
-SUPPORTED = ("text_extractor", "image_extractor", "multimodal_extractor", "passthrough_extractor")
+SUPPORTED = ("text_extractor", "image_extractor", "multimodal_extractor", "passthrough_extractor", "face_identity_extractor")
 
 
 class ExtractError(ValueError):
@@ -75,6 +75,10 @@ def feature_uris(fe: dict) -> list[str]:
         return [f"mixpeek://{name}@{ver}/{out}"] if out else []
     if name == "passthrough_extractor":
         return []
+    if name == "face_identity_extractor":
+        from .faces import OUTPUT
+
+        return [f"mixpeek://{name}@{ver}/{OUTPUT}"]
     if name == "multimodal_extractor":  # the visual vector, and the spoken words' E5 vector when asked for
         out = [] if p.get("run_multimodal_embedding") is False else [p.get("model") or p.get("embedding_model") or default_output(name, ver)]
         if p.get("run_transcription_embedding"):
@@ -234,6 +238,22 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             else:
                 _warn(d, "no image at the mapped input")
             docs.append(d)
+        elif name == "face_identity_extractor":  # one document per face, as Mixpeek's (faces.py)
+            from . import faces as fx
+
+            ref = _input(row, fe, "image")
+            if not ref:
+                d = _base(row, coll, from_collection)
+                _warn(d, "no image at the mapped input")
+                docs.append(d)
+                continue
+            for f in fx.faces(media.read_bytes(ref), p):
+                d = _base(row, coll, from_collection)
+                d.update({k: v for k, v in f.items() if not k.startswith("_")})
+                d["image_url"] = ref
+                d["_vectors"] = {fx.OUTPUT: f["_vector"].tolist()}
+                d["_internal"]["embedder"] = "insightface/antelopev2"
+                docs.append(d)
     if name == "multimodal_extractor":
         docs.extend(_multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb))
     return docs

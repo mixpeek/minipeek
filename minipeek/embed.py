@@ -554,6 +554,10 @@ def embedder(output: str):
 
 def _embedder(output: str):
     output = output.rsplit("/", 1)[-1]
+    if output == "insightface__arcface":  # face_identity_extractor's vector: a query image's largest face
+        from .faces import FaceEmbedder
+
+        return FaceEmbedder()
     if mode() == "hash" or output not in MODELS:
         return HashEmbedder()
     kind, model = MODELS[output]
