@@ -144,10 +144,9 @@ def decomposition_tree(ns, object_id: str, include_document_ids: bool = False) -
     cols = []
     for cid, ds in by.items():
         c = ns.find("collections", cid) or {}
-        e = {"collection_id": cid, "collection_name": c.get("collection_name"), "document_count": len(ds),
-             "depth": depth(cid), "feature_extractor_id": _extractor(ns, cid)}
-        if parent(cid):
-            e["parent_collection_id"] = parent(cid)
+        e = {"collection_id": cid, "collection_name": c.get("collection_name"), "is_bucket_collection": False,
+             "document_count": len(ds), "depth": depth(cid), "feature_extractor_id": _extractor(ns, cid),
+             "parent_collection_id": parent(cid)}
         if include_document_ids:
             e["document_ids"] = [d["document_id"] for d in ds]
         cols.append(e)

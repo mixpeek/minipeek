@@ -101,13 +101,25 @@ def doc_page(results: list[dict], total: int | None, off: int, lim: int, **extra
                       "total_groups": None, "avg_documents_per_group": None}, **extra}
 
 
-def public(doc: dict, vectors: bool = False) -> dict:
+ROOT_LINEAGE = ("root_object_id", "source_object_id", "source_document_id")
+
+
+def public(doc: dict, vectors: bool = False, retrieval: bool = False) -> dict:
     """A document as the API returns it: _vectors only when asked, and _internal's times as ISO strings, as Mixpeek's
-    InternalPayloadModel declares them (minipeek stores epoch seconds)."""
-    out = {k: v for k, v in doc.items() if k != "_vectors"}
+    InternalPayloadModel declares them (minipeek stores epoch seconds). A document read (DocumentResponse) keeps its
+    lineage in _internal.lineage alone, with its blob references (document_blobs) at the root and in _internal; a
+    retrieved document carries root_object_id at the root and no _internal, as Mixpeek's execute answers it.
+    minipeek keeps the root copies in storage for its filters and stages, and the embedder that made the document
+    under _internal.embedder, answered as provenance.model."""
+    drop = ("_vectors", "source_object_id", "source_document_id", "_internal") if retrieval else ("_vectors", *ROOT_LINEAGE)
+    out = {k: v for k, v in doc.items() if k not in drop}
     it = out.get("_internal")
-    if isinstance(it, dict) and any(isinstance(it.get(k), (int, float)) for k in ("created_at", "updated_at")):
-        out["_internal"] = {**it, **{k: _iso_ts(it[k]) for k in ("created_at", "updated_at") if k in it}}
+    if isinstance(it, dict):
+        it = out["_internal"] = {k: v for k, v in it.items() if k != "embedder"}
+        for k in ("created_at", "updated_at"):
+            if isinstance(it.get(k), (int, float)):
+                it[k] = _iso_ts(it[k])
+        out.setdefault("document_blobs", copy.deepcopy(it.get("document_blobs") or []))
     if vectors and doc.get("_vectors"):
         out["_vectors"] = {k: (v.tolist() if hasattr(v, "tolist") else v) for k, v in doc["_vectors"].items()}
     return out
@@ -564,7 +576,8 @@ class Service:
             nxt = []
             for coll, src_rows, from_coll in frontier:
                 try:
-                    new_docs, failed = self._extract_into(ns, coll, src_rows, from_coll, bt["dedup_strategy"])
+                    new_docs, failed = self._extract_into(ns, coll, src_rows, from_coll, bt["dedup_strategy"],
+                                                          bt["batch_id"])
                 except (extract.ExtractError, ValueError, OSError) as e:
                     bt["errors"].append({"collection_id": coll["collection_id"], "tier": tier, "error": f"{type(e).__name__}: {e}"})
                     continue
@@ -603,7 +616,7 @@ class Service:
         return bt
 
     def _extract_into(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool,
-                      dedup: str) -> tuple[list[dict], list[tuple[str, str]]]:
+                      dedup: str, batch_id: str | None = None) -> tuple[list[dict], list[tuple[str, str]]]:
         cid = coll["collection_id"]
         have = ns.rows("collections", cid)
         key = "source_document_id" if from_coll else "source_object_id"
@@ -634,12 +647,78 @@ class Service:
         if dedup != "skip":
             replaced = {r.get(src_key) for r in todo}
             have = [d for d in have if d.get(key) not in replaced]
+        self._internal(ns, coll, new_docs, todo, from_coll, batch_id)
         ns.write_rows("collections", cid, list(have) + new_docs)
         for app in coll.get("taxonomy_applications") or []:
             tax = ns.find("taxonomies", app.get("taxonomy_id") or app.get("taxonomy"))
             if tax is not None:
                 self.apply_taxonomy(ns, tax, cid, [d["document_id"] for d in new_docs])
         return new_docs, failed
+
+    def _internal(self, ns: Namespace, coll: dict, docs: list[dict], rows: list[dict], from_coll: bool,
+                  batch_id: str | None) -> None:
+        """Mixpeek's InternalPayloadModel on each document an extractor made: its ids and namespace, lineage with
+        the root bucket, source type, path and chain of processing steps, the source blobs it was made from (their
+        type as its modality, their MIME type and size), the batch that made it, provenance (the extractor, the
+        model that embedded it, and whether it is its object whole or a part cut out of it) and its blob
+        references (the thumbnail an extractor kept)."""
+        import mimetypes
+        from datetime import datetime, timezone
+
+        fe = coll.get("feature_extractor") or {}
+        name, ver = fe.get("feature_extractor_name") or "passthrough_extractor", fe.get("version") or "v1"
+        p = fe.get("parameters") or {}
+        part = (name == "multimodal_extractor" and p.get("split_method", "time") != "whole") or bool(p.get("tile_grid")) \
+            or (name == "text_extractor" and (p.get("split_by") or "none") != "none")
+        mapped = {str(v) for v in (fe.get("input_mappings") or {}).values() if isinstance(v, str)}
+        by_src = {r.get("document_id" if from_coll else "object_id"): r for r in rows}
+        buckets = {b["bucket_id"]: b for b in ns.list("buckets")}
+        for d in docs:
+            src = by_src.get(d.get("source_document_id") if from_coll else d.get("source_object_id")) or {}
+            it = d.setdefault("_internal", {})
+            when = datetime.fromtimestamp(it.get("created_at") or time.time(), timezone.utc).isoformat()
+            lin = it.setdefault("lineage", {})
+            step = {"collection_id": coll["collection_id"], "document_id": None,
+                    "feature_extractor_id": f"{name}_{ver}", "timestamp": when}
+            if from_coll:
+                pit = src.get("_internal") or {}
+                plin = pit.get("lineage") or {}
+                lin.update({"root_bucket_id": plin.get("root_bucket_id"), "source_type": "collection",
+                            "path": f"{plin.get('path') or src.get('collection_id')}/{coll['collection_id']}",
+                            "chain": [*(plin.get("chain") or []), step]})
+                blobs, src_blobs = [], pit.get("source_blobs")
+                mime, size, modality = pit.get("mime_type"), pit.get("size_bytes"), pit.get("modality")
+            else:
+                blobs = [bl for bl in src.get("blobs") or [] if not mapped or bl.get("property") in mapped] \
+                    or list(src.get("blobs") or [])
+                src_blobs = [{"blob_id": blob_view(bl, src.get("object_id", ""))["blob_id"], "blob_property": bl.get("property"),
+                              "blob_type": bl.get("type")} for bl in blobs] or None
+                det = (blobs[0].get("details") or {}) if blobs else {}
+                ref = blobs[0].get("data") if blobs else None
+                local = Path(ref) if isinstance(ref, str) and not ref.startswith(URL_SCHEMES) and len(ref) < 1024 else None
+                mime = det.get("mime_type") or (mimetypes.guess_type(ref)[0] if isinstance(ref, str) and len(ref) < 1024 else None)
+                size = det.get("size_bytes") or (local.stat().st_size if local is not None and local.is_file() else None)
+                modality = blobs[0].get("type") if blobs else None
+                lin.update({"root_bucket_id": src.get("bucket_id"), "source_type": "bucket",
+                            "path": f"{src.get('bucket_id')}/{coll['collection_id']}", "chain": [step]})
+            prov = (src.get("provenance") or {}) if not from_coll else {}
+            dflt = (buckets.get(lin.get("root_bucket_id")) or {}).get("default_provenance") or {}
+            thumbs = [{"field": "thumbnail", "role": "thumbnail", "type": "image", "url": d["thumbnail_url"]}] \
+                if isinstance(d.get("thumbnail_url"), str) else []
+            it.update({"namespace_id": ns.id, "document_id": d["document_id"], "collection_id": coll["collection_id"],
+                       "source_blobs": src_blobs, "modality": modality or ("text" if name == "text_extractor" else None),
+                       "mime_type": mime, "size_bytes": size,
+                       "metadata": {"batch_id": batch_id, "feature_extractor_id": f"{name}_{ver}"},
+                       "document_blobs": [{**t, "filename": None, "size_bytes": None, "content_type": None, "checksum": None,
+                                           "created_at": None, "source_blob_id": None, "presigned_url": None,
+                                           "unavailable_reason": None} for t in thumbs],
+                       "provenance": {"kind": "extracted", "produced_by": f"mixpeek://{name}@{ver}", "extractor": name,
+                                      "extractor_version": ver, "model": it.get("embedder"), "produced_at": when,
+                                      "confidence": None, "timeline": 1,
+                                      "origin": {"source": prov.get("source") or dflt.get("source") or "api",
+                                                 "author": prov.get("author") or dflt.get("author"),
+                                                 "link": prov.get("link") or dflt.get("link"),
+                                                 "span": "part" if part else "whole"}}})
 
     # ---- retrievers ------------------------------------------------------------------------------------------
     def create_retriever(self, ns: Namespace, body: dict, existing: dict | None = None) -> dict:
@@ -861,7 +940,7 @@ class Service:
                                                           **({"metadata": ctx.meta} if ctx.meta else {})}
         if body.get("limit"):
             docs = docs[: int(body["limit"])]
-        out = [public(d, bool(body.get("return_vectors"))) for d in docs]
+        out = [public(d, bool(body.get("return_vectors")), retrieval=True) for d in docs]
         events.emit("execute", ns.name, retriever=r["retriever_name"], inputs=inputs, results=len(out),
                     ms=round((time.perf_counter() - t_all) * 1000, 2))
         exe = new_id("executions")
