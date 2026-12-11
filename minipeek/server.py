@@ -875,13 +875,13 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/v1/retrievers")
     def create_retriever(body: dict = Body(...), x_namespace: str = NS):
-        r = svc.create_retriever(svc.ns(x_namespace), body)
+        r = retriever_view(svc.create_retriever(svc.ns(x_namespace), body))
         return {"retriever": r, **r}
 
     @app.get("/v1/retrievers")
     @app.post("/v1/retrievers/list")
     def list_retrievers(x_namespace: str = NS):
-        rows = svc.ns(x_namespace).list("retrievers")
+        rows = [retriever_view(x) for x in svc.ns(x_namespace).list("retrievers")]
         return {"results": rows, "pagination": page_info(len(rows)), "total": len(rows), "warnings": []}
 
     @app.get("/v1/retrievers/stages")
@@ -987,7 +987,7 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.get("/v1/retrievers/{r}")
     def get_retriever(r: str, x_namespace: str = NS):
-        return svc._get(svc.ns(x_namespace), "retrievers", r)
+        return retriever_view(svc._get(svc.ns(x_namespace), "retrievers", r))
 
     @app.patch("/v1/retrievers/{retriever_id}")
     def patch_retriever(retriever_id: str, body: dict = Body(...), x_namespace: str = NS):
@@ -2064,6 +2064,23 @@ def _text_form(ctype: str, raw: bytes) -> dict | None:
             return None
         out[name] = {"text": text, "filename": part.get_filename(), "content_type": part.get_content_type()}
     return out or None
+
+
+def retriever_view(rec: dict) -> dict:
+    """A retriever as Mixpeek answers it (RetrieverModel): each stage's stage_id and parameters under `config`, beside
+    its stage_name and stage_type; collection_identifiers as created; budget_limits and tags. Storage keeps
+    minipeek's own form, which execution reads."""
+    out = dict(rec)
+    stages = []
+    for st in rec.get("stages") or []:
+        st = dict(st)
+        sid = st.pop("stage_id", None)
+        stages.append({**st, "config": {"stage_id": sid, "parameters": st.get("parameters") or {}}})
+    out["stages"] = stages
+    out.setdefault("collection_identifiers", list(rec.get("collection_ids") or []))
+    out.setdefault("budget_limits", {"max_credits": None, "max_time_ms": None})
+    out.setdefault("tags", [])
+    return out
 
 
 def _ns_defaults() -> dict:

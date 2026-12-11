@@ -486,6 +486,10 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
                       "start_frame": round(a * fps) if fps else None, "end_frame": round(b * fps) if fps else None,
                       "fps": fps, "source_fps": fps, "analysis_fps": None, "width": w, "height": h,
                       "aspect_ratio": round(w / h, 4) if w and h else None,
+                      # the same times in seconds under Mixpeek's _s names; title and transcription_error are null
+                      # when the segment has none, as Mixpeek's output schema carries them
+                      "start_time_s": round(a, 3), "end_time_s": round(b, 3),
+                      "title": d.get("title"), "transcription_error": None,
                       "source_video_url": row.get("source_video_url") or video})
             if wname:
                 d["window"] = wname

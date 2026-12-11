@@ -969,10 +969,16 @@ class Service:
             except StageError as e:
                 raise ApiError(422, f"stage {s.get('stage_name')}: {e}") from None
             ctx.first = False
+            # the counts Mixpeek's filter and sort stages report in their metadata, beside a stage's own
+            meta = {**({"documents_processed": n_in, "documents_matched": len(docs)} if s.get("stage_type") == "filter"
+                       else {}),
+                    **({"documents_sorted": len(docs), "sort_field": params.get("field"),
+                        "sort_direction": params.get("direction")} if s.get("stage_type") == "sort" else {}),
+                    **(ctx.meta or {})}
             stats[s.get("stage_name") or s["stage_id"]] = {"stage_id": s["stage_id"], "input_count": n_in,
                                                           "output_count": len(docs),
                                                           "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
-                                                          **({"metadata": ctx.meta} if ctx.meta else {})}
+                                                          **({"metadata": meta} if meta else {})}
         total = len(docs)
         if body.get("limit"):
             docs = docs[: int(body["limit"])]
