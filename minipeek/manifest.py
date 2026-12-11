@@ -438,6 +438,11 @@ def _summary(results, warnings, dry_run, seed_batches) -> dict:
 
 
 TEXT_PREFIX = "mixpeek://text_extractor@v1/"
+# An object's own record fields, set by minipeek and Cloud, never seed fields: a seed carries the bucket's
+# properties only (Cloud refuses any other key: lifecycle round trip, 12-11)
+OBJECT_SYSTEM_FIELDS = ("object_id", "bucket_id", "blobs", "edges", "metadata", "created_at", "updated_at", "status",
+                        "last_batch_id", "lifecycle_state", "soft_delete", "source_details", "key_prefix",
+                        "skip_duplicates", "document_count", "consistency", "error")
 
 
 def _text_by_short_form(m: dict) -> None:
@@ -565,7 +570,7 @@ def export(svc, ns, seed: bool = True, manifest_name: str | None = None) -> str:
                 if bad:
                     local.extend(bad)
                     continue
-                flat = {k: v for k, v in o.items() if k not in ("object_id", "bucket_id", "blobs", "edges", "metadata", "created_at")
+                flat = {k: v for k, v in o.items() if k not in OBJECT_SYSTEM_FIELDS
                         and k not in blobs and k not in texts and not k.startswith("_")}
                 # a text property's value goes under texts, as Mixpeek's seed takes it: a bucket with a text property
                 # refuses an object of flat fields alone (mxp-presales on Cloud, 12-09)

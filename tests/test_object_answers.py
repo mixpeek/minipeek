@@ -38,3 +38,25 @@ def test_object_answers_and_paging(tmp_path):
             break
         time.sleep(0.05)
     assert got["status"] == "COMPLETED" and got["document_count"] == 1 and got["last_batch_id"] == bt["batch_id"]
+
+
+def test_exported_seed_carries_bucket_properties_only(home):
+    """An object's status, last_batch_id and updated_at (set when a batch runs) are record fields; an exported
+    manifest's seed must not carry them, or Cloud refuses the apply (lifecycle round trip, 12-11)."""
+    import yaml
+
+    from minipeek.service import Service
+
+    svc = Service()
+    assert svc.apply_manifest("""version: '1.0'
+namespaces: [{name: ex}]
+buckets: [{name: n, namespace: ex, schema: {properties: {text: {type: string}}}}]
+collections:
+- {name: nc, namespace: ex, source: {type: bucket, bucket: n}, feature_extractor: {feature_extractor_name: passthrough_extractor, version: v1, field_passthrough: [{source_path: text}]}}
+""")["success"]
+    ns = svc.ns("ex")
+    svc.create_objects(ns, "n", [{"text": "one"}])
+    svc.create_batch(ns, "n", {"auto_submit": True})
+    assert ns.rows("buckets", ns.find("buckets", "n")["bucket_id"])[0]["status"] == "COMPLETED"
+    seed = yaml.safe_load(svc.export_manifest(ns))["seed"][0]["objects"]
+    assert seed == [{"text": "one"}]
