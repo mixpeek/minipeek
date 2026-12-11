@@ -2,6 +2,8 @@ name: replay
 # The ad-review session (scripts/ad_review_session.py: the 41 routes an app's adapter calls) recorded on minipeek and
 # replayed on Mixpeek Cloud in a new namespace, which is deleted at the end. The run is green when every recorded
 # call was sent and answered; how many answers are equal, and why the rest differ, is in the result it uploads.
+# Storage connections need org admin, which no scoped key gets, so the connection and sync calls are key-blocked:
+# recorded on minipeek, not sent to Cloud, listed apart.
 # Never on pull requests: the key is a repository secret.
 on:
   workflow_dispatch:
@@ -50,7 +52,8 @@ jobs:
         run: |
           python scripts/replay.py out/calls.jsonl --namespace-map "mp-replay-local=$NS" \
             --key-env MIXPEEK_REPLAY_API_KEY --upload-content out/calls.mp4 \
-            --keep-answers out/cloud-answers.jsonl --out out/replay-result.json || true
+            --keep-answers out/cloud-answers.jsonl --out out/replay-result.json \
+            --key-blocked '^/v1/organizations/connections' --key-blocked '^/v1/buckets/[^/]+/syncs' || true
           python - <<'EOF'
           import json
           r = json.load(open("out/replay-result.json"))

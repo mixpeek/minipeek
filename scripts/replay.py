@@ -224,7 +224,8 @@ def collapse_polls(calls: list[dict]) -> list[dict]:
 
 
 def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None, keep: list | None = None,
-           upload: bytes | None = None, poll_timeout: float = 1200, sleep: Callable[[float], None] = time.sleep) -> dict:
+           upload: bytes | None = None, poll_timeout: float = 1200, sleep: Callable[[float], None] = time.sleep,
+           key_blocked: list[str] | None = None) -> dict:
     """Send each recorded call to the other host and compare. A multipart call is sent again from its recorded text
     fields; one with binary parts is skipped. Before an upload's confirm, `upload` is PUT to the presigned URL the
     other host answered for that upload."""
@@ -233,9 +234,14 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
     puts: list[dict] = []  # each presigned PUT's status: a failed one explains the confirm after it
     equal, mismatches, skipped = 0, [], 0
     calls = collapse_polls(calls)
+    blocked_rx = [re.compile(x) for x in key_blocked or []]
+    blocked: list[dict] = []  # calls the replaying key may not make: not sent, not counted, listed
     for i, c in enumerate(calls):
         if c.get("body_type") and not c.get("form"):  # binary multipart: its file bytes were not recorded
             skipped += 1
+            continue
+        if any(rx.search(c["path"]) for rx in blocked_rx):
+            blocked.append({"call": i, "method": c["method"], "path": c["path"]})
             continue
         ns = c.get("namespace")
         path = rewrite(c["path"], ids)
@@ -269,8 +275,8 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
             mismatches.append({"call": i, "method": c["method"], "path": c["path"], "diff": diff,
                                "diffs": all_diffs(want, normal(got)) if status == c.get("status") else
                                [diff, json.dumps(got)[:300]]})
-    return {"calls": len(calls) - skipped, "equal": equal, "skipped_uploads": skipped, "uploads": puts,
-            "mismatches": mismatches}
+    return {"calls": len(calls) - skipped - len(blocked), "equal": equal, "skipped_uploads": skipped,
+            "key_blocked": blocked, "uploads": puts, "mismatches": mismatches}
 
 
 def main(argv=None) -> int:
@@ -282,18 +288,21 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default="matrix/replay-result.json")
     ap.add_argument("--keep-answers", metavar="FILE", help="also write the replayed host's answers (JSONL)")
     ap.add_argument("--upload-content", metavar="FILE", help="the file to PUT to each presigned upload URL")
+    ap.add_argument("--key-blocked", action="append", default=[], metavar="REGEX",
+                    help="a path the replaying key may not call: not sent, not counted, listed under key_blocked")
     a = ap.parse_args(argv)
     calls = [json.loads(x) for x in Path(a.recording).read_text().splitlines() if x.strip()]
     ns_map = dict(m.split("=", 1) for m in a.namespace_map)
     kept: list | None = [] if a.keep_answers else None
     up = Path(a.upload_content).read_bytes() if a.upload_content else None
-    res = replay(calls, http_sender(a.api, os.environ.get(a.key_env)), ns_map, kept, upload=up)
+    res = replay(calls, http_sender(a.api, os.environ.get(a.key_env)), ns_map, kept, upload=up, key_blocked=a.key_blocked)
     if kept is not None:
         Path(a.keep_answers).write_text("".join(json.dumps(k) + "\n" for k in kept))
     res = {**res, "host": a.api, "recording": Path(a.recording).name}
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=2) + "\n")
-    print(f"{res['equal']} of {res['calls']} answers equal ({res['skipped_uploads']} uploads skipped) -> {a.out}")
+    print(f"{res['equal']} of {res['calls']} answers equal ({res['skipped_uploads']} uploads skipped, "
+          f"{len(res['key_blocked'])} key-blocked) -> {a.out}")
     return 0 if res["calls"] and res["equal"] == res["calls"] else 1
 
 

@@ -104,3 +104,16 @@ def test_ids_pair_by_name_when_hosts_list_in_another_order():
                        {"collection_name": "b", "collection_id": "col_b2"}, {"collection_name": "a", "collection_id": "col_a2"}]}
     replay.learn(rec, got, ids)
     assert ids == {"col_a1": "col_a2", "col_b1": "col_b2"}
+
+
+def test_key_blocked_calls_are_listed_not_sent_or_counted():
+    calls = [{"method": "POST", "path": "/v1/organizations/connections", "body": {}, "status": 200, "response": {}},
+             {"method": "GET", "path": "/v1/events", "body": None, "status": 200, "response": {"results": []}}]
+    sent = []
+
+    def send(method, path, query, ns, body, **kw):
+        sent.append(path)
+        return 200, {"results": []}
+    res = replay.replay(calls, send, key_blocked=["^/v1/organizations/connections"])
+    assert sent == ["/v1/events"] and res["calls"] == 1 and res["equal"] == 1
+    assert res["key_blocked"] == [{"call": 0, "method": "POST", "path": "/v1/organizations/connections"}]
