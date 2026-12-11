@@ -88,7 +88,9 @@ def run(s: Session, manifest: str, video: Path) -> None:
     params = {"parameters": '{"namespace": "%s"}' % s.ns}
     s("POST", "/v1/manifest/validate", files=form, data=params)
     s("POST", "/v1/manifest/diff", files=form, data=params)
-    s("POST", "/v1/manifest/apply", files=form, data=params)
+    _, applied = s("POST", "/v1/manifest/apply", files=form, data=params)
+    ns_id = next((r.get("resource_id") for r in (applied or {}).get("resources") or []
+                  if r.get("resource_type") == "namespace"), s.ns)
     _, cols = s("POST", "/v1/collections/list", json={})
     by = {c["collection_name"]: c for c in (cols or {}).get("results") or []}
     s("GET", f"/v1/collections/{by['ad_titles']['collection_id']}", "/v1/collections/{c}")
@@ -101,7 +103,7 @@ def run(s: Session, manifest: str, video: Path) -> None:
               json={"filename": "ad-001.mp4", "content_type": "video/mp4", "file_size_bytes": video.stat().st_size,
                     "blob_property": "video", "blob_type": "video", "create_object_on_confirm": True,
                     "object_metadata": {"asset_id": "ad-001", "title": "Half price shoes this week"}})
-    s.send("PUT", up["presigned_url"], ns=s.ns, raw=video.read_bytes(), external=True)
+    s.send("PUT", up["presigned_url"], ns=s.ns, raw=video.read_bytes(), external=True, content_type="video/mp4")
     _, conf = s("POST", f"/v1/buckets/{bucket}/uploads/{up['upload_id']}/confirm", "/v1/buckets/{b}/uploads/{u}/confirm",
                 json={})
     oid = conf["object_id"]
@@ -111,9 +113,8 @@ def run(s: Session, manifest: str, video: Path) -> None:
     url = blob.get("data") if isinstance(blob.get("data"), str) else (blob.get("data") or {}).get("url")
     # a second ad registered by reference to the same file; it is not batched, so it costs nothing to index
     s("POST", f"/v1/buckets/{bucket}/objects", "/v1/buckets/{b}/objects",
-      json={"key_prefix": "/ads", "blobs": [{"property": "video", "type": "video", "data": url},
-                                            {"property": "asset_id", "type": "text", "data": "ad-002"},
-                                            {"property": "title", "type": "text", "data": "A customer on her shoes"}]})
+      json={"key_prefix": "/ads", "asset_id": "ad-002", "title": "A customer on her shoes",
+            "blobs": [{"property": "video", "type": "video", "data": url}]})
     _, bt = s("POST", f"/v1/buckets/{bucket}/batches", "/v1/buckets/{b}/batches", json={"object_ids": [oid]})
     bid = bt["batch_id"]
     _, sub = s("POST", f"/v1/buckets/{bucket}/batches/{bid}/submit", "/v1/buckets/{b}/batches/{bt}/submit", json={})
@@ -188,7 +189,7 @@ def run(s: Session, manifest: str, video: Path) -> None:
     s("POST", f"/v1/taxonomies/{tax['taxonomy_id']}/analytics/transitions", "/v1/taxonomies/{x}/analytics/transitions",
       json={"collection_id": titles, "taxonomy_id": tax["taxonomy_id"], "from_step": "offer", "to_step": "story"})
     s("GET", "/v1/events", params={"limit": 20})
-    s("POST", "/v1/manifest/export", json={"namespace_ids": [s.ns]})
+    s("POST", "/v1/manifest/export", json={"namespace_ids": [ns_id]})
 
 
 def missing(called) -> list:
@@ -210,10 +211,12 @@ def local_sender(store_dir: Path):
 
     c = TestClient(create_app(Store(store_dir)))
 
-    def send(method, path, ns=None, json=None, data=None, files=None, params=None, raw=None, external=False):
+    def send(method, path, ns=None, json=None, data=None, files=None, params=None, raw=None, external=False,
+             content_type=None):
         if external:  # the presigned PUT: on minipeek the URL is this server's own
             path = re.sub(r"^https?://[^/]+", "", path)
-            r = c.request(method, path, content=raw, headers={"X-Namespace": ns})
+            r = c.request(method, path, content=raw, headers={"X-Namespace": ns,
+                                                              **({"Content-Type": content_type} if content_type else {})})
         else:
             r = c.request(method, path, json=json, data=data, files=files, params=params,
                           headers={"X-Namespace": ns} if ns else {})
@@ -246,7 +249,8 @@ def cleanup_cloud(ns: str, answers: Path, api: str, key: str) -> int:
             if a["path"] == "/v1/organizations/connections" and isinstance(a.get("response"), dict):
                 conns.append(a["response"].get("connection_id"))
     bad = 0
-    for path in [f"/v1/organizations/connections/{c}" for c in conns if c] + [f"/v1/namespaces/{ns}"]:
+    # force=true cancels this namespace's unfinished batches first; the name guard in main() keeps it to mp-replay-*
+    for path in [f"/v1/organizations/connections/{c}" for c in conns if c] + [f"/v1/namespaces/{ns}?force=true"]:
         st, why = call("DELETE", path)
         print("DELETE", path, st, why)
         bad += st >= 400 and st != 404

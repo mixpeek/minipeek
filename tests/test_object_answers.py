@@ -60,3 +60,20 @@ collections:
     assert ns.rows("buckets", ns.find("buckets", "n")["bucket_id"])[0]["status"] == "COMPLETED"
     seed = yaml.safe_load(svc.export_manifest(ns))["seed"][0]["objects"]
     assert seed == [{"text": "one"}]
+
+
+def test_a_required_string_field_sent_as_a_blob_is_refused_as_mixpeek_refuses_it(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from minipeek.server import create_app
+    from minipeek.store import Store
+
+    c = TestClient(create_app(Store(tmp_path)))
+    c.post("/v1/namespaces", json={"namespace_name": "o"})
+    H = {"X-Namespace": "o"}
+    b = c.post("/v1/buckets", headers=H, json={"bucket_name": "ads", "bucket_schema": {"properties": {
+        "video": {"type": "video"}, "asset_id": {"type": "string", "required": True}}}}).json()
+    r = c.post(f"/v1/buckets/{b['bucket_id']}/objects", headers=H,
+               json={"blobs": [{"property": "asset_id", "type": "text", "data": "ad-1"}]})
+    assert r.status_code == 422 and "send it at the root of the object" in r.text
+    assert c.post(f"/v1/buckets/{b['bucket_id']}/objects", headers=H, json={"asset_id": "ad-1"}).status_code == 200

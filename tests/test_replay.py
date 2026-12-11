@@ -78,11 +78,11 @@ def test_the_ad_review_session_calls_the_41_routes_and_replays_equal(tmp_path, m
     assert any(c.get("form") and "manifest_file" in c["form"] for c in calls)
     c2 = TestClient(create_app(Store(tmp_path / "b")))
 
-    def send(method, path, query, ns, body, form=None, raw=None):
+    def send(method, path, query, ns, body, form=None, raw=None, content_type=None):
         h = {"X-Namespace": ns} if ns else {}
         url = re.sub(r"^https?://[^/]+", "", path) + (f"?{query}" if query else "")
         if raw is not None:
-            r = c2.request(method, url, content=raw, headers=h)
+            r = c2.request(method, url, content=raw, headers={**h, "Content-Type": content_type or "application/octet-stream"})
         elif form:
             r = c2.request(method, url, headers=h, files={
                 k: (v.get("filename"), v["text"], v.get("content_type")) if v.get("filename") else (None, v["text"])
@@ -92,6 +92,7 @@ def test_the_ad_review_session_calls_the_41_routes_and_replays_equal(tmp_path, m
         return r.status_code, (r.json() if r.content else None)
     res = replay.replay(calls, send, {"mp-replay-a": "mp-replay-b"}, upload=video.read_bytes(), sleep=lambda _: None)
     assert res["skipped_uploads"] == 0 and res["equal"] == res["calls"], res["mismatches"]
+    assert [u["status"] for u in res["uploads"]] == [200]
 
 
 def test_ids_pair_by_name_when_hosts_list_in_another_order():

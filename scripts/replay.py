@@ -178,19 +178,18 @@ def _multipart(form: dict) -> tuple[bytes, str]:
 
 def http_sender(api: str, key: str | None) -> Sender:
     def send(method: str, path: str, query: str, namespace: str | None, body: Any, form: dict | None = None,
-             raw: bytes | None = None):
+             raw: bytes | None = None, content_type: str | None = None):
         external = path.startswith("http")  # a presigned PUT: no key, no namespace, the bytes as they are
         url = path if external else api.rstrip("/") + path + (f"?{query}" if query else "")
         ctype = "application/json"
         if raw is not None:
-            data, ctype = raw, "application/octet-stream"
+            data, ctype = raw, content_type or "application/octet-stream"
         elif form:
             data, ctype = _multipart(form)
         else:
             data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)
-        if not external or raw is None:
-            req.add_header("Content-Type", ctype)
+        req.add_header("Content-Type", ctype)  # a presigned URL may sign it: the upload's own type
         if key and not external:
             req.add_header("Authorization", f"Bearer {key}")
         if namespace and not external:
@@ -230,7 +229,8 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
     fields; one with binary parts is skipped. Before an upload's confirm, `upload` is PUT to the presigned URL the
     other host answered for that upload."""
     ids: dict[str, str] = dict(ns_map or {})
-    presigned: dict[str, str] = {}
+    presigned: dict[str, tuple] = {}
+    puts: list[dict] = []  # each presigned PUT's status: a failed one explains the confirm after it
     equal, mismatches, skipped = 0, [], 0
     calls = collapse_polls(calls)
     for i, c in enumerate(calls):
@@ -241,7 +241,9 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
         path = rewrite(c["path"], ids)
         m = CONFIRM.match(path)
         if m and upload is not None and presigned.get(m.group(1)):
-            send("PUT", presigned[m.group(1)], "", None, None, raw=upload)
+            url, ctype = presigned[m.group(1)]
+            put_status, _ = send("PUT", url, "", None, None, raw=upload, content_type=ctype)
+            puts.append({"upload_id": m.group(1), "status": put_status})
         args = (c["method"], path, rewrite(c.get("query") or "", ids), rewrite(ns, ids) if ns else None,
                 rewrite(c.get("body"), ids))
         kw = {"form": rewrite(c["form"], ids)} if c.get("form") else {}
@@ -255,7 +257,7 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
             sleep(5)
         learn(c.get("response"), got, ids)
         if isinstance(got, dict) and got.get("presigned_url") and got.get("upload_id"):
-            presigned[got["upload_id"]] = got["presigned_url"]
+            presigned[got["upload_id"]] = (got["presigned_url"], got.get("content_type"))
         if keep is not None:  # --keep-answers: the replayed host's answers, to see its values
             keep.append({"call": i, "method": c["method"], "path": c["path"], "status": status, "response": got})
         want = normal(rewrite(c.get("response"), ids))
@@ -267,7 +269,8 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
             mismatches.append({"call": i, "method": c["method"], "path": c["path"], "diff": diff,
                                "diffs": all_diffs(want, normal(got)) if status == c.get("status") else
                                [diff, json.dumps(got)[:300]]})
-    return {"calls": len(calls) - skipped, "equal": equal, "skipped_uploads": skipped, "mismatches": mismatches}
+    return {"calls": len(calls) - skipped, "equal": equal, "skipped_uploads": skipped, "uploads": puts,
+            "mismatches": mismatches}
 
 
 def main(argv=None) -> int:

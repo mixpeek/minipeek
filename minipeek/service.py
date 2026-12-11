@@ -28,6 +28,9 @@ def planner_served(routing):
     return served_fields(routing)
 
 
+# bucket schema types an object may carry as a blob; a required field of another type sent as a blob is refused
+BLOB_FIELD_TYPES = frozenset({"text", "image", "audio", "video", "pdf", "excel"})
+
 class ApiError(Exception):
     def __init__(self, status: int, message: str, **detail):
         super().__init__(message)
@@ -119,6 +122,7 @@ class Service:
     def _object(self, b: dict, body: dict) -> dict:
         fields: dict[str, Any] = {}
         blobs = []
+        types = self._schema_types(b)
         for bl in body.get("blobs") or []:
             prop, data = bl["property"], bl.get("data")
             if isinstance(data, dict) and "url" in data:
@@ -129,8 +133,15 @@ class Service:
             if k not in ("blobs", "key_prefix", "skip_duplicates", "canonicalize_source", "force_remirror", "provenance",
                          "edges", "idempotency_key", "metadata") and not isinstance(v, (type(None),)):
                 fields.setdefault(k, v)
-        types = self._schema_types(b)
         props = (b.get("bucket_schema") or {}).get("properties") or {}
+        sent_as_blob = {bl.get("property") for bl in body.get("blobs") or []}
+        for prop, t in types.items():  # Mixpeek's _scalar_field_sent_as_blob, word for word
+            if (isinstance(props.get(prop), dict) and props[prop].get("required") and prop not in body
+                    and prop in sent_as_blob and t not in BLOB_FIELD_TYPES):
+                raise ApiError(422, f"Field '{prop}' is declared as type '{t}' in the bucket schema, so send it at the "
+                                    f"root of the object (for example {{\"{prop}\": ...}}), not in the blobs array. "
+                                    "Only fields of type text, image, audio, video, pdf or excel are uploaded as "
+                                    f"blobs; declare '{prop}' as type 'text' to upload it as a blob.")
         for prop in types:
             if isinstance(props.get(prop), dict) and props[prop].get("required") and prop not in fields:
                 raise ApiError(422, f"object is missing required property '{prop}' of bucket {b['bucket_name']}")
