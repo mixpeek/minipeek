@@ -215,15 +215,13 @@ def list_anywhere(svc, ns, body: dict, limit: int | None = None, offset: int | N
 
 
 # POST /v1/collections/{c}/documents/schema/validate, as Mixpeek's (shared/collection/document_schema_validation.py):
-# the payload's user fields against the collection's document_schema (JSON Schema draft-07), writing nothing.
-SYSTEM_FIELDS = frozenset({"_internal", "collection_id", "document_id", "id", "metadata", "features", "enrichments",
-                           "lineage", "document_schema_version", "root_object_id", "root_bucket_id", "source_type",
-                           "source_collection_id", "source_document_id", "source_object_id", "lineage_path",
-                           "lineage_chain", "internal_id", "namespace_id", "created_at", "updated_at"})
+# the payload's user fields against the collection's document_schema (draft-07 plus x-compare, doc_schema.py),
+# writing nothing.
+from .doc_schema import SYSTEM_FIELDS  # noqa: E402 - one list, kept with the validator
 
 
 def validate_schema(svc, ns, collection: str, payload: dict) -> dict:
-    from jsonschema import Draft7Validator
+    from .doc_schema import violations as check
 
     c = svc._get(ns, "collections", collection)
     schema = c.get("document_schema")
@@ -231,6 +229,5 @@ def validate_schema(svc, ns, collection: str, payload: dict) -> dict:
         return {"valid": True, "violations": [],
                 "message": "No document_schema configured on this collection. All documents are accepted."}
     user = {k: v for k, v in (payload or {}).items() if k not in SYSTEM_FIELDS}
-    errors = sorted(Draft7Validator(schema).iter_errors(user), key=lambda e: list(e.path))
-    violations = [f"{'.'.join(str(x) for x in e.absolute_path) or '(root)'}: {e.message}" for e in errors]
+    violations = check(user, schema)
     return {"valid": not violations, "violations": violations, "schema_validation_mode": c.get("schema_validation")}

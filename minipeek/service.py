@@ -761,6 +761,12 @@ class Service:
             raise ApiError(422, f"Cannot update immutable fields: {', '.join(rejected)}. Mutable fields: "
                                 f"{', '.join(sorted(self.COLLECTION_MUTABLE))}. To change immutable fields like "
                                 "'source', clone the collection instead (POST /v1/collections/{collection_id}/clone).")
+        if updates.get("document_schema") is not None:
+            from .doc_schema import schema_error
+
+            err = schema_error(updates["document_schema"])
+            if err:
+                raise ApiError(422, f"Invalid document_schema: {err}")
         fe = dict(c.get("feature_extractor") or {})
         for k, v in updates.items():
             if k == "input_mappings":
