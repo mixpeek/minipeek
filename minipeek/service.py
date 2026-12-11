@@ -20,7 +20,7 @@ import numpy as np
 from . import catalog, embed, events, extract
 from .filters import get, matches
 from .stages import STAGES, Ctx, StageError, render
-from .store import Conflict, Namespace, NotFound, Store, new_id
+from .store import SYSTEM, Conflict, Namespace, NotFound, Store, new_id
 
 BLOB_TYPES = {"video", "image", "audio", "pdf", "document", "file", "gif"}
 
@@ -53,6 +53,12 @@ def _iso_ts(v):
 
 
 URL_SCHEMES = ("http://", "https://", "s3://", "gs://", "file://")
+
+
+def bucket_collection_id(bucket_id: str) -> str:
+    """The id of a bucket's system collection (mvs_bucket_<bucket_id>, where its objects are points), in the shape of
+    Mixpeek's collection ids."""
+    return "col_" + hashlib.sha256((SYSTEM + bucket_id).encode()).hexdigest()[:10]
 
 
 def blob_view(bl: dict, object_id: str = "") -> dict:
@@ -461,6 +467,10 @@ class Service:
         scope = set(bt.get("collection_ids") or [])
         tier = [c for c in cols if (c.get("source") or {}).get("type", "bucket") == "bucket"
                 and bt["bucket_id"] in (c.get("source") or {}).get("bucket_ids", []) and (not scope or c["collection_id"] in scope)]
+        if not scope:  # the bucket's system collection, where its objects are points, runs first, as on Mixpeek
+            tier.insert(0, {"collection_id": bucket_collection_id(bt["bucket_id"]), "collection_name": SYSTEM + bt["bucket_id"],
+                            "feature_extractor": {"feature_extractor_name": "passthrough_extractor", "version": "v1"},
+                            "system": True})
         out, seen = [], set()
         while tier:
             out.append(tier)
@@ -493,7 +503,8 @@ class Service:
                                           "collection_ids": [], "status": "COMPLETED", "documents_written": 0,
                                           "warnings": [], "errors": []})
                 j["collection_ids"].append(c["collection_id"])
-                j["documents_written"] += int(written.get(c["collection_name"]) or 0)
+                j["documents_written"] += len(bt.get("object_ids") or []) if c.get("system") else \
+                    int(written.get(c["collection_name"]) or 0)
                 errs = [e["error"] for e in errors if e.get("collection_id") == c["collection_id"]]
                 j["errors"] += errs
                 if errs:
