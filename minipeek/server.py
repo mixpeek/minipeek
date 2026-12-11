@@ -1800,16 +1800,9 @@ def create_app(store: Store | None = None) -> FastAPI:
         "application/x-yaml": {"schema": {"type": "string"}}}}})
     async def manifest_apply(request: Request, mode: str = Query("upsert"), dry_run: bool = Query(False)):
         """Apply a namespace manifest: a multipart `manifest_file` (as Mixpeek takes it) or the YAML as the body.
-        Query `param.<name>=<value>` sets a manifest parameter."""
-        if request.headers.get("content-type", "").startswith("multipart/"):
-            form = await request.form()
-            f = form.get("manifest_file")
-            if f is None:
-                raise ApiError(422, "send the manifest as the multipart field manifest_file")
-            text = (await f.read()).decode()
-        else:
-            text = (await request.body()).decode()
-        params = {k[len("param."):]: v for k, v in request.query_params.items() if k.startswith("param.")}
+        The multipart `parameters` field (a JSON object, as on Mixpeek) or query `param.<name>=<value>` sets a
+        manifest parameter."""
+        text, params = await _manifest_form(request)
         try:
             return svc.apply_manifest(text, mode=mode, dry_run=dry_run, params=params)
         except (ValueError, KeyError) as e:
@@ -1994,10 +1987,29 @@ class _RecordCalls:
                "namespace": headers.get(b"x-namespace", b"").decode() or None,
                "body": js(raw) if "json" in ctype or not ctype else None,
                "body_type": None if "json" in ctype or not raw else ctype.split(";")[0],
+               "form": _text_form(ctype, raw) if ctype.startswith("multipart/") else None,
                "status": status.get("code"),
                "response": js(b"".join(out)) if "json" in status.get("type", "") else None}
         with open(self.path, "a") as f:
             f.write(json.dumps(rec, sort_keys=True) + "\n")
+
+
+def _text_form(ctype: str, raw: bytes) -> dict | None:
+    """A multipart body's fields, kept when every part is text (a manifest and its parameters), so a replay can send
+    the same form; None when any part is binary, since file bytes are not recorded."""
+    from email.parser import BytesParser
+    from email.policy import HTTP
+
+    msg = BytesParser(policy=HTTP).parsebytes(b"Content-Type: " + ctype.encode() + b"\r\n\r\n" + raw)
+    out = {}
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        try:
+            text = part.get_payload(decode=True).decode("utf-8")
+        except (UnicodeDecodeError, AttributeError):
+            return None
+        out[name] = {"text": text, "filename": part.get_filename(), "content_type": part.get_content_type()}
+    return out or None
 
 
 def _ns_defaults() -> dict:

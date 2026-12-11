@@ -16,7 +16,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,7 +30,12 @@ VOLATILE = {"took", "latency", "elapsed", "duration_ms", "processing_time_ms", "
 
 
 def _is_id_key(k: str) -> bool:
-    return k == "id" or k.endswith("_id")
+    """Values each host mints for itself: ids, where it stores a file (a URL or path), and a hash over ids."""
+    return k in ("id", "url", "data", "config_hash") or k.endswith(("_id", "_url"))
+
+
+def _minted(v: Any, w: Any) -> bool:
+    return isinstance(v, str) and isinstance(w, str) and v != w and bool(v)
 
 
 def learn(rec: Any, got: Any, ids: dict[str, str]) -> None:
@@ -37,8 +44,12 @@ def learn(rec: Any, got: Any, ids: dict[str, str]) -> None:
         for k, v in rec.items():
             if k not in got:
                 continue
-            if _is_id_key(k) and isinstance(v, str) and isinstance(got[k], str) and v != got[k] and v:
+            if _is_id_key(k) and _minted(v, got[k]):
                 ids.setdefault(v, got[k])
+            elif k.endswith("_ids") and isinstance(v, list) and isinstance(got[k], list):
+                for x, y in zip(v, got[k]):
+                    if _minted(x, y):
+                        ids.setdefault(x, y)
             else:
                 learn(v, got[k], ids)
     elif isinstance(rec, list) and isinstance(got, list):
@@ -118,39 +129,100 @@ def all_diffs(a: Any, b: Any, path: str = "$", out: list | None = None, cap: int
 Sender = Callable[[str, str, str, "str | None", Any], "tuple[int, Any]"]
 
 
+def _multipart(form: dict) -> tuple[bytes, str]:
+    import secrets
+
+    edge = "replay" + secrets.token_hex(12)
+    parts = []
+    for name, f in form.items():
+        disp = f'form-data; name="{name}"' + (f'; filename="{f["filename"]}"' if f.get("filename") else "")
+        head = f"--{edge}\r\nContent-Disposition: {disp}\r\n"
+        if f.get("filename"):
+            head += f"Content-Type: {f.get('content_type') or 'application/octet-stream'}\r\n"
+        parts.append(head.encode() + b"\r\n" + f["text"].encode() + b"\r\n")
+    return b"".join(parts) + f"--{edge}--\r\n".encode(), f"multipart/form-data; boundary={edge}"
+
+
 def http_sender(api: str, key: str | None) -> Sender:
-    def send(method: str, path: str, query: str, namespace: str | None, body: Any):
-        url = api.rstrip("/") + path + (f"?{query}" if query else "")
-        data = json.dumps(body).encode() if body is not None else None
+    def send(method: str, path: str, query: str, namespace: str | None, body: Any, form: dict | None = None,
+             raw: bytes | None = None):
+        external = path.startswith("http")  # a presigned PUT: no key, no namespace, the bytes as they are
+        url = path if external else api.rstrip("/") + path + (f"?{query}" if query else "")
+        ctype = "application/json"
+        if raw is not None:
+            data, ctype = raw, "application/octet-stream"
+        elif form:
+            data, ctype = _multipart(form)
+        else:
+            data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)
-        req.add_header("Content-Type", "application/json")
-        if key:
+        if not external or raw is None:
+            req.add_header("Content-Type", ctype)
+        if key and not external:
             req.add_header("Authorization", f"Bearer {key}")
-        if namespace:
+        if namespace and not external:
             req.add_header("X-Namespace", namespace)
         try:
-            with urllib.request.urlopen(req, timeout=120) as r:
-                raw, code = r.read(), r.status
+            with urllib.request.urlopen(req, timeout=300) as r:
+                got, code = r.read(), r.status
         except urllib.error.HTTPError as e:
-            raw, code = e.read(), e.code
+            got, code = e.read(), e.code
         try:
-            return code, json.loads(raw) if raw.strip() else None
+            return code, json.loads(got) if got.strip() else None
         except ValueError:
             return code, None
     return send
 
 
-def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None, keep: list | None = None) -> dict:
+POLLED = ("/v1/tasks/", "/v1/batches/")
+CONFIRM = re.compile(r"^/v1/buckets/[^/]+/uploads/([^/]+)/confirm$")
+
+
+def collapse_polls(calls: list[dict]) -> list[dict]:
+    """A run of GETs on one task or batch is a poll: keep its last call, which the replay repeats until the other
+    host reaches the same status."""
+    out: list[dict] = []
+    for c in calls:
+        if out and c["method"] == "GET" and out[-1]["method"] == "GET" and c["path"] == out[-1]["path"] \
+                and c["path"].startswith(POLLED):
+            out[-1] = {**c, "poll": True}
+        else:
+            out.append({**c, "poll": c["method"] == "GET" and c["path"].startswith(POLLED)})
+    return out
+
+
+def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None, keep: list | None = None,
+           upload: bytes | None = None, poll_timeout: float = 1200, sleep: Callable[[float], None] = time.sleep) -> dict:
+    """Send each recorded call to the other host and compare. A multipart call is sent again from its recorded text
+    fields; one with binary parts is skipped. Before an upload's confirm, `upload` is PUT to the presigned URL the
+    other host answered for that upload."""
     ids: dict[str, str] = dict(ns_map or {})
+    presigned: dict[str, str] = {}
     equal, mismatches, skipped = 0, [], 0
+    calls = collapse_polls(calls)
     for i, c in enumerate(calls):
-        if c.get("body_type"):  # a multipart upload: its file bytes were not recorded
+        if c.get("body_type") and not c.get("form"):  # binary multipart: its file bytes were not recorded
             skipped += 1
             continue
         ns = c.get("namespace")
-        status, got = send(c["method"], rewrite(c["path"], ids), rewrite(c.get("query") or "", ids),
-                           rewrite(ns, ids) if ns else None, rewrite(c.get("body"), ids))
+        path = rewrite(c["path"], ids)
+        m = CONFIRM.match(path)
+        if m and upload is not None and presigned.get(m.group(1)):
+            send("PUT", presigned[m.group(1)], "", None, None, raw=upload)
+        args = (c["method"], path, rewrite(c.get("query") or "", ids), rewrite(ns, ids) if ns else None,
+                rewrite(c.get("body"), ids))
+        kw = {"form": rewrite(c["form"], ids)} if c.get("form") else {}
+        t0 = time.time()
+        while True:
+            status, got = send(*args, **kw)
+            want_status = (c.get("response") or {}).get("status") if isinstance(c.get("response"), dict) else None
+            have = got.get("status") if isinstance(got, dict) else None
+            if not c.get("poll") or status >= 400 or have == want_status or time.time() - t0 > poll_timeout:
+                break
+            sleep(5)
         learn(c.get("response"), got, ids)
+        if isinstance(got, dict) and got.get("presigned_url") and got.get("upload_id"):
+            presigned[got["upload_id"]] = got["presigned_url"]
         if keep is not None:  # --keep-answers: the replayed host's answers, to see its values
             keep.append({"call": i, "method": c["method"], "path": c["path"], "status": status, "response": got})
         want = normal(rewrite(c.get("response"), ids))
@@ -158,9 +230,10 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
         diff = diff or first_diff(want, normal(got))
         if diff is None:
             equal += 1
-        elif len(mismatches) < 50:
+        elif len(mismatches) < 60:
             mismatches.append({"call": i, "method": c["method"], "path": c["path"], "diff": diff,
-                               "diffs": all_diffs(want, normal(got)) if status == c.get("status") else [diff]})
+                               "diffs": all_diffs(want, normal(got)) if status == c.get("status") else
+                               [diff, json.dumps(got)[:300]]})
     return {"calls": len(calls) - skipped, "equal": equal, "skipped_uploads": skipped, "mismatches": mismatches}
 
 
@@ -172,11 +245,13 @@ def main(argv=None) -> int:
     ap.add_argument("--namespace-map", action="append", default=[], metavar="RECORDED=REPLAYED")
     ap.add_argument("--out", default="matrix/replay-result.json")
     ap.add_argument("--keep-answers", metavar="FILE", help="also write the replayed host's answers (JSONL)")
+    ap.add_argument("--upload-content", metavar="FILE", help="the file to PUT to each presigned upload URL")
     a = ap.parse_args(argv)
     calls = [json.loads(x) for x in Path(a.recording).read_text().splitlines() if x.strip()]
     ns_map = dict(m.split("=", 1) for m in a.namespace_map)
     kept: list | None = [] if a.keep_answers else None
-    res = replay(calls, http_sender(a.api, os.environ.get(a.key_env)), ns_map, kept)
+    up = Path(a.upload_content).read_bytes() if a.upload_content else None
+    res = replay(calls, http_sender(a.api, os.environ.get(a.key_env)), ns_map, kept, upload=up)
     if kept is not None:
         Path(a.keep_answers).write_text("".join(json.dumps(k) + "\n" for k in kept))
     res = {**res, "host": a.api, "recording": Path(a.recording).name}

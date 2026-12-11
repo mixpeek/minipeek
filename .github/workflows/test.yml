@@ -61,8 +61,19 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: {python-version: "3.12"}
-      - name: ffmpeg
+      - name: ffmpeg (the static build; it fails some days reading its own version)
+        id: ffmpeg
+        continue-on-error: true
         uses: FedericoCarboni/setup-ffmpeg@v3
+      - name: ffmpeg from apt, if the static build failed
+        if: steps.ffmpeg.outcome != 'success'
+        timeout-minutes: 10
+        run: |
+          for i in 1 2 3; do
+            timeout 180 sh -c 'sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg' && exit 0
+            echo "apt try $i timed out or failed"; sleep 10
+          done
+          exit 1
       - run: pip install -e . pillow  # synth_deep_videos draws its frames (matrix/build.py)
       - name: the fixed set, end to end
         run: |
@@ -84,8 +95,19 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: {python-version: "3.12"}
-      - name: ffmpeg
+      - name: ffmpeg (the static build; it fails some days reading its own version)
+        id: ffmpeg
+        continue-on-error: true
         uses: FedericoCarboni/setup-ffmpeg@v3
+      - name: ffmpeg from apt, if the static build failed
+        if: steps.ffmpeg.outcome != 'success'
+        timeout-minutes: 10
+        run: |
+          for i in 1 2 3; do
+            timeout 180 sh -c 'sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg' && exit 0
+            echo "apt try $i timed out or failed"; sleep 10
+          done
+          exit 1
       - run: pip install -e . pillow  # synth_deep_videos draws its frames (matrix/build.py)
       - name: the CI rows of the matrix
         run: python scripts/matrix.py --ci --data "$RUNNER_TEMP/matrix-data" --out matrix-ci.json --md matrix-ci.md --check matrix/ci-baseline.json

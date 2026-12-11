@@ -11,7 +11,10 @@ from minipeek import audio, extract
 from minipeek.service import Service
 from minipeek.stages_all import audio_match
 
-pytestmark = pytest.mark.skipif(not shutil.which("fpcalc"), reason="needs fpcalc (chromaprint)")
+import importlib.util
+
+pytestmark = pytest.mark.skipif(not shutil.which("fpcalc") or not importlib.util.find_spec("librosa"),
+                                reason="needs fpcalc (chromaprint) and the audio extra (librosa)")
 
 
 def _wav(path, seed, sec=20, sr=22050):

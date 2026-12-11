@@ -1,0 +1,55 @@
+name: replay
+# The ad-review session (scripts/ad_review_session.py: the 41 routes an app's adapter calls) recorded on minipeek and
+# replayed on Mixpeek Cloud in a new namespace, which is deleted at the end. The run is green when every recorded
+# call was sent and answered; how many answers are equal, and why the rest differ, is in the result it uploads.
+# Never on pull requests: the key is a repository secret.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/replay.py, scripts/ad_review_session.py, examples/ads.manifest.yaml, .github/workflows/replay.yml]
+  schedule: [{cron: "0 6 * * 1"}]
+permissions: {contents: read}
+concurrency: {group: replay, cancel-in-progress: false}
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NS: mp-replay-${{ github.run_id }}
+      MIXPEEK_REPLAY_API_KEY: ${{ secrets.MIXPEEK_REPLAY_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - name: ffmpeg
+        id: ffmpeg
+        continue-on-error: true
+        uses: FedericoCarboni/setup-ffmpeg@v3
+      - name: ffmpeg from apt, if the static build failed
+        if: steps.ffmpeg.outcome != 'success'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: pip install -e .
+      - name: the key is set
+        run: test -n "$MIXPEEK_REPLAY_API_KEY" || { echo "secret MIXPEEK_REPLAY_API_KEY is not set"; exit 1; }
+      - name: record on minipeek
+        env: {MINIPEEK_EMBEDDINGS: hash}
+        run: python scripts/ad_review_session.py --out out/calls.jsonl --namespace mp-replay-local
+      - name: replay on Mixpeek Cloud
+        run: |
+          python scripts/replay.py out/calls.jsonl --namespace-map "mp-replay-local=$NS" \
+            --key-env MIXPEEK_REPLAY_API_KEY --upload-content out/calls.mp4 \
+            --keep-answers out/cloud-answers.jsonl --out out/replay-result.json || true
+          python - <<'EOF'
+          import json
+          r = json.load(open("out/replay-result.json"))
+          n = sum(1 for _ in open("out/cloud-answers.jsonl"))
+          print(f"{r['equal']} of {r['calls']} answers equal; {n} calls answered; {r['skipped_uploads']} skipped")
+          assert r["calls"] and n == r["calls"] and not r["skipped_uploads"], "a recorded call was not sent"
+          EOF
+      - name: delete the namespace and the connection
+        if: always()
+        run: python scripts/ad_review_session.py --cleanup-cloud "$NS" --answers out/cloud-answers.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: replay-result, path: "out/*.json*"}

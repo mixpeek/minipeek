@@ -51,3 +51,44 @@ def test_a_recording_replays_equal_on_another_store(tmp_path, monkeypatch):
     hosts["now"] = TestClient(create_app(Store(tmp_path / "c")))
     res = replay.replay(calls, send)
     assert res["equal"] == res["calls"] - 1 and "count" in res["mismatches"][0]["diff"]
+
+
+def test_the_ad_review_session_calls_the_41_routes_and_replays_equal(tmp_path, monkeypatch):
+    """scripts/ad_review_session.py: the adapter's 41 routes on minipeek, a manifest sent as multipart with its
+    parameters, a presigned upload, polls; replayed onto a second store, every answer is equal."""
+    import re
+    import shutil
+
+    import pytest
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg makes the session's video")
+    spec2 = importlib.util.spec_from_file_location("ad_review_session", ROOT / "scripts" / "ad_review_session.py")
+    ss = importlib.util.module_from_spec(spec2)
+    spec2.loader.exec_module(ss)
+    assert len(ss.ROUTES) == 41
+    rec = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("MINIPEEK_RECORD_CALLS", str(rec))
+    video = ss.make_video(tmp_path / "ad.mp4")
+    s = ss.Session(ss.local_sender(tmp_path / "a"), "mp-replay-a")
+    ss.run(s, (ROOT / "examples" / "ads.manifest.yaml").read_text(), video)
+    monkeypatch.delenv("MINIPEEK_RECORD_CALLS")
+    assert ss.missing(s.called) == []
+    calls = [json.loads(x) for x in rec.read_text().splitlines()]
+    assert any(c.get("form") and "manifest_file" in c["form"] for c in calls)
+    c2 = TestClient(create_app(Store(tmp_path / "b")))
+
+    def send(method, path, query, ns, body, form=None, raw=None):
+        h = {"X-Namespace": ns} if ns else {}
+        url = re.sub(r"^https?://[^/]+", "", path) + (f"?{query}" if query else "")
+        if raw is not None:
+            r = c2.request(method, url, content=raw, headers=h)
+        elif form:
+            r = c2.request(method, url, headers=h, files={
+                k: (v.get("filename"), v["text"], v.get("content_type")) if v.get("filename") else (None, v["text"])
+                for k, v in form.items()})
+        else:
+            r = c2.request(method, url, json=body, headers=h)
+        return r.status_code, (r.json() if r.content else None)
+    res = replay.replay(calls, send, {"mp-replay-a": "mp-replay-b"}, upload=video.read_bytes(), sleep=lambda _: None)
+    assert res["skipped_uploads"] == 0 and res["equal"] == res["calls"], res["mismatches"]
