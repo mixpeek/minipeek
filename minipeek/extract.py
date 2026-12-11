@@ -478,8 +478,15 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
         out = []
         for a, b, wname in segs:
             d = _base(row, coll, from_collection)
-            d.update({"start_time": round(a, 3), "end_time": round(b, 3), "duration": round(b - a, 3), "fps": info["fps"],
-                      "width": info["width"], "height": info["height"], "source_video_url": row.get("source_video_url") or video})
+            # Mixpeek's multimodal_extractor output: duration is the whole source video's, frames are time x fps, the
+            # aspect ratio is the source's; analysis_fps is null, as minipeek reads one frame per segment, not a
+            # resampled analysis copy
+            fps, w, h = info["fps"], info["width"], info["height"]
+            d.update({"start_time": round(a, 3), "end_time": round(b, 3), "duration": round(info["duration"], 6) or None,
+                      "start_frame": round(a * fps) if fps else None, "end_frame": round(b * fps) if fps else None,
+                      "fps": fps, "source_fps": fps, "analysis_fps": None, "width": w, "height": h,
+                      "aspect_ratio": round(w / h, 4) if w and h else None,
+                      "source_video_url": row.get("source_video_url") or video})
             if wname:
                 d["window"] = wname
             seg = media.local_path(video) if whole and not from_collection else None
