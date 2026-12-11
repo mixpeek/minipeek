@@ -101,6 +101,30 @@ def doc_page(results: list[dict], total: int | None, off: int, lim: int, **extra
                       "total_groups": None, "avg_documents_per_group": None}, **extra}
 
 
+def _evidence_time(doc: dict, name: str) -> float | None:
+    for key in (name, f"{name}_s", f"{name.split('_')[0]}_s"):
+        v = doc.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return float(v)
+    return None
+
+
+def _evidence_span(doc: dict) -> dict | None:
+    start, end = _evidence_time(doc, "start_time"), _evidence_time(doc, "end_time")
+    return None if start is None or end is None or end < start else {"start_s": round(start, 3), "end_s": round(end, 3)}
+
+
+def evidence_of(doc: dict) -> list[dict]:
+    """Mixpeek's evidence_of (shared/retrievers/evidence.py): the pieces a stage recorded, each with its span on the
+    returned document's timeline (kept when the stage gave one), else the document as its own piece (relation
+    self, its score and span)."""
+    recorded = doc.get("_evidence")
+    if isinstance(recorded, list) and recorded:
+        return [e if not isinstance(e, dict) or "span" in e else {**e, "span": _evidence_span(e)} for e in recorded]
+    return [{"relation": "self", "document_id": doc.get("document_id"), "collection_id": doc.get("collection_id"),
+             "score": doc.get("score"), "span": _evidence_span(doc)}]
+
+
 ROOT_LINEAGE = ("root_object_id", "source_object_id", "source_document_id")
 
 
@@ -938,9 +962,11 @@ class Service:
                                                           "output_count": len(docs),
                                                           "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
                                                           **({"metadata": ctx.meta} if ctx.meta else {})}
+        total = len(docs)
         if body.get("limit"):
             docs = docs[: int(body["limit"])]
-        out = [public(d, bool(body.get("return_vectors")), retrieval=True) for d in docs]
+        objs: dict = {}
+        out = [self._retrieved(ns, d, bool(body.get("return_vectors")), objs) for d in docs]
         events.emit("execute", ns.name, retriever=r["retriever_name"], inputs=inputs, results=len(out),
                     ms=round((time.perf_counter() - t_all) * 1000, 2))
         exe = new_id("executions")
@@ -958,12 +984,53 @@ class Service:
             from . import platform_events
 
             platform_events.executed(ns, r, exe, inputs, [d.get("document_id") for d in out])
-        return {"retriever_id": r["retriever_id"], "execution_id": exe, "status": "completed",
-                "documents": out, "results": out, "pagination": {"total": len(out)},
-                "stage_statistics": {"stages": stats, "total_duration_ms": round((time.perf_counter() - t_all) * 1000, 2)},
-                "warnings": ctx.warnings, "budget": {}, "degraded": [],
+        took = (time.perf_counter() - t_all) * 1000
+        for name, st in stats.items():  # Mixpeek's StageStatistics: the stage's kind under metadata, efficiency out/in
+            st.setdefault("efficiency", st["output_count"] / st["input_count"] if st.get("input_count") else 0.0)
+            sid = st.pop("stage_id", None)
+            st["metadata"] = {"stage_name": sid, "stage_id": sid, "stage_instance": name, **(st.get("metadata") or {})}
+        return {"retriever_id": r["retriever_id"], "execution_id": exe, "status": "completed", "documents": out,
+                **({"results": out} if body.get("include_legacy_results") else {}),
+                "pagination": {"method": "cursor", "limit": int(body["limit"]) if body.get("limit") else None,
+                               "returned": len(out), "total": total, "cursor": None, "has_next": False},
+                "stage_statistics": {"stages": stats, "total_duration_ms": round(took, 2)},
+                # Mixpeek's steps, one sentence per stage; the time is left out, it is in stage_statistics
+                "steps": [f"{name} ({st['metadata']['stage_name']}): {st['input_count']} in, {st['output_count']} out."
+                          for name, st in stats.items()],
+                "warnings": ctx.warnings, "degraded": [], "enrichment_skipped_stages": [],
+                "completeness": {"embeddings": "complete", "page": "complete", "overall": "complete"},
+                # minipeek bills nothing: Mixpeek answers a run with no billing path as unmetered
+                "budget": {"credits_used": 0.0, "credits_limit": None, "time_elapsed_ms": took, "time_limit_ms": None,
+                           "tokens_used": 0, "llm_calls": 0, "metering": "unmetered"},
                 # Mixpeek's ExecuteRetrieverResponse.routing: present when the planner is on
                 "routing": routing if routing and routing.get("adaptation") == "on" else None}
+
+    def _retrieved(self, ns: Namespace, d: dict, vectors: bool, objs: dict) -> dict:
+        """A retrieved document as Mixpeek's execute answers it: what brought it back (_evidence, its own piece when
+        nothing was traversed), its score, edges and feature_uri, and document_blobs naming the source blobs it was
+        made from (the object's file, its name, size and type)."""
+        out = public(d, vectors, retrieval=True)
+        out["_evidence"] = evidence_of(d)
+        out.update({"score": d.get("score"), "feature_uri": d.get("feature_uri"), "edges": d.get("edges") or [],
+                    "vector_hydration_incomplete": d.get("vector_hydration_incomplete")})
+        it = d.get("_internal") or {}
+        refs = []
+        root = (it.get("lineage") or {}).get("root_object_id") or d.get("root_object_id")
+        bucket = (it.get("lineage") or {}).get("root_bucket_id")
+        for sb in it.get("source_blobs") or []:
+            if bucket not in objs:  # the bucket's objects by id, read once per execute
+                objs[bucket] = {o.get("object_id"): o for o in (ns.rows("buckets", bucket) if bucket and ns.find("buckets", bucket) else [])}
+            obj = objs[bucket].get(root)
+            bl = next((blob_view(b, root) for b in (obj or {}).get("blobs") or [] if b.get("property") == sb.get("blob_property")), None)
+            if bl is None:
+                continue
+            det = bl["details"]
+            refs.append({"field": bl["property"], "role": "source", "type": bl["type"],
+                         "url": bl["properties"].get("url") or bl["properties"].get("value"), "filename": det.get("filename"),
+                         "size_bytes": det.get("size_bytes"), "content_type": det.get("mime_type"), "checksum": det.get("hash"),
+                         "created_at": None, "source_blob_id": bl["blob_id"], "presigned_url": None, "unavailable_reason": None})
+        out["document_blobs"] = refs
+        return out
 
     # ---- taxonomies ------------------------------------------------------------------------------------------
     def _config_ids(self, ns: Namespace, cfg):

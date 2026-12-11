@@ -123,9 +123,11 @@ def test_run_if_skips_a_filter_and_a_missing_input_is_refused(home):
     assert all_["stage_statistics"]["stages"]["by_max_size_mb"]["skipped"] == "run_if"
     small = svc.execute(ns, "search", {"inputs": {"query": "text embedding", "max_size_mb": 200}})
     assert [d["key"] for d in small["documents"]] == ["m:minilm"]
-    assert set(small["documents"][0]) <= {"key", "kind", "subject_id", "name", "availability", "category", "summary",
-                                          "license", "size_mb", "cpu_ok", "commercial_use",
-                                          "document_id"}  # json_transform keeps the document's id (MF-5282)
+    # json_transform keeps the document's id (MF-5282); execute adds what every retrieved document carries on Mixpeek
+    execute_fields = {"_evidence", "score", "feature_uri", "edges", "vector_hydration_incomplete", "document_blobs"}
+    assert set(small["documents"][0]) - execute_fields <= {"key", "kind", "subject_id", "name", "availability", "category",
+                                                           "summary", "license", "size_mb", "cpu_ok", "commercial_use",
+                                                           "document_id"}
     bad = yaml.safe_load(yaml.safe_dump(m))
     bad["retrievers"][0]["stages"][1].pop("run_if")
     bad["retrievers"][0]["name"] = "norunif"
