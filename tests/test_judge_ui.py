@@ -37,4 +37,4 @@ def test_tasks_page_and_a_saved_verdict_round_trip(home, monkeypatch, tmp_path):
         {"document_id": "a1", "label": "none_fits", "actor_id": "owner", "metadata": {"task_id": "a1", "kind": "task"}}]})
     assert r.status_code == 200, r.text
     got = c.post("/v1/annotations/list", headers=h, json={"limit": 100000}).json()["results"]
-    assert {(a["target_document_id"], a["label"]) for a in got} == {("v1", "not_relevant"), ("a1", "none_fits")}
+    assert {(a["document_id"], a["label"]) for a in got} == {("v1", "not_relevant"), ("a1", "none_fits")}

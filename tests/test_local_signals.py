@@ -76,7 +76,7 @@ def test_the_api_takes_interactions_and_annotations(home):
     assert c.post("/v1/retrievers/interactions", json={"feature_id": "x", "interaction_type": ["stare"]}, headers=h).status_code == 422
     a = c.post("/v1/annotations", json={"document_id": doc["document_id"], "label": "relevant",
                                         "payload": {"query_input": {"query": qs[0]["query"]}}}, headers=h)
-    assert a.status_code == 200 and a.json()["target_document_id"] == doc["document_id"]
+    assert a.status_code == 200 and a.json()["document_id"] == doc["document_id"]
     assert c.post("/v1/annotations/list", json={}, headers=h).json()["pagination"]["total"] == 1
 
 

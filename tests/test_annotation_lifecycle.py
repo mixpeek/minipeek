@@ -134,7 +134,7 @@ def test_bulk_takes_mixpeeks_body_and_the_earlier_one(home):
     assert one["target_kind"] == "rank" and got[a3]["target_kind"] == "execution"
     assert one["version"] == 1 and one["revisions"] == [] and one["retriever_id"] == rid and one["execution_id"] == "exe_1"
     assert one["payload"] == {"query_input": {"query": "dogs"}} and one["metadata"] == {"reviewed": True}
-    assert one["target_document_id"] == "d1"  # minipeek's readers (signals.py, the tasks-file page) read this
+    assert "target_document_id" not in one  # stored, not answered: AnnotationResponse has the document at document_id
 
     before = _now()
     time.sleep(0.01)

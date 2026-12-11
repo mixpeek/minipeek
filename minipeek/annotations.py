@@ -27,7 +27,7 @@ from . import signal_store as ss
 
 TARGET_KINDS = ("document", "execution", "object", "span", "region", "rank", "expected")
 _EDITABLE = ("label", "confidence", "reasoning", "payload", "metadata", "target")
-_HIDDEN = ("signal_type", "collection_id", "target_collection_id", "document_id")
+_HIDDEN = ("signal_type", "collection_id", "target_collection_id", "document_id", "target_document_id")
 
 
 def ts(v: Any) -> float:
@@ -126,7 +126,8 @@ def new_row(ns, body: dict, actor: str = "minipeek") -> dict:
 
 
 def response(row: dict) -> dict:
-    """The stored row as Mixpeek's AnnotationResponse. target_document_id stays too (minipeek's readers use it)."""
+    """The stored row as Mixpeek's AnnotationResponse: the judged document at document_id; the stored
+    target_document_id is not answered."""
     out = {k: v for k, v in row.items() if k not in _HIDDEN}
     out["document_id"] = row.get("target_document_id")
     out["collection_id"] = row.get("target_collection_id")

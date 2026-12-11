@@ -72,7 +72,7 @@ async function load() {
     for (const a of (prior.results || []).filter(a => a.actor_id === actor).sort((x, y) => x.created_at < y.created_at ? -1 : 1)) {
       const tid = a.metadata && a.metadata.task_id; const st = S.v[tid]; if (!st) continue;
       if (a.metadata.kind === "task") { st.none = a.label === "none_fits"; st.best = a.payload && a.payload.best || null; st.saved = true; }
-      else st.cands[a.target_document_id] = a.label;
+      else st.cands[a.document_id] = a.label;
     }
   } catch (e) { $("msg").textContent = "could not read earlier verdicts: " + e.message; }
   S.i = Math.max(0, S.data.tasks.findIndex(t => !S.v[t.id].saved));
