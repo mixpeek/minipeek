@@ -836,7 +836,11 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/v1/collections/{c}/documents")
     def create_document(c: str, body: dict = Body(...), x_namespace: str = NS):
-        return svc.upsert_documents(svc.ns(x_namespace), c, [body])
+        """Mixpeek's create: the one document written, as DocumentResponse."""
+        ns = svc.ns(x_namespace)
+        did = svc.upsert_documents(ns, c, [body])["document_ids"][0]
+        cid = svc._get(ns, "collections", c)["collection_id"]
+        return public(next(d for d in ns.rows("collections", cid) if d["document_id"] == did))
 
     # retrievers
     @app.post("/v1/retrievers/{r}/clone")

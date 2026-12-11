@@ -143,7 +143,8 @@ def public(doc: dict, vectors: bool = False, retrieval: bool = False) -> dict:
         for k in ("created_at", "updated_at"):
             if isinstance(it.get(k), (int, float)):
                 it[k] = _iso_ts(it[k])
-        out.setdefault("document_blobs", copy.deepcopy(it.get("document_blobs") or []))
+    if not retrieval:
+        out.setdefault("document_blobs", copy.deepcopy((it if isinstance(it, dict) else {}).get("document_blobs") or []))
     if vectors and doc.get("_vectors"):
         out["_vectors"] = {k: (v.tolist() if hasattr(v, "tolist") else v) for k, v in doc["_vectors"].items()}
     return out
