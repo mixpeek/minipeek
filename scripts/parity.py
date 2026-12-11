@@ -178,7 +178,7 @@ def main():
             back[kind] = [x for x in back.get(kind) or [] if x.get("namespace") in (m_ns, None) or "${{" in str(x.get("namespace"))]
         back["namespaces"] = [n for n in back.get("namespaces") or [] if n.get("name") == m_ns or "${{" in str(n.get("name"))]
         for p in back.get("parameters") or []:
-            if p.get("name") == "namespace":
+            if p.get("name") in ("namespace", "namespace_name"):  # Cloud's export names it namespace_name (MF-5197)
                 p["default"] = a.prefix + "-back"
         for n in back.get("namespaces") or []:
             if "${{" not in str(n.get("name")):

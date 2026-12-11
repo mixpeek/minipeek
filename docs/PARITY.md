@@ -274,3 +274,33 @@ Mixpeek's openapi.json; minipeek invents none. Committed dates:
   latest assignment on each document, so a document relabelled in place keeps only its last step, and without a
   step_analytics timestamp field the document's own created or updated time stands in for the assignment time
   (`minipeek/taxonomy_analytics.py`).
+
+## Lifecycle round trip on Cloud, 2026-12-11 (docs/lifecycle-roundtrip-2026-12-11.json)
+
+`scripts/parity.py --manifest examples/lifecycle.manifest.yaml` against api.mixpeek.com (prefix mp-lifecycle-1210d2,
+internal traffic, no Google keys). The 12-10 morning run's seed had been refused by the internal daily line; after
+the 00:00 UTC reset it ran.
+
+| leg | apply | queries (8, top 5, e5) | resources |
+|---|---|---|---|
+| manifest (minipeek's manifest applied on Cloud, seed extracted there) | 16 created, 0 failed, no seed resubmitted | 8 of 8 in the same order, max score diff 6e-7 | 3 of 13 differ (below) |
+| documents (minipeek's documents pushed with their vectors) | 15 created | 8 of 8 same order, max diff 4e-7 | |
+| mvs (the .mvs export imported) | 15 created, 7 commits, 88 KB | 8 of 8 same order, max diff 4e-7 | |
+| back (Cloud's own export applied to minipeek) | 14 created | 8 of 8 same order, max diff 0 | the same 3 differ |
+
+Triggers (cluster drift and growth, taxonomy drift, a nightly cron) round-trip in both directions with no
+difference. The suspected Cloud bug, export leaving a taxonomy trigger's collection as an id, did not show.
+
+**The 3 resource differences are Cloud's inline-label expansion.** Cloud turns a flat taxonomy with inline `labels`
+into a `<taxonomy>-labels` bucket and collection, a `<taxonomy>-lookup` retriever and a seed of the labels, at
+parse time (`shared/manifest/taxonomy_labels.py`). minipeek keeps the labels on the taxonomy and matches against
+their vectors. Classification agrees, the resource lists don't. Next: port `expand_taxonomy_labels` into minipeek's
+apply, so the same manifest makes the same resources on both hosts.
+
+The documents and mvs legs drop `root_object_id` and `source_object_id` from the pushed payloads (lineage fields
+Cloud sets itself), as on 12-10.
+
+Two minipeek bugs the run found and fixed before it could get this far: an exported seed carried object record
+fields (status, last_batch_id, updated_at) that Cloud refuses (a064fad), and a re-applied manifest left triggers
+on a recreated cluster's old id (2ea47b9). parity.py's back leg also missed Cloud's `namespace_name` export
+parameter and compared nothing; fixed in this commit.
