@@ -49,7 +49,7 @@ def test_explain(home):
     x = c.post("/v1/retrievers/find/execute/explain", headers=H, json={"inputs": {"q": "shoe"}}).json()
     st = x["execution_plan"][0]
     assert (st["stage_name"], st["estimated_input"], st["estimated_output"]) == ("s", 3, 3)
-    assert x["estimated_cost"]["total_credits"] == 0.0 and x["total_estimated_stages"] == 1
+    assert x["estimated_cost"]["credits"] == 0.0 and x["total_estimated_stages"] == 1
 
 
 def test_adhoc_executions_and_batch_by_id(home):

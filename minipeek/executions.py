@@ -108,7 +108,10 @@ def explain(svc, ns, retriever: str, body: dict | None = None) -> dict:
     total = round(sum(s["estimated_duration_ms"] for s in plan), 2)
     slow = sorted(plan, key=lambda s: -s["estimated_duration_ms"])[:1] if total else []
     return {"retriever_id": r["retriever_id"], "retriever_name": r.get("retriever_name"),
-            "estimated_cost": {"total_credits": 0.0, "total_duration_ms": total}, "execution_plan": plan,
+            # Mixpeek's estimated_cost (api/retrievers/services.py): credits, time_ms, and how many executions it was
+            # measured from
+            "estimated_cost": {"credits": 0.0, "time_ms": total, "measured_executions": float(len([s for s in past if s]))},
+            "execution_plan": plan,
             "optimization_suggestions": [], "total_estimated_stages": len(plan),
             "bottleneck_stages": [s["stage_name"] for s in slow], "routing": None, "understanding": None,
             "answerability": None, "optimization_level": "none", "optimization_applied": False,
