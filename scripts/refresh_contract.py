@@ -46,9 +46,25 @@ print(f"{len(rows)} request bodies")
 # the response models: for each route minipeek serves, the schema Mixpeek's openapi.json declares for its success
 # answer, with every component it references. minipeek/fill.py fills an answer's missing properties from it, so an
 # answer carries the same keys Cloud's does (scripts/replay.py found most differences there, 12-10).
-spec_path = Path(os.environ.get("MIXPEEK_REPO") or ROOT.parent / "mixpeek") / "server" / "openapi.json"
-if spec_path.exists():
-    spec = json.loads(spec_path.read_text())
+# Read the spec as committed on the Mixpeek repo's origin/main, never a checkout's working tree: a shared checkout
+# can sit weeks behind, and a contract refreshed from it reported fields main declares as undeclared (12-11).
+# MIXPEEK_SPEC names a file instead (CI, or a pinned copy).
+repo = Path(os.environ.get("MIXPEEK_REPO") or ROOT.parent / "mixpeek")
+spec_path = Path(os.environ["MIXPEEK_SPEC"]) if os.environ.get("MIXPEEK_SPEC") else repo / "server" / "openapi.json"
+spec_text = None
+if not os.environ.get("MIXPEEK_SPEC") and (repo / ".git").exists():
+    import subprocess
+
+    got = subprocess.run(["git", "-C", str(repo), "show", "origin/main:server/openapi.json"], capture_output=True, text=True)
+    spec_text = got.stdout if got.returncode == 0 else None
+    if spec_text:
+        sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short", "origin/main"], capture_output=True, text=True)
+        print(f"spec: origin/main {sha.stdout.strip()} server/openapi.json")
+if spec_text is None and spec_path.exists():
+    spec_text = spec_path.read_text()
+    print(f"spec: {spec_path}")
+if spec_text:
+    spec = json.loads(spec_text)
     comps = spec["components"]["schemas"]
 
     def norm(p: str) -> str:

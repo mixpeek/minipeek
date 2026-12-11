@@ -1,13 +1,15 @@
 """Sort a replay's differences by whose they are, against the response models in Mixpeek's openapi.json
-(minipeek/contract/response_models.json).
+(minipeek/contract/response_models.json, refreshed from server/openapi.json on Mixpeek's origin/main).
 
     python scripts/replay_triage.py matrix/replay-result.json calls.jsonl [--md out.md]
 
 For each field that differs, the route's response model decides:
 
     minipeek: missing   the model declares the field and only Cloud answered it (no default, so fill left it out)
-    minipeek: extra     only minipeek answered it and the model does not declare it (a shape minipeek invented)
-    cloud: undeclared   only Cloud answered it and the model does not declare it (Cloud's answer outgrew its spec)
+    minipeek: extra     only minipeek answered it, under a closed object (a shape minipeek invented)
+    cloud: undeclared   only Cloud answered it, under an object whose additionalProperties is false
+    cloud: open         only Cloud answered it, under an object that allows keys it does not name
+    minipeek: open      only minipeek answered it, under such an open object
     cloud: omitted      the model declares it and only minipeek answered it
     value               both answered it with different values or types: read case by case
     status              the two hosts answered different statuses
@@ -35,6 +37,9 @@ def template(method: str, path: str) -> str | None:
     return None
 
 
+OPEN = {"open": True}  # a key the schema does not name but allows (additionalProperties not false)
+
+
 def schema_at(schema, value, parts: list[str]):
     """The schema node at a JSON path, following the recorded value to pick anyOf branches. None when undeclared."""
     s = schema
@@ -51,14 +56,16 @@ def schema_at(schema, value, parts: list[str]):
                 ap = s.get("additionalProperties")
                 if isinstance(ap, dict):
                     s = ap
-                elif ap is True or (s.get("type") == "object" and not props):
-                    return {}  # an open object: anything is declared
-                else:
+                elif ap is False:
                     return None
+                else:
+                    return OPEN  # an object with no named properties: any key is allowed
             elif p in props:
                 s = props[p]
             else:
-                return None
+                # JSON Schema allows keys a schema does not name unless additionalProperties is false: such a key is
+                # open, which the spec permits, rather than undeclared
+                return None if s.get("additionalProperties") is False else OPEN
             value = value.get(p) if isinstance(value, dict) else None
     return fill._resolve(s) if s is not None else None
 
@@ -80,11 +87,12 @@ def run(result: dict, calls: list[dict]) -> list[dict]:
             path, what = g.groups()
             parts = re.findall(r"\.([^.\[]+)|(\[\d+\])", path)
             parts = [a or b for a, b in parts]
-            declared = schema_at(model, c.get("response"), parts) is not None if model else None
+            node = schema_at(model, c.get("response"), parts) if model else None
+            declared, open_ = node is not None and node is not OPEN, node is OPEN
             if what == "only on the replay":
-                kind = "minipeek: missing" if declared else "cloud: undeclared"
+                kind = "minipeek: missing" if declared else "cloud: open" if open_ else "cloud: undeclared"
             elif what == "only on the recording":
-                kind = "cloud: omitted" if declared else "minipeek: extra"
+                kind = "cloud: omitted" if declared else "minipeek: open" if open_ else "minipeek: extra"
             else:
                 kind = "value"
             if model is None and kind != "value":

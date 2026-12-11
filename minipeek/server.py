@@ -686,7 +686,8 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.get("/v1/collections/{c}")
     def get_collection(c: str, x_namespace: str = NS):
         ns = svc.ns(x_namespace)
-        return svc.collection_view(ns, svc._get(ns, "collections", c))
+        # document_count is counted for this request, which Mixpeek names `live`; nothing to do, so no next_steps
+        return {**svc.collection_view(ns, svc._get(ns, "collections", c)), "document_count_source": "live"}
 
     @app.patch("/v1/collections/{collection_identifier}")
     def patch_collection(collection_identifier: str, body: dict = Body(...), x_namespace: str = NS):
