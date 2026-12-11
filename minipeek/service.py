@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import secrets
+import uuid
 
 import copy
 import functools
@@ -453,6 +454,84 @@ class Service:
                 "already_extracted_count": 0, "warnings": ["minipeek runs locally: no credits are charged; model calls "
                                                            "made through your own provider key are billed by that provider"]}
 
+    def batch_tiers(self, ns: Namespace, bt: dict) -> list[list[dict]]:
+        """The collections a batch runs, tier by tier: its bucket's collections first, then each collection fed by
+        the tier before, within the batch's collection_ids when it was given some."""
+        cols = ns.list("collections")
+        scope = set(bt.get("collection_ids") or [])
+        tier = [c for c in cols if (c.get("source") or {}).get("type", "bucket") == "bucket"
+                and bt["bucket_id"] in (c.get("source") or {}).get("bucket_ids", []) and (not scope or c["collection_id"] in scope)]
+        out, seen = [], set()
+        while tier:
+            out.append(tier)
+            seen |= {c["collection_id"] for c in tier}
+            ids = {c["collection_id"] for c in tier}
+            tier = [c for c in cols if (c.get("source") or {}).get("type") == "collection" and c["collection_id"] not in seen
+                    and ids & set((c.get("source") or {}).get("collection_ids") or []) and (not scope or c["collection_id"] in scope)]
+        return out
+
+    def batch_view(self, ns: Namespace, bt: dict) -> dict:
+        """A batch as Mixpeek's BatchResponse answers it: the collections it runs (collection_ids, and dag_tiers by
+        tier, in creation order), one TierTaskInfo per tier with an extractor job per extractor once it has run, documents_written
+        as one count, failed_objects, status_diagnostics once it has finished, lifecycle as Mixpeek's batch_lifecycle derives it, and metadata with
+        BatchMetadata's typed keys. minipeek resubmits nothing on its own, so both resubmit limits are 0; the
+        submitting key is unknown, so the submitted_by fields stay null. Its own run records (per-collection counts,
+        errors, tiers) stay in storage."""
+        tiers = self.batch_tiers(ns, bt)
+        status = str(bt.get("status") or "DRAFT").upper()
+        ran = status in ("COMPLETED", "COMPLETED_WITH_ERRORS", "FAILED")
+        written = bt.get("documents_written") if isinstance(bt.get("documents_written"), dict) else {}
+        errors = bt.get("errors") or []
+        tier_tasks = []
+        for i, tier in enumerate(tiers):
+            ids = [c["collection_id"] for c in tier]
+            jobs: dict[str, dict] = {}
+            for c in tier if ran else []:
+                fe = c.get("feature_extractor") or {}
+                xid = f"{fe.get('feature_extractor_name')}_{fe.get('version', 'v1')}"
+                j = jobs.setdefault(xid, {"extractor_type": fe.get("feature_extractor_name"), "extractor_id": xid,
+                                          "collection_ids": [], "status": "COMPLETED", "documents_written": 0,
+                                          "warnings": [], "errors": []})
+                j["collection_ids"].append(c["collection_id"])
+                j["documents_written"] += int(written.get(c["collection_name"]) or 0)
+                errs = [e["error"] for e in errors if e.get("collection_id") == c["collection_id"]]
+                j["errors"] += errs
+                if errs:
+                    j["status"] = "FAILED" if c["collection_name"] not in written else "COMPLETED"
+            terrs = [e["error"] for e in errors if e.get("tier", 0) == i]
+            tier_tasks.append({"tier_num": i, "task_id": bt.get("task_id"), "collection_ids": ids,
+                               "status": ("COMPLETED" if not terrs else "FAILED") if ran else
+                               ("PENDING" if status in ("DRAFT", "PENDING", "QUEUED") else status),
+                               "source_type": "bucket" if i == 0 else "collection",
+                               "source_collection_ids": [c["collection_id"] for c in tiers[i - 1]] if i else None,
+                               "extractor_jobs": list(jobs.values()), "errors": terrs, "infrastructure_events": [],
+                               "documents_written": sum(int(written.get(c["collection_name"]) or 0) for c in tier) if ran else None})
+        failed = [{"object_id": e["object_id"], "error": e.get("error"), "collection_id": e.get("collection_id"),
+                   "tier_num": e.get("tier", 0)} for e in errors if e.get("object_id")]
+        lifecycle = {"DRAFT": ("accepted", "Created and not submitted. Submit the batch to queue it."),
+                     "PENDING": ("queued", "Waiting for a processing slot."), "QUEUED": ("queued", "Waiting for a processing slot."),
+                     "PROCESSING": ("extracting", None), "COMPLETED": ("indexed", None),
+                     "COMPLETED_WITH_ERRORS": ("indexed", None), "FAILED": ("failed", bt.get("failure_reason")),
+                     "CANCELED": ("canceled", None)}.get(status, (None, None))
+        out = {k: v for k, v in bt.items() if k not in ("errors", "tiers", "triggers_fired", "submitted_at", "started_at",
+                                                        "completed_at", "documents_written", "collection_ids", "cancellation")}
+        out.update({"collection_ids": [c["collection_id"] for t in tiers for c in t],
+                    "dag_tiers": [[c["collection_id"] for c in t] for t in tiers], "total_tiers": max(len(tiers), 1),
+                    "current_tier": max(len(tiers) - 1, 0) if ran else 0, "tier_tasks": tier_tasks,
+                    "documents_written": sum(int(v or 0) for v in written.values()) if ran else None,
+                    "failed_objects": failed, "failed_object_count": len(failed),
+                    "metadata": {"campaign_id": None, "source": None, "tags": None, "notes": None, **(bt.get("metadata") or {})},
+                    "missing_documents_retry_batches": {}, "max_deploy_resubmits": 0,
+                    "status_diagnostics": {"status": status, "documents_written": sum(int(v or 0) for v in written.values()),
+                                           "documents_written_known": True, "progress_errors": len(errors),
+                                           "failed_object_count": len(failed), "error_signal_count": len(errors),
+                                           "warnings": []} if ran else {},
+                    "max_node_death_resubmits": 0, "lifecycle": lifecycle[0], "lifecycle_reason": lifecycle[1],
+                    "namespace_id": ns.id if status != "DRAFT" else None, "task_id": bt.get("task_id"),
+                    "updated_at": _iso_ts(bt.get("completed_at") or bt.get("submitted_at") or bt.get("created_at")),
+                    "created_at": _iso_ts(bt.get("created_at"))})
+        return out
+
     def _batch(self, ns: Namespace, batch_id: str) -> dict:
         bt = ns.batches.get(batch_id)
         if bt is None:
@@ -461,7 +540,8 @@ class Service:
 
     def submit_batch(self, ns: Namespace, bucket_ident: str, batch_id: str) -> dict:
         bt = self._batch(ns, batch_id)
-        bt.update({"status": "PROCESSING", "started_at": now(), "errors": [], "documents_written": {}})
+        bt.update({"status": "PROCESSING", "started_at": now(), "errors": [], "documents_written": {},
+                   "task_id": bt.get("task_id") or str(uuid.uuid4())})  # the batch's task, distinct from the batch
         objs = {r["object_id"]: r for r in ns.rows("buckets", bt["bucket_id"])}
         rows = [objs[i] for i in bt["object_ids"] if i in objs]
         targets = [c for c in ns.list("collections") if c["source"]["type"] == "bucket"

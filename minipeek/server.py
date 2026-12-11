@@ -366,7 +366,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         bt = svc.create_batch(ns, b, {**body, "auto_submit": False})
         if body.get("auto_submit") or auto_submit:
             bt = submit_async(ns, b, bt["batch_id"])
-        return bt
+        return svc.batch_view(ns, bt)
 
     @app.post("/v1/buckets/{b}/batches/{bid}/estimate-cost")
     def estimate(b: str, bid: str, x_namespace: str = NS):
@@ -378,8 +378,10 @@ def create_app(store: Store | None = None) -> FastAPI:
         every batch read as taking no time (dev_e2e_test's batch_duration_s contract, 12-09)."""
         import threading
 
+        import uuid
+
         bt = svc._batch(ns, bid)
-        bt.update({"status": "PROCESSING", "submitted_at": time.time()})
+        bt.update({"status": "PROCESSING", "submitted_at": time.time(), "task_id": str(uuid.uuid4())})
         import copy
 
         at_submit = copy.deepcopy(bt)  # the answer is the batch as submitted, not whatever the thread has made of it
@@ -397,10 +399,20 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/v1/buckets/{b}/batches/{bid}/submit")
     def submit(b: str, bid: str, x_namespace: str = NS):
-        bt = submit_async(svc.ns(x_namespace), b, bid)
-        return {"task_id": bid, "status": bt["status"], "additional_data": {"batch_id": bid}, "batch": bt}
+        """Mixpeek's TaskResponse for the submit: the batch's own task id (a UUID, not the batch id), PENDING as
+        queued, and in additional_data the batch, its tiers and its objects."""
+        ns = svc.ns(x_namespace)
+        view = svc.batch_view(ns, submit_async(ns, b, bid))
+        return {"task_id": view["task_id"], "task_type": "api_buckets_batches_process", "status": "PENDING",
+                "inputs": None, "outputs": None, "error": None, "cancellation": None, "queue_position": None,
+                "estimated_wait_minutes": None,
+                "additional_data": {"bucket_id": view["bucket_id"], "batch_id": bid, "namespace_id": ns.id,
+                                    "current_tier": 0, "total_tiers": view["total_tiers"],
+                                    "collection_ids": view["collection_ids"], "object_count": len(view["object_ids"]),
+                                    "sample_object_ids": view["object_ids"][:10]}}
 
-    # tasks: a batch's task is the batch (Mixpeek's TaskResponse), PROCESSING until its thread finishes
+    # tasks: a submitted batch's task (Mixpeek's TaskResponse), PROCESSING until its thread finishes. GET by the task
+    # id the submit answered; the batch id finds it too.
     def _task(task_id: str) -> dict:
         from . import evaluations
 
@@ -413,13 +425,14 @@ def create_app(store: Store | None = None) -> FastAPI:
         if t is not None:
             return t
         for n in svc.store.namespaces():
-            bt = n.batches.get(task_id)
+            bt = n.batches.get(task_id) or next((x for x in n.batches.values() if x.get("task_id") == task_id), None)
             if bt is not None:
                 st = str(bt.get("status") or "PENDING")
-                return {"task_id": task_id, "task_type": "api_buckets_batches_process", "status": st,
-                        "inputs": {"batch_id": task_id, "bucket_id": bt.get("bucket_id"), "namespace_id": n.id},
+                bid = bt["batch_id"]
+                return {"task_id": bt.get("task_id") or task_id, "task_type": "api_buckets_batches_process", "status": st,
+                        "inputs": {"batch_id": bid, "bucket_id": bt.get("bucket_id"), "namespace_id": n.id},
                         "outputs": {"documents_written": bt.get("documents_written") or {}},
-                        "additional_data": {"batch_id": task_id, "namespace_id": n.id},
+                        "additional_data": {"batch_id": bid, "namespace_id": n.id},
                         "error": "; ".join(e.get("error", "") for e in bt.get("errors") or [])[:2000] or None,
                         "cancellation": None, "queue_position": None, "estimated_wait_minutes": None}
         raise ApiError(404, f"task '{task_id}' not found")
@@ -435,7 +448,7 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/v1/tasks/list")
     def list_tasks(body: dict = Body(default={})):
-        rows = [_task(bid) for n in svc.store.namespaces() for bid in n.batches]
+        rows = [_task(bid) for n in svc.store.namespaces() for bid, bt in n.batches.items() if bt.get("task_id")]
         if body.get("status"):
             rows = [r for r in rows if r["status"].lower() == str(body["status"]).lower()]
         off, lim = int(body.get("offset") or 0), int(body.get("limit") or 100)
@@ -444,11 +457,13 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.get("/v1/batches/{bid}")
     def get_batch_any_bucket(bid: str, x_namespace: str = NS):
         """Cloud's: one batch by id when its bucket isn't known."""
-        return svc._batch(svc.ns(x_namespace), bid)
+        ns = svc.ns(x_namespace)
+        return svc.batch_view(ns, svc._batch(ns, bid))
 
     @app.get("/v1/buckets/{b}/batches/{bid}")
     def get_batch(b: str, bid: str, x_namespace: str = NS):
-        return svc._batch(svc.ns(x_namespace), bid)
+        ns = svc.ns(x_namespace)
+        return svc.batch_view(ns, svc._batch(ns, bid))
 
     # the rest of a batch's life, on Mixpeek's routes and answers (api/buckets/batches/controllers.py)
     def _bt_in(ns, b, bid):
@@ -471,7 +486,7 @@ def create_app(store: Store | None = None) -> FastAPI:
                 raise ApiError(404, f"objects not in the bucket: {missing[:10]}")
         bt["object_ids"] = list(dict.fromkeys([*bt["object_ids"], *ids]))
         ns.save()
-        return bt
+        return svc.batch_view(ns, bt)
 
     @app.patch("/v1/buckets/{b}/batches/{bid}")
     def patch_batch(b: str, bid: str, body: dict = Body(default={}), x_namespace: str = NS):
@@ -485,7 +500,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         if "batch_name" in body:
             bt["batch_name"] = body["batch_name"]
         ns.save()
-        return bt
+        return svc.batch_view(ns, bt)
 
     @app.delete("/v1/buckets/{b}/batches/{bid}")
     def delete_batch(b: str, bid: str, x_namespace: str = NS):
@@ -531,9 +546,11 @@ def create_app(store: Store | None = None) -> FastAPI:
             bt["status"] = "CANCELED"
             bt["cancellation"] = {"reason": reason, "canceled_at": time.time()}
             ns.save()
-        return {"task_id": bid, "task_type": "batch", "status": bt["status"], "inputs": None, "outputs": None,
-                "additional_data": {"batch_id": bid}, "error": None,
-                "cancellation": {"reason": reason, "batch_canceled": reached, "jobs_stopped": 0, "queued_dropped": int(reached)},
+        # Mixpeek's TaskResponse for a cancel: the batch's task id ("" for a batch never submitted), and what the
+        # cancel dispatched to (CancellationOutcome). minipeek runs no Ray jobs, so all three counts are 0.
+        return {"task_id": bt.get("task_id") or "", "task_type": "api_buckets_batches_process", "status": bt["status"],
+                "inputs": None, "outputs": None, "additional_data": None, "error": None,
+                "cancellation": {"ray_jobs_requested": 0, "ray_jobs_accepted": 0, "ray_jobs_refused": 0},
                 "queue_position": None, "estimated_wait_minutes": None}
 
     @app.post("/v1/buckets/{b}/batches/submit-all")
@@ -577,14 +594,14 @@ def create_app(store: Store | None = None) -> FastAPI:
         bt = _bt_in(ns, b, bid)
         if bt["status"] in ("PROCESSING", "QUEUED", "PENDING"):
             raise ApiError(400, f"batch '{bid}' is still {bt['status']}; resubmit takes a finished batch")
-        bt.update({"status": "DRAFT", "errors": [], "documents_written": {}})
+        bt.update({"status": "DRAFT", "errors": [], "documents_written": {}, "task_id": None})
         ns.save()
         if not auto_submit:
             return {"batch_id": bid, "status": "DRAFT", "submitted": False, "from_tier": from_tier,
                     "object_count": len(bt["object_ids"]), "message": "Batch reset to DRAFT; submit it to run it."}
         snap = submit_async(ns, b, bid)
         return {"batch_id": bid, "status": snap["status"], "submitted": True, "from_tier": from_tier,
-                "object_count": len(bt["object_ids"]), "task_id": bid, "message": "Batch resubmitted."}
+                "object_count": len(bt["object_ids"]), "task_id": snap["task_id"], "message": "Batch resubmitted."}
 
     def _failures(bt):
         return [{"object_id": e.get("object_id"), "source_document_id": e.get("source_document_id"),
@@ -644,8 +661,9 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/v1/buckets/{b}/batches/list")
     @app.post("/v1/batches/list")
     def list_batches(b: str | None = None, x_namespace: str = NS):
-        rows = list(svc.ns(x_namespace).batches.values())
-        return {"results": rows, "pagination": {"total": len(rows)}}
+        ns = svc.ns(x_namespace)
+        rows = [svc.batch_view(ns, x) for x in ns.batches.values()]
+        return {"results": rows, "pagination": page_info(len(rows))}
 
     # collections and documents
     @app.post("/v1/collections")

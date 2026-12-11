@@ -52,7 +52,8 @@ def test_batch_lifecycle(home):
     r = c.post(f"{B}/{d['batch_id']}/resubmit", headers=H, params={"auto_submit": "false"}).json()
     assert r["status"] == "DRAFT" and r["submitted"] is False
     cx = c.post(f"{B}/{d['batch_id']}/cancel", headers=H, params={"reason": "stop"}).json()
-    assert cx["status"] == "CANCELED" and cx["cancellation"]["batch_canceled"]
+    assert cx["status"] == "CANCELED" and cx["cancellation"] == {"ray_jobs_requested": 0, "ray_jobs_accepted": 0,
+                                                                  "ray_jobs_refused": 0}  # no Ray job to stop
     fd = c.get(f"{B}/{d['batch_id']}/failed-documents", headers=H).json()
     assert fd["total_failures"] == 0 and fd["failed_documents"] == []
     cid = ns.find("collections", "nc")["collection_id"]
