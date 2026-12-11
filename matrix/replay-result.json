@@ -1,6 +1,6 @@
 {
-  "run": "https://github.com/mixpeek/minipeek/actions/runs/48870315127",
-  "commit": "6d111e6",
+  "run": "https://github.com/mixpeek/minipeek/actions/runs/48874946917",
+  "commit": "916af40",
   "date": "2026-12-11",
   "session": "scripts/ad_review_session.py (41 routes)",
   "calls": 40,
@@ -15,27 +15,27 @@
     {
       "call": 38,
       "method": "POST",
-      "path": "/v1/organizations/connections/conn_90c7e11f74b3/test"
+      "path": "/v1/organizations/connections/conn_9ac79c4b8be4/test"
     },
     {
       "call": 39,
       "method": "POST",
-      "path": "/v1/buckets/bkt_1c2f09daaa/syncs"
+      "path": "/v1/buckets/bkt_9f4ffacb81/syncs"
     },
     {
       "call": 40,
       "method": "POST",
-      "path": "/v1/buckets/bkt_1c2f09daaa/syncs/sync_638216364dc4/trigger"
+      "path": "/v1/buckets/bkt_9f4ffacb81/syncs/sync_e42472e36646/trigger"
     },
     {
       "call": 41,
       "method": "GET",
-      "path": "/v1/buckets/bkt_1c2f09daaa/syncs/sync_638216364dc4"
+      "path": "/v1/buckets/bkt_9f4ffacb81/syncs/sync_e42472e36646"
     }
   ],
   "uploads": [
     {
-      "upload_id": "upl_cc7a80b29c42",
+      "upload_id": "upl_4741fe88429c",
       "status": 200
     }
   ],
@@ -53,15 +53,15 @@
       "call": 2,
       "method": "POST",
       "path": "/v1/manifest/apply",
-      "diff": "$.next_steps[0].curl: \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_7bc8f34c132d86/execute - vs \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_7bc8f34c132d86/execute -",
+      "diff": "$.next_steps[0].curl: \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_346c1448140bd1/execute - vs \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_346c1448140bd1/execute -",
       "diffs": [
-        "$.next_steps[0].curl: \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_7bc8f34c132d86/execute - vs \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_7bc8f34c132d86/execute -",
-        "$.next_steps[1].curl: \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_60c4d9c2ed4a09/execute - vs \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_60c4d9c2ed4a09/execute -",
-        "$.next_steps[1].studio_url: \"https://studio.mixpeek.com/retrievers/ret_7bc8f34c132d86?ns=mp-replay-488703151 vs \"https://studio.mixpeek.com/retrievers/ret_60c4d9c2ed4a09?ns=mp-replay-488703151",
-        "$.next_steps[2].curl: \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_48808beb121133/execute - vs \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_48808beb121133/execute -",
-        "$.next_steps[2].studio_url: \"https://studio.mixpeek.com/retrievers/ret_7bc8f34c132d86?ns=mp-replay-488703151 vs \"https://studio.mixpeek.com/retrievers/ret_48808beb121133?ns=mp-replay-488703151",
-        "$.next_steps[3].curl: \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_0178c6d37dda00/execute - vs \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_0178c6d37dda00/execute -",
-        "$.next_steps[3].studio_url: \"https://studio.mixpeek.com/retrievers/ret_7bc8f34c132d86?ns=mp-replay-488703151 vs \"https://studio.mixpeek.com/retrievers/ret_0178c6d37dda00?ns=mp-replay-488703151",
+        "$.next_steps[0].curl: \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_346c1448140bd1/execute - vs \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_346c1448140bd1/execute -",
+        "$.next_steps[1].curl: \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_209b72dbbd0706/execute - vs \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_209b72dbbd0706/execute -",
+        "$.next_steps[1].studio_url: \"https://studio.mixpeek.com/retrievers/ret_346c1448140bd1?ns=mp-replay-488749469 vs \"https://studio.mixpeek.com/retrievers/ret_209b72dbbd0706?ns=mp-replay-488749469",
+        "$.next_steps[2].curl: \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_ef83bf2b52cf07/execute - vs \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_ef83bf2b52cf07/execute -",
+        "$.next_steps[2].studio_url: \"https://studio.mixpeek.com/retrievers/ret_346c1448140bd1?ns=mp-replay-488749469 vs \"https://studio.mixpeek.com/retrievers/ret_ef83bf2b52cf07?ns=mp-replay-488749469",
+        "$.next_steps[3].curl: \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_13a868a71223fe/execute - vs \"curl -X POST https://api.mixpeek.com/v1/retrievers/ret_13a868a71223fe/execute -",
+        "$.next_steps[3].studio_url: \"https://studio.mixpeek.com/retrievers/ret_346c1448140bd1?ns=mp-replay-488749469 vs \"https://studio.mixpeek.com/retrievers/ret_13a868a71223fe?ns=mp-replay-488749469",
         "$.readiness: 0 items vs 5",
         "$.resources: 14 items vs 15",
         "$.revisions: NoneType vs dict",
@@ -87,7 +87,7 @@
     {
       "call": 4,
       "method": "GET",
-      "path": "/v1/collections/col_dbdd1dc1bb",
+      "path": "/v1/collections/col_ddd2dd452f",
       "diff": "$.document_count_source: only on the replay",
       "diffs": [
         "$.document_count_source: only on the replay",
@@ -105,25 +105,24 @@
     {
       "call": 6,
       "method": "POST",
-      "path": "/v1/buckets/bkt_1c2f09daaa/uploads",
-      "diff": "$.s3_key: \"uploads/upl_cc7a80b29c42/ad-001.mp4\" vs \"org_cd9417a08bf25c/ns_2c21a5983c/api_buckets_uploads_create/bkt_3165f297/upl_cc",
+      "path": "/v1/buckets/bkt_9f4ffacb81/uploads",
+      "diff": "$.s3_key: \"uploads/upl_4741fe88429c/ad-001.mp4\" vs \"org_cd9417a08bf25c/ns_1fc4053ea3/api_buckets_uploads_create/bkt_a2293d6a/upl_47",
       "diffs": [
-        "$.s3_key: \"uploads/upl_cc7a80b29c42/ad-001.mp4\" vs \"org_cd9417a08bf25c/ns_2c21a5983c/api_buckets_uploads_create/bkt_3165f297/upl_cc"
+        "$.s3_key: \"uploads/upl_4741fe88429c/ad-001.mp4\" vs \"org_cd9417a08bf25c/ns_1fc4053ea3/api_buckets_uploads_create/bkt_a2293d6a/upl_47"
       ]
     },
     {
       "call": 10,
       "method": "POST",
-      "path": "/v1/buckets/bkt_1c2f09daaa/batches",
-      "diff": "$.collection_ids[1]: \"col_eeede0c4e8\" vs \"col_61d741c53a\"",
+      "path": "/v1/buckets/bkt_9f4ffacb81/batches",
+      "diff": "$.collection_ids[1]: \"col_d78ecb3580\" vs \"col_f08b037738\"",
       "diffs": [
-        "$.collection_ids[1]: \"col_eeede0c4e8\" vs \"col_61d741c53a\"",
-        "$.collection_ids[3]: \"col_61d741c53a\" vs \"col_eeede0c4e8\"",
-        "$.dag_tiers[0][0]: \"col_4611ce48e3\" vs \"col_3df2d575ec\"",
-        "$.dag_tiers[0][1]: \"col_eeede0c4e8\" vs \"col_4611ce48e3\"",
-        "$.dag_tiers[0][2]: \"col_98f443c13a\" vs \"col_61d741c53a\"",
-        "$.dag_tiers[0][3]: \"col_61d741c53a\" vs \"col_98f443c13a\"",
-        "$.dag_tiers[0][4]: \"col_3df2d575ec\" vs \"col_eeede0c4e8\"",
+        "$.collection_ids[1]: \"col_d78ecb3580\" vs \"col_f08b037738\"",
+        "$.collection_ids[3]: \"col_f08b037738\" vs \"col_d78ecb3580\"",
+        "$.dag_tiers[0][0]: \"col_a09ba855b2\" vs \"col_48ff284924\"",
+        "$.dag_tiers[0][1]: \"col_d78ecb3580\" vs \"col_a09ba855b2\"",
+        "$.dag_tiers[0][3]: \"col_f08b037738\" vs \"col_d78ecb3580\"",
+        "$.dag_tiers[0][4]: \"col_48ff284924\" vs \"col_f08b037738\"",
         "$.documents_deleted: only on the recording",
         "$.documents_replaced: only on the recording",
         "$.max_deploy_resubmits: 0 vs 2",
@@ -131,11 +130,10 @@
         "$.submitted_by_is_internal: NoneType vs bool",
         "$.submitted_by_key_id: NoneType vs str",
         "$.submitted_by_key_prefix: NoneType vs str",
-        "$.tier_tasks[0].collection_ids[0]: \"col_4611ce48e3\" vs \"col_3df2d575ec\"",
-        "$.tier_tasks[0].collection_ids[1]: \"col_eeede0c4e8\" vs \"col_4611ce48e3\"",
-        "$.tier_tasks[0].collection_ids[2]: \"col_98f443c13a\" vs \"col_61d741c53a\"",
-        "$.tier_tasks[0].collection_ids[3]: \"col_61d741c53a\" vs \"col_98f443c13a\"",
-        "$.tier_tasks[0].collection_ids[4]: \"col_3df2d575ec\" vs \"col_eeede0c4e8\"",
+        "$.tier_tasks[0].collection_ids[0]: \"col_a09ba855b2\" vs \"col_48ff284924\"",
+        "$.tier_tasks[0].collection_ids[1]: \"col_d78ecb3580\" vs \"col_a09ba855b2\"",
+        "$.tier_tasks[0].collection_ids[3]: \"col_f08b037738\" vs \"col_d78ecb3580\"",
+        "$.tier_tasks[0].collection_ids[4]: \"col_48ff284924\" vs \"col_f08b037738\"",
         "$.tier_tasks[0].documents_deleted: only on the recording",
         "$.tier_tasks[0].documents_replaced: only on the recording"
       ]
@@ -143,20 +141,20 @@
     {
       "call": 11,
       "method": "POST",
-      "path": "/v1/buckets/bkt_1c2f09daaa/batches/btch_1f2e6f0cba/submit",
+      "path": "/v1/buckets/bkt_9f4ffacb81/batches/btch_bd8577a81d/submit",
       "diff": "$.additional_data.batch_queue_status: only on the replay",
       "diffs": [
         "$.additional_data.batch_queue_status: only on the replay",
         "$.additional_data.celery_priority: only on the replay",
-        "$.additional_data.collection_ids[1]: \"col_eeede0c4e8\" vs \"col_61d741c53a\"",
-        "$.additional_data.collection_ids[3]: \"col_61d741c53a\" vs \"col_eeede0c4e8\"",
+        "$.additional_data.collection_ids[1]: \"col_d78ecb3580\" vs \"col_f08b037738\"",
+        "$.additional_data.collection_ids[3]: \"col_f08b037738\" vs \"col_d78ecb3580\"",
         "$.additional_data.estimate: only on the replay"
       ]
     },
     {
       "call": 12,
       "method": "GET",
-      "path": "/v1/tasks/5e9bb1c2-c60b-4e03-aecc-686c3c849366",
+      "path": "/v1/tasks/88715a31-1d2f-4156-8131-f9fe8b0dd6fa",
       "diff": "$.additional_data.alert_execution: only on the replay",
       "diffs": [
         "$.additional_data.alert_execution: only on the replay",
@@ -178,16 +176,15 @@
     {
       "call": 13,
       "method": "GET",
-      "path": "/v1/batches/btch_1f2e6f0cba",
-      "diff": "$.collection_ids[1]: \"col_eeede0c4e8\" vs \"col_61d741c53a\"",
+      "path": "/v1/batches/btch_bd8577a81d",
+      "diff": "$.collection_ids[1]: \"col_d78ecb3580\" vs \"col_f08b037738\"",
       "diffs": [
-        "$.collection_ids[1]: \"col_eeede0c4e8\" vs \"col_61d741c53a\"",
-        "$.collection_ids[3]: \"col_61d741c53a\" vs \"col_eeede0c4e8\"",
-        "$.dag_tiers[0][0]: \"col_4611ce48e3\" vs \"col_3df2d575ec\"",
-        "$.dag_tiers[0][1]: \"col_eeede0c4e8\" vs \"col_4611ce48e3\"",
-        "$.dag_tiers[0][2]: \"col_98f443c13a\" vs \"col_61d741c53a\"",
-        "$.dag_tiers[0][3]: \"col_61d741c53a\" vs \"col_98f443c13a\"",
-        "$.dag_tiers[0][4]: \"col_3df2d575ec\" vs \"col_eeede0c4e8\"",
+        "$.collection_ids[1]: \"col_d78ecb3580\" vs \"col_f08b037738\"",
+        "$.collection_ids[3]: \"col_f08b037738\" vs \"col_d78ecb3580\"",
+        "$.dag_tiers[0][0]: \"col_a09ba855b2\" vs \"col_48ff284924\"",
+        "$.dag_tiers[0][1]: \"col_d78ecb3580\" vs \"col_a09ba855b2\"",
+        "$.dag_tiers[0][3]: \"col_f08b037738\" vs \"col_d78ecb3580\"",
+        "$.dag_tiers[0][4]: \"col_48ff284924\" vs \"col_f08b037738\"",
         "$.dedup_audit: NoneType vs dict",
         "$.documents_deleted: only on the recording",
         "$.documents_replaced: only on the recording",
@@ -202,11 +199,10 @@
         "$.submitted_by_key_prefix: NoneType vs str",
         "$.tier_tasks[0].audit: NoneType vs dict",
         "$.tier_tasks[0].celery_task_id: NoneType vs str",
-        "$.tier_tasks[0].collection_ids[0]: \"col_4611ce48e3\" vs \"col_3df2d575ec\"",
-        "$.tier_tasks[0].collection_ids[1]: \"col_eeede0c4e8\" vs \"col_4611ce48e3\"",
-        "$.tier_tasks[0].collection_ids[2]: \"col_98f443c13a\" vs \"col_61d741c53a\"",
-        "$.tier_tasks[0].collection_ids[3]: \"col_61d741c53a\" vs \"col_98f443c13a\"",
-        "$.tier_tasks[0].collection_ids[4]: \"col_3df2d575ec\" vs \"col_eeede0c4e8\"",
+        "$.tier_tasks[0].collection_ids[0]: \"col_a09ba855b2\" vs \"col_48ff284924\"",
+        "$.tier_tasks[0].collection_ids[1]: \"col_d78ecb3580\" vs \"col_a09ba855b2\"",
+        "$.tier_tasks[0].collection_ids[3]: \"col_f08b037738\" vs \"col_d78ecb3580\"",
+        "$.tier_tasks[0].collection_ids[4]: \"col_48ff284924\" vs \"col_f08b037738\"",
         "$.tier_tasks[0].documents_before_processing: NoneType vs int",
         "$.tier_tasks[0].documents_deleted: only on the recording",
         "$.tier_tasks[0].documents_replaced: only on the recording",
@@ -217,25 +213,26 @@
         "$.tier_tasks[0].extractor_jobs[0].execution_mode: NoneType vs str",
         "$.tier_tasks[0].extractor_jobs[0].ray_job_status: NoneType vs str",
         "$.tier_tasks[0].extractor_jobs[1].celery_task_id: NoneType vs str",
-        "$.tier_tasks[0].extractor_jobs[1].collection_ids[0]: \"col_eeede0c4e8\" vs \"col_61d741c53a\"",
-        "$.tier_tasks[0].extractor_jobs[1].collection_ids[2]: \"col_61d741c53a\" vs \"col_eeede0c4e8\"",
+        "$.tier_tasks[0].extractor_jobs[1].collection_ids: 3 items vs 1",
         "$.tier_tasks[0].extractor_jobs[1].documents_written: int vs NoneType",
-        "$.tier_tasks[0].extractor_jobs[1].ray_job_id: NoneType vs str"
+        "$.tier_tasks[0].extractor_jobs[1].extractor_id: \"multimodal_extractor_v1\" vs \"text_extractor_v1\"",
+        "$.tier_tasks[0].extractor_jobs[1].extractor_type: \"multimodal_extractor\" vs \"text_extractor\"",
+        "$.tier_tasks[0].extractor_jobs[1].ray_job_id: NoneType vs str",
+        "$.tier_tasks[0].extractor_jobs[1].ray_job_status: NoneType vs str"
       ]
     },
     {
       "call": 14,
       "method": "POST",
-      "path": "/v1/buckets/bkt_1c2f09daaa/batches",
-      "diff": "$.collection_ids[1]: \"col_eeede0c4e8\" vs \"col_61d741c53a\"",
+      "path": "/v1/buckets/bkt_9f4ffacb81/batches",
+      "diff": "$.collection_ids[1]: \"col_d78ecb3580\" vs \"col_f08b037738\"",
       "diffs": [
-        "$.collection_ids[1]: \"col_eeede0c4e8\" vs \"col_61d741c53a\"",
-        "$.collection_ids[3]: \"col_61d741c53a\" vs \"col_eeede0c4e8\"",
-        "$.dag_tiers[0][0]: \"col_4611ce48e3\" vs \"col_3df2d575ec\"",
-        "$.dag_tiers[0][1]: \"col_eeede0c4e8\" vs \"col_4611ce48e3\"",
-        "$.dag_tiers[0][2]: \"col_98f443c13a\" vs \"col_61d741c53a\"",
-        "$.dag_tiers[0][3]: \"col_61d741c53a\" vs \"col_98f443c13a\"",
-        "$.dag_tiers[0][4]: \"col_3df2d575ec\" vs \"col_eeede0c4e8\"",
+        "$.collection_ids[1]: \"col_d78ecb3580\" vs \"col_f08b037738\"",
+        "$.collection_ids[3]: \"col_f08b037738\" vs \"col_d78ecb3580\"",
+        "$.dag_tiers[0][0]: \"col_a09ba855b2\" vs \"col_48ff284924\"",
+        "$.dag_tiers[0][1]: \"col_d78ecb3580\" vs \"col_a09ba855b2\"",
+        "$.dag_tiers[0][3]: \"col_f08b037738\" vs \"col_d78ecb3580\"",
+        "$.dag_tiers[0][4]: \"col_48ff284924\" vs \"col_f08b037738\"",
         "$.documents_deleted: only on the recording",
         "$.documents_replaced: only on the recording",
         "$.max_deploy_resubmits: 0 vs 2",
@@ -243,11 +240,10 @@
         "$.submitted_by_is_internal: NoneType vs bool",
         "$.submitted_by_key_id: NoneType vs str",
         "$.submitted_by_key_prefix: NoneType vs str",
-        "$.tier_tasks[0].collection_ids[0]: \"col_4611ce48e3\" vs \"col_3df2d575ec\"",
-        "$.tier_tasks[0].collection_ids[1]: \"col_eeede0c4e8\" vs \"col_4611ce48e3\"",
-        "$.tier_tasks[0].collection_ids[2]: \"col_98f443c13a\" vs \"col_61d741c53a\"",
-        "$.tier_tasks[0].collection_ids[3]: \"col_61d741c53a\" vs \"col_98f443c13a\"",
-        "$.tier_tasks[0].collection_ids[4]: \"col_3df2d575ec\" vs \"col_eeede0c4e8\"",
+        "$.tier_tasks[0].collection_ids[0]: \"col_a09ba855b2\" vs \"col_48ff284924\"",
+        "$.tier_tasks[0].collection_ids[1]: \"col_d78ecb3580\" vs \"col_a09ba855b2\"",
+        "$.tier_tasks[0].collection_ids[3]: \"col_f08b037738\" vs \"col_d78ecb3580\"",
+        "$.tier_tasks[0].collection_ids[4]: \"col_48ff284924\" vs \"col_f08b037738\"",
         "$.tier_tasks[0].documents_deleted: only on the recording",
         "$.tier_tasks[0].documents_replaced: only on the recording"
       ]
@@ -255,17 +251,17 @@
     {
       "call": 16,
       "method": "POST",
-      "path": "/v1/buckets/bkt_1c2f09daaa/batches/btch_cc89fec188/retry",
+      "path": "/v1/buckets/bkt_9f4ffacb81/batches/btch_12c29b4a74/retry",
       "diff": "status 200 vs 400",
       "diffs": [
         "status 200 vs 400",
-        "{\"success\": false, \"status\": 400, \"error\": {\"message\": \"Batch 'btch_c87da7273813' is still processing. Wait for it to complete before retrying.\", \"type\": \"BadRequestError\", \"details\": {\"request_id\": \"d35de0817b534632b72489aa5aa07c5b\"}, \"code\": \"bad_request_error\", \"help_url\": \"https://mixpeek.com/do"
+        "{\"success\": false, \"status\": 400, \"error\": {\"message\": \"Batch 'btch_e99115faf372' is still processing. Wait for it to complete before retrying.\", \"type\": \"BadRequestError\", \"details\": {\"request_id\": \"9cd59b26690742798c35bb3738676039\"}, \"code\": \"bad_request_error\", \"help_url\": \"https://mixpeek.com/do"
       ]
     },
     {
       "call": 17,
       "method": "POST",
-      "path": "/v1/collections/col_0a3e68ce5b/documents/list",
+      "path": "/v1/collections/col_23f7d4dcaa/documents/list",
       "diff": "$.results[0]._internal.content_hash: NoneType vs str",
       "diffs": [
         "$.results[0]._internal.content_hash: NoneType vs str",
@@ -279,10 +275,6 @@
         "$.results[0].audio_segment_url: only on the replay",
         "$.results[0].duration: 4.0 vs 4.017",
         "$.results[0].edges: only on the replay",
-        "$.results[0].end_time_s: only on the replay",
-        "$.results[0].start_time_s: only on the replay",
-        "$.results[0].title: only on the replay",
-        "$.results[0].transcription_error: only on the replay",
         "$.results[0].video_segment_url: only on the replay",
         "$.results[1]._internal.content_hash: NoneType vs str",
         "$.results[1]._internal.internal_id: NoneType vs str",
@@ -295,21 +287,17 @@
         "$.results[1].audio_segment_url: only on the replay",
         "$.results[1].duration: 4.0 vs 4.017",
         "$.results[1].edges: only on the replay",
-        "$.results[1].end_time_s: only on the replay",
-        "$.results[1].start_time_s: only on the replay",
-        "$.results[1].title: only on the replay",
-        "$.results[1].transcription_error: only on the replay",
         "$.results[1].video_segment_url: only on the replay"
       ]
     },
     {
       "call": 18,
       "method": "POST",
-      "path": "/v1/collections/col_1f7e48062b/documents/list",
+      "path": "/v1/collections/col_d2743def41/documents/list",
       "diff": "$.results[0]._internal.content_hash: NoneType vs str",
       "diffs": [
         "$.results[0]._internal.content_hash: NoneType vs str",
-        "$.results[0]._internal.document_blobs[0].url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_2c21a5983c/thumbnail/obj_d6a4e3699b4 vs \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_2c21a5983c/thumbnail/obj_d6a4e3699b4",
+        "$.results[0]._internal.document_blobs[0].url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_1fc4053ea3/thumbnail/obj_b87537d2191 vs \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_1fc4053ea3/thumbnail/obj_b87537d2191",
         "$.results[0]._internal.internal_id: NoneType vs str",
         "$.results[0]._internal.metadata.chunk_index: only on the replay",
         "$.results[0]._internal.metadata.chunk_size_bytes: only on the replay",
@@ -318,20 +306,17 @@
         "$.results[0]._vectors: only on the replay",
         "$.results[0].analysis_fps: NoneType vs float",
         "$.results[0].audio_segment_url: only on the replay",
-        "$.results[0].document_blobs[0].url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_2c21a5983c/thumbnail/obj_d6a4e3699b4 vs \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_2c21a5983c/thumbnail/obj_d6a4e3699b4",
+        "$.results[0].document_blobs[0].url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_1fc4053ea3/thumbnail/obj_b87537d2191 vs \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_1fc4053ea3/thumbnail/obj_b87537d2191",
         "$.results[0].duration: 4.0 vs 4.017",
         "$.results[0].edges: only on the replay",
-        "$.results[0].end_time_s: only on the replay",
-        "$.results[0].start_time_s: only on the replay",
-        "$.results[0].thumbnail_url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_2c21a5983c/thumbnail/obj_d6a4e3699b4 vs \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_2c21a5983c/thumbnail/obj_d6a4e3699b4",
-        "$.results[0].transcription_error: only on the replay",
-        "$.results[0].video_segment_url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_2c21a5983c/api_buckets_uploads_cre vs \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_2c21a5983c/video_segment/obj_d6a4e"
+        "$.results[0].thumbnail_url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_1fc4053ea3/thumbnail/obj_b87537d2191 vs \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_1fc4053ea3/thumbnail/obj_b87537d2191",
+        "$.results[0].video_segment_url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_1fc4053ea3/api_buckets_uploads_cre vs \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_1fc4053ea3/video_segment/obj_b8753"
       ]
     },
     {
       "call": 19,
       "method": "GET",
-      "path": "/v1/collections/col_0a3e68ce5b/documents/doc_2c0ed5d5a4",
+      "path": "/v1/collections/col_23f7d4dcaa/documents/doc_6696feabac",
       "diff": "$._internal.content_hash: NoneType vs str",
       "diffs": [
         "$._internal.content_hash: NoneType vs str",
@@ -344,31 +329,31 @@
         "$.audio_segment_url: only on the replay",
         "$.duration: 4.0 vs 4.017",
         "$.edges: only on the replay",
-        "$.end_time_s: only on the replay",
-        "$.start_time_s: only on the replay",
-        "$.title: only on the replay",
-        "$.transcription_error: only on the replay",
         "$.video_segment_url: only on the replay"
       ]
     },
     {
       "call": 20,
       "method": "GET",
-      "path": "/v1/objects/obj_e48a4a1106/decomposition-tree",
-      "diff": "$.collections[0].document_count: 1 vs 2",
+      "path": "/v1/objects/obj_651a304298/decomposition-tree",
+      "diff": "$.collections[0].collection_id: \"col_a09ba855b2\" vs \"col_aac951c3f4\"",
       "diffs": [
+        "$.collections[0].collection_id: \"col_a09ba855b2\" vs \"col_aac951c3f4\"",
+        "$.collections[0].collection_name: \"mvs_bucket_bkt_a2293d6a\" vs \"ad_segments\"",
         "$.collections[0].document_count: 1 vs 2",
-        "$.collections[1].collection_id: \"col_61d741c53a\" vs \"col_98f443c13a\"",
-        "$.collections[1].collection_name: \"ad_scenes\" vs \"ad_segments\"",
-        "$.collections[2].collection_id: \"col_98f443c13a\" vs \"col_61d741c53a\"",
-        "$.collections[2].collection_name: \"ad_segments\" vs \"ad_scenes\"",
+        "$.collections[0].feature_extractor_id: \"passthrough_extractor_v1\" vs \"multimodal_extractor_v1\"",
+        "$.collections[0].is_bucket_collection: true vs false",
+        "$.collections[2].collection_id: \"col_aac951c3f4\" vs \"col_a09ba855b2\"",
+        "$.collections[2].collection_name: \"ad_segments\" vs \"mvs_bucket_bkt_a2293d6a\"",
+        "$.collections[2].feature_extractor_id: \"multimodal_extractor_v1\" vs \"passthrough_extractor_v1\"",
+        "$.collections[2].is_bucket_collection: false vs true",
         "$.total_documents: 7 vs 8"
       ]
     },
     {
       "call": 21,
       "method": "GET",
-      "path": "/v1/collections/col_0a3e68ce5b/documents/doc_2c0ed5d5a4/lineage",
+      "path": "/v1/collections/col_23f7d4dcaa/documents/doc_6696feabac/lineage",
       "diff": "$.provenance: NoneType vs dict",
       "diffs": [
         "$.provenance: NoneType vs dict"
@@ -378,15 +363,16 @@
       "call": 24,
       "method": "POST",
       "path": "/v1/annotations",
-      "diff": "$.actor_type: \"user\" vs \"api_key\"",
+      "diff": "$.actor_id: \"minipeek\" vs \"key_00833200c39156\"",
       "diffs": [
+        "$.actor_id: \"minipeek\" vs \"key_00833200c39156\"",
         "$.actor_type: \"user\" vs \"api_key\""
       ]
     },
     {
       "call": 27,
       "method": "PATCH",
-      "path": "/v1/collections/col_0a3e68ce5b/documents/doc_2c0ed5d5a4",
+      "path": "/v1/collections/col_23f7d4dcaa/documents/doc_6696feabac",
       "diff": "$._internal.content_hash: NoneType vs str",
       "diffs": [
         "$._internal.content_hash: NoneType vs str",
@@ -401,64 +387,43 @@
         "$.audio_segment_url: only on the replay",
         "$.duration: 4.0 vs 4.017",
         "$.edges: only on the replay",
-        "$.end_time_s: only on the replay",
-        "$.start_time_s: only on the replay",
-        "$.title: only on the replay",
-        "$.transcription_error: only on the replay",
         "$.video_segment_url: only on the replay"
       ]
     },
     {
       "call": 31,
       "method": "POST",
-      "path": "/v1/collections/col_dbdd1dc1bb/documents",
+      "path": "/v1/collections/col_ddd2dd452f/documents",
       "diff": "$.document_schema_version: only on the replay",
       "diffs": [
         "$.document_schema_version: only on the replay",
-        "$.edges: only on the replay",
-        "$.metadata: only on the recording"
+        "$.edges: only on the replay"
       ]
     },
     {
       "call": 32,
       "method": "POST",
       "path": "/v1/retrievers/list",
-      "diff": "$.results[0].budget_limits: only on the replay",
+      "diff": "$.results[0].collection_identifiers[0]: \"col_aac951c3f4\" vs \"col_48ff284924\"",
       "diffs": [
-        "$.results[0].budget_limits: only on the replay",
-        "$.results[0].collection_identifiers: only on the replay",
-        "$.results[0].collection_ids[0]: \"col_98f443c13a\" vs \"col_3df2d575ec\"",
+        "$.results[0].collection_identifiers[0]: \"col_aac951c3f4\" vs \"col_48ff284924\"",
+        "$.results[0].collection_ids[0]: \"col_aac951c3f4\" vs \"col_48ff284924\"",
         "$.results[0].description: \"Search the segments, return each matching ad once.\" vs \"Search ad titles.\"",
-        "$.results[0].retriever_id: \"ret_7bc8f34c132d86\" vs \"ret_60c4d9c2ed4a09\"",
+        "$.results[0].retriever_id: \"ret_346c1448140bd1\" vs \"ret_209b72dbbd0706\"",
         "$.results[0].retriever_name: \"segment_to_ad\" vs \"titles\"",
         "$.results[0].stages: 2 items vs 1",
-        "$.results[0].tags: only on the replay",
-        "$.results[1].budget_limits: only on the replay",
-        "$.results[1].collection_identifiers: only on the replay",
-        "$.results[1].collection_ids[0]: \"col_3df2d575ec\" vs \"col_98f443c13a\"",
+        "$.results[1].collection_identifiers[0]: \"col_48ff284924\" vs \"col_aac951c3f4\"",
+        "$.results[1].collection_ids[0]: \"col_48ff284924\" vs \"col_aac951c3f4\"",
         "$.results[1].description: \"Search ad titles.\" vs \"Search the segments, return each matching ad once.\"",
-        "$.results[1].retriever_id: \"ret_60c4d9c2ed4a09\" vs \"ret_7bc8f34c132d86\"",
+        "$.results[1].retriever_id: \"ret_209b72dbbd0706\" vs \"ret_346c1448140bd1\"",
         "$.results[1].retriever_name: \"titles\" vs \"segment_to_ad\"",
-        "$.results[1].stages: 1 items vs 2",
-        "$.results[1].tags: only on the replay",
-        "$.results[2].budget_limits: only on the replay",
-        "$.results[2].collection_identifiers: only on the replay",
-        "$.results[2].stages[0].config: only on the replay",
-        "$.results[2].stages[0].stage_id: only on the recording",
-        "$.results[2].stages[1].config: only on the replay",
-        "$.results[2].stages[1].stage_id: only on the recording",
-        "$.results[2].tags: only on the replay",
-        "$.results[3].budget_limits: only on the replay",
-        "$.results[3].collection_identifiers: only on the replay",
-        "$.results[3].stages[0].config: only on the replay",
-        "$.results[3].stages[0].stage_id: only on the recording",
-        "$.results[3].tags: only on the replay"
+        "$.results[1].stages: 1 items vs 2"
       ]
     },
     {
       "call": 33,
       "method": "POST",
-      "path": "/v1/retrievers/ret_1eb7f372a9/execute",
+      "path": "/v1/retrievers/ret_67422d377f/execute",
       "diff": "$.budget.metering: \"unmetered\" vs \"metered\"",
       "diffs": [
         "$.budget.metering: \"unmetered\" vs \"metered\"",
@@ -468,49 +433,41 @@
         "$.documents[0].analysis_fps: NoneType vs float",
         "$.documents[0].audio_segment_url: only on the replay",
         "$.documents[0].document_blobs[0].presigned_url: NoneType vs str",
-        "$.documents[0].document_blobs[0].url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_2c21a5983c/api_buckets_uploads_cre vs \"https://storage.googleapis.com/mixpeek-processed/org_cd9417a08bf25c/ns_2c21a598",
+        "$.documents[0].document_blobs[0].url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_1fc4053ea3/api_buckets_uploads_cre vs \"https://storage.googleapis.com/mixpeek-processed/org_cd9417a08bf25c/ns_1fc4053e",
         "$.documents[0].duration: 4.0 vs 4.017",
-        "$.documents[0].end_time_s: only on the replay",
-        "$.documents[0].source_video_url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_2c21a5983c/api_buckets_uploads_cre vs \"https://storage.googleapis.com/mixpeek-processed/org_cd9417a08bf25c/ns_2c21a598",
-        "$.documents[0].start_time_s: only on the replay",
-        "$.documents[0].thumbnail_url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_2c21a5983c/thumbnail/obj_d6a4e3699b4 vs \"https://storage.googleapis.com/mixpeek-derived/org_cd9417a08bf25c/ns_2c21a5983c",
-        "$.documents[0].title: only on the replay",
-        "$.documents[0].transcription_error: only on the replay",
+        "$.documents[0].source_video_url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_1fc4053ea3/api_buckets_uploads_cre vs \"https://storage.googleapis.com/mixpeek-processed/org_cd9417a08bf25c/ns_1fc4053e",
+        "$.documents[0].thumbnail_url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_1fc4053ea3/thumbnail/obj_b87537d2191 vs \"https://storage.googleapis.com/mixpeek-derived/org_cd9417a08bf25c/ns_1fc4053ea3",
         "$.documents[0].video_segment_url: only on the replay",
         "$.documents[1]._evidence[0].span.end_s: 4.0 vs 4.017",
         "$.documents[1].analysis_fps: NoneType vs float",
         "$.documents[1].audio_segment_url: only on the replay",
         "$.documents[1].document_blobs[0].presigned_url: NoneType vs str",
-        "$.documents[1].document_blobs[0].url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_2c21a5983c/api_buckets_uploads_cre vs \"https://storage.googleapis.com/mixpeek-processed/org_cd9417a08bf25c/ns_2c21a598",
+        "$.documents[1].document_blobs[0].url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_1fc4053ea3/api_buckets_uploads_cre vs \"https://storage.googleapis.com/mixpeek-processed/org_cd9417a08bf25c/ns_1fc4053e",
         "$.documents[1].duration: 4.0 vs 4.017",
-        "$.documents[1].end_time_s: only on the replay",
-        "$.documents[1].source_video_url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_2c21a5983c/api_buckets_uploads_cre vs \"https://storage.googleapis.com/mixpeek-processed/org_cd9417a08bf25c/ns_2c21a598",
-        "$.documents[1].start_time_s: only on the replay",
-        "$.documents[1].thumbnail_url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_2c21a5983c/thumbnail/obj_d6a4e3699b4 vs \"https://storage.googleapis.com/mixpeek-derived/org_cd9417a08bf25c/ns_2c21a5983c",
-        "$.documents[1].title: only on the replay",
-        "$.documents[1].transcription_error: only on the replay",
+        "$.documents[1].end_time_s: 4.0 vs 4.017",
+        "$.documents[1].source_video_url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_1fc4053ea3/api_buckets_uploads_cre vs \"https://storage.googleapis.com/mixpeek-processed/org_cd9417a08bf25c/ns_1fc4053e",
+        "$.documents[1].thumbnail_url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_1fc4053ea3/thumbnail/obj_b87537d2191 vs \"https://storage.googleapis.com/mixpeek-derived/org_cd9417a08bf25c/ns_1fc4053ea3",
         "$.documents[1].video_segment_url: only on the replay",
         "$.interpretation: NoneType vs dict",
         "$.limits: only on the recording",
         "$.pagination.limit: NoneType vs int",
-        "$.stage_statistics.stages.after.metadata.documents_matched: only on the replay",
-        "$.stage_statistics.stages.after.metadata.documents_processed: only on the replay",
+        "$.stage_statistics.stages.after.metadata.documents_processed: 0 vs 2",
         "$.stage_statistics.stages.after.metadata.filter_diagnostics: only on the replay",
         "$.stage_statistics.stages.after.metadata.filter_mode: only on the replay",
         "$.stage_statistics.stages.after.metadata.latency_budget_breached: only on the replay",
         "$.stage_statistics.stages.after.metadata.latency_budget_ratio: only on the replay",
         "$.stage_statistics.stages.after.metadata.scroll_timing: only on the replay",
-        "$.stage_statistics.stages.in_order.metadata.documents_sorted: only on the replay",
         "$.stage_statistics.stages.in_order.metadata.latency_budget_breached: only on the replay",
         "$.stage_statistics.stages.in_order.metadata.latency_budget_ratio: only on the replay",
-        "$.stage_statistics.stages.in_order.metadata.sort_direction: only on the replay",
-        "$.stage_statistics.stages.in_order.metadata.sort_field: only on the replay"
+        "$.steps[0]: \"after (attribute_filter): 0 in, 2 out.\" vs \"after (attribute_filter): 0 in, 2 out, 258 ms.\"",
+        "$.steps[1]: \"in_order (sort_attribute): 2 in, 2 out.\" vs \"in_order (sort_attribute): 2 in, 2 out, 0 ms.\"",
+        "$.warnings: 0 items vs 1"
       ]
     },
     {
       "call": 35,
       "method": "POST",
-      "path": "/v1/retrievers/ret_1eb7f372a9/execute/explain",
+      "path": "/v1/retrievers/ret_67422d377f/execute/explain",
       "diff": "$.estimated_cost.credits: 0.0 vs 0.01",
       "diffs": [
         "$.estimated_cost.credits: 0.0 vs 0.01",
@@ -530,12 +487,13 @@
     {
       "call": 42,
       "method": "POST",
-      "path": "/v1/taxonomies/tax_89128ed66b/analytics/transitions",
+      "path": "/v1/taxonomies/tax_39332bb2b1/analytics/transitions",
       "diff": "$.error.code: only on the replay",
       "diffs": [
         "$.error.code: only on the replay",
         "$.error.details: only on the replay",
         "$.error.help_url: only on the replay",
+        "$.error.message: \"No valid events could be extracted from ClickHouse events\" vs \"No taxonomy events found for taxonomy tax_d73100b88401\"",
         "$.error.type: only on the replay"
       ]
     },
@@ -554,9 +512,9 @@
       "call": 44,
       "method": "POST",
       "path": "/v1/manifest/export",
-      "diff": "$.manifest: \"# Exported by key_00833200c39156 from namespace mp-replay-48870315127. Apply wi vs \"version: '1.0'\\nmetadata:\\n  name: exported-manifest\\n  description: Exported o",
+      "diff": "$.manifest: \"# Exported by minipeek from namespace mp-replay-48874946917. Apply with POST /v vs \"version: '1.0'\\nmetadata:\\n  name: exported-manifest\\n  description: Exported o",
       "diffs": [
-        "$.manifest: \"# Exported by key_00833200c39156 from namespace mp-replay-48870315127. Apply wi vs \"version: '1.0'\\nmetadata:\\n  name: exported-manifest\\n  description: Exported o"
+        "$.manifest: \"# Exported by minipeek from namespace mp-replay-48874946917. Apply with POST /v vs \"version: '1.0'\\nmetadata:\\n  name: exported-manifest\\n  description: Exported o"
       ]
     }
   ],
