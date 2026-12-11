@@ -1,0 +1,777 @@
+{
+  "run": "https://github.com/mixpeek/minipeek/actions/runs/48854177478",
+  "commit": "182fea0",
+  "date": "2026-12-11",
+  "session": "scripts/ad_review_session.py (41 routes)",
+  "calls": 45,
+  "equal": 8,
+  "skipped_uploads": 0,
+  "uploads": [
+    {
+      "upload_id": "upl_3c09ca899242",
+      "status": 200
+    }
+  ],
+  "mismatches": [
+    {
+      "call": 0,
+      "method": "POST",
+      "path": "/v1/manifest/validate",
+      "diff": "$.resources.alerts: only on the replay",
+      "diffs": [
+        "$.resources.alerts: only on the replay",
+        "$.resources.bucket: only on the recording",
+        "$.resources.bucket_syncs: only on the replay",
+        "$.resources.buckets: only on the replay",
+        "$.resources.cluster: only on the recording",
+        "$.resources.clusters: only on the replay",
+        "$.resources.collection: only on the recording",
+        "$.resources.collections: only on the replay",
+        "$.resources.namespace: only on the recording",
+        "$.resources.namespaces: only on the replay",
+        "$.resources.retriever: only on the recording",
+        "$.resources.retrievers: only on the replay",
+        "$.resources.storage_connections: only on the replay",
+        "$.resources.taxonomies: only on the replay",
+        "$.resources.taxonomy: only on the recording",
+        "$.resources.triggers: only on the replay",
+        "$.resources.webhooks: only on the replay"
+      ]
+    },
+    {
+      "call": 1,
+      "method": "POST",
+      "path": "/v1/manifest/diff",
+      "diff": "$.to_create: 11 items vs 14",
+      "diffs": [
+        "$.to_create: 11 items vs 14"
+      ]
+    },
+    {
+      "call": 2,
+      "method": "POST",
+      "path": "/v1/manifest/apply",
+      "diff": "$.created_count: 11 vs 14",
+      "diffs": [
+        "$.created_count: 11 vs 14",
+        "$.next_steps: only on the replay",
+        "$.readiness: only on the replay",
+        "$.resources: 11 items vs 15",
+        "$.revisions: NoneType vs dict",
+        "$.rollback_orphans: only on the replay",
+        "$.task_id: NoneType vs str",
+        "$.warnings: 0 items vs 1"
+      ]
+    },
+    {
+      "call": 3,
+      "method": "POST",
+      "path": "/v1/collections/list",
+      "diff": "$.pagination.page: NoneType vs int",
+      "diffs": [
+        "$.pagination.page: NoneType vs int",
+        "$.pagination.total: 4 vs 9",
+        "$.results: 4 items vs 9",
+        "$.stats: NoneType vs dict",
+        "$.total_count: only on the replay",
+        "$.warnings: only on the replay"
+      ]
+    },
+    {
+      "call": 4,
+      "method": "GET",
+      "path": "/v1/collections/col_eeefeb7d4b",
+      "diff": "$.document_count_source: only on the replay",
+      "diffs": [
+        "$.document_count_source: only on the replay",
+        "$.next_steps: only on the replay",
+        "$.output_schema: NoneType vs dict",
+        "$.payload_indexes: 0 items vs 1",
+        "$.source_lineage[0].output_schema: NoneType vs dict",
+        "$.vector_indexes[0].description: only on the replay",
+        "$.vector_indexes[0].display_name: only on the replay",
+        "$.vector_indexes[0].index: NoneType vs dict",
+        "$.vector_indexes[0].source: only on the recording",
+        "$.vector_indexes[0].type: NoneType vs str"
+      ]
+    },
+    {
+      "call": 5,
+      "method": "POST",
+      "path": "/v1/taxonomies/list",
+      "diff": "$.pagination.next_cursor: only on the replay",
+      "diffs": [
+        "$.pagination.next_cursor: only on the replay",
+        "$.pagination.next_page: only on the replay",
+        "$.pagination.page: only on the replay",
+        "$.pagination.page_size: only on the replay",
+        "$.pagination.previous_page: only on the replay",
+        "$.pagination.total_pages: only on the replay",
+        "$.results[0].config.input_mappings: only on the replay",
+        "$.results[0].config.retriever_id: only on the replay",
+        "$.results[0].config.source_collection: only on the replay",
+        "$.results[0].input_mappings: NoneType vs list",
+        "$.results[0].labels: only on the recording",
+        "$.results[0].match_field: only on the recording",
+        "$.results[0].match_on: only on the recording",
+        "$.results[0].metadata: only on the replay",
+        "$.results[0].retriever_id: NoneType vs str",
+        "$.results[0].target_field: only on the recording",
+        "$.stats: NoneType vs dict",
+        "$.total_count: only on the replay"
+      ]
+    },
+    {
+      "call": 6,
+      "method": "POST",
+      "path": "/v1/buckets/bkt_c1903f8199/uploads",
+      "diff": "$.message: str vs NoneType",
+      "diffs": [
+        "$.message: str vs NoneType",
+        "$.s3_key: \"uploads/upl_3c09ca899242/ad-001.mp4\" vs \"org_cd9417a08bf25c/ns_3b02d187f4/api_buckets_uploads_create/bkt_155cc672/upl_3c"
+      ]
+    },
+    {
+      "call": 7,
+      "method": "POST",
+      "path": "/v1/buckets/bkt_c1903f8199/uploads/upl_c852d4202f0e/confirm",
+      "diff": "$.batch_status: only on the recording",
+      "diffs": [
+        "$.batch_status: only on the recording",
+        "$.documents_written: only on the recording",
+        "$.errors: only on the recording",
+        "$.etag: NoneType vs str",
+        "$.file_hash: NoneType vs str",
+        "$.message: \"object created\" vs \"Object obj_7b7c4aedd2745a0f00d5721d was created and is PENDING: nothing process"
+      ]
+    },
+    {
+      "call": 8,
+      "method": "GET",
+      "path": "/v1/buckets/bkt_c1903f8199/objects/obj_40892da69d",
+      "diff": "$.blobs[0].blob_id: only on the replay",
+      "diffs": [
+        "$.blobs[0].blob_id: only on the replay",
+        "$.blobs[0].data: only on the recording",
+        "$.blobs[0].details: only on the replay",
+        "$.blobs[0].properties: only on the replay",
+        "$.video: only on the recording"
+      ]
+    },
+    {
+      "call": 9,
+      "method": "POST",
+      "path": "/v1/buckets/bkt_c1903f8199/objects",
+      "diff": "$.blobs[0].blob_id: only on the replay",
+      "diffs": [
+        "$.blobs[0].blob_id: only on the replay",
+        "$.blobs[0].data: only on the recording",
+        "$.blobs[0].details: only on the replay",
+        "$.blobs[0].properties: only on the replay",
+        "$.key_prefix: NoneType vs str",
+        "$.video: only on the recording"
+      ]
+    },
+    {
+      "call": 10,
+      "method": "POST",
+      "path": "/v1/buckets/bkt_c1903f8199/batches",
+      "diff": "$.collection_ids: 0 items vs 5",
+      "diffs": [
+        "$.collection_ids: 0 items vs 5",
+        "$.current_tier: NoneType vs int",
+        "$.dag_tiers: NoneType vs list",
+        "$.documents_deleted: only on the recording",
+        "$.documents_replaced: only on the recording",
+        "$.failed_objects: only on the replay",
+        "$.lifecycle: NoneType vs str",
+        "$.lifecycle_reason: NoneType vs str",
+        "$.max_deploy_resubmits: only on the replay",
+        "$.max_node_death_resubmits: only on the replay",
+        "$.metadata: only on the replay",
+        "$.missing_documents_retry_batches: only on the replay",
+        "$.status_diagnostics: only on the replay",
+        "$.submitted_by_is_internal: NoneType vs bool",
+        "$.submitted_by_key_id: NoneType vs str",
+        "$.submitted_by_key_prefix: NoneType vs str",
+        "$.tier_tasks: only on the replay"
+      ]
+    },
+    {
+      "call": 11,
+      "method": "POST",
+      "path": "/v1/buckets/bkt_c1903f8199/batches/btch_0aae878fec/submit",
+      "diff": "$.additional_data.batch_queue_status: only on the replay",
+      "diffs": [
+        "$.additional_data.batch_queue_status: only on the replay",
+        "$.additional_data.bucket_id: only on the replay",
+        "$.additional_data.celery_priority: only on the replay",
+        "$.additional_data.collection_ids: only on the replay",
+        "$.additional_data.current_tier: only on the replay",
+        "$.additional_data.estimate: only on the replay",
+        "$.additional_data.namespace_id: only on the replay",
+        "$.additional_data.object_count: only on the replay",
+        "$.additional_data.sample_object_ids: only on the replay",
+        "$.additional_data.total_tiers: only on the replay",
+        "$.batch: only on the recording",
+        "$.status: \"PROCESSING\" vs \"PENDING\"",
+        "$.task_id: \"btch_3af422aea0b7\" vs \"13c33ad3-4e61-4d4d-bb75-24cd7f7206ae\"",
+        "$.task_type: only on the replay"
+      ]
+    },
+    {
+      "call": 12,
+      "method": "GET",
+      "path": "/v1/tasks/btch_0aae878fec",
+      "diff": "status 200 vs 404",
+      "diffs": [
+        "status 200 vs 404",
+        "{\"success\": false, \"status\": 404, \"error\": {\"message\": \"Task btch_3af422aea0b7 not found\", \"type\": \"NotFoundError\", \"details\": {\"request_id\": \"92f8fb1d4ad24144968f2a710aaf8026\"}, \"code\": \"not_found_error\", \"help_url\": \"https://mixpeek.com/docs/resources/errors#not-found-error\"}}"
+      ]
+    },
+    {
+      "call": 13,
+      "method": "GET",
+      "path": "/v1/batches/btch_0aae878fec",
+      "diff": "$.collection_ids: 0 items vs 5",
+      "diffs": [
+        "$.collection_ids: 0 items vs 5",
+        "$.current_tier: NoneType vs int",
+        "$.dag_tiers: NoneType vs list",
+        "$.dedup_audit: NoneType vs dict",
+        "$.documents_deleted: only on the recording",
+        "$.documents_replaced: only on the recording",
+        "$.documents_written: dict vs int",
+        "$.errors: only on the recording",
+        "$.failed_objects: only on the replay",
+        "$.lifecycle: NoneType vs str",
+        "$.max_deploy_resubmits: only on the replay",
+        "$.max_node_death_resubmits: only on the replay",
+        "$.metadata: only on the replay",
+        "$.missing_documents_retry_batches: only on the replay",
+        "$.namespace_id: NoneType vs str",
+        "$.progress: NoneType vs dict",
+        "$.status_diagnostics: only on the replay",
+        "$.status_message: NoneType vs str",
+        "$.submitted_by_is_internal: NoneType vs bool",
+        "$.submitted_by_key_id: NoneType vs str",
+        "$.submitted_by_key_prefix: NoneType vs str",
+        "$.task_id: NoneType vs str",
+        "$.taxonomy_enrichment: NoneType vs dict",
+        "$.tier_tasks: only on the replay",
+        "$.tiers: only on the recording"
+      ]
+    },
+    {
+      "call": 14,
+      "method": "POST",
+      "path": "/v1/buckets/bkt_c1903f8199/batches",
+      "diff": "$.collection_ids: 0 items vs 5",
+      "diffs": [
+        "$.collection_ids: 0 items vs 5",
+        "$.current_tier: NoneType vs int",
+        "$.dag_tiers: NoneType vs list",
+        "$.documents_deleted: only on the recording",
+        "$.documents_replaced: only on the recording",
+        "$.failed_objects: only on the replay",
+        "$.lifecycle: NoneType vs str",
+        "$.lifecycle_reason: NoneType vs str",
+        "$.max_deploy_resubmits: only on the replay",
+        "$.max_node_death_resubmits: only on the replay",
+        "$.metadata: only on the replay",
+        "$.missing_documents_retry_batches: only on the replay",
+        "$.status_diagnostics: only on the replay",
+        "$.submitted_by_is_internal: NoneType vs bool",
+        "$.submitted_by_key_id: NoneType vs str",
+        "$.submitted_by_key_prefix: NoneType vs str",
+        "$.tier_tasks: only on the replay"
+      ]
+    },
+    {
+      "call": 15,
+      "method": "POST",
+      "path": "/v1/buckets/bkt_c1903f8199/batches/btch_434761de29/cancel",
+      "diff": "$.additional_data: dict vs NoneType",
+      "diffs": [
+        "$.additional_data: dict vs NoneType",
+        "$.cancellation.batch_canceled: only on the recording",
+        "$.cancellation.jobs_stopped: only on the recording",
+        "$.cancellation.queued_dropped: only on the recording",
+        "$.cancellation.reason: only on the recording",
+        "$.task_id: \"btch_b78f23624c5e\" vs \"\"",
+        "$.task_type: \"batch\" vs \"api_buckets_batches_process\""
+      ]
+    },
+    {
+      "call": 16,
+      "method": "POST",
+      "path": "/v1/buckets/bkt_c1903f8199/batches/btch_434761de29/retry",
+      "diff": "status 200 vs 400",
+      "diffs": [
+        "status 200 vs 400",
+        "{\"success\": false, \"status\": 400, \"error\": {\"message\": \"Batch 'btch_b78f23624c5e' is still processing. Wait for it to complete before retrying.\", \"type\": \"BadRequestError\", \"details\": {\"request_id\": \"574d941eb4a8492ea2bda7f7e8a81c57\"}, \"code\": \"bad_request_error\", \"help_url\": \"https://mixpeek.com/do"
+      ]
+    },
+    {
+      "call": 17,
+      "method": "POST",
+      "path": "/v1/collections/col_d69793b0b7/documents/list",
+      "diff": "$.pagination.limit: only on the recording",
+      "diffs": [
+        "$.pagination.limit: only on the recording",
+        "$.pagination.offset: only on the recording",
+        "$.pagination.page: NoneType vs int",
+        "$.pagination.page_size: NoneType vs int",
+        "$.pagination.total: int vs NoneType",
+        "$.results[0]._internal.collection_id: NoneType vs str",
+        "$.results[0]._internal.content_hash: NoneType vs str",
+        "$.results[0]._internal.document_blobs: NoneType vs list",
+        "$.results[0]._internal.document_id: NoneType vs str",
+        "$.results[0]._internal.embedder: only on the recording",
+        "$.results[0]._internal.internal_id: NoneType vs str",
+        "$.results[0]._internal.lineage.chain: NoneType vs list",
+        "$.results[0]._internal.lineage.path: NoneType vs str",
+        "$.results[0]._internal.lineage.root_bucket_id: NoneType vs str",
+        "$.results[0]._internal.lineage.source_type: NoneType vs str",
+        "$.results[0]._internal.metadata: NoneType vs dict",
+        "$.results[0]._internal.mime_type: NoneType vs str",
+        "$.results[0]._internal.modality: NoneType vs str",
+        "$.results[0]._internal.namespace_id: NoneType vs str",
+        "$.results[0]._internal.provenance: NoneType vs dict",
+        "$.results[0]._internal.size_bytes: NoneType vs int",
+        "$.results[0]._internal.source_blobs: NoneType vs list",
+        "$.results[0]._vectors: only on the replay",
+        "$.results[0].analysis_fps: only on the replay",
+        "$.results[0].aspect_ratio: only on the replay",
+        "$.results[0].audio_segment_url: only on the replay",
+        "$.results[0].document_blobs: only on the replay",
+        "$.results[0].duration: 2.0 vs 4.017",
+        "$.results[0].edges: only on the replay",
+        "$.results[0].end_frame: only on the replay",
+        "$.results[0].end_time_s: only on the replay",
+        "$.results[0].root_object_id: only on the recording",
+        "$.results[0].source_fps: only on the replay",
+        "$.results[0].source_object_id: only on the recording",
+        "$.results[0].start_frame: only on the replay",
+        "$.results[0].start_time_s: only on the replay",
+        "$.results[0].title: only on the replay",
+        "$.results[0].transcription_error: only on the replay",
+        "$.results[0].video_segment_url: only on the replay",
+        "$.results[1]._internal.collection_id: NoneType vs str",
+        "$.results[1]._internal.embedder: only on the recording",
+        "$.results[1]._vectors: only on the replay",
+        "$.results[1].analysis_fps: only on the replay",
+        "$.results[1].aspect_ratio: only on the replay",
+        "$.results[1].audio_segment_url: only on the replay",
+        "$.results[1].document_blobs: only on the replay",
+        "$.results[1].edges: only on the replay",
+        "$.results[1].end_frame: only on the replay",
+        "$.results[1].end_time_s: only on the replay",
+        "$.results[1].root_object_id: only on the recording",
+        "$.results[1].source_fps: only on the replay",
+        "$.results[1].source_object_id: only on the recording",
+        "$.results[1].start_frame: only on the replay",
+        "$.results[1].start_time_s: only on the replay",
+        "$.results[1].title: only on the replay",
+        "$.results[1].transcription_error: only on the replay",
+        "$.results[1].video_segment_url: only on the replay"
+      ]
+    },
+    {
+      "call": 18,
+      "method": "POST",
+      "path": "/v1/collections/col_aa936d425e/documents/list",
+      "diff": "$.pagination.limit: only on the recording",
+      "diffs": [
+        "$.pagination.limit: only on the recording",
+        "$.pagination.offset: only on the recording",
+        "$.pagination.page: NoneType vs int",
+        "$.pagination.page_size: NoneType vs int",
+        "$.pagination.total: int vs NoneType",
+        "$.results[0]._internal.collection_id: NoneType vs str",
+        "$.results[0]._internal.content_hash: NoneType vs str",
+        "$.results[0]._internal.document_blobs: NoneType vs list",
+        "$.results[0]._internal.document_id: NoneType vs str",
+        "$.results[0]._internal.embedder: only on the recording",
+        "$.results[0]._internal.internal_id: NoneType vs str",
+        "$.results[0]._internal.lineage.chain: NoneType vs list",
+        "$.results[0]._internal.lineage.path: NoneType vs str",
+        "$.results[0]._internal.lineage.root_bucket_id: NoneType vs str",
+        "$.results[0]._internal.lineage.source_type: NoneType vs str",
+        "$.results[0]._internal.metadata: NoneType vs dict",
+        "$.results[0]._internal.mime_type: NoneType vs str",
+        "$.results[0]._internal.modality: NoneType vs str",
+        "$.results[0]._internal.namespace_id: NoneType vs str",
+        "$.results[0]._internal.provenance: NoneType vs dict",
+        "$.results[0]._internal.size_bytes: NoneType vs int",
+        "$.results[0]._internal.source_blobs: NoneType vs list",
+        "$.results[0]._vectors: only on the replay",
+        "$.results[0].analysis_fps: only on the replay",
+        "$.results[0].aspect_ratio: only on the replay",
+        "$.results[0].audio_segment_url: only on the replay",
+        "$.results[0].document_blobs: only on the replay",
+        "$.results[0].duration: 4.0 vs 4.017",
+        "$.results[0].edges: only on the replay",
+        "$.results[0].end_frame: only on the replay",
+        "$.results[0].end_time_s: only on the replay",
+        "$.results[0].root_object_id: only on the recording",
+        "$.results[0].source_fps: only on the replay",
+        "$.results[0].source_object_id: only on the recording",
+        "$.results[0].start_frame: only on the replay",
+        "$.results[0].start_time_s: only on the replay",
+        "$.results[0].thumbnail_url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_3b02d187f4/thumbnail/obj_7b7c4aedd27 vs \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_3b02d187f4/thumbnail/obj_7b7c4aedd27",
+        "$.results[0].transcription_error: only on the replay",
+        "$.results[0].video_segment_url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_3b02d187f4/api_buckets_uploads_cre vs \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_3b02d187f4/video_segment/obj_7b7c4",
+        "$.stats: NoneType vs dict"
+      ]
+    },
+    {
+      "call": 19,
+      "method": "GET",
+      "path": "/v1/collections/col_d69793b0b7/documents/doc_a9fb41a229",
+      "diff": "$._internal.collection_id: NoneType vs str",
+      "diffs": [
+        "$._internal.collection_id: NoneType vs str",
+        "$._internal.content_hash: NoneType vs str",
+        "$._internal.document_blobs: NoneType vs list",
+        "$._internal.document_id: NoneType vs str",
+        "$._internal.embedder: only on the recording",
+        "$._internal.internal_id: NoneType vs str",
+        "$._internal.lineage.chain: NoneType vs list",
+        "$._internal.lineage.path: NoneType vs str",
+        "$._internal.lineage.root_bucket_id: NoneType vs str",
+        "$._internal.lineage.source_type: NoneType vs str",
+        "$._internal.metadata: NoneType vs dict",
+        "$._internal.mime_type: NoneType vs str",
+        "$._internal.modality: NoneType vs str",
+        "$._internal.namespace_id: NoneType vs str",
+        "$._internal.provenance: NoneType vs dict",
+        "$._internal.size_bytes: NoneType vs int",
+        "$._internal.source_blobs: NoneType vs list",
+        "$.analysis_fps: only on the replay",
+        "$.aspect_ratio: only on the replay",
+        "$.audio_segment_url: only on the replay",
+        "$.document_blobs: only on the replay",
+        "$.duration: 2.0 vs 4.017",
+        "$.edges: only on the replay",
+        "$.end_frame: only on the replay",
+        "$.end_time_s: only on the replay",
+        "$.root_object_id: only on the recording",
+        "$.source_fps: only on the replay",
+        "$.source_object_id: only on the recording",
+        "$.start_frame: only on the replay",
+        "$.start_time_s: only on the replay",
+        "$.title: only on the replay",
+        "$.transcription_error: only on the replay",
+        "$.video_segment_url: only on the replay"
+      ]
+    },
+    {
+      "call": 20,
+      "method": "GET",
+      "path": "/v1/objects/obj_40892da69d/decomposition-tree",
+      "diff": "$.collections[0].collection_id: \"col_e5d3a521c5\" vs \"col_a68114e918\"",
+      "diffs": [
+        "$.collections[0].collection_id: \"col_e5d3a521c5\" vs \"col_a68114e918\"",
+        "$.collections[0].collection_name: \"mvs_bucket_bkt_155cc672\" vs \"ad_scenes\"",
+        "$.collections[0].document_count: 1 vs 2",
+        "$.collections[0].feature_extractor_id: \"passthrough_extractor_v1\" vs \"multimodal_extractor_v1\"",
+        "$.collections[0].is_bucket_collection: true vs false",
+        "$.collections[1].collection_id: \"col_a68114e918\" vs \"col_270420fad5\"",
+        "$.collections[1].collection_name: \"ad_scenes\" vs \"ad_whole\"",
+        "$.collections[1].document_count: 2 vs 1",
+        "$.collections[1].is_bucket_collection: only on the replay",
+        "$.collections[1].parent_collection_id: only on the replay",
+        "$.collections[2].is_bucket_collection: only on the replay",
+        "$.collections[2].parent_collection_id: only on the replay",
+        "$.collections[3].collection_id: \"col_60df3766b2\" vs \"col_e5d3a521c5\"",
+        "$.collections[3].collection_name: \"ad_titles\" vs \"mvs_bucket_bkt_155cc672\"",
+        "$.collections[3].document_count: 1 vs 2",
+        "$.collections[3].feature_extractor_id: \"text_extractor_v1\" vs \"passthrough_extractor_v1\"",
+        "$.collections[3].is_bucket_collection: only on the replay",
+        "$.collections[3].parent_collection_id: only on the replay",
+        "$.collections[4].collection_id: \"col_270420fad5\" vs \"col_60df3766b2\"",
+        "$.collections[4].collection_name: \"ad_whole\" vs \"ad_titles\"",
+        "$.collections[4].feature_extractor_id: \"multimodal_extractor_v1\" vs \"text_extractor_v1\"",
+        "$.collections[4].is_bucket_collection: only on the replay",
+        "$.collections[4].parent_collection_id: only on the replay",
+        "$.total_documents: 7 vs 8"
+      ]
+    },
+    {
+      "call": 21,
+      "method": "GET",
+      "path": "/v1/collections/col_d69793b0b7/documents/doc_a9fb41a229/lineage",
+      "diff": "$.provenance: NoneType vs dict",
+      "diffs": [
+        "$.provenance: NoneType vs dict"
+      ]
+    },
+    {
+      "call": 24,
+      "method": "POST",
+      "path": "/v1/annotations",
+      "diff": "$.actor_type: \"user\" vs \"api_key\"",
+      "diffs": [
+        "$.actor_type: \"user\" vs \"api_key\"",
+        "$.target_document_id: only on the recording"
+      ]
+    },
+    {
+      "call": 27,
+      "method": "PATCH",
+      "path": "/v1/collections/col_d69793b0b7/documents/doc_a9fb41a229",
+      "diff": "$._internal.collection_id: NoneType vs str",
+      "diffs": [
+        "$._internal.collection_id: NoneType vs str",
+        "$._internal.content_hash: NoneType vs str",
+        "$._internal.document_blobs: NoneType vs list",
+        "$._internal.document_id: NoneType vs str",
+        "$._internal.edited_fields: only on the replay",
+        "$._internal.embedder: only on the recording",
+        "$._internal.internal_id: NoneType vs str",
+        "$._internal.lineage.chain: NoneType vs list",
+        "$._internal.lineage.path: NoneType vs str",
+        "$._internal.lineage.root_bucket_id: NoneType vs str",
+        "$._internal.lineage.source_type: NoneType vs str",
+        "$._internal.metadata: NoneType vs dict",
+        "$._internal.mime_type: NoneType vs str",
+        "$._internal.modality: NoneType vs str",
+        "$._internal.namespace_id: NoneType vs str",
+        "$._internal.provenance: NoneType vs dict",
+        "$._internal.size_bytes: NoneType vs int",
+        "$._internal.source_blobs: NoneType vs list",
+        "$.analysis_fps: only on the replay",
+        "$.aspect_ratio: only on the replay",
+        "$.audio_segment_url: only on the replay",
+        "$.document_blobs: only on the replay",
+        "$.duration: 2.0 vs 4.017",
+        "$.edges: only on the replay",
+        "$.end_frame: only on the replay",
+        "$.end_time_s: only on the replay",
+        "$.root_object_id: only on the recording",
+        "$.source_fps: only on the replay",
+        "$.source_object_id: only on the recording",
+        "$.start_frame: only on the replay",
+        "$.start_time_s: only on the replay",
+        "$.title: only on the replay",
+        "$.transcription_error: only on the replay",
+        "$.video_segment_url: only on the replay"
+      ]
+    },
+    {
+      "call": 31,
+      "method": "POST",
+      "path": "/v1/collections/col_eeefeb7d4b/documents",
+      "diff": "$.collection_id: only on the replay",
+      "diffs": [
+        "$.collection_id: only on the replay",
+        "$.document_blobs: only on the replay",
+        "$.document_id: only on the replay",
+        "$.document_ids: only on the recording",
+        "$.document_schema_version: only on the replay",
+        "$.edges: only on the replay",
+        "$.upserted: only on the recording"
+      ]
+    },
+    {
+      "call": 32,
+      "method": "POST",
+      "path": "/v1/retrievers/list",
+      "diff": "$.pagination.page: NoneType vs int",
+      "diffs": [
+        "$.pagination.page: NoneType vs int",
+        "$.pagination.total: 3 vs 4",
+        "$.results: 3 items vs 4",
+        "$.total: 0 vs 4",
+        "$.warnings: only on the replay"
+      ]
+    },
+    {
+      "call": 33,
+      "method": "POST",
+      "path": "/v1/retrievers/ret_2b1f354ed2/execute",
+      "diff": "$.budget.credits_limit: only on the replay",
+      "diffs": [
+        "$.budget.credits_limit: only on the replay",
+        "$.budget.credits_used: only on the replay",
+        "$.budget.llm_calls: only on the replay",
+        "$.budget.metering: only on the replay",
+        "$.budget.tokens_used: only on the replay",
+        "$.cold_starts: only on the recording",
+        "$.completeness: NoneType vs dict",
+        "$.consistency_mode: NoneType vs str",
+        "$.diagnostics: NoneType vs dict",
+        "$.documents[0]._evidence: only on the replay",
+        "$.documents[0]._internal: only on the recording",
+        "$.documents[0].analysis_fps: only on the replay",
+        "$.documents[0].aspect_ratio: only on the replay",
+        "$.documents[0].audio_segment_url: only on the replay",
+        "$.documents[0].document_blobs: only on the replay",
+        "$.documents[0].duration: 2.0 vs 4.017",
+        "$.documents[0].edges: only on the replay",
+        "$.documents[0].end_frame: only on the replay",
+        "$.documents[0].end_time_s: only on the replay",
+        "$.documents[0].feature_uri: only on the replay",
+        "$.documents[0].score: only on the replay",
+        "$.documents[0].source_fps: only on the replay",
+        "$.documents[0].source_object_id: only on the recording",
+        "$.documents[0].source_video_url: \"gs://mixpeek-processed/org_cd9417a08bf25c/ns_3b02d187f4/api_buckets_uploads_cre vs \"https://storage.googleapis.com/mixpeek-processed/org_cd9417a08bf25c/ns_3b02d187",
+        "$.documents[0].start_frame: only on the replay",
+        "$.documents[0].start_time_s: only on the replay",
+        "$.documents[0].thumbnail_url: \"gs://mixpeek-derived/org_cd9417a08bf25c/ns_3b02d187f4/thumbnail/obj_7b7c4aedd27 vs \"https://storage.googleapis.com/mixpeek-derived/org_cd9417a08bf25c/ns_3b02d187f4",
+        "$.documents[0].title: only on the replay",
+        "$.documents[0].transcription_error: only on the replay",
+        "$.documents[0].vector_hydration_incomplete: only on the replay",
+        "$.documents[0].video_segment_url: only on the replay",
+        "$.documents[1]._evidence: only on the replay",
+        "$.documents[1]._internal: only on the recording",
+        "$.documents[1].analysis_fps: only on the replay",
+        "$.documents[1].aspect_ratio: only on the replay",
+        "$.documents[1].audio_segment_url: only on the replay",
+        "$.documents[1].document_blobs: only on the replay",
+        "$.documents[1].duration: 2.0 vs 4.017",
+        "$.documents[1].edges: only on the replay",
+        "$.documents[1].end_frame: only on the replay",
+        "$.documents[1].end_time_s: only on the replay",
+        "$.documents[1].feature_uri: only on the replay",
+        "$.documents[1].score: only on the replay",
+        "$.documents[1].source_fps: only on the replay",
+        "$.documents[1].source_object_id: only on the recording",
+        "$.documents[1].start_frame: only on the replay",
+        "$.documents[1].start_time_s: only on the replay",
+        "$.documents[1].title: only on the replay",
+        "$.documents[1].transcription_error: only on the replay",
+        "$.documents[1].vector_hydration_incomplete: only on the replay",
+        "$.documents[1].video_segment_url: only on the replay",
+        "$.enrichment_skipped_stages: only on the replay",
+        "$.limits: only on the recording",
+        "$.results: only on the recording",
+        "$.steps: only on the replay"
+      ]
+    },
+    {
+      "call": 35,
+      "method": "POST",
+      "path": "/v1/retrievers/ret_2b1f354ed2/execute/explain",
+      "diff": "$.estimated_cost.credits: only on the replay",
+      "diffs": [
+        "$.estimated_cost.credits: only on the replay",
+        "$.estimated_cost.measured_executions: only on the replay",
+        "$.estimated_cost.total_credits: only on the recording",
+        "$.execution_plan[0].cache_likely: false vs true",
+        "$.execution_plan[0].estimated_cost_credits: 0.0 vs 0.01",
+        "$.execution_plan[0].estimated_efficiency: 1.0 vs 0.5",
+        "$.execution_plan[0].estimated_input: 2 vs 1000",
+        "$.execution_plan[0].estimated_output: 2 vs 500",
+        "$.execution_plan[0].optimization_notes: 0 items vs 1",
+        "$.execution_plan[1].estimated_input: 2 vs 500",
+        "$.execution_plan[1].estimated_output: 2 vs 500",
+        "$.execution_plan[1].optimization_notes: 0 items vs 1",
+        "$.optimization_level: \"none\" vs \"mvp\""
+      ]
+    },
+    {
+      "call": 36,
+      "method": "POST",
+      "path": "/v1/retrievers/executions/list",
+      "diff": "$.pagination.has_next: only on the recording",
+      "diffs": [
+        "$.pagination.has_next: only on the recording",
+        "$.pagination.limit: only on the recording",
+        "$.pagination.next_cursor: only on the replay",
+        "$.pagination.next_page: only on the replay",
+        "$.pagination.offset: only on the recording",
+        "$.pagination.page: only on the replay",
+        "$.pagination.page_size: only on the replay",
+        "$.pagination.previous_page: only on the replay",
+        "$.pagination.total_pages: only on the replay"
+      ]
+    },
+    {
+      "call": 37,
+      "method": "POST",
+      "path": "/v1/organizations/connections",
+      "diff": "status 200 vs 403",
+      "diffs": [
+        "status 200 vs 403",
+        "{\"success\": false, \"status\": 403, \"error\": {\"message\": \"You do not have the necessary permissions to access this resource.\", \"type\": \"UnauthorizedError\", \"details\": {\"organization_id\": \"org_cd9417a08bf25c\", \"required_permissions\": [\"admin\"], \"your_permissions\": [\"read\", \"write\", \"delete\"], \"request_"
+      ]
+    },
+    {
+      "call": 38,
+      "method": "POST",
+      "path": "/v1/organizations/connections/conn_dc5b9516abf9/test",
+      "diff": "status 200 vs 403",
+      "diffs": [
+        "status 200 vs 403",
+        "{\"success\": false, \"status\": 403, \"error\": {\"message\": \"You do not have the necessary permissions to access this resource.\", \"type\": \"UnauthorizedError\", \"details\": {\"organization_id\": \"org_cd9417a08bf25c\", \"required_permissions\": [\"admin\"], \"your_permissions\": [\"read\", \"write\", \"delete\"], \"request_"
+      ]
+    },
+    {
+      "call": 39,
+      "method": "POST",
+      "path": "/v1/buckets/bkt_c1903f8199/syncs",
+      "diff": "status 200 vs 404",
+      "diffs": [
+        "status 200 vs 404",
+        "{\"success\": false, \"status\": 404, \"error\": {\"message\": \"Storage connection not found\", \"type\": \"NotFoundError\", \"details\": {\"request_id\": \"59f25ee4cd4d4a9ba1ffc7c28caadc1a\", \"namespace\": \"ns_3b02d187f4\", \"hint\": \"Looked in namespace 'ns_3b02d187f4' ('mp-replay-48854177478', from the X-Namespace head"
+      ]
+    },
+    {
+      "call": 40,
+      "method": "POST",
+      "path": "/v1/buckets/bkt_c1903f8199/syncs/sync_eee5da98e9ba/trigger",
+      "diff": "status 200 vs 404",
+      "diffs": [
+        "status 200 vs 404",
+        "{\"success\": false, \"status\": 404, \"error\": {\"message\": \"Sync configuration 'sync_eee5da98e9ba' not found in bucket 'bkt_155cc672'\", \"type\": \"NotFoundError\", \"details\": {\"request_id\": \"ba937618a7834a729be893921063f15b\", \"namespace\": \"ns_3b02d187f4\", \"hint\": \"Looked in namespace 'ns_3b02d187f4' ('mp-r"
+      ]
+    },
+    {
+      "call": 41,
+      "method": "GET",
+      "path": "/v1/buckets/bkt_c1903f8199/syncs/sync_eee5da98e9ba",
+      "diff": "status 200 vs 404",
+      "diffs": [
+        "status 200 vs 404",
+        "{\"success\": false, \"status\": 404, \"error\": {\"message\": \"Sync configuration 'sync_eee5da98e9ba' not found in bucket 'bkt_155cc672'\", \"type\": \"NotFoundError\", \"details\": {\"request_id\": \"e60c9b51e8d54431b6b0d27bfea371f9\", \"namespace\": \"ns_3b02d187f4\", \"hint\": \"Looked in namespace 'ns_3b02d187f4' ('mp-r"
+      ]
+    },
+    {
+      "call": 42,
+      "method": "POST",
+      "path": "/v1/taxonomies/tax_042304db88/analytics/transitions",
+      "diff": "$.error.code: only on the replay",
+      "diffs": [
+        "$.error.code: only on the replay",
+        "$.error.details: only on the replay",
+        "$.error.help_url: only on the replay",
+        "$.error.type: only on the replay"
+      ]
+    },
+    {
+      "call": 43,
+      "method": "GET",
+      "path": "/v1/events",
+      "diff": "$.has_more: false vs true",
+      "diffs": [
+        "$.has_more: false vs true",
+        "$.next_cursor: NoneType vs str",
+        "$.pagination: only on the recording",
+        "$.results: 1 items vs 20"
+      ]
+    },
+    {
+      "call": 44,
+      "method": "POST",
+      "path": "/v1/manifest/export",
+      "diff": "$.manifest: \"# Exported by key_00833200c39156 from namespace mp-replay-48854177478. Apply wi vs \"version: '1.0'\\nmetadata:\\n  name: exported-manifest\\n  description: Exported o",
+      "diffs": [
+        "$.manifest: \"# Exported by key_00833200c39156 from namespace mp-replay-48854177478. Apply wi vs \"version: '1.0'\\nmetadata:\\n  name: exported-manifest\\n  description: Exported o"
+      ]
+    }
+  ],
+  "host": "https://api.mixpeek.com",
+  "recording": "calls.jsonl"
+}
