@@ -110,7 +110,7 @@ def run(s: Session, manifest: str, video: Path) -> None:
     _, first = s("GET", f"/v1/buckets/{bucket}/objects/{oid}")  # a lookup, outside the 41
     s.called.pop()
     blob = next(x for x in first.get("blobs") or [] if x.get("property") == "video")
-    url = blob.get("data") if isinstance(blob.get("data"), str) else (blob.get("data") or {}).get("url")
+    url = (blob.get("properties") or {}).get("url")  # Cloud's blob answers its file at properties.url
     # a second ad registered by reference to the same file; it is not batched, so it costs nothing to index
     s("POST", f"/v1/buckets/{bucket}/objects", "/v1/buckets/{b}/objects",
       json={"key_prefix": "/ads", "asset_id": "ad-002", "title": "A customer on her shoes",
