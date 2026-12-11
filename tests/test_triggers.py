@@ -223,3 +223,27 @@ def test_taxonomy_execute_tests_samples_and_writes_nothing(env):
     assert set(r) == {"stats", "results", "matches"} and r["stats"]["source_documents"] == 2
     assert ns.rows("collections", cid) == before
     assert c.post(f"/v1/taxonomies/{tax['taxonomy_id']}/execute", headers=H, json={}).status_code == 422
+
+
+def test_reapplied_manifest_repoints_triggers_at_a_recreated_cluster(home):
+    """A cluster recreated under a new id: re-applying the manifest points its triggers at the new one, so the
+    export names the cluster, not a stale id Cloud refuses."""
+    from pathlib import Path
+
+    import yaml
+
+    from minipeek.service import Service
+
+    text = (Path(__file__).resolve().parents[1] / "examples" / "lifecycle.manifest.yaml").read_text()
+    svc = Service()
+    assert svc.apply_manifest(text)["success"]
+    name = yaml.safe_load(text)["parameters"][0]["default"]
+    ns = svc.ns(name)
+    old = ns.list("clusters")[0]
+    ns.delete("clusters", old["cluster_id"])
+    assert svc.apply_manifest(text)["success"]
+    new = ns.list("clusters")[0]
+    assert new["cluster_id"] != old["cluster_id"]
+    for t in yaml.safe_load(svc.export_manifest(ns))["triggers"]:
+        if t["action_type"] == "cluster":
+            assert t["action_config"]["cluster"] == new["cluster_name"]

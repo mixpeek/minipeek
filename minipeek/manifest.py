@@ -341,6 +341,12 @@ def _apply_trigger(svc, ns, spec: dict, mode: str, res) -> None:
                 triggers.update(ns, have["trigger_id"], {"schedule_config": sc, "status": spec.get("status"),
                                                          "description": spec.get("description"),
                                                          "metadata": spec.get("metadata")})
+                # the action's refs resolved again: a cluster or taxonomy recreated under a new id is the one the
+                # manifest names, so the trigger follows it (a stale id exported as itself, 12-11)
+                rec = ns.get(triggers.KIND, have["trigger_id"])
+                if rec.get("action_config") != ac:
+                    rec["action_config"] = ac
+                    ns.put(triggers.KIND, rec)
                 res("trigger", spec["name"], ns.name, "updated", have["trigger_id"])
             return
         t = triggers.create(svc, ns, {"name": spec["name"], "description": spec.get("description"),
