@@ -137,7 +137,7 @@ def test_manifest_validate_and_diff(home, openapi):
     files = {"manifest_file": ("m.yaml", M.encode())}
     v = c.post("/v1/manifest/validate", files=files)
     check(openapi, "POST", "/v1/manifest/validate", v)
-    assert v.json()["valid"] and v.json()["resources"] == {"namespace": 1, "bucket": 1, "collection": 2}
+    assert v.json()["valid"] and {k: n for k, n in v.json()["resources"].items() if n} == {"namespaces": 1, "buckets": 1, "collections": 2}
     bad = M.replace("bucket: ads}", "bucket: nope}") + "secret_use: x\n"
     v = c.post("/v1/manifest/validate", files={"manifest_file": ("m.yaml", (bad + "# ${{ secrets.NOT_SET_HERE }}\n").encode())}).json()
     assert not v["valid"] and "source bucket 'nope'" in v["errors"][0] and v["missing_secrets"] == ["NOT_SET_HERE"]

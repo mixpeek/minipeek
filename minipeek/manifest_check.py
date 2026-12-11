@@ -38,6 +38,11 @@ def _ns_of(kind: str, item: dict, default: str | None) -> str | None:
     return None if kind == "namespace" else (item.get("namespace") or default)
 
 
+#: the sections Mixpeek's validate counts in `resources`, each answered (0 when the manifest has none)
+VALIDATE_SECTIONS = ("namespaces", "storage_connections", "buckets", "bucket_syncs", "collections", "retrievers", "alerts",
+                     "clusters", "taxonomies", "triggers", "webhooks")
+
+
 def validate(svc, text: str, params: dict | None = None) -> dict:
     import os
 
@@ -104,7 +109,7 @@ def validate(svc, text: str, params: dict | None = None) -> dict:
                     warnings.append(f"retriever {r['name']}: no collection in this manifest writes {u}")
     secrets = sorted(set(SECRET.findall(text)))
     missing = [s for s in secrets if not os.environ.get(s)]
-    resources = {kind: len(m.get(sec) or []) for kind, sec in KINDS if m.get(sec)}
+    resources = {sec: len(m.get(sec) or []) for sec in VALIDATE_SECTIONS}
     return {"valid": not errors, "resources": resources, "missing_secrets": missing, "errors": errors,
             "warnings": warnings, "parameters": declared}
 

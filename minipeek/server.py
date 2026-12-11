@@ -1831,9 +1831,32 @@ def create_app(store: Store | None = None) -> FastAPI:
         manifest parameter."""
         text, params = await _manifest_form(request)
         try:
-            return svc.apply_manifest(text, mode=mode, dry_run=dry_run, params=params)
+            out = svc.apply_manifest(text, mode=mode, dry_run=dry_run, params=params)
         except (ValueError, KeyError) as e:
             raise ApiError(422, f"manifest: {e}") from None
+        return {**out, **_next_steps(out, str(request.base_url).rstrip("/"))}
+
+    def _next_steps(out: dict, base: str) -> dict:
+        """Mixpeek's apply extras: next_steps (for each retriever a real apply made or found, its execute URL on this
+        server, a first query with each required input as a <placeholder>, a curl and the UI that shows it),
+        readiness (empty: no extractor here needs a Ray Serve app) and rollback_orphans (empty: nothing is left
+        half-made)."""
+        steps = []
+        for r in out.get("resources") or [] if out.get("success") and not out.get("dry_run") else []:
+            n = svc.store.find_namespace(r.get("namespace") or "") if r.get("resource_type") == "retriever" else None
+            ret = n.find("retrievers", r.get("resource_id") or r["name"]) if n is not None else None
+            if ret is None:
+                continue
+            schema = ret.get("input_schema") or {}
+            schema = schema.get("properties", schema) if isinstance(schema, dict) else {}
+            need = [k for k, v in schema.items() if not isinstance(v, dict) or v.get("required", True)] or list(schema)
+            inputs = {k: f"<{k}>" for k in need}
+            url = f"{base}/v1/retrievers/{ret['retriever_id']}/execute"
+            steps.append({"retriever": ret["retriever_name"], "retriever_id": ret["retriever_id"], "namespace": r["namespace"],
+                          "execute_url": url, "inputs": inputs, "inputs_proven": False,
+                          "curl": f"curl -X POST {url} -H 'X-Namespace: {n.id}' -H 'Content-Type: application/json' "
+                                  f"-d '{json.dumps({'inputs': inputs})}'", "studio_url": f"{base}/ui/"})
+        return {"next_steps": steps, "readiness": [], "rollback_orphans": []}
 
     async def _manifest_form(request: Request) -> tuple[str, dict]:
         """manifest_file (multipart, as Mixpeek takes it) or the YAML as the body; parameters a JSON object."""
