@@ -6,7 +6,8 @@ JSON Schema draft-07 plus the `x-compare` keyword, which compares two fields of 
 left and right are dotted paths under that object; op is lt, lte, gt, gte, eq or ne. A rule whose left or right
 field is absent is skipped (`required` says which fields must be there). Two present values that cannot be ordered
 against each other (a number and a string, a boolean, null, an object) are a violation, never an exception; eq and
-ne compare values of any kind. A malformed rule is refused when the schema is saved (schema_error).
+ne compare values of any kind. A violation shows each value cut to 120 characters. A malformed rule, or more
+than 200 rules in one schema, is refused when the schema is saved (schema_error); a field may be named x-compare.
 """
 from __future__ import annotations
 
@@ -27,6 +28,16 @@ COMPARE_OPS = {
     "ne": ("must differ from", lambda a, b: a != b),
 }
 _MISSING = object()
+# keywords whose value maps a field or definition NAME to a schema: a field may be called "x-compare"
+_NAME_MAPS = frozenset({"properties", "patternProperties", "definitions", "$defs", "dependencies"})
+# rules one document_schema may hold in all; the keyword applies inside items, if/then and allOf
+MAX_COMPARE_RULES = 200
+_SHOWN_CHARS = 120  # a violation echoes each value cut to this, since warn mode stores violations
+
+
+def _shown(value: Any) -> str:
+    text = repr(value)
+    return text if len(text) <= _SHOWN_CHARS else text[: _SHOWN_CHARS - 3] + "..."
 
 
 def _at(instance: Any, path: str) -> Any:
@@ -64,12 +75,17 @@ def _compare(validator, rules, instance, schema):  # noqa: ARG001 - jsonschema's
             continue
         must, holds = COMPARE_OPS[op]
         said = rule.get("message")
-        if op not in ("eq", "ne") and (_kind(a) is None or _kind(a) != _kind(b)):
+        orderable = op in ("eq", "ne") or (_kind(a) is not None and _kind(a) == _kind(b))
+        try:
+            held = orderable and holds(a, b)
+        except TypeError:  # never an exception out of a write: values that will not compare are a violation
+            orderable, held = False, False
+        if not orderable:
             yield jsonschema.ValidationError(
-                said or f"{left} ({a!r}) and {right} ({b!r}) cannot be compared: "
+                said or f"{left} ({_shown(a)}) and {right} ({_shown(b)}) cannot be compared: "
                         "the rule needs two numbers or two strings")
-        elif not holds(a, b):
-            yield jsonschema.ValidationError(said or f"{left} ({a!r}) {must} {right} ({b!r})")
+        elif not held:
+            yield jsonschema.ValidationError(said or f"{left} ({_shown(a)}) {must} {right} ({_shown(b)})")
 
 
 def validator(schema: dict):
@@ -84,11 +100,20 @@ def violations(document: dict, schema: dict) -> list[str]:
     return [f"{'.'.join(str(p) for p in e.absolute_path) or '(root)'}: {e.message}" for e in errors]
 
 
-def compare_rule_error(schema: Any, where: str = "") -> str | None:
-    """The first malformed x-compare anywhere in schema, or None."""
+def compare_rule_error(schema: Any) -> str | None:
+    """Why schema's x-compare rules cannot be saved: the first malformed rule anywhere in it, or more than
+    MAX_COMPARE_RULES in all. None when they can."""
+    count = [0]
+    error = _compare_rule_error(schema, "", count)
+    if error is None and count[0] > MAX_COMPARE_RULES:
+        return f"{COMPARE_KEYWORD}: {count[0]} rules in this schema, and at most {MAX_COMPARE_RULES} are allowed"
+    return error
+
+
+def _compare_rule_error(schema: Any, where: str, count: list) -> str | None:
     if isinstance(schema, list):
         for i, item in enumerate(schema):
-            if err := compare_rule_error(item, f"{where}[{i}]"):
+            if err := _compare_rule_error(item, f"{where}[{i}]", count):
                 return err
         return None
     if not isinstance(schema, dict):
@@ -98,6 +123,7 @@ def compare_rule_error(schema: Any, where: str = "") -> str | None:
         at = f"{where or '(root)'}.{COMPARE_KEYWORD}"
         if not isinstance(rules, list) or not rules:
             return f"{at} must be a non-empty list of rules"
+        count[0] += len(rules)
         for i, rule in enumerate(rules):
             if not isinstance(rule, dict):
                 return f"{at}[{i}] must be an object with left, op and right"
@@ -114,7 +140,13 @@ def compare_rule_error(schema: Any, where: str = "") -> str | None:
     for key, value in schema.items():
         if key == COMPARE_KEYWORD:
             continue
-        if err := compare_rule_error(value, f"{where}.{key}" if where else key):
+        here = f"{where}.{key}" if where else key
+        if key in _NAME_MAPS and isinstance(value, dict):  # its keys are names; only their values are schemas
+            for name, sub in value.items():
+                if err := _compare_rule_error(sub, f"{here}.{name}", count):
+                    return err
+            continue
+        if err := _compare_rule_error(value, here, count):
             return err
     return None
 

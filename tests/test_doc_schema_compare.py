@@ -64,7 +64,7 @@ def test_mixpeeks_own_validator_tests_pass_here(tmp_path):
     (tmp_path / "shared" / "__init__.py").write_text("")
     (shim / "__init__.py").write_text("")
     (shim / "document_schema_validation.py").write_text(
-        "from minipeek.doc_schema import *  # noqa\nfrom minipeek.doc_schema import SYSTEM_FIELDS, "
+        "from minipeek.doc_schema import *  # noqa\nfrom minipeek.doc_schema import SYSTEM_FIELDS, MAX_COMPARE_RULES, "
         "extract_user_fields, validate_document_schema, validate_json_schema_itself  # noqa\n")
     (tmp_path / "test_mixpeek_dsv.py").write_text(src.read_text())
     r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path / "test_mixpeek_dsv.py")],
