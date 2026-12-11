@@ -92,3 +92,14 @@ def test_the_ad_review_session_calls_the_41_routes_and_replays_equal(tmp_path, m
         return r.status_code, (r.json() if r.content else None)
     res = replay.replay(calls, send, {"mp-replay-a": "mp-replay-b"}, upload=video.read_bytes(), sleep=lambda _: None)
     assert res["skipped_uploads"] == 0 and res["equal"] == res["calls"], res["mismatches"]
+
+
+def test_ids_pair_by_name_when_hosts_list_in_another_order():
+    """A host lists collections in its own order and may hold more (Cloud adds a taxonomy's labels collection), so
+    ids are learned by name, never by position."""
+    ids = {}
+    rec = {"results": [{"collection_name": "a", "collection_id": "col_a1"}, {"collection_name": "b", "collection_id": "col_b1"}]}
+    got = {"results": [{"collection_name": "labels", "collection_id": "col_x9"},
+                       {"collection_name": "b", "collection_id": "col_b2"}, {"collection_name": "a", "collection_id": "col_a2"}]}
+    replay.learn(rec, got, ids)
+    assert ids == {"col_a1": "col_a2", "col_b1": "col_b2"}

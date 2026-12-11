@@ -236,9 +236,9 @@ def cleanup_cloud(ns: str, answers: Path, api: str, key: str) -> int:
         req.add_header("Authorization", f"Bearer {key}")
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
-                return r.status
+                return r.status, ""
         except urllib.error.HTTPError as e:
-            return e.code
+            return e.code, e.read().decode(errors="replace")[:400]
     conns = []
     if answers.exists():
         for line in answers.read_text().splitlines():
@@ -247,8 +247,8 @@ def cleanup_cloud(ns: str, answers: Path, api: str, key: str) -> int:
                 conns.append(a["response"].get("connection_id"))
     bad = 0
     for path in [f"/v1/organizations/connections/{c}" for c in conns if c] + [f"/v1/namespaces/{ns}"]:
-        st = call("DELETE", path)
-        print("DELETE", path, st)
+        st, why = call("DELETE", path)
+        print("DELETE", path, st, why)
         bad += st >= 400 and st != 404
     return 1 if bad else 0
 

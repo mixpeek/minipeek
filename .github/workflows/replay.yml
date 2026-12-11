@@ -5,6 +5,11 @@ name: replay
 # Never on pull requests: the key is a repository secret.
 on:
   workflow_dispatch:
+    inputs:
+      cleanup_only:
+        description: "delete this mp-replay-* namespace left by an earlier run, and replay nothing"
+        required: false
+        default: ""
   push:
     branches: [main]
     paths: [scripts/replay.py, scripts/ad_review_session.py, examples/ads.manifest.yaml, .github/workflows/replay.yml]
@@ -32,10 +37,16 @@ jobs:
       - run: pip install -e '.[dev]'  # the session records through FastAPI's TestClient, which needs httpx
       - name: the key is set
         run: test -n "$MIXPEEK_REPLAY_API_KEY" || { echo "secret MIXPEEK_REPLAY_API_KEY is not set"; exit 1; }
+      - name: delete a namespace an earlier run left, then stop
+        if: inputs.cleanup_only != ''
+        env: {LEFT: "${{ inputs.cleanup_only }}"}
+        run: python scripts/ad_review_session.py --cleanup-cloud "$LEFT" --answers /dev/null
       - name: record on minipeek
+        if: inputs.cleanup_only == ''
         env: {MINIPEEK_EMBEDDINGS: hash}
         run: python scripts/ad_review_session.py --out out/calls.jsonl --namespace mp-replay-local
       - name: replay on Mixpeek Cloud
+        if: inputs.cleanup_only == ''
         run: |
           python scripts/replay.py out/calls.jsonl --namespace-map "mp-replay-local=$NS" \
             --key-env MIXPEEK_REPLAY_API_KEY --upload-content out/calls.mp4 \
@@ -48,7 +59,7 @@ jobs:
           assert r["calls"] and n == r["calls"] and not r["skipped_uploads"], "a recorded call was not sent"
           EOF
       - name: delete the namespace and the connection
-        if: always()
+        if: always() && inputs.cleanup_only == ''
         run: python scripts/ad_review_session.py --cleanup-cloud "$NS" --answers out/cloud-answers.jsonl
       - uses: actions/upload-artifact@v4
         if: always()

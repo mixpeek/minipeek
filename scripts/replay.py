@@ -53,8 +53,41 @@ def learn(rec: Any, got: Any, ids: dict[str, str]) -> None:
             else:
                 learn(v, got[k], ids)
     elif isinstance(rec, list) and isinstance(got, list):
-        for a, b in zip(rec, got):
+        for a, b in pair(rec, got, ids):
             learn(a, b, ids)
+
+
+NAME_KEYS = ("collection_name", "bucket_name", "retriever_name", "taxonomy_name", "cluster_name", "namespace_name",
+             "name", "label", "stage_name")
+
+
+def _name(x: Any) -> tuple | None:
+    if not isinstance(x, dict):
+        return None
+    k = next((k for k in NAME_KEYS if isinstance(x.get(k), str)), None)
+    return (k, x[k], x.get("resource_type")) if k else None
+
+
+def pair(rec: list, got: list, ids: dict | None = None) -> list[tuple]:
+    """The items of two lists that are the same thing. An item that carries a name (collection_name, name, ...)
+    pairs with the item of the same name, after the ids learned so far are applied to the name, since hosts list in
+    different orders and one may hold resources the other lacks. Items left over pair by position."""
+    by: dict = {}
+    for y in got:
+        n = _name(y)
+        if n is not None:
+            by.setdefault(n, y)
+    out, left_rec, used = [], [], set()
+    for x in rec:
+        n = _name(x)
+        n = (n[0], rewrite(n[1], ids or {}), n[2]) if n else None
+        if n is not None and n in by and id(by[n]) not in used:
+            out.append((x, by[n]))
+            used.add(id(by[n]))
+        else:
+            left_rec.append(x)
+    left_got = [y for y in got if id(y) not in used]
+    return out + list(zip(left_rec, left_got))
 
 
 def rewrite(x: Any, ids: dict[str, str]) -> Any:
