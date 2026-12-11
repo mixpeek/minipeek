@@ -99,11 +99,11 @@ def test_ids_pair_by_name_when_hosts_list_in_another_order():
     """A host lists collections in its own order and may hold more (Cloud adds a taxonomy's labels collection), so
     ids are learned by name, never by position."""
     ids = {}
-    rec = {"results": [{"collection_name": "a", "collection_id": "col_a1"}, {"collection_name": "b", "collection_id": "col_b1"}]}
-    got = {"results": [{"collection_name": "labels", "collection_id": "col_x9"},
-                       {"collection_name": "b", "collection_id": "col_b2"}, {"collection_name": "a", "collection_id": "col_a2"}]}
+    rec = {"results": [{"collection_name": "a", "collection_id": "col_a1a1a1"}, {"collection_name": "b", "collection_id": "col_b1b1b1"}]}
+    got = {"results": [{"collection_name": "labels", "collection_id": "col_9f9f9f"},
+                       {"collection_name": "b", "collection_id": "col_b2b2b2"}, {"collection_name": "a", "collection_id": "col_a2a2a2"}]}
     replay.learn(rec, got, ids)
-    assert ids == {"col_a1": "col_a2", "col_b1": "col_b2"}
+    assert ids == {"col_a1a1a1": "col_a2a2a2", "col_b1b1b1": "col_b2b2b2"}
 
 
 def test_key_blocked_calls_are_listed_not_sent_or_counted():
@@ -117,3 +117,11 @@ def test_key_blocked_calls_are_listed_not_sent_or_counted():
     res = replay.replay(calls, send, key_blocked=["^/v1/organizations/connections"])
     assert sent == ["/v1/events"] and res["calls"] == 1 and res["equal"] == 1
     assert res["key_blocked"] == [{"call": 0, "method": "POST", "path": "/v1/organizations/connections"}]
+
+
+def test_a_name_under_an_id_key_is_compared_never_mapped():
+    """feature_extractor_id holds a name (multimodal_extractor_v1), not a minted id: two hosts that differ there differ."""
+    ids = {}
+    replay.learn({"feature_extractor_id": "multimodal_extractor_v1", "document_id": "doc_abc123def0"},
+                 {"feature_extractor_id": "text_extractor_v1", "document_id": "doc_3f0ce9ce3d995372"}, ids)
+    assert ids == {"doc_abc123def0": "doc_3f0ce9ce3d995372"}

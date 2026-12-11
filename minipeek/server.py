@@ -840,7 +840,9 @@ def create_app(store: Store | None = None) -> FastAPI:
         ns = svc.ns(x_namespace)
         did = svc.upsert_documents(ns, c, [body])["document_ids"][0]
         cid = svc._get(ns, "collections", c)["collection_id"]
-        return public(next(d for d in ns.rows("collections", cid) if d["document_id"] == did))
+        out = public(next(d for d in ns.rows("collections", cid) if d["document_id"] == did))
+        out.pop("metadata", None)  # DocumentResponse declares no metadata; Cloud keeps it and does not echo it
+        return out
 
     # retrievers
     @app.post("/v1/retrievers/{r}/clone")

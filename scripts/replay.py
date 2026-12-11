@@ -34,8 +34,17 @@ def _is_id_key(k: str) -> bool:
     return k in ("id", "url", "data", "config_hash") or k.endswith(("_id", "_url"))
 
 
-def _minted(v: Any, w: Any) -> bool:
-    return isinstance(v, str) and isinstance(w, str) and v != w and bool(v)
+MINTED = re.compile(r"^([a-z]+_)+[0-9a-f]{6,}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^mvs_bucket_")
+
+
+def _minted(v: Any, w: Any, key: str = "") -> bool:
+    """Two values a host minted for the same thing. Under an id key both must look minted (a prefix and hex, or a
+    UUID), so a name such as feature_extractor_id's multimodal_extractor_v1 is compared, never mapped."""
+    if not (isinstance(v, str) and isinstance(w, str) and v != w and v):
+        return False
+    if key == "id" or key.endswith("_id"):
+        return bool(MINTED.match(v) and MINTED.match(w))
+    return True
 
 
 def learn(rec: Any, got: Any, ids: dict[str, str]) -> None:
@@ -44,7 +53,7 @@ def learn(rec: Any, got: Any, ids: dict[str, str]) -> None:
         for k, v in rec.items():
             if k not in got:
                 continue
-            if _is_id_key(k) and _minted(v, got[k]):
+            if _is_id_key(k) and _minted(v, got[k], k):
                 ids.setdefault(v, got[k])
             elif k.endswith("_ids") and isinstance(v, list) and isinstance(got[k], list):
                 for x, y in zip(v, got[k]):
