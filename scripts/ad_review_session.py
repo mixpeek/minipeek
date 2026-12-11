@@ -270,6 +270,7 @@ def main(argv=None) -> int:
             return 2
         return cleanup_cloud(a.cleanup_cloud, Path(a.answers), a.api, os.environ.get(a.key_env) or "")
     out = Path(a.out).resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.unlink(missing_ok=True)
     video = Path(a.video) if a.video else make_video(out.with_suffix(".mp4"))
     os.environ["MINIPEEK_RECORD_CALLS"] = str(out)
