@@ -188,7 +188,7 @@ def list_anywhere(svc, ns, body: dict, limit: int | None = None, offset: int | N
     """POST /v1/documents/list: documents across the namespace's collections (or the collection_ids named), with the
     collection list's filters, sort and pagination. Signal collections (mxp_) are left out unless named."""
     from .filters import get
-    from .service import public
+    from .service import _counted, doc_page, public
     from .signal_store import is_system
 
     body = dict(body or {})
@@ -209,9 +209,8 @@ def list_anywhere(svc, ns, body: dict, limit: int | None = None, offset: int | N
     off = int(offset if offset is not None else body.get("offset") or 0)
     lim = int(limit if limit is not None else body.get("limit") or 10)
     page = rows[off: off + lim]
-    return {"results": [public(r, bool(body.get("return_vectors"))) for r in page],
-            "pagination": {"total": len(rows), "offset": off, "limit": lim}, "total_documents": len(rows),
-            "unknown_collection_ids": unknown or None}
+    return doc_page([public(r, bool(body.get("return_vectors"))) for r in page], len(rows) if _counted(body) else None,
+                    off, lim, unknown_collection_ids=unknown or None)
 
 
 # POST /v1/collections/{c}/documents/schema/validate, as Mixpeek's (shared/collection/document_schema_validation.py):

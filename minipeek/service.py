@@ -49,6 +49,31 @@ def _iso_ts(v):
     return v
 
 
+def page_info(total: int | None, offset: int = 0, limit: int | None = None, next_cursor: str | None = None) -> dict:
+    """Mixpeek's PaginationResponse (parse_pagination): page from the offset (1 when no page size applies),
+    page_size the limit the route applied (null when it applied none), next_cursor, and total with total_pages only
+    when the route counted. next_page and previous_page are deprecated and always null."""
+    out = {"total": total, "page": offset // limit + 1 if limit else 1, "page_size": limit, "total_pages": None,
+           "next_page": None, "previous_page": None, "next_cursor": next_cursor}
+    if total is not None and limit:
+        out["total_pages"] = -(-total // limit)
+    return out
+
+
+def _counted(body: dict) -> bool:
+    """Mixpeek counts a document list (pagination.total) only when the request sets include_total."""
+    return str(body.get("include_total") or (body.get("pagination") or {}).get("include_total")).lower() == "true"
+
+
+def doc_page(results: list[dict], total: int | None, off: int, lim: int, **extra) -> dict:
+    """Mixpeek's ListDocumentsResponse: total_documents and stats.total_documents are the count, null unless the
+    request set include_total, and avg_blobs_per_document is source_blobs per document on the page."""
+    blobs = sum(len(d.get("source_blobs") or []) for d in results)
+    return {"results": results, "pagination": page_info(total, off, lim), "total_documents": total,
+            "stats": {"total_documents": total, "avg_blobs_per_document": blobs / len(results) if results else 0.0,
+                      "total_groups": None, "avg_documents_per_group": None}, **extra}
+
+
 def public(doc: dict, vectors: bool = False) -> dict:
     """A document as the API returns it: _vectors only when asked, and _internal's times as ISO strings, as Mixpeek's
     InternalPayloadModel declares them (minipeek stores epoch seconds)."""
@@ -349,8 +374,8 @@ class Service:
                           reverse=str(s.get("direction", "asc")).startswith("desc"))
         off, lim = int(body.get("offset") or 0), int(body.get("limit") or 10)
         page = rows[off: off + lim]
-        return {"results": [public(r, bool(body.get("return_vectors"))) for r in page],
-                "pagination": {"total": len(rows), "offset": off, "limit": lim}, "total_documents": len(rows)}
+        return doc_page([public(r, bool(body.get("return_vectors"))) for r in page],
+                        len(rows) if _counted(body) else None, off, lim)
 
     def upsert_documents(self, ns: Namespace, coll_ident: str, docs: list[dict]) -> dict:
         """Write documents as they are (vectors under _vectors or `vectors`), as Mixpeek's BYO upsert does."""

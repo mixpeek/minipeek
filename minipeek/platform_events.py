@@ -36,5 +36,4 @@ def listing(ns, event_type: str | None = None, limit: int = 100, cursor: str | N
     start = int(cursor or 0)
     page = rows[start: start + limit]
     more = start + limit < len(rows)
-    return {"results": page, "has_more": more, "next_cursor": str(start + limit) if more else None,
-            "pagination": {"total": len(rows)}}
+    return {"results": page, "has_more": more, "next_cursor": str(start + limit) if more else None}

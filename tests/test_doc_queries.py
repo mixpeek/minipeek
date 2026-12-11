@@ -93,7 +93,8 @@ def test_document_edits(home):
 
 def test_documents_across_the_namespace(home):
     c = _client(home)
-    lst = c.post("/v1/documents/list", headers=H, json={"filters": {"brand": "halden"}, "sort": {"field": "spend", "direction": "desc"}}).json()
+    lst = c.post("/v1/documents/list", headers=H, json={"filters": {"brand": "halden"}, "sort": {"field": "spend", "direction": "desc"},
+                                                     "include_total": True}).json()
     assert [d["spend"] for d in lst["results"]] == [30, 10] and lst["pagination"]["total"] == 2
     did = lst["results"][0]["document_id"]
     assert c.get(f"/v1/documents/{did}", headers=H).json()["spend"] == 30
@@ -102,7 +103,7 @@ def test_documents_across_the_namespace(home):
     assert c.put(f"/v1/documents/{did}", headers=H, json={"spend": 31}).json()["brand"] == "halden"
     assert c.get("/v1/documents/doc_nope", headers=H).status_code == 404
     b = c.post("/v1/documents/list/batch", headers=H, json={"queries": [
-        {"key": "kova", "request": {"filters": {"brand": "kova"}}}, {"key": "x", "request": {"collection_ids": ["nope"]}}]}).json()
+        {"key": "kova", "request": {"filters": {"brand": "kova"}, "include_total": True}}, {"key": "x", "request": {"collection_ids": ["nope"]}}]}).json()
     assert [r["key"] for r in b["results"]] == ["kova", "x"]
     assert b["results"][0]["response"]["pagination"]["total"] == 1
     assert b["results"][1]["response"]["unknown_collection_ids"] == ["nope"]

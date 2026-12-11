@@ -22,7 +22,7 @@ from fastapi import Body, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 from . import __version__, plugins, uploads
-from .service import ApiError, Service, public
+from .service import ApiError, Service, page_info, public
 from .store import NotFound, Store
 
 
@@ -657,7 +657,13 @@ def create_app(store: Store | None = None) -> FastAPI:
     def list_collections(x_namespace: str = NS):
         ns = svc.ns(x_namespace)
         rows = [svc.collection_view(ns, c) for c in ns.list("collections")]
-        return {"results": rows, "pagination": {"total": len(rows)}}
+        taxa = {a.get("taxonomy_id") for c in rows for a in c.get("taxonomy_applications") or []}
+        docs = sum(int(c.get("document_count") or 0) for c in rows)
+        return {"results": rows, "pagination": page_info(len(rows)), "total_count": len(rows), "warnings": [],
+                "stats": {"total_documents": docs, "avg_documents_per_collection": docs / len(rows) if rows else 0.0,
+                          "collections_with_taxonomies": sum(1 for c in rows if c.get("taxonomy_applications")),
+                          "total_feature_extractors": sum(1 for c in rows if c.get("feature_extractor")),
+                          "total_taxonomies": len(taxa - {None}), "total_retrievers": len(ns.list("retrievers"))}}
 
     @app.get("/v1/collections/{c}")
     def get_collection(c: str, x_namespace: str = NS):
@@ -674,8 +680,8 @@ def create_app(store: Store | None = None) -> FastAPI:
         return {"deleted": svc.ns(x_namespace).delete("collections", c)["collection_id"]}
 
     @app.post("/v1/collections/{c}/documents/list")
-    def list_documents(c: str, body: dict | None = Body(None), x_namespace: str = NS):
-        return svc.list_documents(svc.ns(x_namespace), c, body)
+    def list_documents(c: str, body: dict | None = Body(None), include_total: bool = Query(False), x_namespace: str = NS):
+        return svc.list_documents(svc.ns(x_namespace), c, {**(body or {}), **({"include_total": True} if include_total else {})})
 
     @app.get("/v1/collections/{c}/documents")
     def list_documents_get(c: str, limit: int = Query(10), offset: int = Query(0), return_vectors: bool = Query(False),
@@ -684,7 +690,7 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.get("/v1/collections/{c}/documents/count")
     def count_documents(c: str, x_namespace: str = NS):
-        return {"count": svc.list_documents(svc.ns(x_namespace), c, {"limit": 0})["total_documents"]}
+        return {"count": svc.list_documents(svc.ns(x_namespace), c, {"limit": 0, "include_total": True})["total_documents"]}
 
     # bulk and batch edits (Mixpeek's Collection Documents routes), before /documents/{d} so `bulk` and `batch`
     # are not read as document ids
@@ -854,7 +860,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/v1/retrievers/list")
     def list_retrievers(x_namespace: str = NS):
         rows = svc.ns(x_namespace).list("retrievers")
-        return {"results": rows, "pagination": {"total": len(rows)}}
+        return {"results": rows, "pagination": page_info(len(rows)), "total": len(rows), "warnings": []}
 
     @app.get("/v1/retrievers/stages")
     def stages():
@@ -947,10 +953,9 @@ def create_app(store: Store | None = None) -> FastAPI:
         if b.get("end_time"):
             out = [x for x in out if str(x.get("created_at") or "") <= str(b["end_time"])]
         if b.get("count_only"):
-            return {"results": [], "total": len(out), "pagination": {"total": len(out)}}
+            return {"results": [], "total": len(out), "pagination": page_info(len(out))}
         lim = min(int(limit), 100)
-        return {"results": out[offset: offset + lim], "total": len(out),
-                "pagination": {"total": len(out), "limit": lim, "offset": offset, "has_next": offset + lim < len(out)}}
+        return {"results": out[offset: offset + lim], "total": len(out), "pagination": page_info(len(out), offset, lim)}
 
     @app.get("/v1/retrievers/typeahead")
     def retriever_typeahead(q: str = Query(..., min_length=1, max_length=200), fields: str | None = None,
@@ -1351,8 +1356,12 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.get("/v1/taxonomies")
     @app.post("/v1/taxonomies/list")
     def list_taxonomies(x_namespace: str = NS):
-        rows = [{k: v for k, v in t.items() if k != "label_vectors"} for t in svc.ns(x_namespace).list("taxonomies")]
-        return {"results": rows, "pagination": {"total": len(rows)}}
+        """Cloud's TaxonomyResponse rows, 10 to a page by default, with the namespace's taxonomy stats."""
+        rows = [tax_view(t) for t in svc.ns(x_namespace).list("taxonomies")]
+        flat = sum(1 for t in rows if (t["config"].get("taxonomy_type") or "flat") == "flat")
+        return {"results": rows, "pagination": page_info(len(rows), 0, 10), "total_count": len(rows),
+                "stats": {"total_taxonomies": len(rows), "flat_taxonomies": flat, "hierarchical_taxonomies": len(rows) - flat,
+                          "taxonomies_with_retrievers": sum(1 for t in rows if t.get("retriever_id"))}}
 
     def _tax_test(t: str, body: dict, x_namespace: str):
         """Cloud's taxonomy execute: a test of the taxonomy on 1 to 5 sample documents (source_documents, or the

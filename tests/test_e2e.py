@@ -129,7 +129,7 @@ def test_http_api_matches_mixpeek_paths(home, videos):
     assert r.status_code == 200 and r.json()["success"], r.text
     r = c.post("/v1/retrievers/titles/execute", json={"inputs": {"query": "percent off"}}, headers=H)
     assert r.status_code == 200 and r.json()["documents"][0]["asset_id"] == "A"
-    r = c.post("/v1/collections/ad_segments/documents/list", json={"limit": 2, "filters": {"AND": [
+    r = c.post("/v1/collections/ad_segments/documents/list?include_total=true", json={"limit": 2, "filters": {"AND": [
         {"field": "asset_id", "operator": "eq", "value": "B"}]}}, headers=H)
     assert r.json()["pagination"]["total"] == 5 and len(r.json()["results"]) == 2
     # the manual path: bucket, object, batch, submit
@@ -486,7 +486,7 @@ retrievers:
     v = c.post("/v1/buckets/incoming-video/objects?auto_process=true", headers=H,
                json={"case_id": "c1", "blobs": [{"property": "video", "type": "video", "data": str(videos[0])}]})
     assert v.status_code == 200, v.text
-    refs = c.post("/v1/collections/reference-embeddings/documents/list", json={}, headers=H).json()
+    refs = c.post("/v1/collections/reference-embeddings/documents/list", json={"include_total": True}, headers=H).json()
     assert refs["pagination"]["total"] == 1  # auto_process ran the batch in the call
     kf = c.post("/v1/collections/keyframes/documents/list", json={}, headers=H).json()["results"]
     assert kf and all(d.get("thumbnail_url") and "no image" not in str(d.get("_internal")) for d in kf), kf[:1]
