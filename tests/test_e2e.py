@@ -23,7 +23,7 @@ def test_apply_decomposes_every_layer(home, videos):
     svc = minipeek.local()
     r = svc.apply_manifest(seeded(videos))
     assert r["success"], r["errors"]
-    (b,) = r["seed_batches"]
+    (b,) = [x for x in r["seed_batches"] if not x["bucket"].endswith("-labels")]  # a taxonomy's labels seed first
     assert b["status"] == "COMPLETED", b
     assert b["documents_written"] == {"ad_whole": 2, "ad_segments": 8, "ad_scenes": 5, "ad_titles": 2}
     ns = svc.ns("ads-demo")
@@ -36,11 +36,12 @@ def test_apply_decomposes_every_layer(home, videos):
         assert d["root_object_id"] == whole[d["asset_id"]]["root_object_id"]
         assert d["_internal"]["embedder"] == "hash"
     titles = ns.rows("collections", "ad_titles")
-    # As Mixpeek stores a flat taxonomy: the label string at its target field, the score on its assignment.
+    # As Mixpeek stores a flat taxonomy its inline labels expand into: the label at its target field, the best
+    # match's label and score under _internal._taxonomy_<id>_*
     assert {d["asset_id"]: d["tone"] for d in titles} == {"A": "offer", "B": "story"}
     for d in titles:
-        (a,) = d["enrichments"]["taxonomies"]
-        assert a["label"] == d["tone"] and isinstance(a["score"], float)
+        it = {k.rsplit("_", 1)[-1]: v for k, v in d["_internal"].items() if k.startswith("_taxonomy_")}
+        assert it["label"] == d["tone"] and isinstance(it["score"], float)
 
 
 def test_retrievers_answer_across_layers(home, videos):
@@ -73,7 +74,8 @@ def test_export_round_trips_into_a_new_namespace(home, videos):
     text = svc.export_manifest(svc.ns("ads-demo"))
     m = yaml.safe_load(text)
     assert m["namespaces"][0]["name"] == "${{ params.namespace }}"
-    assert {c["name"] for c in m["collections"]} == {"ad_whole", "ad_segments", "ad_scenes", "ad_titles"}
+    # the taxonomy's inline labels export as the label collection they expand into, as Mixpeek exports them
+    assert {c["name"] for c in m["collections"]} == {"ad_whole", "ad_segments", "ad_scenes", "ad_titles", "ad_tone-labels"}
     assert m["collections"][3]["taxonomy_applications"] == [{"taxonomy": "ad_tone", "execution_mode": "materialize"}]
     assert "local-file blobs were left out" in text  # the test videos are files, not URLs
     m2 = yaml.safe_load(seeded(videos))
@@ -314,8 +316,9 @@ def test_a_namespace_is_an_mvs_v2_namespace(home, videos, tmp_path):
     p = segs[0]
     assert p["vectors"]["vertex_multimodal_embedding"].dtype.str == "<f4" and len(p["vectors"]["vertex_multimodal_embedding"]) == 256
     assert p["payload"]["collection_id"] == svc.ns("ads-demo").get("collections", "ad_segments")["collection_id"]
-    objs = [p for p in points.values() if str((p["payload"].get("_internal") or {}).get("collection_id", "")).startswith("mvs_bucket_")]
-    assert len(objs) == 2
+    ads = svc.ns("ads-demo").get("buckets", "ads")["bucket_id"]
+    objs = [p for p in points.values() if (p["payload"].get("_internal") or {}).get("collection_id") == f"mvs_bucket_{ads}"]
+    assert len(objs) == 2  # the ads; the taxonomy's two labels sit in their own bucket
     # a write commits only what changed, and objects already written never change. A cluster run commits twice:
     # its output collection (centroids and members, as Mixpeek writes a run) and the enrichment of its source
     before = {f.name: f.read_bytes() for f in wal}

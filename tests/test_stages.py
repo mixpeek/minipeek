@@ -177,7 +177,7 @@ def test_multi_tier_decomposition_and_multi_stage_retrieval(home, videos):
     svc = minipeek.local()
     r = svc.apply_manifest(yaml.safe_dump(m, sort_keys=False))
     assert r["success"], r["errors"]
-    b = r["seed_batches"][0]
+    b = [x for x in r["seed_batches"] if not x["bucket"].endswith("-labels")][0]
     assert b["documents_written"]["scene_windows"] == 15  # A: 3+3, B: 3+3+3 one-second windows
     ns = svc.ns("ads-demo")
     scenes = {d["document_id"]: d for d in ns.rows("collections", "ad_scenes")}

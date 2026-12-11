@@ -43,7 +43,7 @@ def test_one_broken_video_is_recorded_and_the_others_are_written(home, videos, t
         {"blobs": {"video": str(broken)}, "asset_id": "X", "title": "This one is broken"},
         {"blobs": {"video": str(videos[1])}, "asset_id": "B", "title": "How my dog got her energy back, her story"}]}]
     r = minipeek.local().apply_manifest(yaml.safe_dump(m, sort_keys=False))
-    (b,) = r["seed_batches"]
+    (b,) = [x for x in r["seed_batches"] if not x["bucket"].endswith("-labels")]
     assert b["status"] == "COMPLETED_WITH_ERRORS", b
     assert b["documents_written"].get("ad_scenes") == 5  # A's 2 and B's 3, as without the broken one
     failed = [e for e in b["errors"] if e.get("object_id")]

@@ -126,6 +126,12 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
     p = {x["name"]: x.get("default") for x in m.get("parameters") or []}
     p.update(params or {})
     m = _subst(m, p)
+    from .taxonomy_labels import expand_taxonomy_labels
+
+    try:  # inline labels become their bucket, collection, lookup retriever and seed, as Mixpeek's parse does
+        m = expand_taxonomy_labels(m)
+    except ValueError as e:
+        raise ApiError(422, str(e)) from None
     results: list[dict] = []
     warnings: list[str] = []
 
@@ -149,6 +155,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         for name, status, err in declare_extractors(m.get("extractors") or []):
             res("extractor", name, None, status, error=err)
     if dry_run:
+        default_ns_dry = (m.get("namespaces") or [{}])[0].get("name")
         for kind in ("namespaces", "buckets", "taxonomies", "collections", "retrievers", "clusters", "triggers"):
             for item in m.get(kind) or []:
                 ns = svc.store.find_namespace(item.get("namespace") or item.get("name"))
@@ -156,7 +163,14 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                                                                       else ns.find(kind, item["name"])) is not None)
                 res(kind[:-1] if kind != "taxonomies" else "taxonomy", item["name"], item.get("namespace"),
                     "exists" if exists else "would_create")
+        gen = {b["name"]: b for b in m.get("buckets") or [] if str(b.get("description") or "").startswith("Generated for taxonomy")}
         for s in m.get("seed") or []:
+            if s.get("bucket") in gen:  # a taxonomy's labels, seeded once: exists when its bucket holds them
+                ns = svc.store.find_namespace(gen[s["bucket"]].get("namespace") or default_ns_dry)
+                bk = ns.find("buckets", s["bucket"]) if ns else None
+                if bk and len(ns.rows("buckets", bk["bucket_id"])) >= len(s.get("objects") or []):
+                    res("seed", s["bucket"], s.get("namespace"), "exists")
+                    continue
             res("seed", s.get("bucket"), s.get("namespace"), "would_create",
                 error=f"{len(s.get('objects') or [])} objects, extracted into every collection whose source is {s.get('bucket')}")
         return _summary(results, warnings, dry_run=True, seed_batches=[])
@@ -236,6 +250,8 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                                                     **({"planner": r["planner"]} if r.get("planner") else {})})
     for t in m.get("taxonomies") or []:
         cfg = copy.deepcopy(t.get("config") or {})
+        if cfg.get("retriever") and cfg.get("source_collection"):  # expanded or hand-wired: Cloud stores the config only
+            t = {k: v for k, v in t.items() if k not in ("labels", "nodes", "match_on", "match_field")}
         put("taxonomies", t, svc.create_taxonomy, {"taxonomy_name": t["name"], "description": t.get("description"),
                                                    "config": cfg, "match_on": t.get("match_on"),
                                                    "match_field": t.get("match_field"),
@@ -267,7 +283,10 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
     for t in m.get("triggers") or []:
         _apply_trigger(svc, ns_of(t), t, mode, res)
     seed_batches = []
-    for s in m.get("seed") or []:
+    # a taxonomy's generated label bucket is seeded first: its labels must be indexed before the documents that the
+    # taxonomy classifies are processed against them
+    gen = {b["name"] for b in m.get("buckets") or [] if str(b.get("description") or "").startswith("Generated for taxonomy")}
+    for s in sorted(m.get("seed") or [], key=lambda s: s.get("bucket") not in gen):
         ns = svc.ns(s.get("namespace") or default_ns)
         bodies = []
         for o in s.get("objects") or []:

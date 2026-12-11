@@ -31,7 +31,9 @@ def _parse(text: str, params: dict | None) -> tuple[dict, list[dict]]:
     declared = list(raw.get("parameters") or [])
     p = {x["name"]: x.get("default") for x in declared}
     p.update(params or {})
-    return _subst(raw, p), declared
+    from .taxonomy_labels import expand_taxonomy_labels
+
+    return expand_taxonomy_labels(_subst(raw, p)), declared
 
 
 def _ns_of(kind: str, item: dict, default: str | None) -> str | None:

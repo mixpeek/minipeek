@@ -34,6 +34,16 @@ def planner_served(routing):
 # bucket schema types an object may carry as a blob; a required field of another type sent as a blob is refused
 BLOB_FIELD_TYPES = frozenset({"text", "image", "audio", "video", "pdf", "excel"})
 
+
+def _vector_at(d: dict, path: str | None):
+    """A document's stored vector by name. Mixpeek names a vector after its extractor (text_extractor_v1_embedding)
+    and minipeek after the model output (docs/PARITY.md); a name minipeek does not hold resolves to the document's
+    one vector, when it has exactly one."""
+    vs = d.get("_vectors") or {}
+    if path in vs:
+        return vs[path]
+    return next(iter(vs.values())) if len(vs) == 1 else None
+
 class ApiError(Exception):
     def __init__(self, status: int, message: str, **detail):
         super().__init__(message)
@@ -1165,12 +1175,19 @@ class Service:
             prefix = re.sub(r"[^a-z0-9]+", "_", (tax["taxonomy_id"][4:] if tax["taxonomy_id"].startswith("tax_")
                                                  else tax["taxonomy_id"]).lower()).strip("_") or "taxonomy"
             base = f"_taxonomy_{prefix}_"
+            missing_what = None
             for d in sel:
                 inputs = {}
                 for m in cfg.get("input_mappings") or []:
                     st = m.get("source_type", "payload")
                     inputs[m["input_key"]] = (m.get("override") if st == "literal" else
-                                              (d.get("_vectors") or {}).get(m.get("path")) if st == "vector" else get(d, m.get("path")))
+                                              _vector_at(d, m.get("path")) if st == "vector" else get(d, m.get("path")))
+                    if st != "literal" and inputs[m["input_key"]] in (None, "", []):
+                        missing_what = (f"vector {m.get('path')}" if st == "vector"
+                                        else f"text at match_field {m.get('path')!r}")
+                if missing_what and any(v in (None, "", []) for v in inputs.values()):
+                    skipped += 1  # nothing to match on: named below, never matched against an empty query
+                    continue
                 res = self.execute(ns, ret, {"inputs": inputs, "limit": top_k}, mode="taxonomy",
                                    taxonomy_id=tax["taxonomy_id"])["documents"]
                 if not res:
@@ -1221,7 +1238,9 @@ class Service:
             # named, so a taxonomy that matched nothing reads as unmatched documents rather than an empty success
             out["documents_skipped"] = skipped
             out["warnings"] = [f"{skipped} document(s) have no vector for {tax.get('match_on')} and no text at "
-                               f"match_field {tax.get('match_field')!r}, so they were not classified"]
+                               f"match_field {tax.get('match_field')!r}, so they were not classified"
+                               if tax.get("labels") else
+                               f"{skipped} document(s) have no {missing_what}, so they were not classified"]
         return out
 
     # ---- clusters --------------------------------------------------------------------------------------------

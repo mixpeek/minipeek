@@ -127,7 +127,7 @@ the core (Ethan: not yet).
 | 12-08 | collection export names | export writes the namespace manifest beside the data | the export named its folder by collection id only | fixed in Mixpeek (exists.json carries collection_name), landing 12-08 |
 | 12-08 | cluster triggers: cron and interval | due triggers fire at the next batch completion (no scheduler process) | a scheduler fires them on time | minipeek gets a scheduler, or stays: staging runs are driven by batches |
 | 12-10 | trigger actions | cluster, taxonomy_enrichment, retriever_execution | also batch_rerun, collection_trigger, alert_evaluation | refused by name in minipeek; add when a lifecycle needs one |
-| 12-10 | inline-label taxonomy | the labels live on the taxonomy record | Cloud creates a `<taxonomy>-labels` bucket and collection and a `<taxonomy>-lookup` retriever, and its export lists them | a re-applied Cloud export creates them as ordinary resources here; decide which side changes |
+| 12-10, closed 12-11 | inline-label taxonomy | expanded at parse into the same `<taxonomy>-labels` bucket and collection, `<taxonomy>-lookup` retriever and seed (minipeek/taxonomy_labels.py, a port of Mixpeek's) | the same | closed; minipeek reads which features embed text from its own extractors instead of Mixpeek's registry |
 | 12-10 | trigger export | a taxonomy_enrichment trigger exports `collection: <name>` | Cloud exports `collection_id: col_...` (a Mixpeek bug, filed with mixpeek-frustrations) | Cloud's exporter converts it to a name |
 | 12-08, closed 12-10 | taxonomy drift (js_divergence) | evaluated: the label distribution of the last 168 h of assignments (recorded by apply_taxonomy) against the baseline, re-enriching through /v1/triggers (minipeek/triggers.py) | the same, from ClickHouse taxonomy_events | closed (025da72); volume() and js_divergence() are tested equal to Mixpeek's own functions |
 | 12-09 | taxonomy names in a manifest | resolved to ids at creation (a bad name fails at apply) | the manifest path keeps names, and the engine then enriches zero documents | Cloud resolves names on apply (mxp-presales filed it with mixpeek-frustrations) |
@@ -294,8 +294,9 @@ difference. The suspected Cloud bug, export leaving a taxonomy trigger's collect
 **The 3 resource differences are Cloud's inline-label expansion.** Cloud turns a flat taxonomy with inline `labels`
 into a `<taxonomy>-labels` bucket and collection, a `<taxonomy>-lookup` retriever and a seed of the labels, at
 parse time (`shared/manifest/taxonomy_labels.py`). minipeek keeps the labels on the taxonomy and matches against
-their vectors. Classification agrees, the resource lists don't. Next: port `expand_taxonomy_labels` into minipeek's
-apply, so the same manifest makes the same resources on both hosts.
+their vectors. Classification agrees, the resource lists don't. Closed 12-11: minipeek's apply, validate and diff now
+expand the labels the same way (minipeek/taxonomy_labels.py), so the same manifest makes the same 14 resources on
+both hosts.
 
 The documents and mvs legs drop `root_object_id` and `source_object_id` from the pushed payloads (lineage fields
 Cloud sets itself), as on 12-10.

@@ -42,7 +42,9 @@ def test_a_flat_taxonomy_embeds_match_field_when_no_vector_is_stored(home, monke
     assert svc.apply_manifest(M)["success"]
     ns = svc.ns("tx")
     tax = ns.find("taxonomies", "products")
-    assert tax["match_field"] == "description"
+    # as Cloud stores it: the field is the lookup's payload input, embedded at match time
+    assert tax["config"]["input_mappings"][0] == {"input_key": "query_embedding", "source_type": "payload",
+                                                 "path": "description"}
     svc.create_objects(ns, "scenes", [{"description": "coffee beans espresso tea"}, {"description": ""}])
     svc.create_batch(ns, "scenes", {"auto_submit": True})
     out = svc.apply_taxonomy(ns, tax, "ads")
