@@ -9,6 +9,7 @@ in the same process. The request and response fields are Mixpeek's (`CreateUploa
 
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 import re
@@ -90,7 +91,7 @@ def create(svc, ns: Namespace, bucket_ident: str, body: dict, base_url: str) -> 
            "blob_type": kind or (b.get("bucket_schema") or {}).get("properties", {}).get(prop, {}).get("type"),
            "file_hash": body.get("file_hash"), "skip_duplicates": bool(body.get("skip_duplicates", True)),
            "is_duplicate": False, "duplicate_of_upload_id": None, "skipped_unique_key": False, "existing_object_id": None,
-           "message": "PUT the file to presigned_url, then POST .../confirm", "created_at": created.isoformat(),
+           "message": None, "created_at": created.isoformat(),
            "expires_at": (created + timedelta(seconds=exp)).isoformat(), "completed_at": None, "verified_at": None,
            "etag": None, "object_id": None, "task_id": None}
     return _save(ns, rec)
@@ -100,7 +101,9 @@ def write(ns: Namespace, upload_id: str, data: bytes) -> dict:
     rec = _load(ns, upload_id)
     path = _dir(ns, upload_id) / rec["filename"]
     path.write_bytes(data)
-    rec.update({"file_size_bytes": len(data), "status": "UPLOADED", "completed_at": _now(), "local_path": str(path)})
+    md5 = hashlib.md5(data).hexdigest()  # what the object store answers as the etag; Mixpeek keeps it as file_hash
+    rec.update({"file_size_bytes": len(data), "status": "UPLOADED", "completed_at": _now(), "local_path": str(path),
+                "etag": md5, "file_hash": rec.get("file_hash") or md5})
     _save(ns, rec)
     return {"upload_id": upload_id, "status": "UPLOADED", "file_size_bytes": len(data)}
 
@@ -127,28 +130,28 @@ def confirm(svc, ns: Namespace, bucket_ident: str, upload_id: str, body: dict) -
         if name != rec["blob_property"] and name not in fields and isinstance(p, dict) and p.get("type") == "string" \
                 and (p.get("required") or name in keys):
             fields[name] = stem
-    path = rec["local_path"]
-    data = Path(path).read_text(errors="replace") if rec["blob_type"] == "text" else path
     obj = svc.create_object(ns, b["bucket_id"], {"blobs": [{"property": rec["blob_property"], "type": rec["blob_type"],
-                                                            "data": data}], **fields})
-    rec.update({"object_id": obj["object_id"], "status": "COMPLETED", "verified_at": _now(),
-                "etag": body.get("etag"), "message": "object created"})
+                                                            "upload_id": upload_id}], **fields})
+    oid, bid = obj["object_id"], b["bucket_id"]
+    rec.update({"object_id": oid, "status": "COMPLETED", "verified_at": _now(), "etag": rec.get("etag") or body.get("etag"),
+                "message": f"Object {oid} was created and is PENDING: nothing processes it yet. Create a batch with it "
+                           f"(POST /v1/buckets/{bid}/batches) and submit that batch (POST /v1/buckets/{bid}/batches/"
+                           "{batch_id}/submit), or confirm with auto_submit_batch=true to do both in this call."})
     if body.get("auto_submit_batch"):
-        bt = svc.create_batch(ns, b["bucket_id"], {"object_ids": [obj["object_id"]], "auto_submit": True})
-        rec.update({"task_id": bt["batch_id"], "batch_id": bt["batch_id"], "batch_status": bt.get("status"),
-                    "documents_written": bt.get("documents_written"), "errors": bt.get("errors") or [],
-                    "message": f"object created and processed ({bt.get('status')})"})
+        bt = svc.create_batch(ns, b["bucket_id"], {"object_ids": [oid], "auto_submit": True})
+        rec.update({"task_id": bt.get("task_id"), "batch_id": bt["batch_id"],
+                    "message": f"Object {oid} was created and batch {bt['batch_id']} processed it ({bt.get('status')})."})
     _save(ns, rec)
     return _confirmed(rec, rec["message"])
 
 
 def _confirmed(rec: dict, message: str) -> dict:
+    """Mixpeek's ConfirmUploadResponse."""
     return {"upload_id": rec["upload_id"], "status": rec["status"], "etag": rec.get("etag"),
             "file_size_bytes": rec.get("file_size_bytes"), "file_hash": rec.get("file_hash"),
             "verified_at": rec.get("verified_at"), "completed_at": rec.get("completed_at"),
             "object_id": rec.get("object_id"), "task_id": rec.get("task_id"), "batch_id": rec.get("batch_id"),
-            "batch_status": rec.get("batch_status"), "documents_written": rec.get("documents_written"),
-            "errors": rec.get("errors") or [], "message": message}
+            "message": message}
 
 
 def get(ns: Namespace, upload_id: str) -> dict:

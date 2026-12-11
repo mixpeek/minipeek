@@ -3,8 +3,10 @@ client both call this; nothing here knows about HTTP."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import secrets
 
 import copy
 import functools
@@ -47,6 +49,24 @@ def _iso_ts(v):
 
         return datetime.fromtimestamp(v, timezone.utc).isoformat()
     return v
+
+
+URL_SCHEMES = ("http://", "https://", "s3://", "gs://", "file://")
+
+
+def blob_view(bl: dict, object_id: str = "") -> dict:
+    """A stored blob as Mixpeek's BlobModel answers it: blob_id, property, key_prefix, type, properties and details.
+    Mixpeek merges a blob's data into properties: a URL under `url`, any other scalar under `value`, a dict as given
+    (BlobModel.from_create_request); an upload's file under `url`. minipeek keeps `data` in storage for extraction."""
+    data = bl.get("data")
+    props = bl.get("properties")
+    if props is None:
+        props = data if isinstance(data, dict) else {"url" if isinstance(data, str) and data.startswith(URL_SCHEMES)
+                                                     else "value": data}
+    bid = bl.get("blob_id") or "blob_" + hashlib.sha256(f"{object_id}/{bl.get('property')}".encode()).hexdigest()[:24]
+    return {"blob_id": bid, "property": bl.get("property"), "key_prefix": bl.get("key_prefix"), "type": bl.get("type"),
+            "properties": props, "presigned_url": bl.get("presigned_url"),
+            "details": bl.get("details") or {"filename": None, "size_bytes": None, "mime_type": None, "hash": None}}
 
 
 def page_info(total: int | None, offset: int = 0, limit: int | None = None, next_cursor: str | None = None) -> dict:
@@ -144,16 +164,34 @@ class Service:
         props = (bucket.get("bucket_schema") or {}).get("properties") or {}
         return {k: (v.get("type") if isinstance(v, dict) else str(v)) for k, v in props.items()}
 
-    def _object(self, b: dict, body: dict) -> dict:
+    def _object(self, b: dict, body: dict, ns: Namespace | None = None) -> dict:
         fields: dict[str, Any] = {}
         blobs = []
         types = self._schema_types(b)
         for bl in body.get("blobs") or []:
-            prop, data = bl["property"], bl.get("data")
-            if isinstance(data, dict) and "url" in data:
-                data = data["url"]
+            prop, data, extra = bl["property"], bl.get("data"), {}
+            details = {"filename": None, "size_bytes": None, "mime_type": None, "hash": bl.get("checksum")}
+            if bl.get("upload_id"):  # Mixpeek's upload reference: the uploaded file, its details from the upload
+                from . import uploads
+
+                up = uploads.get(ns, bl["upload_id"]) if ns is not None else {}
+                if not up.get("local_path"):
+                    raise ApiError(422, f"upload '{bl['upload_id']}' has no file yet: PUT it to presigned_url first")
+                data = Path(up["local_path"]).read_text(errors="replace") if up.get("blob_type") == "text" \
+                    else up["local_path"]
+                extra["properties"] = {"url": Path(up["local_path"]).resolve().as_uri()}  # minipeek's store, as a URL
+                details.update({"filename": up.get("filename"), "size_bytes": up.get("file_size_bytes"),
+                                "mime_type": up.get("content_type")})
+            elif isinstance(data, dict):
+                details.update({"size_bytes": data.get("size"), "mime_type": data.get("mime_type")})
+                if "url" in data:
+                    data = data["url"]
+            if bl.get("metadata"):
+                extra["properties"] = {**(extra.get("properties") or blob_view({"data": data})["properties"]), **bl["metadata"]}
             fields[prop] = data
-            blobs.append({"property": prop, "type": bl.get("type") or self._schema_types(b).get(prop), "data": data})
+            blobs.append({"blob_id": f"blob_{secrets.token_hex(12)}", "property": prop, "key_prefix": bl.get("key_prefix"),
+                          "type": bl.get("type") or self._schema_types(b).get(prop), "data": data, "details": details,
+                          **extra})
         for k, v in body.items():  # flat fields beside the blobs, as a manifest seed writes them
             if k not in ("blobs", "key_prefix", "skip_duplicates", "canonicalize_source", "force_remirror", "provenance",
                          "edges", "idempotency_key", "metadata") and not isinstance(v, (type(None),)):
@@ -170,7 +208,7 @@ class Service:
         for prop in types:
             if isinstance(props.get(prop), dict) and props[prop].get("required") and prop not in fields:
                 raise ApiError(422, f"object is missing required property '{prop}' of bucket {b['bucket_name']}")
-        return {"object_id": new_id("objects"), "bucket_id": b["bucket_id"], **fields, "blobs": blobs,
+        return {"object_id": new_id("objects"), "bucket_id": b["bucket_id"], "key_prefix": body.get("key_prefix"), **fields, "blobs": blobs,
                 "edges": body.get("edges") or [], "metadata": body.get("metadata") or {}, "created_at": now()}
 
     def create_object(self, ns: Namespace, bucket_ident: str, body: dict) -> dict:
@@ -186,7 +224,7 @@ class Service:
                 index[tuple(json.dumps(r.get(f), sort_keys=True, default=str) for f in uk)] = r
         out, write = [], []
         for body in bodies:
-            obj = self._object(b, body)
+            obj = self._object(b, body, ns)
             if uk:
                 key = tuple(json.dumps(obj.get(f), sort_keys=True, default=str) for f in uk)
                 same = index.get(key)
@@ -207,7 +245,10 @@ class Service:
         and processing fields, document_count on reads (documents made from it, its own bucket record not counted),
         and on a create the WriteConsistency note on when it becomes searchable. Cloud's object has no metadata
         field, so an empty one is not answered."""
-        out = {k: v for k, v in row.items() if not (k == "metadata" and not v)}
+        blob_props = {bl.get("property") for bl in row.get("blobs") or []}
+        out = {k: v for k, v in row.items() if not (k == "metadata" and not v) and k not in blob_props}
+        out["blobs"] = [blob_view(bl, row["object_id"]) for bl in row.get("blobs") or []]
+        out.setdefault("key_prefix", None)
         out.setdefault("status", "PENDING")
         out.setdefault("lifecycle_state", "active")
         out.setdefault("source_details", [])

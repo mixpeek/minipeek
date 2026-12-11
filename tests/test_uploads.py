@@ -32,8 +32,14 @@ def test_upload_creates_processes_and_searches(home, videos):
     assert c.put("/" + url, content=videos[1].read_bytes()).json()["status"] == "UPLOADED"
 
     done = c.post(f"/v1/buckets/ads/uploads/{u['upload_id']}/confirm", json={"auto_submit_batch": True}, headers=H).json()
-    assert done["status"] == "COMPLETED" and done["object_id"] and done["batch_status"] == "COMPLETED", done
-    assert done["documents_written"]["ad_scenes"] == 3, done  # green, white, black
+    assert done["status"] == "COMPLETED" and done["object_id"] and done["batch_id"], done
+    assert c.get(f"/v1/batches/{done['batch_id']}", headers=H).json()["status"] == "COMPLETED"
+    scenes = c.post("/v1/collections/ad_scenes/documents/list?include_total=true", json={}, headers=H).json()
+    assert scenes["pagination"]["total"] == 3, scenes  # green, white, black
+    # the blob as Mixpeek answers it: the stored file under properties.url, its details from the upload
+    blob = c.get(f"/v1/buckets/ads/objects/{done['object_id']}", headers=H).json()["blobs"][0]
+    assert blob["blob_id"].startswith("blob_") and blob["properties"]["url"].startswith("file://") and "data" not in blob
+    assert blob["details"]["filename"] == videos[1].name and blob["details"]["size_bytes"] == videos[1].stat().st_size
     # the required unique key it was not given takes the file name
     obj = c.get(f"/v1/buckets/ads/objects/{done['object_id']}", headers=H).json()
     assert obj["asset_id"] == videos[1].stem
