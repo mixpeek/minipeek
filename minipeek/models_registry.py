@@ -9,7 +9,10 @@ deploy it; a manifest or a retriever names it by its model_id, never by a local 
   transformers) becomes a reranker named by its model_id, which a rerank stage names as inference_name. Any other
   task is stored and listed, and deploy answers what minipeek can't run yet.
 - A deployed model stays deployed: the first use of the namespace in a new process registers it again.
-Backend's F1 (production 12-13) fixes the exact shape of a score model on Cloud; this follows it when it lands.
+Backend's F1 fixes the exact shape of a score model on Cloud: its request model (upload form, how rerank and a manifest
+name the model) lands as a commit by 16:00Z 12-12, F1 on main by 18:00Z 12-13, in production 12-14. This follows
+it: the request shapes within 6 h of that commit, checked against F1's tests when it is on main, replayed on Cloud
+when it is in production.
 """
 from __future__ import annotations
 
