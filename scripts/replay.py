@@ -27,7 +27,10 @@ from typing import Any, Callable
 
 VOLATILE_SUFFIX = ("_at", "_time", "_ms", "_seconds", "_sec_wall")
 VOLATILE = {"took", "latency", "elapsed", "duration_ms", "processing_time_ms", "timestamp", "request_id", "trace_id",
-            "bottleneck_stages"}  # explain names the slowest stage by measured time, which varies run to run
+            "bottleneck_stages",  # explain names the slowest stage by measured time, which varies run to run
+            # each host's own identity and storage: who called (a key, or minipeek), where it keeps a file, and the
+            # host-specific hints (a curl line or a Studio link naming that host)
+            "actor_id", "actor_type", "s3_key", "presigned_url", "curl", "studio_url"}
 
 
 def _is_id_key(k: str) -> bool:
@@ -117,13 +120,64 @@ def rewrite(x: Any, ids: dict[str, str]) -> Any:
 
 def normal(x: Any) -> Any:
     if isinstance(x, dict):
-        return {k: normal(v) for k, v in sorted(x.items())
+        return {k: (_uncommented(v) if k == "manifest" and isinstance(v, str) else normal(v)) for k, v in sorted(x.items())
                 if k not in VOLATILE and not k.endswith(VOLATILE_SUFFIX)}
     if isinstance(x, list):
-        return [normal(v) for v in x]
+        out = [normal(v) for v in x]
+        names = [_name(v) for v in x]
+        if out and all(n is not None for n in names) and len(set(names)) == len(names):
+            # a list of named items (collections, retrievers) in each host's own order: compared by name
+            out = [o for _, o in sorted(zip(names, out), key=lambda t: tuple(str(p) for p in t[0]))]
+        return out
     if isinstance(x, float):
         return round(x, 4)
     return x
+
+
+def _uncommented(text: str) -> str:
+    """An exported manifest without its comment lines: the header names who exported it, which differs per host."""
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def _open_keys_dropped(want: Any, got: Any, schema: Any) -> tuple[Any, Any]:
+    """Both answers without the keys only one of them has where the route's response model allows keys it does not
+    name (additionalProperties not false): the spec permits them, so they are not a difference. A key the model
+    declares and one side omits still counts."""
+    try:
+        from minipeek import fill
+    except ImportError:
+        return want, got
+    if schema is None:
+        return want, got
+    s = fill._branch(want, schema)
+    if isinstance(want, dict) and isinstance(got, dict):
+        props = s.get("properties") or {}
+        closed = s.get("additionalProperties") is False
+        w, g = dict(want), dict(got)
+        for k in set(w) ^ set(g):
+            if k not in props and not closed:
+                w.pop(k, None)
+                g.pop(k, None)
+        for k in set(w) & set(g):
+            sub = props.get(k) if k in props else (s.get("additionalProperties") if isinstance(s.get("additionalProperties"), dict) else {})
+            w[k], g[k] = _open_keys_dropped(w[k], g[k], fill._resolve(sub) if sub else {})
+        return w, g
+    if isinstance(want, list) and isinstance(got, list) and s.get("items"):
+        pairs = [_open_keys_dropped(a, b, fill._resolve(s["items"])) for a, b in zip(want, got)]
+        return [p[0] for p in pairs] + want[len(pairs):], [p[1] for p in pairs] + got[len(pairs):]
+    return want, got
+
+
+def _model(method: str, path: str):
+    try:
+        from minipeek import fill
+    except ImportError:
+        return None
+    for key in fill.models()["routes"]:
+        m, t = key.split(" ", 1)
+        if m == method.upper() and re.fullmatch(re.sub(r"\\\{\\\}", "[^/]+", re.escape(t)), path):
+            return fill._resolve(fill.models()["routes"][key])
+    return None
 
 
 def first_diff(a: Any, b: Any, path: str = "$") -> str | None:
@@ -287,14 +341,16 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
             presigned[got["upload_id"]] = (got["presigned_url"], got.get("content_type"))
         if keep is not None:  # --keep-answers: the replayed host's answers, to see its values
             keep.append({"call": i, "method": c["method"], "path": c["path"], "status": status, "response": got})
-        want = normal(rewrite(c.get("response"), ids))
+        want, got_n = normal(rewrite(c.get("response"), ids)), normal(got)
+        if status == c.get("status") and status < 300:
+            want, got_n = _open_keys_dropped(want, got_n, _model(c["method"], c["path"]))
         diff = None if status == c.get("status") else f"status {c.get('status')} vs {status}"
-        diff = diff or first_diff(want, normal(got))
+        diff = diff or first_diff(want, got_n)
         if diff is None:
             equal += 1
         elif len(mismatches) < 60:
             mismatches.append({"call": i, "method": c["method"], "path": c["path"], "diff": diff,
-                               "diffs": all_diffs(want, normal(got)) if status == c.get("status") else
+                               "diffs": all_diffs(want, got_n) if status == c.get("status") else
                                [diff, json.dumps(got)[:300]]})
     return {"calls": len(calls) - skipped - len(blocked), "equal": equal, "skipped_uploads": skipped,
             "key_blocked": blocked, "uploads": puts, "mismatches": mismatches}
