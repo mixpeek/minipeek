@@ -3,7 +3,8 @@
 #
 #   hf-hub (http_api connection) -> bucket syncs, one per task, daily, delta by lastModified
 #     -> bucket hf_models -> collection model_registry_hf (passthrough)
-#        -> retriever enrichment model_registry_hf_judge: the Hub's model record, pooling config and README (api_call)
+#        -> retriever enrichment model_registry_hf_judge: the Hub's model record and pooling config (api_call), its
+#           README (web_scrape)
 #           and an LLM judgement (llm_enrich) write the registry's card fields back onto each new or changed model
 #     -> model_registry_search, the retriever behind the marketplace listing, searches the judged models
 #        (listed: true) beside the curated cards and answers the same fields, plus source and runtime.
@@ -27,7 +28,7 @@ parameters:
   default: google
 - name: judge_model
   type: string
-  default: gemini-2.5-flash-lite
+  default: gemini-2.5-flash
 namespaces:  # the namespace exists; apply with mode create_missing so it is left as it is
 - name: ${{ params.namespace_name }}
   description: Mixpeek's operations namespace on this plane, for data that belongs to no customer
@@ -105,22 +106,34 @@ retrievers:
     stage_id: attribute_filter
     stage_type: filter
     parameters: {field: model_id, operator: eq, value: '{{INPUT.model_id}}'}
+  # the README's address as a field, so web_scrape's url_field mode fetches it into this document (its url mode
+  # makes a new document from inputs instead)
+  - stage_name: urls
+    stage_id: json_transform
+    stage_type: apply
+    parameters:
+      template: '{"model_id": {{ DOC.model_id | tojson }}, "sha": {{ DOC.sha | default(none) | tojson }}, "pipeline_tag":
+        {{ DOC.pipeline_tag | default(none) | tojson }}, "library_name": {{ DOC.library_name | default(none) | tojson }},
+        "tags": {{ DOC.tags | default([]) | tojson }}, "downloads": {{ DOC.downloads | default(0) | tojson }}, "likes":
+        {{ DOC.likes | default(0) | tojson }}, "gated": {{ DOC.gated | default(none) | tojson }}, "readme_url":
+        {{ ("https://huggingface.co/" ~ DOC.model_id ~ "/raw/main/README.md") | tojson }}}'
+  # the Hub's JSON records, addressed by the retriever's input (api_call parses JSON only)
   - stage_name: hub_record
     stage_id: api_call
     stage_type: apply
-    parameters: {url: 'https://huggingface.co/api/models/{{DOC.model_id}}?blobs=true', allowed_domains: [huggingface.co],
+    parameters: {url: 'https://huggingface.co/api/models/{{INPUT.model_id}}?blobs=true', allowed_domains: [huggingface.co],
                  method: GET, output_field: hub, timeout: 20, on_error: skip}
   - stage_name: pooling_config
     stage_id: api_call
     stage_type: apply
-    parameters: {url: 'https://huggingface.co/{{DOC.model_id}}/raw/main/1_Pooling/config.json',
+    parameters: {url: 'https://huggingface.co/{{INPUT.model_id}}/raw/main/1_Pooling/config.json',
                  allowed_domains: [huggingface.co], method: GET, output_field: pooling_cfg, timeout: 20, on_error: skip}
-  # the model card's raw markdown, fetched per document (web_scrape's url mode makes a new document instead)
   - stage_name: readme
-    stage_id: api_call
-    stage_type: apply
-    parameters: {url: 'https://huggingface.co/{{DOC.model_id}}/raw/main/README.md', allowed_domains: [huggingface.co],
-                 method: GET, output_field: readme, timeout: 20, on_error: skip}
+    stage_id: web_scrape
+    stage_type: enrich
+    # include_html: Mixpeek's text extraction reads HTML, and a raw README is plain markdown, so its body arrives
+    # in html while text is empty
+    parameters: {url_field: readme_url, output_field: readme, timeout: 20, include_html: true, on_error: skip}
   # the facts read from the repo, never guessed: file sizes, whether the ONNX export and tokenizer exist, the pooling
   # its sentence-transformers config sets; and the README cut to what the judge needs
   - stage_name: facts
@@ -135,6 +148,9 @@ retrievers:
         {%- set pc = DOC.pooling_cfg if DOC.pooling_cfg is mapping else {} -%}
         {%- set pooling = "cls" if pc.pooling_mode_cls_token else ("mean" if pc.pooling_mode_mean_tokens else ("lasttoken" if pc.pooling_mode_lasttoken else none)) -%}
         {%- set nbytes = (onnx[0].size if onnx and onnx[0].size else 0) + (data[0].size if data and data[0].size else 0) -%}
+        {%- set cd = DOC.hub.cardData if DOC.hub and DOC.hub.cardData is mapping else {} -%}
+        {%- set raw = (DOC.readme.text or DOC.readme.html or "") if DOC.readme is mapping else "" -%}
+        {%- set body = raw.split("---", 2)[2] if raw.lstrip().startswith("---") and raw.count("---") >= 2 else raw -%}
         {"model_id": {{ DOC.model_id | tojson }}, "sha": {{ DOC.sha | default(none) | tojson }},
          "pipeline_tag": {{ DOC.pipeline_tag | default(none) | tojson }}, "library_name": {{ DOC.library_name | default(none) | tojson }},
          "tags": {{ DOC.tags | default([]) | tojson }}, "downloads": {{ DOC.downloads | default(0) | tojson }},
@@ -142,7 +158,9 @@ retrievers:
          "has_onnx": {{ (onnx | length > 0) | tojson }}, "has_tokenizer": {{ (tok | length > 0) | tojson }},
          "size_mb": {{ (((nbytes / 1000000) | round(1)) if nbytes else none) | tojson }},
          "pooling_from_config": {{ pooling | tojson }},
-         "readme": {{ ((DOC.readme if DOC.readme is string else "") | truncate(6000, true, "")) | tojson }}}
+         "card_license": {{ cd.license | default(none) | tojson }}, "languages": {{ cd.language | default(none) | tojson }},
+         "base_model": {{ cd.base_model | default(none) | tojson }},
+         "readme": {{ (body | trim | truncate(8000, true, "")) | tojson }}}
   - stage_name: judge
     stage_id: llm_enrich
     stage_type: enrich
@@ -156,7 +174,8 @@ retrievers:
         You curate a model registry that an agent searches to pick models for retrieval pipelines (search, classify,
         detect, transcribe). The document is one Hugging Face model: its listing (model_id, pipeline_tag, library_name,
         tags, downloads, likes, gated), facts read from its files (has_onnx, has_tokenizer, size_mb,
-        pooling_from_config) and its README text.
+        pooling_from_config, and from the model card's metadata card_license, languages and base_model) and its
+        README text without the metadata block.
         Judge it and write the card's words. Rules:
         - listed: true only if the model is useful for retrieval or labelling work, is a general or clearly scoped
           model rather than a test upload or a fine-tune for one private dataset, has a known licence, and is not
@@ -165,7 +184,8 @@ retrievers:
           object-detection, speech-recognition, other.
         - summary: one plain sentence on what it is good for and its main limit, true to the README (languages
           included). No marketing words.
-        - license: the SPDX id from the tags (license:...) or the README, else an empty string.
+        - license: card_license when given, else the SPDX id from the tags (license:...) or the README, else an
+          empty string.
         - commercial_use: true only for permissive licences (apache-2.0, mit, bsd-*, cc-by-4.0 and the like).
         - pooling: only when pooling_from_config is null: "mean", "cls" or "lasttoken" as the README states; else "".
         - max_tokens: the model's maximum input tokens from the README; 0 if it does not say.
