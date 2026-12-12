@@ -36,12 +36,15 @@ ONNX = {  # output -> (repo, model file(s), tokenizer file, max tokens)
 }
 ONNX["vertex_multimodal_embedding"] = ONNX["google_siglip_base_v1"]
 ONNX["gemini-embedding-2"] = ONNX["google_siglip_base_v1"]
+# Mixpeek's document_graph_extractor names its e5 vector by the model's Hub id (MF-5253)
+ONNX["intfloat__multilingual_e5_large_instruct"] = ONNX["multilingual_e5_large_instruct_v1"]
 MODELS = {
     "multilingual_e5_large_instruct_v1": ("st", "intfloat/multilingual-e5-large-instruct"),
     "all_minilm_l6_v2_v1": ("st", "sentence-transformers/all-MiniLM-L6-v2"),
     "google_siglip_base_v1": ("siglip", "google/siglip-base-patch16-224"),
     "vertex_multimodal_embedding": ("siglip", "google/siglip-base-patch16-224"),
     "gemini-embedding-2": ("siglip", "google/siglip-base-patch16-224"),
+    "intfloat__multilingual_e5_large_instruct": ("st", "intfloat/multilingual-e5-large-instruct"),
 }
 # Mixpeek prefixes e5 text by role: queries "query: ",
 # indexed documents "passage: ". A vector made without the prefix doesn't line up with one made with it.

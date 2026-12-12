@@ -23,6 +23,7 @@ import io
 
 import os
 import re
+from pathlib import Path
 import time
 from typing import Any
 
@@ -34,6 +35,7 @@ DEFAULT_OUTPUT = {
     "text_extractor": "multilingual_e5_large_instruct_v1",
     "image_extractor": "google_siglip_base_v1",
     "multimodal_extractor": "vertex_multimodal_embedding",
+    "document_graph_extractor": "intfloat__multilingual_e5_large_instruct",  # Mixpeek's vector index name
 }
 # Mixpeek's multimodal_extractor v2 embeds with gemini-embedding-2 and names its vector that; SigLIP stands in here
 DEFAULT_OUTPUT_BY_VERSION = {("multimodal_extractor", "v2"): "gemini-embedding-2"}
@@ -57,6 +59,7 @@ def default_output(name: str, version: str = "v1") -> str | None:
 TRANSCRIPTION_OUTPUT = "multilingual_e5_large_instruct_v1"  # Mixpeek's multimodal_extractor_v1_transcription_embedding
 SPLIT_BY = ("none", "characters", "words", "sentences", "paragraphs", "pages")
 SUPPORTED = ("text_extractor", "image_extractor", "multimodal_extractor", "passthrough_extractor", "face_identity_extractor",
+             "document_graph_extractor",
              "audio_fingerprint_extractor", "video_compose")
 
 
@@ -216,6 +219,71 @@ def _html_article(ref: Any, p: dict) -> tuple[dict | None, str | None]:
     return {"text": body, "meta": meta}, None
 
 
+def _is_pdf(ref: Any) -> bool:
+    """A blob reference that holds a PDF: by its name, else by its first bytes."""
+    if not isinstance(ref, str) or not ref:
+        return False
+    if ref.split("?")[0].lower().endswith(".pdf") or ref.startswith("data:application/pdf"):
+        return True
+    try:
+        with open(media.local_path(ref), "rb") as f:
+            return f.read(5) == b"%PDF-"
+    except (OSError, ValueError):
+        return False
+
+
+def pdf_pages(ref: str, dpi: int = 100) -> list[tuple[int, bytes]]:
+    """Each page of a PDF rendered to PNG with poppler's pdftoppm: [(page_number from 1, png bytes)]."""
+    import subprocess
+    import tempfile
+
+    src = media.local_path(ref)
+    with tempfile.TemporaryDirectory() as tmp:
+        p = subprocess.run(["pdftoppm", "-r", str(dpi), "-png", str(src), f"{tmp}/page"], capture_output=True,
+                           text=True, timeout=600)
+        if p.returncode != 0:
+            raise ExtractError(f"pdftoppm could not read {ref}: {p.stderr.strip()[:300]}")
+        files = sorted(Path(tmp).glob("page-*.png"), key=lambda f: int(f.stem.rsplit("-", 1)[1]))
+        return [(int(f.stem.rsplit("-", 1)[1]), f.read_bytes()) for f in files]
+
+
+def pdf_blocks(ref: str, min_text_length: int = 20) -> list[dict]:
+    """document_graph_extractor's rows, one per text block (MF-5253): page_number (from 1), block_index (from 0 on
+    its page), object_type, bbox, text_raw, total_pages, source_file. PyMuPDF's blocks with their boxes when it is
+    installed (Mixpeek's default layout_detector), else poppler's text split into paragraphs, with no box."""
+    src = media.local_path(ref)
+    out: list[dict] = []
+    try:
+        import fitz  # PyMuPDF
+    except ImportError:
+        fitz = None
+    if fitz is not None:
+        with fitz.open(str(src)) as doc:
+            total = doc.page_count
+            for pno, page in enumerate(doc, start=1):
+                i = 0
+                for x0, y0, x1, y1, text, _n, kind in page.get_text("blocks"):
+                    text = " ".join(str(text).split())
+                    if kind != 0 or len(text) < min_text_length:
+                        continue
+                    out.append({"page_number": pno, "block_index": i, "object_type": "text",
+                                "bbox": {"x0": x0, "y0": y0, "x1": x1, "y1": y1}, "text_raw": text,
+                                "total_pages": total, "source_file": Path(str(ref).split("?")[0]).name})
+                    i += 1
+        return out
+    pages = media.pdf_text(str(src)).split("\f")
+    for pno, page in enumerate(pages, start=1):
+        i = 0
+        for para in re.split(r"\n\s*\n", page):
+            text = " ".join(para.split())
+            if len(text) < min_text_length:
+                continue
+            out.append({"page_number": pno, "block_index": i, "object_type": "text", "bbox": None,
+                        "text_raw": text, "total_pages": len(pages), "source_file": Path(str(ref).split("?")[0]).name})
+            i += 1
+    return out
+
+
 def _warn(d: dict, msg: str) -> None:
     d["_internal"].setdefault("warnings", []).append(msg)
 
@@ -298,7 +366,8 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
     emb = embed.embedder(out_name) if out_name else None
     html = name == "text_extractor" and p.get("source_type") == "html"
     if emb is not None and name in ("text_extractor", "image_extractor") and not html:  # one batch, then cache hits
-        vals = [v for v in (_input(r, fe, "text" if name == "text_extractor" else "image") for r in rows) if v]
+        vals = [v for v in (_input(r, fe, "text" if name == "text_extractor" else "image") for r in rows)
+                if v and not (name == "image_extractor" and _is_pdf(v))]  # a PDF's pages are embedded below
         if vals and name == "text_extractor":
             emb.text([c for v in vals for c in split_text(str(v), p)])
         elif vals:
@@ -358,6 +427,37 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                 d.update({"image_url": ref, "region": label, **({"region_box": box} if box else {})})
                 d["_vectors"] = {out_name: v.tolist()}
                 d["_internal"]["embedder"] = emb.name
+                docs.append(d)
+        elif name == "image_extractor" and _is_pdf(_input(row, fe, "image")):
+            # A PDF as an image: one document per page, as Mixpeek's image_extractor reads a PDF (MF-5253)
+            ref = _input(row, fe, "image")
+            pages = pdf_pages(ref, int(p.get("render_dpi") or 100))
+            vecs = emb.image([b for _, b in pages]) if pages else []
+            for (num, _), v in zip(pages, vecs):
+                d = _base(row, coll, from_collection)
+                d.update({"image_url": ref, "page_number": num, "total_pages": len(pages)})
+                d["_vectors"] = {out_name: v.tolist()}
+                d["_internal"]["embedder"] = emb.name
+                docs.append(d)
+            if not pages:
+                d = _base(row, coll, from_collection)
+                _warn(d, "the PDF at the mapped input has no pages")
+                docs.append(d)
+        elif name == "document_graph_extractor":
+            ref = _input(row, fe, "pdf")
+            blocks = pdf_blocks(ref, int(p.get("min_text_length") or 20)) if ref else []
+            embed_text = p.get("run_text_embedding") is not False and emb is not None
+            for blk in blocks:
+                d = _base(row, coll, from_collection)
+                d.update(blk)
+                d["text"] = blk["text_raw"]
+                if embed_text:
+                    d["_vectors"] = {out_name: emb.text([blk["text_raw"]])[0].tolist()}
+                    d["_internal"]["embedder"] = emb.name
+                docs.append(d)
+            if not blocks:
+                d = _base(row, coll, from_collection)
+                _warn(d, "no PDF at the mapped input" if not ref else "the PDF has no text blocks")
                 docs.append(d)
         elif name == "image_extractor":
             ref = _input(row, fe, "image")
