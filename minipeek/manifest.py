@@ -23,7 +23,7 @@ from . import yamlio
 
 from .store import Conflict
 
-SKIPPED_SECTIONS = ("alerts", "webhooks", "storage_connections", "bucket_syncs")
+SKIPPED_SECTIONS = ("alerts", "webhooks")
 
 
 IMAGE_TASKS = ("image-embedding", "image_embedding", "zero-shot-image-classification")
@@ -142,7 +142,8 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                         "error": error})
 
     known = {"version", "metadata", "parameters", "namespaces", "buckets", "collections", "retrievers", "taxonomies",
-             "clusters", "triggers", "seed", "edges", "acceptance", "extractors", *SKIPPED_SECTIONS}
+             "clusters", "triggers", "seed", "edges", "acceptance", "extractors", "storage_connections", "bucket_syncs",
+             *SKIPPED_SECTIONS}
     unknown = sorted(set(m) - known)
     if unknown:  # a misspelled section ("seeds") would otherwise do nothing, silently
         raise ApiError(422, f"unknown manifest section(s) {', '.join(unknown)}; the sections are {', '.join(sorted(known))}")
@@ -235,6 +236,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         put("buckets", b, svc.create_bucket, {"bucket_name": b["name"], "description": b.get("description"),
                                               "bucket_schema": b.get("schema") or {"properties": {}},
                                               "unique_key": b.get("unique_key"), "metadata": b.get("metadata")})
+    _apply_connections_and_syncs(svc, m, ns_of, res, mode)
     for c in _order_collections(m.get("collections") or []):
         src = c.get("source") or {}
         source = {"type": "bucket", "bucket_ids": [src["bucket"]]} if src.get("type", "bucket") == "bucket" else \
@@ -315,6 +317,55 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         warnings.append(f"{len(m['edges'])} edges are kept on their objects only when written inline; edges: sections are not resolved here yet")
     return _summary(results, warnings, dry_run=False, seed_batches=seed_batches)
 
+
+
+def _apply_connections_and_syncs(svc, m: dict, ns_of, res, mode: str) -> None:
+    """storage_connections and bucket_syncs, as Mixpeek applies them: a connection is the organization's, matched by
+    name (one that already exists, made by an org admin, is used as it is); a sync is the bucket's, matched by its
+    connection and source_path, and created when the bucket has none. A sync runs when triggered here (Mixpeek's
+    poller also runs a continuous one on its interval)."""
+    from . import connections as cx
+    from . import syncs as sy
+
+    by_name = {c.get("name"): c for c in cx.list_(svc.store, {}, limit=10000)["results"]}
+    for c in m.get("storage_connections") or []:
+        have = by_name.get(c["name"])
+        if have is not None:
+            res("storage_connection", c["name"], None, "exists", have["connection_id"])
+            continue
+        try:
+            rec = cx.create(svc.store, {"name": c["name"], "provider_type": c["provider"], "provider_config": c.get("config") or {},
+                                        **({"description": c["description"]} if c.get("description") else {})})
+            by_name[c["name"]] = rec
+            res("storage_connection", c["name"], None, "created", rec["connection_id"])
+        except Exception as e:  # noqa: BLE001 - reported per resource, as apply does
+            res("storage_connection", c["name"], None, "failed", error=str(e)[:300])
+    for s in m.get("bucket_syncs") or []:
+        decl = next((x for x in m.get("buckets") or [] if x.get("name") == s.get("bucket")), {})  # a sync is its bucket's
+        ns = ns_of({"namespace": s.get("namespace") or decl.get("namespace")})
+        conn = by_name.get(s.get("connection"))
+        if conn is None:
+            res("bucket_sync", s["name"], ns.name, "failed",
+                error=f"BucketSync '{s['name']}' references unknown connection '{s.get('connection')}'")
+            continue
+        b = ns.find("buckets", s["bucket"])
+        if b is None:
+            res("bucket_sync", s["name"], ns.name, "failed", error=f"BucketSync '{s['name']}' references unknown bucket '{s['bucket']}'")
+            continue
+        have = next((x for x in sy.list_(svc, ns, b["bucket_id"], {}, limit=10000)["results"]
+                     if x.get("connection_id") == conn["connection_id"] and x.get("source_path") == s.get("source_path")), None)
+        if have is not None:
+            res("bucket_sync", s["name"], ns.name, "exists", have["sync_config_id"])
+            continue
+        body = {k: s[k] for k in ("source_path", "sync_mode", "polling_interval_seconds", "file_filters", "schema_mapping",
+                                  "skip_duplicates", "skip_batch_submission", "batch_size", "description", "reconcile")
+                if s.get(k) is not None}
+        try:
+            rec = sy.create(svc, ns, b["bucket_id"], {**body, "connection_id": conn["connection_id"],
+                                                      "metadata": {"manifest_name": s["name"]}})
+            res("bucket_sync", s["name"], ns.name, "created", rec["sync_config_id"])
+        except Exception as e:  # noqa: BLE001
+            res("bucket_sync", s["name"], ns.name, "failed", error=str(e)[:300])
 
 def _trigger_named(ns, name: str) -> dict | None:
     from .cluster_triggers import _unified

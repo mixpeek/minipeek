@@ -1566,7 +1566,9 @@ def api_call(docs, p, ctx):
         if not when_ok(d, p.get("when")):
             out.append(r)
             continue
-        sub = lambda s: re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: urllib.parse.quote(str(get(d, m.group(1), "")), safe=""), render(s, ctx.inputs)) if isinstance(s, str) else s  # noqa: E731
+        # as Mixpeek's TemplateEvaluator renders it: the value as it is, not URL-encoded (a Hugging Face repo id keeps
+        # its slash, which the Hub refuses as %2F)
+        sub = lambda s: re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), render(s, ctx.inputs)) if isinstance(s, str) else s  # noqa: E731
         url = sub(p["url"])
         host = urllib.parse.urlparse(url).hostname or ""
         if allowed and not any(host == a or host.endswith("." + a) for a in allowed):

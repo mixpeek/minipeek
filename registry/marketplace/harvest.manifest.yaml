@@ -1,0 +1,257 @@
+# The model registry's Hugging Face harvest, on Mixpeek's own primitives, beside the curated cards in the same
+# namespace. It adds no route and no primitive:
+#
+#   hf-hub (http_api connection) -> bucket syncs, one per task, daily, delta by lastModified
+#     -> bucket hf_models -> collection model_registry_hf (passthrough)
+#        -> retriever enrichment model_registry_hf_judge: the Hub's model record, pooling config and README (api_call)
+#           and an LLM judgement (llm_enrich) write the registry's card fields back onto each new or changed model
+#     -> model_registry_search, the retriever behind the marketplace listing, searches the judged models
+#        (listed: true) beside the curated cards and answers the same fields, plus source and runtime.
+#
+# The connection hf-hub is created by an org admin; this manifest names it. Apply with mode create_missing, so the
+# namespace and the curated cards' resources are left as they are; model_registry_search gains its second search by
+# PATCH (registry_search.patch.json).
+version: '1.0'
+metadata:
+  name: model-registry-harvest
+  description: Hugging Face models harvested, judged and served beside the model registry's curated cards
+parameters:
+- name: namespace_name
+  type: string
+  default: mixpeek-operations
+- name: per_task
+  type: string
+  default: '30'
+- name: judge_provider
+  type: string
+  default: google
+- name: judge_model
+  type: string
+  default: gemini-2.5-flash-lite
+namespaces:  # the namespace exists; apply with mode create_missing so it is left as it is
+- name: ${{ params.namespace_name }}
+  description: Mixpeek's operations namespace on this plane, for data that belongs to no customer
+  feature_extractors:
+  - {name: passthrough_extractor, version: v1}
+buckets:
+- name: hf_models
+  namespace: ${{ params.namespace_name }}
+  description: One object per Hugging Face model the harvest lists, upserted by repo id
+  schema:
+    properties:
+      content: {type: text}
+      model_id: {type: string, required: true}
+      sha: {type: string}
+      pipeline_tag: {type: string}
+      library_name: {type: string}
+      tags: {type: array}
+      downloads: {type: number}
+      likes: {type: number}
+      last_modified: {type: string}
+      gated: {type: string}
+  unique_key: {fields: [model_id], default_policy: upsert}
+bucket_syncs:
+- &hf_sync
+  name: hf-text-embedding
+  bucket: hf_models
+  connection: hf-hub
+  source_path: https://huggingface.co/api/models?pipeline_tag=sentence-similarity&library=sentence-transformers&filter=onnx&sort=downloads&direction=-1&full=true&limit=${{ params.per_task }}
+  sync_mode: continuous
+  polling_interval_seconds: 86400
+  schema_mapping:
+    mappings:
+      content: {target_type: blob, source: {type: file}, blob_type: text}
+      # an item's id names its object (<id>.json) and is not repeated as http_api_id, as Mixpeek's sync does
+      model_id: {target_type: field, source: {type: filename_regex, pattern: '^(.+)\.json$'}, required: true}
+      sha: {target_type: field, source: {type: metadata, key: http_api_sha}}
+      pipeline_tag: {target_type: field, source: {type: metadata, key: http_api_pipeline_tag}}
+      library_name: {target_type: field, source: {type: metadata, key: http_api_library_name}}
+      tags: {target_type: field, source: {type: metadata, key: http_api_tags}}
+      downloads: {target_type: field, source: {type: metadata, key: http_api_downloads}}
+      likes: {target_type: field, source: {type: metadata, key: http_api_likes}}
+      last_modified: {target_type: field, source: {type: metadata, key: http_api_lastModified}}
+      gated: {target_type: field, source: {type: metadata, key: http_api_gated}}
+- <<: *hf_sync
+  name: hf-text-feature-extraction
+  source_path: https://huggingface.co/api/models?pipeline_tag=feature-extraction&filter=onnx&sort=downloads&direction=-1&full=true&limit=${{ params.per_task }}
+- <<: *hf_sync
+  name: hf-text-ranking
+  source_path: https://huggingface.co/api/models?pipeline_tag=text-ranking&filter=onnx&sort=downloads&direction=-1&full=true&limit=${{ params.per_task }}
+- <<: *hf_sync
+  name: hf-image-embedding
+  source_path: https://huggingface.co/api/models?pipeline_tag=image-feature-extraction&filter=onnx&sort=downloads&direction=-1&full=true&limit=${{ params.per_task }}
+- <<: *hf_sync
+  name: hf-zero-shot-image
+  source_path: https://huggingface.co/api/models?pipeline_tag=zero-shot-image-classification&filter=onnx&sort=downloads&direction=-1&full=true&limit=${{ params.per_task }}
+- <<: *hf_sync
+  name: hf-zero-shot-text
+  source_path: https://huggingface.co/api/models?pipeline_tag=zero-shot-classification&filter=onnx&sort=downloads&direction=-1&full=true&limit=${{ params.per_task }}
+- <<: *hf_sync
+  name: hf-object-detection
+  source_path: https://huggingface.co/api/models?pipeline_tag=object-detection&filter=onnx&sort=downloads&direction=-1&full=true&limit=${{ params.per_task }}
+- <<: *hf_sync
+  name: hf-speech-recognition
+  source_path: https://huggingface.co/api/models?pipeline_tag=automatic-speech-recognition&filter=onnx&sort=downloads&direction=-1&full=true&limit=${{ params.per_task }}
+retrievers:
+- name: model_registry_hf_judge
+  namespace: ${{ params.namespace_name }}
+  description: 'The harvest''s judge: one harvested model, its Hub record and README, and an LLM''s card for the
+    model registry. Run by model_registry_hf''s retriever enrichment, once per new or changed model.'
+  collections: [model_registry_hf]
+  input_schema:
+    model_id: {type: string, required: true}
+  stages:
+  - stage_name: the_model
+    stage_id: attribute_filter
+    stage_type: filter
+    parameters: {field: model_id, operator: eq, value: '{{INPUT.model_id}}'}
+  - stage_name: hub_record
+    stage_id: api_call
+    stage_type: apply
+    parameters: {url: 'https://huggingface.co/api/models/{{DOC.model_id}}?blobs=true', allowed_domains: [huggingface.co],
+                 method: GET, output_field: hub, timeout: 20, on_error: skip}
+  - stage_name: pooling_config
+    stage_id: api_call
+    stage_type: apply
+    parameters: {url: 'https://huggingface.co/{{DOC.model_id}}/raw/main/1_Pooling/config.json',
+                 allowed_domains: [huggingface.co], method: GET, output_field: pooling_cfg, timeout: 20, on_error: skip}
+  # the model card's raw markdown, fetched per document (web_scrape's url mode makes a new document instead)
+  - stage_name: readme
+    stage_id: api_call
+    stage_type: apply
+    parameters: {url: 'https://huggingface.co/{{DOC.model_id}}/raw/main/README.md', allowed_domains: [huggingface.co],
+                 method: GET, output_field: readme, timeout: 20, on_error: skip}
+  # the facts read from the repo, never guessed: file sizes, whether the ONNX export and tokenizer exist, the pooling
+  # its sentence-transformers config sets; and the README cut to what the judge needs
+  - stage_name: facts
+    stage_id: json_transform
+    stage_type: apply
+    parameters:
+      template: |-
+        {%- set files = (DOC.hub.siblings if DOC.hub and DOC.hub.siblings else []) -%}
+        {%- set onnx = files | selectattr("rfilename", "equalto", "onnx/model.onnx") | list -%}
+        {%- set data = files | selectattr("rfilename", "equalto", "onnx/model.onnx_data") | list -%}
+        {%- set tok = files | selectattr("rfilename", "equalto", "tokenizer.json") | list -%}
+        {%- set pc = DOC.pooling_cfg if DOC.pooling_cfg is mapping else {} -%}
+        {%- set pooling = "cls" if pc.pooling_mode_cls_token else ("mean" if pc.pooling_mode_mean_tokens else ("lasttoken" if pc.pooling_mode_lasttoken else none)) -%}
+        {%- set nbytes = (onnx[0].size if onnx and onnx[0].size else 0) + (data[0].size if data and data[0].size else 0) -%}
+        {"model_id": {{ DOC.model_id | tojson }}, "sha": {{ DOC.sha | default(none) | tojson }},
+         "pipeline_tag": {{ DOC.pipeline_tag | default(none) | tojson }}, "library_name": {{ DOC.library_name | default(none) | tojson }},
+         "tags": {{ DOC.tags | default([]) | tojson }}, "downloads": {{ DOC.downloads | default(0) | tojson }},
+         "likes": {{ DOC.likes | default(0) | tojson }}, "gated": {{ DOC.gated | default(none) | tojson }},
+         "has_onnx": {{ (onnx | length > 0) | tojson }}, "has_tokenizer": {{ (tok | length > 0) | tojson }},
+         "size_mb": {{ (((nbytes / 1000000) | round(1)) if nbytes else none) | tojson }},
+         "pooling_from_config": {{ pooling | tojson }},
+         "readme": {{ ((DOC.readme if DOC.readme is string else "") | truncate(6000, true, "")) | tojson }}}
+  - stage_name: judge
+    stage_id: llm_enrich
+    stage_type: enrich
+    parameters:
+      provider: ${{ params.judge_provider }}
+      model_name: ${{ params.judge_model }}
+      temperature: 0
+      output_field: judged
+      include_document_text: true
+      prompt: |-
+        You curate a model registry that an agent searches to pick models for retrieval pipelines (search, classify,
+        detect, transcribe). The document is one Hugging Face model: its listing (model_id, pipeline_tag, library_name,
+        tags, downloads, likes, gated), facts read from its files (has_onnx, has_tokenizer, size_mb,
+        pooling_from_config) and its README text.
+        Judge it and write the card's words. Rules:
+        - listed: true only if the model is useful for retrieval or labelling work, is a general or clearly scoped
+          model rather than a test upload or a fine-tune for one private dataset, has a known licence, and is not
+          gated. Otherwise false.
+        - category: one of text-embedding, image-embedding, multimodal-embedding, reranking, zero-shot-classification,
+          object-detection, speech-recognition, other.
+        - summary: one plain sentence on what it is good for and its main limit, true to the README (languages
+          included). No marketing words.
+        - license: the SPDX id from the tags (license:...) or the README, else an empty string.
+        - commercial_use: true only for permissive licences (apache-2.0, mit, bsd-*, cc-by-4.0 and the like).
+        - pooling: only when pooling_from_config is null: "mean", "cls" or "lasttoken" as the README states; else "".
+        - max_tokens: the model's maximum input tokens from the README; 0 if it does not say.
+        - query_prefix and document_prefix: the exact text the README says to put before queries and before passages
+          (for example "query: " and "passage: "), else empty strings.
+        - card: 40 to 80 plain words an agent would search with: the task, languages, domain, input and output, size
+          class, and strengths. Do not repeat the model id.
+      output_schema:
+        type: object
+        properties:
+          listed: {type: boolean}
+          category: {type: string}
+          summary: {type: string}
+          license: {type: string}
+          commercial_use: {type: boolean}
+          pooling: {type: string}
+          max_tokens: {type: integer}
+          query_prefix: {type: string}
+          document_prefix: {type: string}
+          card: {type: string}
+        required: [listed, category, summary, license, commercial_use, pooling, max_tokens, query_prefix,
+                   document_prefix, card]
+  # the registry card: the contract's fields (as model_registry_search answers them) plus source and runtime
+  - stage_name: as_card
+    stage_id: json_transform
+    stage_type: apply
+    parameters:
+      template: |-
+        {%- set j = DOC.judged if DOC.judged is mapping else {} -%}
+        {%- set pooling = DOC.pooling_from_config or (j.pooling or none) -%}
+        {%- set category = j.category or "other" -%}
+        {%- set fits = {"text-embedding": "embed:text", "image-embedding": "embed:image", "reranking": "score"}.get(category) -%}
+        {%- set runnable = DOC.has_onnx and DOC.has_tokenizer and category == "text-embedding" and pooling in ("cls", "mean") -%}
+        {"key": {{ ("model:hf:" ~ DOC.model_id) | tojson }}, "kind": "model", "subject_id": {{ ("hf:" ~ DOC.model_id) | tojson }},
+         "name": {{ DOC.model_id | tojson }}, "url": {{ ("https://huggingface.co/" ~ DOC.model_id) | tojson }},
+         "availability": "huggingface", "source": "huggingface", "category": {{ category | tojson }},
+         "summary": {{ j.summary | default(none) | tojson }}, "license": {{ (j.license or none) | tojson }},
+         "size_mb": {{ DOC.size_mb | tojson }}, "cpu_ok": {{ (DOC.size_mb is not none and DOC.size_mb <= 600) | tojson }},
+         "commercial_use": {{ (j.commercial_use or false) | tojson }}, "runnable": {{ (runnable or false) | tojson }},
+         "listed": {{ (j.listed or false) | tojson }}, "wins": 0, "losses": 0, "runs": 0,
+         "card": {{ (DOC.model_id ~ " " ~ DOC.model_id | replace("/", " ") | replace("-", " ") ~ " " ~ (j.card or "")) | tojson }},
+         "runtime": {"hf_repo": {{ DOC.model_id | tojson }}, "commit": {{ DOC.sha | tojson }}, "fits": {{ fits | tojson }},
+                     "onnx_files": {{ (["onnx/model.onnx"] if DOC.has_onnx else []) | tojson }},
+                     "tokenizer": {{ ("tokenizer.json" if DOC.has_tokenizer else none) | tojson }},
+                     "pooling": {{ pooling | tojson }}, "max_tokens": {{ (j.max_tokens or none) | tojson }},
+                     "query_prefix": {{ (j.query_prefix or "") | tojson }}, "document_prefix": {{ (j.document_prefix or "") | tojson }}}}
+collections:
+- name: model_registry_hf
+  namespace: ${{ params.namespace_name }}
+  description: Harvested Hugging Face models with the registry's card fields, written by model_registry_hf_judge
+  source: {type: bucket, bucket: hf_models}
+  feature_extractor:
+    feature_extractor_name: passthrough_extractor
+    version: v1
+    field_passthrough:
+    - {source_path: model_id}
+    - {source_path: sha}
+    - {source_path: pipeline_tag}
+    - {source_path: library_name}
+    - {source_path: tags}
+    - {source_path: downloads}
+    - {source_path: likes}
+    - {source_path: last_modified}
+    - {source_path: gated}
+  retriever_enrichments:
+  - retriever_id: model_registry_hf_judge
+    input_mappings:
+    - {input_key: model_id, source: {source_type: document_field, path: model_id}}
+    write_back_fields:
+    - {source_field: key, target_field: key}
+    - {source_field: kind, target_field: kind}
+    - {source_field: subject_id, target_field: subject_id}
+    - {source_field: name, target_field: name}
+    - {source_field: url, target_field: url}
+    - {source_field: availability, target_field: availability}
+    - {source_field: source, target_field: source}
+    - {source_field: category, target_field: category}
+    - {source_field: summary, target_field: summary}
+    - {source_field: license, target_field: license}
+    - {source_field: size_mb, target_field: size_mb}
+    - {source_field: cpu_ok, target_field: cpu_ok}
+    - {source_field: commercial_use, target_field: commercial_use}
+    - {source_field: runnable, target_field: runnable}
+    - {source_field: listed, target_field: listed}
+    - {source_field: card, target_field: card}
+    - {source_field: wins, target_field: wins}
+    - {source_field: losses, target_field: losses}
+    - {source_field: runs, target_field: runs}
+    - {source_field: runtime, target_field: runtime}

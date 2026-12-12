@@ -35,6 +35,19 @@ def planner_served(routing):
 BLOB_FIELD_TYPES = frozenset({"text", "image", "audio", "video", "pdf", "excel"})
 
 
+
+_NS_LOCKS: dict = {}
+_NS_LOCKS_GUARD = __import__("threading").Lock()
+
+
+def _ns_lock(store, ns_id: str):
+    """One re-entrant lock per namespace of a store, shared by every Service on that store."""
+    import threading
+
+    key = (str(getattr(store, "root", id(store))), ns_id)
+    with _NS_LOCKS_GUARD:
+        return _NS_LOCKS.setdefault(key, threading.RLock())
+
 def _vector_at(d: dict, path: str | None):
     """A document's stored vector by name. Mixpeek names a vector after its extractor (text_extractor_v1_embedding)
     and minipeek after the model output (docs/PARITY.md); a name minipeek does not hold resolves to the document's
@@ -664,6 +677,15 @@ class Service:
     def _extract_into(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool,
                       dedup: str, batch_id: str | None = None,
                       enrichment: dict | None = None) -> tuple[list[dict], list[tuple[str, str]]]:
+        """One collection's share of a batch, under the namespace's batch lock: it reads the collection's rows, adds
+        its documents, applies taxonomies and enrichments and writes the rows back, and two batches doing that at
+        once (bucket syncs triggered together) dropped each other's documents."""
+        with _ns_lock(self.store, ns.id):
+            return self._extract_into_unlocked(ns, coll, rows, from_coll, dedup, batch_id, enrichment)
+
+    def _extract_into_unlocked(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool,
+                               dedup: str, batch_id: str | None = None,
+                               enrichment: dict | None = None) -> tuple[list[dict], list[tuple[str, str]]]:
         cid = coll["collection_id"]
         have = ns.rows("collections", cid)
         key = "source_document_id" if from_coll else "source_object_id"
