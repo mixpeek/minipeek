@@ -17,6 +17,7 @@ on:
     paths: [scripts/replay.py, scripts/ad_review_session.py, examples/ads.manifest.yaml, .github/workflows/replay.yml]
   schedule: [{cron: "0 6 * * 1"}]
 permissions: {contents: read}
+env: {MIXPEEK_TRAFFIC: internal, MIXPEEK_LANE: minipeek-replay}  # Mixpeek's own calls, counted as internal
 concurrency: {group: replay, cancel-in-progress: false}
 jobs:
   replay:

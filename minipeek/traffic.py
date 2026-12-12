@@ -10,9 +10,20 @@ from __future__ import annotations
 import os
 
 
+def _lane() -> str | None:
+    """The Mixpeek lane this process runs for: MIXPEEK_LANE, else the amux session it runs in. A user's own run has
+    neither, and its calls stay a customer's."""
+    return (os.environ.get("MIXPEEK_LANE") or os.environ.get("AMUX_SESSION") or "").strip() or None
+
+
 def mixpeek_headers(extra: dict | None = None) -> dict:
-    h = {"User-Agent": "minipeek", **(extra or {})}
-    if os.environ.get("MIXPEEK_TRAFFIC", "").strip().lower() == "internal":
+    """Headers for a call to Mixpeek. Mixpeek's own runs (MIXPEEK_TRAFFIC=internal, or a lane: MIXPEEK_LANE or
+    AMUX_SESSION) send X-Mixpeek-Traffic: internal and the user agent mixpeek-lane/<lane>, so Mixpeek's metrics and
+    latency alerts count them as internal, not customer traffic (e04c852d614)."""
+    lane = _lane()
+    internal = os.environ.get("MIXPEEK_TRAFFIC", "").strip().lower() == "internal" or lane is not None
+    h = {"User-Agent": f"mixpeek-lane/{lane or 'minipeek'}" if internal else "minipeek", **(extra or {})}
+    if internal:
         h["X-Mixpeek-Traffic"] = "internal"
     return h
 

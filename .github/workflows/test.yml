@@ -3,6 +3,13 @@ on:
   push: {branches: [main]}
   pull_request:
 permissions: {contents: read}
+# CI is Mixpeek's own traffic, and hermetic: any call it makes to Mixpeek says so (X-Mixpeek-Traffic: internal, user
+# agent mixpeek-lane/minipeek-ci), and explore's registry lookup is off, so a push no longer sends dozens of listing
+# calls that Mixpeek's latency alerts read as a customer's (12-12).
+env:
+  MIXPEEK_TRAFFIC: internal
+  MIXPEEK_LANE: minipeek-ci
+  MINIPEEK_REGISTRY: "off"
 jobs:
   test:
     runs-on: ubuntu-latest

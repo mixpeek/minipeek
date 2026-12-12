@@ -199,6 +199,9 @@ def http_sender(api: str, key: str | None) -> Sender:
             data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("Content-Type", ctype)  # a presigned URL may sign it: the upload's own type
+        if not external:  # Mixpeek's own run: counted as internal, not a customer's (minipeek.traffic)
+            for k, v in _traffic_headers().items():
+                req.add_header(k, v)
         if key and not external:
             req.add_header("Authorization", f"Bearer {key}")
         if namespace and not external:
@@ -213,6 +216,14 @@ def http_sender(api: str, key: str | None) -> Sender:
         except ValueError:
             return code, None
     return send
+
+
+def _traffic_headers() -> dict:
+    try:
+        from minipeek.traffic import mixpeek_headers
+    except ImportError:
+        return {}
+    return mixpeek_headers()
 
 
 POLLED = ("/v1/tasks/", "/v1/batches/")
