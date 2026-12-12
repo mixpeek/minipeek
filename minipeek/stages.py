@@ -36,13 +36,31 @@ class StageError(ValueError):
     pass
 
 
+#: An input path in a template: INPUT.a.b, with list items as Jinja reads them (INPUT.f.AND[0].value or .AND.0).
+_INPUT_PATH = r"INPUT\.([\w]+(?:\.[\w]+|\[\d+\])*)"
+
+
+def input_at(inputs: dict, path: str, default: Any = None) -> Any:
+    """The value at an input path, reading a list item by its index as Mixpeek's template evaluator (Jinja) does;
+    a missing step is `default` (Jinja's undefined renders as nothing)."""
+    cur: Any = inputs
+    for part in re.findall(r"[^.\[\]]+", path):
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        elif isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
+            cur = cur[int(part)]
+        else:
+            return default
+    return cur
+
+
 def render(value: Any, inputs: dict) -> Any:
     """{{INPUT.x}} templates. A string that is only a template becomes the input's value, keeping its type."""
     if isinstance(value, str):
-        m = re.fullmatch(r"\s*\{\{\s*INPUT\.([\w.]+)\s*\}\}\s*", value)
+        m = re.fullmatch(r"\s*\{\{\s*" + _INPUT_PATH + r"\s*\}\}\s*", value)
         if m:
-            return get(inputs, m.group(1))
-        return re.sub(r"\{\{\s*INPUT\.([\w.]+)\s*\}\}", lambda mm: str(get(inputs, mm.group(1), "")), value)
+            return input_at(inputs, m.group(1))
+        return re.sub(r"\{\{\s*" + _INPUT_PATH + r"\s*\}\}", lambda mm: str(input_at(inputs, mm.group(1), "")), value)
     if isinstance(value, dict):
         return {k: render(v, inputs) for k, v in value.items()}
     if isinstance(value, list):

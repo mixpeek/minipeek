@@ -115,6 +115,87 @@ def _counted(body: dict) -> bool:
     return str(body.get("include_total") or (body.get("pagination") or {}).get("include_total")).lower() == "true"
 
 
+#: The fields Mixpeek's document list keeps whatever `select` names (services._filter_document_fields).
+SELECT_ALWAYS = ("document_id", "_id", "collection_id")
+
+
+def select_fields(doc: dict, select: list[str] | None) -> dict:
+    """A listed document trimmed to `select`, as Mixpeek's _filter_document_fields trims it: the system ids always,
+    then each selected path. A dotted path is copied into the same nesting (metadata.row.urls answers
+    {"metadata": {"row": {"urls": ...}}}), a path the document lacks or whose value is null is left out, and "*"
+    anywhere in the list keeps the whole document. No select (or an empty one) keeps everything."""
+    if not select or "*" in select:
+        return doc
+    # the vectors return_vectors asked for survive a select too (_select_keep_fields)
+    out = {k: doc[k] for k in (*SELECT_ALWAYS, "_vectors") if k in doc}
+    for field in select:
+        parts = str(field).split(".")
+        cur: Any = doc
+        for part in parts:
+            cur = cur[part] if isinstance(cur, dict) and part in cur else None
+            if cur is None:
+                break
+        if cur is None:
+            continue
+        target = out
+        for part in parts[:-1]:
+            if part not in target:
+                target[part] = {}
+            elif not isinstance(target[part], dict):
+                break
+            target = target[part]
+        else:
+            target[parts[-1]] = copy.deepcopy(cur)
+    return out
+
+
+def _page_request(body: dict) -> dict | None:
+    """An execute's `pagination`, as Mixpeek's PipelineExecutionRequest takes it: cursor ({method, limit, cursor},
+    limit 1 to 500, default 10; the cursor is the base64 JSON of {execution_id, stage, offset, timestamp}) or
+    offset ({method, page_size, page_number}). None when the call sends none, which keeps `limit` as it was."""
+    p = body.get("pagination")
+    if not isinstance(p, dict) or not p:
+        return None
+    method = str(p.get("method") or "cursor")
+    if method == "offset":
+        size, number = int(p.get("page_size") or 10), int(p.get("page_number") or 1)
+        if not 1 <= size <= 500 or number < 1:
+            raise ApiError(422, "pagination: page_size is 1 to 500 and page_number is 1 or more")
+        return {"method": "offset", "size": size, "number": number, "offset": (number - 1) * size}
+    if method != "cursor":
+        raise ApiError(422, f"pagination method '{method}' is not available here; use cursor or offset")
+    size = int(p.get("limit") or 10)
+    if not 1 <= size <= 500:
+        raise ApiError(422, "pagination: limit is 1 to 500")
+    offset = 0
+    if p.get("cursor"):
+        import base64
+
+        try:
+            offset = int(json.loads(base64.urlsafe_b64decode(str(p["cursor"]).encode()).decode())["offset"])
+        except Exception:  # noqa: BLE001
+            raise ApiError(422, "pagination: the cursor is not one this API returned") from None
+    return {"method": "cursor", "size": size, "offset": offset}
+
+
+def _page_answer(page_of: dict, returned: int, total: int, execution_id: str, last_stage: str) -> dict:
+    """The pagination block Mixpeek's _slice_page answers for the page `page_of` asked for."""
+    nxt = page_of["offset"] + page_of["size"]
+    if page_of["method"] == "offset":
+        return {"method": "offset", "page_number": page_of["number"], "page_size": page_of["size"],
+                "returned": returned, "total": total, "has_next": nxt < total}
+    cursor = None
+    if nxt < total:
+        import base64
+        from datetime import datetime, timezone
+
+        raw = json.dumps({"execution_id": execution_id, "stage": last_stage, "offset": nxt,
+                          "timestamp": datetime.now(timezone.utc).isoformat()}, separators=(",", ":"))
+        cursor = base64.urlsafe_b64encode(raw.encode()).decode()
+    return {"method": "cursor", "limit": page_of["size"], "returned": returned, "total": total, "cursor": cursor,
+            "has_next": nxt < total}
+
+
 def doc_page(results: list[dict], total: int | None, off: int, lim: int, **extra) -> dict:
     """Mixpeek's ListDocumentsResponse: total_documents and stats.total_documents are the count, null unless the
     request set include_total, and avg_blobs_per_document is source_blobs per document on the page."""
@@ -485,7 +566,7 @@ class Service:
                           reverse=str(s.get("direction", "asc")).startswith("desc"))
         off, lim = int(body.get("offset") or 0), int(body.get("limit") or 10)
         page = rows[off: off + lim]
-        return doc_page([public(r, bool(body.get("return_vectors"))) for r in page],
+        return doc_page([select_fields(public(r, bool(body.get("return_vectors"))), body.get("select")) for r in page],
                         len(rows) if _counted(body) else None, off, lim)
 
     def upsert_documents(self, ns: Namespace, coll_ident: str, docs: list[dict]) -> dict:
@@ -1120,7 +1201,10 @@ class Service:
                                                           "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
                                                           **({"metadata": meta} if meta else {})}
         total = len(docs)
-        if body.get("limit"):
+        page_of = _page_request(body)
+        if page_of:
+            docs = docs[page_of["offset"]: page_of["offset"] + page_of["size"]]
+        elif body.get("limit"):
             docs = docs[: int(body["limit"])]
         objs: dict = {}
         out = [self._retrieved(ns, d, bool(body.get("return_vectors")), objs) for d in docs]
@@ -1148,7 +1232,8 @@ class Service:
             st["metadata"] = {"stage_name": sid, "stage_id": sid, "stage_instance": name, **(st.get("metadata") or {})}
         return {"retriever_id": r["retriever_id"], "execution_id": exe, "status": "completed", "documents": out,
                 **({"results": out} if body.get("include_legacy_results") else {}),
-                "pagination": {"method": "cursor", "limit": int(body["limit"]) if body.get("limit") else None,
+                "pagination": _page_answer(page_of, len(out), total, exe, list(stats)[-1] if stats else "") if page_of else
+                              {"method": "cursor", "limit": int(body["limit"]) if body.get("limit") else None,
                                "returned": len(out), "total": total, "cursor": None, "has_next": False},
                 "stage_statistics": {"stages": stats, "total_duration_ms": round(took, 2)},
                 # Mixpeek's steps, one sentence per stage; the time is left out, it is in stage_statistics
