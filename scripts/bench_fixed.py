@@ -96,6 +96,9 @@ def main() -> int:
     os.environ["MINIPEEK_HOME"] = str(work / "home")
     os.environ.setdefault("MINIPEEK_EMBEDDINGS", "hash")
     os.environ["MINIPEEK_CACHE"] = str(work / "cache")
+    # minipeek's own compute only: the registry lookup is a network call to Mixpeek (on by default since 061c69e,
+    # 12-08), which put 6 to 17 s of round trips into time_to_first_result on CI against a 0.82 s baseline
+    os.environ.setdefault("MINIPEEK_REGISTRY", "off")
     samples = build(work)
     import minipeek
     from minipeek.explore import explore

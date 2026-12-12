@@ -34,6 +34,8 @@ from typing import Any
 
 import yaml
 
+from . import yamlio
+
 from . import events, media, profile
 from .evaluate import _agg, evaluate, heldout_ids, score_query, tune
 
@@ -651,7 +653,7 @@ def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: 
                     row["texts"] = {"description": o["description"]}
             objs_b.append(row)
         m["seed"].append({"bucket": b, "objects": objs_b})
-    return yaml.safe_dump(m, sort_keys=False, allow_unicode=True)
+    return yamlio.dump(m, sort_keys=False, allow_unicode=True)
 
 
 # ---- 3. examples ------------------------------------------------------------------------------------------------------
@@ -1182,10 +1184,15 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     from . import registry
 
     kinds = sorted(all_objs)
-    # only when asked: a lookup sends the goal's words to Mixpeek (MINIPEEK_REGISTRY=on, or a registry key)
+    # on unless MINIPEEK_REGISTRY=off (a lookup sends the goal's words to Mixpeek). The two lookups run at once, each
+    # bounded by registry.LISTING_TIMEOUT_S: the registry advises, and explore runs without it on a timeout
     lookup, slookup = registry.lookup_query(goal, kinds), registry.lookup_query(goal, kinds, kind="stage")
     if registry.enabled():  # models and stages are asked for apart, each with the kind filter the listing takes
-        fm, fs = registry.find(lookup, kind="model"), registry.find(slookup, kind="stage")
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(2) as pool:
+            jm, js = pool.submit(registry.find, lookup, kind="model"), pool.submit(registry.find, slookup, kind="stage")
+            fm, fs = jm.result(), js.result()
         found = {"source": fm["source"], "items": fm["items"] + fs["items"],
                  **({"error": fm.get("error") or fs.get("error")} if fm.get("error") or fs.get("error") else {})}
     else:
@@ -1314,14 +1321,14 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         try:
             # one working namespace for the whole run: a layer is built once and every variant that uses it reuses it;
             # a variant that changes only the retriever (fusion, BM25, rerank) builds nothing
-            m = yaml.safe_load(manifest(work, objs, variant, k, goal))
+            m = yamlio.load(manifest(work, objs, variant, k, goal))
             m["retrievers"][0]["name"] = retr
             new = [l for l in variant["layers"] if l["name"] not in built]
             first = not built
             if not first:
                 m.pop("seed", None)
             with profile.phase("apply"):
-                r = svc.apply_manifest(yaml.safe_dump(m, sort_keys=False, allow_unicode=True), mode="upsert" if first else "create_missing")
+                r = svc.apply_manifest(yamlio.dump(m, sort_keys=False, allow_unicode=True), mode="upsert" if first else "create_missing")
                 if r.get("failed_count"):
                     raise RuntimeError("; ".join(str(x.get("error")) for x in r.get("resources", []) if x.get("status") == "failed")[:500])
                 wns = svc.ns(work)

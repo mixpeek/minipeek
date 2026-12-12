@@ -19,6 +19,8 @@ from typing import Any
 
 import yaml
 
+from . import yamlio
+
 from .store import Conflict
 
 SKIPPED_SECTIONS = ("alerts", "webhooks", "storage_connections", "bucket_syncs")
@@ -122,7 +124,7 @@ def _order_collections(cols: list[dict]) -> list[dict]:
 def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: dict | None = None) -> dict:
     from .service import ApiError
 
-    m = yaml.safe_load(text) or {}
+    m = yamlio.load(text) or {}
     p = {x["name"]: x.get("default") for x in m.get("parameters") or []}
     p.update(params or {})
     m = _subst(m, p)

@@ -16,6 +16,8 @@ from typing import Any
 
 import yaml
 
+from . import yamlio
+
 KINDS = (("namespace", "namespaces"), ("bucket", "buckets"), ("collection", "collections"), ("retriever", "retrievers"),
          ("cluster", "clusters"), ("taxonomy", "taxonomies"), ("trigger", "triggers"))
 SECRET = re.compile(r"\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
@@ -25,7 +27,7 @@ IGNORED = {"name", "namespace"}
 def _parse(text: str, params: dict | None) -> tuple[dict, list[dict]]:
     from .manifest import _subst
 
-    raw = yaml.safe_load(text) or {}
+    raw = yamlio.load(text) or {}
     if not isinstance(raw, dict):
         raise ValueError("a manifest is a YAML mapping")
     declared = list(raw.get("parameters") or [])

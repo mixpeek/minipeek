@@ -121,6 +121,9 @@ def _post(path: str, body: dict) -> dict:
         return json.loads(f.read() or b"{}")
 
 
+# the listing answers in a few seconds; past this explore goes on with the local catalog (find's fallback)
+LISTING_TIMEOUT_S = float(os.environ.get("MINIPEEK_REGISTRY_TIMEOUT_S", "10"))
+
 def _local() -> list[dict]:
     path = os.path.join(os.path.dirname(__file__), "contract", "models.json")
     try:
@@ -144,7 +147,7 @@ def _listing(query: str, kind: str | None = None, max_size_mb: float | None = No
     r = urllib.request.Request(f"{API}/v1/marketplace/catalog/{LISTING}/execute", method="POST",
                                data=json.dumps({"inputs": inputs}).encode(),
                                headers=mixpeek_headers({"Content-Type": "application/json"}))
-    with urllib.request.urlopen(r, timeout=60) as f:
+    with urllib.request.urlopen(r, timeout=LISTING_TIMEOUT_S) as f:
         body = json.loads(f.read() or b"{}")
     return body.get("documents") or body.get("results") or []
 
