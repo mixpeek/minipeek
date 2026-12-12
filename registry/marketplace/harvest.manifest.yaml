@@ -9,6 +9,8 @@
 #     -> model_registry_search, the retriever behind the marketplace listing, searches the judged models
 #        (listed: true) beside the curated cards and answers the same fields, plus source and runtime.
 #
+# gated is read from the Hub record, not passed through: the Hub answers false, "auto" or "manual", and a
+# passthrough column of mixed types failed its batch (12-12).
 # The connection hf-hub is created by an org admin; this manifest names it. Apply with mode create_missing, so the
 # namespace and the curated cards' resources are left as they are; model_registry_search gains its second search by
 # PATCH (registry_search.patch.json).
@@ -49,7 +51,6 @@ buckets:
       downloads: {type: number}
       likes: {type: number}
       last_modified: {type: string}
-      gated: {type: string}
   unique_key: {fields: [model_id], default_policy: upsert}
 bucket_syncs:
 - &hf_sync
@@ -71,7 +72,6 @@ bucket_syncs:
       downloads: {target_type: field, source: {type: metadata, key: http_api_downloads}}
       likes: {target_type: field, source: {type: metadata, key: http_api_likes}}
       last_modified: {target_type: field, source: {type: metadata, key: http_api_lastModified}}
-      gated: {target_type: field, source: {type: metadata, key: http_api_gated}}
 - <<: *hf_sync
   name: hf-text-feature-extraction
   source_path: https://huggingface.co/api/models?pipeline_tag=feature-extraction&filter=onnx&sort=downloads&direction=-1&full=true&limit=${{ params.per_task }}
@@ -115,7 +115,7 @@ retrievers:
       template: '{"model_id": {{ DOC.model_id | tojson }}, "sha": {{ DOC.sha | default(none) | tojson }}, "pipeline_tag":
         {{ DOC.pipeline_tag | default(none) | tojson }}, "library_name": {{ DOC.library_name | default(none) | tojson }},
         "tags": {{ DOC.tags | default([]) | tojson }}, "downloads": {{ DOC.downloads | default(0) | tojson }}, "likes":
-        {{ DOC.likes | default(0) | tojson }}, "gated": {{ DOC.gated | default(none) | tojson }}, "readme_url":
+        {{ DOC.likes | default(0) | tojson }}, "readme_url":
         {{ ("https://huggingface.co/" ~ DOC.model_id ~ "/raw/main/README.md") | tojson }}}'
   # the Hub's JSON records, addressed by the retriever's input (api_call parses JSON only)
   - stage_name: hub_record
@@ -154,7 +154,7 @@ retrievers:
         {"model_id": {{ DOC.model_id | tojson }}, "sha": {{ DOC.sha | default(none) | tojson }},
          "pipeline_tag": {{ DOC.pipeline_tag | default(none) | tojson }}, "library_name": {{ DOC.library_name | default(none) | tojson }},
          "tags": {{ DOC.tags | default([]) | tojson }}, "downloads": {{ DOC.downloads | default(0) | tojson }},
-         "likes": {{ DOC.likes | default(0) | tojson }}, "gated": {{ DOC.gated | default(none) | tojson }},
+         "likes": {{ DOC.likes | default(0) | tojson }}, "gated": {{ (DOC.hub.gated if DOC.hub is mapping else none) | tojson }},
          "has_onnx": {{ (onnx | length > 0) | tojson }}, "has_tokenizer": {{ (tok | length > 0) | tojson }},
          "size_mb": {{ (((nbytes / 1000000) | round(1)) if nbytes else none) | tojson }},
          "pooling_from_config": {{ pooling | tojson }},
@@ -249,7 +249,6 @@ collections:
     - {source_path: downloads}
     - {source_path: likes}
     - {source_path: last_modified}
-    - {source_path: gated}
   retriever_enrichments:
   - retriever_id: model_registry_hf_judge
     input_mappings:
