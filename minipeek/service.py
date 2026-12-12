@@ -864,9 +864,15 @@ class Service:
                               "blob_type": bl.get("type")} for bl in blobs] or None
                 det = (blobs[0].get("details") or {}) if blobs else {}
                 ref = blobs[0].get("data") if blobs else None
-                local = Path(ref) if isinstance(ref, str) and not ref.startswith(URL_SCHEMES) and len(ref) < 1024 else None
-                mime = det.get("mime_type") or (mimetypes.guess_type(ref)[0] if isinstance(ref, str) and len(ref) < 1024 else None)
-                size = det.get("size_bytes") or (local.stat().st_size if local is not None and local.is_file() else None)
+                # a text blob's data is the text itself; only a media blob's data can name a file
+                pathish = isinstance(ref, str) and not ref.startswith(URL_SCHEMES) and (blobs[0].get("type") != "text") \
+                    and len(ref) < 1024
+                local = Path(ref) if pathish else None
+                mime = det.get("mime_type") or (mimetypes.guess_type(ref)[0] if pathish else None)
+                try:
+                    size = det.get("size_bytes") or (local.stat().st_size if local is not None and local.is_file() else None)
+                except OSError:  # not a path after all (a name longer than the filesystem allows)
+                    size = det.get("size_bytes")
                 modality = blobs[0].get("type") if blobs else None
                 lin.update({"root_bucket_id": src.get("bucket_id"), "source_type": "bucket",
                             "path": f"{src.get('bucket_id')}/{coll['collection_id']}", "chain": [step]})

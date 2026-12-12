@@ -85,7 +85,13 @@ def runtime_for(model_id: str) -> dict | None:
     return runtime(rec) if rec else None
 
 
+HARVESTED: dict[str, dict] = {}  # repo -> the runtime a harvested card gave (runtime_from_card)
+
+
 def runtime_for_hub(repo: str, revision: str | None = None) -> dict | None:
+    got = HARVESTED.get(repo)
+    if got and (not revision or not got.get("hub_revision") or got.get("hub_revision") == revision):
+        return {**got, "revision": got.get("hub_revision")}
     recs = [m for m in catalog() if (m.get("identity") or {}).get("hub_id") == repo]
     rec = next((m for m in recs if not revision or (m.get("identity") or {}).get("revision") == revision), None)
     if not rec:
@@ -108,13 +114,15 @@ def runtime_from_card(x: dict) -> dict | None:
     slug = "_".join(p for p in "".join(c if c.isalnum() else "_" for c in repo.lower()).split("_") if p)[:48]
     ex = f"hf_{slug}"
     commit = rt.get("commit")
-    return {"id": x.get("subject_id") or f"hf:{repo}", "fits": [rt["fits"]], "local_onnx": True,
+    out = {"id": x.get("subject_id") or f"hf:{repo}", "fits": [rt["fits"]], "local_onnx": True,
             "onnx_ref": f"hf://{repo}" + (f"@{commit}" if commit else ""), "onnx_files": list(rt["onnx_files"]),
             "tokenizer": rt["tokenizer"], "pooling": rt["pooling"], "max_tokens": rt.get("max_tokens") or 512,
             "query_prefix": rt.get("query_prefix") or "", "document_prefix": rt.get("document_prefix") or "",
             "extractor": f"{ex}@v1", "feature_uris": [f"mixpeek://{ex}@v1/embedding"], "extractor_declared": True,
             "hub_id": repo, "hub_revision": commit, "category": x.get("category"), "size_mb": x.get("size_mb"),
             "license": x.get("license")}
+    HARVESTED[repo] = out  # a manifest declaring this repo with source.huggingface resolves to it (runtime_for_hub)
+    return out
 
 
 def candidates(items: list[dict], need: str) -> list[dict]:

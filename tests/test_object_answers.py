@@ -77,3 +77,22 @@ def test_a_required_string_field_sent_as_a_blob_is_refused_as_mixpeek_refuses_it
                json={"blobs": [{"property": "asset_id", "type": "text", "data": "ad-1"}]})
     assert r.status_code == 422 and "send it at the root of the object" in r.text
     assert c.post(f"/v1/buckets/{b['bucket_id']}/objects", headers=H, json={"asset_id": "ad-1"}).status_code == 200
+
+
+def test_a_long_text_blob_is_text_not_a_file_name(tmp_path):
+    """A text blob's data is the text: an abstract of 300 to 1000 characters once raised 'File name too long' when
+    its document was built, because the data was taken for a path."""
+    from minipeek.service import Service
+    from minipeek.store import Store
+
+    svc = Service(Store(tmp_path))
+    svc.create_namespace({"namespace_name": "lt"})
+    ns = svc.ns("lt")
+    svc.create_bucket(ns, {"bucket_name": "abs", "bucket_schema": {"properties": {"text": {"type": "text"}}}})
+    svc.create_collection(ns, {"collection_name": "abs_c", "source": {"type": "bucket", "bucket_ids": ["abs"]},
+                               "feature_extractor": {"feature_extractor_name": "passthrough_extractor", "version": "v1"}})
+    long = "Cancer survivors are often highly motivated to seek information about food. " * 8
+    svc.create_objects(ns, "abs", [{"blobs": [{"property": "text", "type": "text", "data": long}]}])
+    svc.create_batch(ns, "abs", {"auto_submit": True})
+    (d,) = ns.rows("collections", ns.find("collections", "abs_c")["collection_id"])
+    assert d["_internal"]["modality"] == "text"
