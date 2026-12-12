@@ -26,7 +26,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 VOLATILE_SUFFIX = ("_at", "_time", "_ms", "_seconds", "_sec_wall")
-VOLATILE = {"took", "latency", "elapsed", "duration_ms", "processing_time_ms", "timestamp", "request_id", "trace_id"}
+VOLATILE = {"took", "latency", "elapsed", "duration_ms", "processing_time_ms", "timestamp", "request_id", "trace_id",
+            "bottleneck_stages"}  # explain names the slowest stage by measured time, which varies run to run
 
 
 def _is_id_key(k: str) -> bool:

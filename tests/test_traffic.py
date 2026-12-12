@@ -7,10 +7,14 @@ from minipeek.traffic import mixpeek_headers
 
 
 def test_header_only_when_marked(monkeypatch):
-    monkeypatch.delenv("MIXPEEK_TRAFFIC", raising=False)
+    for v in ("MIXPEEK_TRAFFIC", "MIXPEEK_LANE", "AMUX_SESSION"):  # an outside user's run: none of them
+        monkeypatch.delenv(v, raising=False)
     assert "X-Mixpeek-Traffic" not in mixpeek_headers()
     monkeypatch.setenv("MIXPEEK_TRAFFIC", "internal")
-    assert mixpeek_headers({"A": "b"}) == {"User-Agent": "minipeek", "A": "b", "X-Mixpeek-Traffic": "internal"}
+    assert mixpeek_headers({"A": "b"}) == {"User-Agent": "mixpeek-lane/minipeek", "A": "b", "X-Mixpeek-Traffic": "internal"}
+    monkeypatch.delenv("MIXPEEK_TRAFFIC")
+    monkeypatch.setenv("AMUX_SESSION", "some-lane")  # a lane's run is internal without the switch
+    assert mixpeek_headers() == {"User-Agent": "mixpeek-lane/some-lane", "X-Mixpeek-Traffic": "internal"}
 
 
 def test_push_sends_it(monkeypatch):
