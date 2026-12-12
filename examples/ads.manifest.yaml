@@ -1,5 +1,5 @@
 # A short-video ad catalogue, decomposed into layers: the whole ad, 2 s segments and scenes, plus a text layer
-# over each ad's title, a slot taxonomy and a search that returns ads. This is a Mixpeek namespace manifest: the
+# over each ad's title, a slot taxonomy, a search that returns ads, and a library of each asset's current files. This is a Mixpeek namespace manifest: the
 # same file applies to Mixpeek with POST /v1/manifest/apply.
 version: "1.0"
 metadata:
@@ -15,6 +15,7 @@ namespaces:
     feature_extractors:
       - {name: multimodal_extractor, version: v1}
       - {name: text_extractor, version: v1}
+      - {name: passthrough_extractor, version: v1}
 buckets:
   - name: ads
     namespace: ${{ params.namespace }}
@@ -24,7 +25,17 @@ buckets:
         video: {type: video, required: true}
         asset_id: {type: string, required: true}
         title: {type: string}
+        archived: {type: boolean}
+        restricted: {type: boolean}
+        hidden: {type: boolean}
+        media_type: {type: string}
     unique_key: {fields: [asset_id], default_policy: upsert}
+  - name: library
+    namespace: ${{ params.namespace }}
+    description: The asset library; its documents are written directly, each with its current files.
+    schema:
+      properties:
+        id: {type: string}
 taxonomies:
   - name: ad_tone
     namespace: ${{ params.namespace }}
@@ -43,7 +54,8 @@ collections:
       feature_extractor_name: multimodal_extractor
       version: v1
       input_mappings: {video: video}
-      field_passthrough: [{source_path: asset_id}, {source_path: title}]
+      field_passthrough: [{source_path: asset_id}, {source_path: title}, {source_path: archived},
+                          {source_path: restricted}, {source_path: hidden}, {source_path: media_type}]
       parameters: {split_method: whole, run_multimodal_embedding: true}
   - name: ad_segments
     namespace: ${{ params.namespace }}
@@ -76,6 +88,14 @@ collections:
       field_passthrough: [{source_path: asset_id}]
     taxonomy_applications:
       - {taxonomy: ad_tone, execution_mode: materialize}
+  - name: ad_library
+    namespace: ${{ params.namespace }}
+    description: One document per library asset, with metadata.id and its current version's files.
+    source: {type: bucket, bucket: library}
+    feature_extractor:
+      feature_extractor_name: passthrough_extractor
+      version: v1
+      field_passthrough: [{source_path: id}]
 retrievers:
   - name: segment_to_ad
     namespace: ${{ params.namespace }}
@@ -113,6 +133,38 @@ retrievers:
               query: {input_mode: text, value: "{{INPUT.query}}"}
               top_k: 10
           final_top_k: 10
+  - name: ranked_search
+    namespace: ${{ params.namespace }}
+    description: The search page. Ranks ads by the query, then drops what page_filter excludes.
+    collections: [ad_whole]
+    input_schema:
+      query: {type: text, required: true}
+      raw_query: {type: text}
+      gates: {type: array}
+      page_limit: {type: integer}
+      page_filter: {type: object}
+    stages:
+      - stage_name: rank
+        stage_id: feature_search
+        stage_type: filter
+        parameters:
+          searches:
+            - feature_uri: mixpeek://multimodal_extractor@v1/vertex_multimodal_embedding
+              query: {input_mode: text, value: "{{INPUT.query}}"}
+              top_k: 30
+          final_top_k: 30
+      # page_filter is {AND: [archived ne, restricted ne, hidden ne, media_type in]}; each condition reads its value
+      # from that position, since no stage takes a whole filter tree from an input
+      - stage_name: page_filter
+        stage_id: attribute_filter
+        stage_type: filter
+        parameters:
+          conditions:
+            AND:
+              - {field: archived, operator: ne, value: "{{INPUT.page_filter.AND[0].value}}"}
+              - {field: restricted, operator: ne, value: "{{INPUT.page_filter.AND[1].value}}"}
+              - {field: hidden, operator: ne, value: "{{INPUT.page_filter.AND[2].value}}"}
+              - {field: media_type, operator: in, value: "{{INPUT.page_filter.AND[3].value}}"}
   - name: scenes_after
     namespace: ${{ params.namespace }}
     description: Scenes that start at or after a time.

@@ -75,7 +75,8 @@ def test_export_round_trips_into_a_new_namespace(home, videos):
     m = yaml.safe_load(text)
     assert m["namespaces"][0]["name"] == "${{ params.namespace }}"
     # the taxonomy's inline labels export as the label collection they expand into, as Mixpeek exports them
-    assert {c["name"] for c in m["collections"]} == {"ad_whole", "ad_segments", "ad_scenes", "ad_titles", "ad_tone-labels"}
+    assert {c["name"] for c in m["collections"]} == {"ad_whole", "ad_segments", "ad_scenes", "ad_titles", "ad_library",
+                                                       "ad_tone-labels"}
     assert m["collections"][3]["taxonomy_applications"] == [{"taxonomy": "ad_tone", "execution_mode": "materialize"}]
     assert "local-file blobs were left out" in text  # the test videos are files, not URLs
     m2 = yaml.safe_load(seeded(videos))
@@ -340,8 +341,10 @@ def test_a_namespace_is_an_mvs_v2_namespace(home, videos, tmp_path):
     plane, nid = locate(tmp_path / "out")
     assert nid == ns.id and (tmp_path / "out" / "namespace.manifest.yaml").exists()
     groups = collections_of(read_points(plane, nid))
+    # a collection with no documents (the library, written only by the replay session) has no points to export
     assert {k: len(v) for k, v in groups.items()} == {c["collection_name"]: len(ns.rows("collections", c["collection_id"]))
-                                                      for c in ns.list("collections")}
+                                                      for c in ns.list("collections")
+                                                      if ns.rows("collections", c["collection_id"])}
     assert groups["ad_segments"][0]["_vectors"]["vertex_multimodal_embedding"].shape == (256,)
     # a damaged commit is refused
     bad = d / "wal" / after[0].name

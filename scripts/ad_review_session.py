@@ -49,6 +49,15 @@ ROUTES = [
     ("POST", "/v1/buckets/{b}/syncs"), ("POST", "/v1/buckets/{b}/syncs/{s}/trigger"), ("GET", "/v1/buckets/{b}/syncs/{s}"),
     ("POST", "/v1/taxonomies/{x}/analytics/transitions"), ("GET", "/v1/events"),
 ]
+#: The fields the search page excludes on, as every ad in this session carries them.
+VISIBLE = {"archived": False, "restricted": False, "hidden": False, "media_type": "video"}
+#: The search page's filter: three exclusions and one media-type allowlist, in Mixpeek's filter form.
+PAGE_FILTER = {"AND": [{"field": "archived", "operator": "ne", "value": True},
+                       {"field": "restricted", "operator": "ne", "value": True},
+                       {"field": "hidden", "operator": "ne", "value": True},
+                       {"field": "media_type", "operator": "in", "value": ["video", "image"]}]}
+#: Synthetic library asset ids; the lookup asks for the first three.
+LIBRARY = ["lib-0001", "lib-0002", "lib-0003", "lib-0004"]
 TERMINAL = {"COMPLETED", "FAILED", "CANCELED", "CANCELLED", "SKIPPED", "completed", "failed"}
 
 
@@ -102,7 +111,7 @@ def run(s: Session, manifest: str, video: Path) -> None:
     _, up = s("POST", f"/v1/buckets/{bucket}/uploads", "/v1/buckets/{b}/uploads",
               json={"filename": "ad-001.mp4", "content_type": "video/mp4", "file_size_bytes": video.stat().st_size,
                     "blob_property": "video", "blob_type": "video", "create_object_on_confirm": True,
-                    "object_metadata": {"asset_id": "ad-001", "title": "Half price shoes this week"}})
+                    "object_metadata": {"asset_id": "ad-001", "title": "Half price shoes this week", **VISIBLE}})
     s.send("PUT", up["presigned_url"], ns=s.ns, raw=video.read_bytes(), external=True, content_type="video/mp4")
     _, conf = s("POST", f"/v1/buckets/{bucket}/uploads/{up['upload_id']}/confirm", "/v1/buckets/{b}/uploads/{u}/confirm",
                 json={})
@@ -113,7 +122,7 @@ def run(s: Session, manifest: str, video: Path) -> None:
     url = (blob.get("properties") or {}).get("url")  # Cloud's blob answers its file at properties.url
     # a second ad registered by reference to the same file; it is not batched, so it costs nothing to index
     s("POST", f"/v1/buckets/{bucket}/objects", "/v1/buckets/{b}/objects",
-      json={"key_prefix": "/ads", "asset_id": "ad-002", "title": "A customer on her shoes",
+      json={"key_prefix": "/ads", "asset_id": "ad-002", "title": "A customer on her shoes", **VISIBLE,
             "blobs": [{"property": "video", "type": "video", "data": url}]})
     _, bt = s("POST", f"/v1/buckets/{bucket}/batches", "/v1/buckets/{b}/batches", json={"object_ids": [oid]})
     bid = bt["batch_id"]
@@ -124,16 +133,24 @@ def run(s: Session, manifest: str, video: Path) -> None:
     # a second batch to cancel and retry, so the run's own batch keeps its documents
     _, bt2 = s("POST", f"/v1/buckets/{bucket}/batches", "/v1/buckets/{b}/batches", json={"object_ids": [oid]})
     s("POST", f"/v1/buckets/{bucket}/batches/{bt2['batch_id']}/cancel", "/v1/buckets/{b}/batches/{bt}/cancel", json={})
+    # Cloud cancels asynchronously, and a retry before the cancel lands answers 400 "still processing"
+    s.wait(f"/v1/batches/{bt2['batch_id']}", "lookup", timeout=120)
+    s.called[:] = [c for c in s.called if c[1] != "lookup"]
     s("POST", f"/v1/buckets/{bucket}/batches/{bt2['batch_id']}/retry", "/v1/buckets/{b}/batches/{bt}/retry", json={})
 
     # inspect
     seg, whole, titles = (by[n]["collection_id"] for n in ("ad_segments", "ad_whole", "ad_titles"))
     D = "/v1/collections/{c}/documents/{d}"
-    _, lane = s("POST", f"/v1/collections/{seg}/documents/list", "/v1/collections/{c}/documents/list",
-                json={"filters": {"AND": [{"field": "root_object_id", "operator": "eq", "value": oid}]},
-                      "sort": {"field": "start_time", "direction": "asc"}})
+    _, lane = s("POST", f"/v1/collections/{seg}/documents/list", json={
+        "filters": {"AND": [{"field": "root_object_id", "operator": "eq", "value": oid}]},
+        "sort": {"field": "start_time", "direction": "asc"}})
+    s.called.pop()  # finds the pieces the batch just made; the by-id read below is the app's call
     pieces = (lane or {}).get("results") or (lane or {}).get("documents") or []
     piece = pieces[0]["document_id"]
+    # scenes by id: the pieces just made, with the fields a timeline shows
+    s("POST", f"/v1/collections/{seg}/documents/list", "/v1/collections/{c}/documents/list",
+      json={"filters": {"AND": [{"field": "document_id", "operator": "in", "value": [p["document_id"] for p in pieces]}]},
+            "limit": 50, "select": ["start_time", "end_time", "asset_id", "thumbnail_url"]})
     _, wl = s("POST", f"/v1/collections/{whole}/documents/list", "/v1/collections/{c}/documents/list", json={})
     ad = ((wl or {}).get("results") or (wl or {}).get("documents") or [{}])[0].get("document_id")
     s("GET", f"/v1/collections/{seg}/documents/{piece}", D)
@@ -159,13 +176,27 @@ def run(s: Session, manifest: str, video: Path) -> None:
       json={"group_by": [{"field": "asset_id"}], "aggregations": [{"function": "count", "alias": "n"}]})
     s("POST", f"/v1/collections/{titles}/documents", "/v1/collections/{c}/documents",
       json={"metadata": {"asset_id": "shelf-1", "title": "kept for later"}})
+    # the library: assets written directly, each with its current version's files, then looked up by id
+    lib = by["ad_library"]["collection_id"]
+    for aid in LIBRARY:
+        s("POST", f"/v1/collections/{lib}/documents", "/v1/collections/{c}/documents", json={"metadata": {
+            "id": aid, "title": f"Library asset {aid}",
+            "row": {"current_version": {"version": 2, "urls": {
+                "poster": f"https://assets.example.com/{aid}/v2/poster.jpg",
+                "proxy": f"https://assets.example.com/{aid}/v2/proxy.mp4"}}}}})
+    s("POST", f"/v1/collections/{lib}/documents/list", "/v1/collections/{c}/documents/list",
+      json={"filters": {"AND": [{"field": "metadata.id", "operator": "in", "value": LIBRARY[:3]}]}, "limit": 10,
+            "select": ["metadata.id", "metadata.row.current_version.urls"]})
 
     # discover
     rets = {r["retriever_name"]: r["retriever_id"] for r in
             (s("POST", "/v1/retrievers/list", json={})[1] or {}).get("results") or []}
     s.called.pop()  # the list above is the session's own lookup, not one of the 41
-    s("POST", f"/v1/retrievers/{rets['scenes_after']}/execute", "/v1/retrievers/{r}/execute",
-      json={"inputs": {"after": 0}})
+    # the search page: a ranked search, filtered by the page's exclusions, one cursor page of 30
+    s("POST", f"/v1/retrievers/{rets['ranked_search']}/execute", "/v1/retrievers/{r}/execute",
+      json={"inputs": {"query": "shoes on sale", "raw_query": "shoes on sale", "gates": [], "page_limit": 30,
+                       "page_filter": PAGE_FILTER},
+            "pagination": {"method": "cursor", "limit": 30}})
     s("GET", "/v1/retrievers/typeahead", params={"q": "sce"})
     s("POST", f"/v1/retrievers/{rets['scenes_after']}/execute/explain", "/v1/retrievers/{r}/execute/explain",
       json={"inputs": {"after": 0}})
