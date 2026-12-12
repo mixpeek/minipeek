@@ -276,6 +276,8 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
             apps.append({"taxonomy_id": tax["taxonomy_id"], "execution_mode": a.get("execution_mode", "materialize")})
         if apps or coll.get("taxonomy_applications"):
             ns.put("collections", {**coll, "taxonomy_applications": apps})
+    for c in m.get("collections") or []:
+        _apply_retriever_enrichments(svc, ns_of(c), c, res)
     for cl in m.get("clusters") or []:
         put("clusters", cl, svc.create_cluster, {"cluster_name": cl["name"], "description": cl.get("description"),
                                                  "collection_ids": cl.get("source_collections") or [],
@@ -320,6 +322,45 @@ def _trigger_named(ns, name: str) -> dict | None:
     _unified(ns)
     return next((t for t in ns.list("triggers") if t.get("status") != "disabled"
                  and (t.get("name") or t["trigger_id"]) == name), None)
+
+
+def _is_retriever_name_ref(enr) -> bool:
+    """As Mixpeek's manifest tells them apart: a retriever id carries the ret_ prefix, anything else is a name."""
+    ref = enr.get("retriever_id") if isinstance(enr, dict) else None
+    return bool(ref) and not str(ref).startswith("ret_")
+
+
+def _apply_retriever_enrichments(svc, ns, spec: dict, res) -> None:
+    """Mixpeek's _apply_retriever_enrichments (api/manifest/services.py): after the retrievers exist, each
+    enrichment's retriever_id that names a retriever is resolved to its id and the whole list is written. A name
+    that resolves to nothing fails, never stored as a dangling reference; an unchanged list is not rewritten
+    (exists). Only a list with a name in it is reported, as Mixpeek reports it."""
+    from .service import ApiError
+
+    enrichments = spec.get("retriever_enrichments")
+    coll = ns.find("collections", spec["name"])
+    if not enrichments or coll is None:
+        return
+    named = any(_is_retriever_name_ref(e) for e in enrichments)
+    resolved = []
+    try:
+        for e in enrichments:
+            if _is_retriever_name_ref(e):
+                r = ns.find("retrievers", e["retriever_id"])
+                if r is None:
+                    raise ApiError(422, f"retriever '{e['retriever_id']}' not found in created resources")
+                e = {**e, "retriever_id": r["retriever_id"]}
+            resolved.append(e)
+        resolved = svc.validate_retriever_enrichments(ns, resolved, check_retrievers=False)
+    except ApiError as err:
+        res("retriever_enrichment", spec["name"], ns.name, "failed", coll["collection_id"], error=err.message)
+        return
+    current = coll.get("retriever_enrichments") or []
+    status = "exists" if current == resolved else ("updated" if current else "created")
+    if status != "exists":
+        ns.put("collections", {**coll, "retriever_enrichments": resolved})
+    if named:
+        res("retriever_enrichment", spec["name"], ns.name, status, coll["collection_id"])
 
 
 def _apply_trigger(svc, ns, spec: dict, mode: str, res) -> None:
@@ -572,6 +613,10 @@ def export(svc, ns, seed: bool = True, manifest_name: str | None = None) -> str:
         if c.get("taxonomy_applications"):
             spec["taxonomy_applications"] = [{"taxonomy": name("taxonomies", a["taxonomy_id"]),
                                               "execution_mode": a.get("execution_mode", "materialize")} for a in c["taxonomy_applications"]]
+        if c.get("retriever_enrichments"):  # by retriever name, which apply resolves to the id again
+            spec["retriever_enrichments"] = [
+                {**e, "retriever_id": (ns.find("retrievers", e["retriever_id"]) or {}).get("retriever_name") or e["retriever_id"]}
+                for e in c["retriever_enrichments"]]
         m["collections"].append(spec)
     m["retrievers"] = [{"name": r["retriever_name"], "namespace": P, **({"description": r["description"]} if r.get("description") else {}),
                         "collections": [scope_name(ns, cid) for cid in r["collection_ids"]],

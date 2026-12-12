@@ -870,7 +870,8 @@ def create_app(store: Store | None = None) -> FastAPI:
         if not body.get("collection_name"):
             raise ApiError(422, "collection_name is required: the clone's name")
         keys = ("description", "source", "feature_extractor", "enabled", "metadata", "taxonomy_applications",
-                "retriever_transform", "schedule", "alert_applications", "cluster_applications", "tiering")
+                "retriever_transform", "schedule", "alert_applications", "cluster_applications", "tiering",
+                "retriever_enrichments")
         new = {k: copy.deepcopy(src[k]) for k in keys if src.get(k) is not None}
         new.update({k: v for k, v in body.items() if v is not None})
         made = svc.create_collection(ns, new)

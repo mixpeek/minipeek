@@ -395,6 +395,9 @@ class Service:
         rec = {"collection_name": body["collection_name"], "description": body.get("description"), "source": src,
                "feature_extractor": fe, "taxonomy_applications": body.get("taxonomy_applications") or [],
                "metadata": body.get("metadata") or {}, "enabled": body.get("enabled", True), "created_at": now()}
+        enrichments = self.validate_retriever_enrichments(ns, body.get("retriever_enrichments"), check_retrievers=False)
+        if enrichments is not None:
+            rec["retriever_enrichments"] = enrichments
         rec["vector_indexes"] = [{"feature_uri": u, "name": embed.parse_uri(u)[2]} for u in extract.feature_uris(fe)]
         try:
             rec = ns.put("collections", rec)
@@ -600,6 +603,9 @@ class Service:
         bt = self._batch(ns, batch_id)
         bt.update({"status": "PROCESSING", "started_at": now(), "errors": [], "documents_written": {},
                    "task_id": bt.get("task_id") or str(uuid.uuid4())})  # the batch's task, distinct from the batch
+        bt.pop("retriever_enrichment", None)
+        enrichment: dict = {"collections_processed": 0, "total_processed": 0, "total_enriched": 0, "total_errors": 0,
+                            "error_details": [], "skipped": {}}
         objs = {r["object_id"]: r for r in ns.rows("buckets", bt["bucket_id"])}
         rows = [objs[i] for i in bt["object_ids"] if i in objs]
         targets = [c for c in ns.list("collections") if c["source"]["type"] == "bucket"
@@ -612,7 +618,7 @@ class Service:
             for coll, src_rows, from_coll in frontier:
                 try:
                     new_docs, failed = self._extract_into(ns, coll, src_rows, from_coll, bt["dedup_strategy"],
-                                                          bt["batch_id"])
+                                                          bt["batch_id"], enrichment)
                 except (extract.ExtractError, ValueError, OSError) as e:
                     bt["errors"].append({"collection_id": coll["collection_id"], "tier": tier, "error": f"{type(e).__name__}: {e}"})
                     continue
@@ -633,6 +639,11 @@ class Service:
             ns.save()
             return bt
         bt["status"] = "COMPLETED" if not bt["errors"] else ("COMPLETED_WITH_ERRORS" if done else "FAILED")
+        record, incomplete = _enrichment_outcome(enrichment)
+        if record is not None:  # BatchModel.retriever_enrichment; a skip or an error finishes COMPLETED_WITH_ERRORS
+            bt["retriever_enrichment"] = record
+            if incomplete and bt["status"] == "COMPLETED":
+                bt["status"] = "COMPLETED_WITH_ERRORS"
         failed_objs = {e.get("object_id") for e in bt["errors"] if e.get("object_id")}
         whole_fail = bool(bt["errors"]) and not done
         if rows:  # each object's own status, as Cloud sets it when the batch that includes it finishes
@@ -651,7 +662,8 @@ class Service:
         return bt
 
     def _extract_into(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool,
-                      dedup: str, batch_id: str | None = None) -> tuple[list[dict], list[tuple[str, str]]]:
+                      dedup: str, batch_id: str | None = None,
+                      enrichment: dict | None = None) -> tuple[list[dict], list[tuple[str, str]]]:
         cid = coll["collection_id"]
         have = ns.rows("collections", cid)
         key = "source_document_id" if from_coll else "source_object_id"
@@ -688,7 +700,107 @@ class Service:
             tax = ns.find("taxonomies", app.get("taxonomy_id") or app.get("taxonomy"))
             if tax is not None:
                 self.apply_taxonomy(ns, tax, cid, [d["document_id"] for d in new_docs])
+        # Mixpeek's post-processing runs the retriever enrichments right after the taxonomies
+        # (engine/pipelines/helpers/orchestration.py, "Execute retriever enrichments after taxonomies")
+        res = self.run_retriever_enrichments(ns, coll, [d["document_id"] for d in new_docs], batch_id)
+        if res is not None and enrichment is not None:
+            _add_enrichment_results(enrichment, res, cid)
         return new_docs, failed
+
+    # ---- retriever enrichments (Mixpeek's shared/retriever_enrichments, engine/retriever_enrichments/tasks.py) ------
+    def validate_retriever_enrichments(self, ns: Namespace, configs, check_retrievers: bool) -> list[dict] | None:
+        """RetrieverEnrichmentConfig on each entry, with its defaults filled as Mixpeek stores the model's dump. With
+        check_retrievers (Mixpeek's PATCH, api/collection/services.py), a retriever that does not exist is refused
+        404 "Retriever '<id>' not found"; Mixpeek's create checks the shape only, and its manifest resolves names
+        after creating the retrievers."""
+        if configs is None:
+            return None
+        if not isinstance(configs, list):
+            raise ApiError(422, "retriever_enrichments is a list of RetrieverEnrichmentConfig")
+        out = [_enrichment_config(c, i) for i, c in enumerate(configs)]
+        if check_retrievers:
+            for c in out:
+                if ns.find("retrievers", c["retriever_id"]) is None:
+                    raise ApiError(404, f"Retriever '{c['retriever_id']}' not found")
+        return out
+
+    def run_retriever_enrichments(self, ns: Namespace, coll: dict, document_ids: list[str],
+                                  batch_id: str | None) -> dict | None:
+        """A collection's enabled enrichments over a batch's new documents, one at a time by priority (higher first,
+        post_processing._execute_retriever_enrichments_for_collection). Each re-reads the documents, so a later
+        enrichment sees what an earlier one wrote. Answers the collection's counts (processed, enriched, errors,
+        skipped by reason, error_details), or None when it has no enabled enrichment."""
+        enabled = [e for e in coll.get("retriever_enrichments") or [] if isinstance(e, dict) and e.get("enabled", True)]
+        if not enabled or not document_ids:
+            return None
+        agg: dict = {"processed": 0, "enriched": 0, "errors": 0, "error_details": [], "skipped": {}}
+        for e in sorted(enabled, key=lambda e: -int(e.get("priority") or 0)):
+            try:
+                r = self._run_one_enrichment(ns, coll["collection_id"], e, set(document_ids), batch_id)
+            except Exception as ex:  # noqa: BLE001 - an enrichment that fails whole is one error, as Mixpeek counts it
+                agg["errors"] += 1
+                agg["error_details"].append({"error": str(ex), "error_type": type(ex).__name__,
+                                             "retriever_id": e.get("retriever_id")})
+                continue
+            agg["processed"] += r["processed"]
+            agg["enriched"] += r["enriched"]
+            agg["errors"] += r["errors"]
+            for k, v in r["skipped"].items():
+                agg["skipped"][k] = agg["skipped"].get(k, 0) + v
+            for d in r["error_details"]:
+                if len(agg["error_details"]) < 20:
+                    agg["error_details"].append(d)
+        return agg
+
+    def _run_one_enrichment(self, ns: Namespace, cid: str, e: dict, ids: set, batch_id: str | None) -> dict:
+        """engine/retriever_enrichments/tasks.run_retriever_enrichment: the batch's documents in the collection,
+        narrowed by scroll_filters (ANDed in whole); per document, the inputs from input_mappings, the retriever run
+        (limit 100), the write-back fields merged onto the document. A document left unenriched is counted under
+        its reason (no_inputs, empty_answer, nothing_to_write) and a document whose run raised is an error."""
+        stats: dict = {"processed": 0, "enriched": 0, "errors": 0, "error_details": [], "skipped": {}}
+        rid = e.get("retriever_id")
+        if ns.find("retrievers", rid) is None:
+            stats["errors"] += 1
+            stats["error_details"].append({"error": f"Retriever {rid} not found"})
+            return stats
+
+        def skip(reason: str) -> None:
+            stats["skipped"][reason] = stats["skipped"].get(reason, 0) + 1
+
+        rows = ns.rows("collections", cid)
+        changed = False
+        for d in rows:
+            if d.get("document_id") not in ids or not matches(d, e.get("scroll_filters")):
+                continue
+            stats["processed"] += 1
+            try:
+                inputs = _enrichment_inputs(e.get("input_mappings") or [], d)
+                if not inputs:
+                    skip("no_inputs")
+                    continue
+                results = self.execute(ns, rid, {"inputs": inputs, "limit": 100}, mode="enrichment")["documents"]
+                if not results:
+                    skip("empty_answer")
+                    continue
+                payload = _write_back(results, e.get("write_back_fields") or [])
+                if not payload:
+                    skip("nothing_to_write")
+                    continue
+                d.update(payload)  # update_payload: each target_field set on the document, the rest kept
+                changed = True
+                stats["enriched"] += 1
+            except Exception as ex:  # noqa: BLE001 - counted with its reason, as Mixpeek counts a failed run
+                stats["errors"] += 1
+                if len(stats["error_details"]) < 20:
+                    stats["error_details"].append({"document_id": d.get("document_id"), "error": str(ex)[:200],
+                                                   "error_type": type(ex).__name__})
+        if changed:
+            ns.write_rows("collections", cid, rows)
+        if not stats["processed"] and batch_id:
+            # the batch wrote documents here, or the pass would not run; none could be read (or scroll_filters
+            # matched none of them), which Mixpeek counts as a skip
+            stats["skipped"]["batch_documents_not_found"] = 1
+        return stats
 
     def _internal(self, ns: Namespace, coll: dict, docs: list[dict], rows: list[dict], from_coll: bool,
                   batch_id: str | None) -> None:
@@ -1106,6 +1218,8 @@ class Service:
                 fe["parameters"] = {**(fe.get("parameters") or {}), **(v or {})}
             elif k == "field_passthrough":
                 fe["field_passthrough"] = v
+            elif k == "retriever_enrichments":
+                c[k] = self.validate_retriever_enrichments(ns, v, check_retrievers=True)
             elif k == "taxonomy_applications":
                 c[k] = [{**a, "taxonomy_id": self._get(ns, "taxonomies", a.get("taxonomy_id") or a.get("taxonomy"))["taxonomy_id"]}
                         for a in v or []]
@@ -1371,3 +1485,137 @@ def kmeans(x: np.ndarray, k: int, iters: int = 300, seed: int = 42) -> tuple[np.
             break
         centers = new
     return labels, centers
+
+
+# ---- retriever enrichments: Mixpeek's models (shared/retriever_enrichments/models.py) and task helpers
+# (engine/retriever_enrichments/tasks.py, engine/pipelines/helpers/post_processing.py) ------------------------------
+_ENRICH_SOURCE_TYPES = ("document_field", "constant", "source_blob")
+_FLAT_SOURCE_TYPE_HINTS = {"payload": "document_field", "vector": "document_field", "literal": "constant",
+                           "blob": "source_blob"}
+_WRITE_BACK_MODES = ("first", "all_as_array", "concat")
+_IDENTITY_FIELDS = ("document_id", "collection_id")
+
+
+def _enrichment_config(c: Any, i: int) -> dict:
+    """One RetrieverEnrichmentConfig, validated, with Mixpeek's defaults (execution_phase 4, priority 0, enabled,
+    mode first, source path and value null)."""
+    where = f"retriever_enrichments[{i}]"
+    if not isinstance(c, dict):
+        raise ApiError(422, f"{where}: a RetrieverEnrichmentConfig object")
+    if not isinstance(c.get("retriever_id"), str) or not c["retriever_id"]:
+        raise ApiError(422, f"{where}.retriever_id: Field required")
+    ims, wbs = c.get("input_mappings"), c.get("write_back_fields")
+    if not isinstance(ims, list) or not ims:
+        raise ApiError(422, f"{where}.input_mappings: List should have at least 1 item")
+    if not isinstance(wbs, list) or not wbs:
+        raise ApiError(422, f"{where}.write_back_fields: List should have at least 1 item")
+    mappings = []
+    for j, m in enumerate(ims):
+        w = f"{where}.input_mappings[{j}]"
+        if isinstance(m, dict) and "source" not in m and "source_type" in m:  # EnrichmentInputMapping's flat-shape hint
+            hint = _FLAT_SOURCE_TYPE_HINTS.get(m.get("source_type"))
+            raise ApiError(422, f"{w}: Enrichment input mappings nest under 'source': "
+                                '{"input_key": ..., "source": {"source_type": ..., "path" or "value": ...}}. '
+                                f"Got source_type={m.get('source_type')!r} at the top level, which is the flat "
+                                "retriever/taxonomy InputMapping shape, not an enrichment input mapping."
+                                + (f" Use '{hint}' for source_type here." if hint else ""))
+        if not isinstance(m, dict) or not isinstance(m.get("input_key"), str):
+            raise ApiError(422, f"{w}.input_key: Field required")
+        src = m.get("source")
+        if not isinstance(src, dict):
+            raise ApiError(422, f"{w}.source: Field required")
+        if src.get("source_type") not in _ENRICH_SOURCE_TYPES:
+            raise ApiError(422, f"{w}.source.source_type: Input should be {', '.join(map(repr, _ENRICH_SOURCE_TYPES))}")
+        mappings.append({"input_key": m["input_key"], "source": {"source_type": src["source_type"],
+                                                                  "path": src.get("path"), "value": src.get("value")}})
+    fields = []
+    for j, f in enumerate(wbs):
+        w = f"{where}.write_back_fields[{j}]"
+        if not isinstance(f, dict):
+            raise ApiError(422, f"{w}: a WriteBackFieldMapping object")
+        for k in ("source_field", "target_field"):
+            if not isinstance(f.get(k), str):
+                raise ApiError(422, f"{w}.{k}: Field required")
+        mode = f.get("mode") or "first"
+        if mode not in _WRITE_BACK_MODES:
+            raise ApiError(422, f"{w}.mode: Input should be {', '.join(map(repr, _WRITE_BACK_MODES))}")
+        fields.append({"source_field": f["source_field"], "target_field": f["target_field"], "mode": mode,
+                       "type": f.get("type")})
+    phase = c.get("execution_phase", 4)
+    if phase not in (1, 2, 3, 4) or isinstance(phase, bool):
+        raise ApiError(422, f"{where}.execution_phase: Input should be 1, 2, 3 or 4")
+    prio = c.get("priority", 0)
+    if not isinstance(prio, int) or isinstance(prio, bool) or not 0 <= prio <= 1000:
+        raise ApiError(422, f"{where}.priority: an integer from 0 to 1000")
+    sf = c.get("scroll_filters")
+    if sf is not None and not isinstance(sf, dict):
+        raise ApiError(422, f"{where}.scroll_filters: a LogicalOperator (AND/OR/NOT of conditions)")
+    return {"retriever_id": c["retriever_id"], "input_mappings": mappings, "write_back_fields": fields,
+            "execution_phase": phase, "priority": prio, "scroll_filters": sf, "enabled": bool(c.get("enabled", True))}
+
+
+def _enrichment_inputs(mappings: list[dict], doc: dict) -> dict:
+    """tasks._build_retriever_inputs: a document_field read by dot path (document_id and collection_id also from
+    _internal), a constant as given; a field that resolves to nothing is left out, and source_blob is not read."""
+    out: dict = {}
+    for m in mappings:
+        key, src = m.get("input_key"), m.get("source") or {}
+        if not key:
+            continue
+        if src.get("source_type") == "document_field":
+            path = src.get("path") or ""
+            v = get(doc, path) if path else None
+            if v is None and path in _IDENTITY_FIELDS:
+                v = (doc.get("_internal") or {}).get(path)
+            if v is not None:
+                out[key] = v
+        elif src.get("source_type") == "constant":
+            out[key] = src.get("value")
+    return out
+
+
+def _write_back(results: list[dict], fields: list[dict]) -> dict:
+    """tasks._extract_write_back_fields: first takes the top result's value, all_as_array every result's, concat
+    joins them with ', '; a value that is missing is left out."""
+    out: dict = {}
+    for f in fields:
+        src, tgt, mode = f.get("source_field") or "", f.get("target_field") or "", f.get("mode") or "first"
+        if not src or not tgt:
+            continue
+        if mode == "first":
+            v = get(results[0], src)
+            if v is not None:
+                out[tgt] = v
+            continue
+        vals = [v for v in (get(r, src) for r in results) if v is not None]
+        if vals:
+            out[tgt] = vals if mode == "all_as_array" else ", ".join(str(v) for v in vals)
+    return out
+
+
+def _add_enrichment_results(agg: dict, res: dict, cid: str) -> None:
+    """post_processing.execute_collection_retriever_enrichments: one collection's counts into the batch's."""
+    agg["collections_processed"] += 1
+    agg["total_processed"] += res.get("processed", 0)
+    agg["total_enriched"] += res.get("enriched", 0)
+    agg["total_errors"] += res.get("errors", 0)
+    for k, v in (res.get("skipped") or {}).items():
+        agg["skipped"][k] = agg["skipped"].get(k, 0) + v
+    if len(agg["error_details"]) < 20:
+        for err in (res.get("error_details") or [])[:5]:
+            agg["error_details"].append({**err, "collection_id": cid})
+
+
+def _enrichment_outcome(results: dict | None) -> tuple[dict | None, bool]:
+    """post_processing.retriever_enrichment_outcome: what the batch records (zeros included, once a pass ran) and
+    whether it fell short (an error or a skipped document)."""
+    if not results or not results.get("collections_processed"):
+        return None, False
+    skipped = dict(results.get("skipped") or {})
+    record: dict = {"processed": results.get("total_processed", 0), "enriched": results.get("total_enriched", 0),
+                    "errors": results.get("total_errors", 0), "skipped": skipped}
+    if results.get("error_details"):
+        record["errors_sample"] = [{"document_id": e.get("document_id"), "error": str(e.get("error", "Unknown"))[:200],
+                                    "error_type": e.get("error_type", "Unknown"), "collection_id": e.get("collection_id")}
+                                   for e in results["error_details"][:10]]
+    return record, bool(record["errors"]) or any(skipped.values())
