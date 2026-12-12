@@ -50,8 +50,17 @@ def test_aggregate(home):
     gt = agg({"aggregations": [{"function": "count", "alias": "total"}], "filters": {"spend": {"gt": 9}}}).json()
     assert gt["results"][0]["metrics"]["total"] == 3
     assert agg({"aggregations": [{"function": "sum", "field": "spend", "alias": "s"}]}).status_code == 422
-    assert "range_buckets" in agg({"group_by": [{"field": "brand"}], "aggregations": [{"function": "count", "alias": "n"}],
-                                   "range_buckets": [{"field": "spend", "boundaries": [0, 20]}]}).text
+    # range_buckets as Mixpeek's MVS path applies it (MF-5340): a group dimension _bucket_<field>, a value on a
+    # boundary in the bucket it starts, a document without the field in default_bucket
+    hist = agg({"aggregations": [{"function": "count", "alias": "n"}],
+                "range_buckets": [{"field": "spend", "boundaries": [10, 30]}], "sort_by": "n"}).json()
+    got = {x["group"]["_bucket_spend"]: x["metrics"]["n"] for x in hist["results"]}
+    assert got == {"< 10": 1, "10 - 30": 1, ">= 30": 2}, got  # 5; 10 starts its bucket; 30 and 50
+    by = agg({"group_by": [{"field": "brand"}], "aggregations": [{"function": "count", "alias": "n"}],
+              "range_buckets": [{"field": "missing_field", "boundaries": [0], "default_bucket": "none"}]}).json()
+    assert {x["group"]["_bucket_missing_field"] for x in by["results"]} == {"none"}
+    assert agg({"group_by": [{"field": "brand"}], "aggregations": [{"function": "count", "alias": "n"}],
+                "range_buckets": [{"field": "spend"}]}).status_code == 422
 
 
 def test_distinct(home):

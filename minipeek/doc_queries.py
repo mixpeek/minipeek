@@ -7,8 +7,9 @@ Ported from Mixpeek's client-side aggregation provider (clients/interfaces/metad
 client_side_provider.py), the one that runs over MVS: filters (a flat map, one {field, operator, value}, or an
 AND/OR/NOT tree), unwind, group_by with date_trunc and date_part, the ten aggregation functions, having, sort_by
 (an alias, or group.<alias> / metrics.<alias>), sort_direction and limit. A request with only count aggregations and
-no group_by is a filtered count, as Mixpeek serves it. range_buckets is refused by name: Mixpeek's MVS path doesn't
-apply it, and minipeek won't guess its semantics.
+no group_by is a filtered count, as Mixpeek serves it. Each range bucket is a group dimension named
+_bucket_<field> and labelled "< b0", "bi - bi+1", ">= bN" or its default_bucket ("other") for a missing or
+non-numeric value, as Mixpeek's MVS path applies it since MF-5340.
 """
 from __future__ import annotations
 
@@ -164,11 +165,24 @@ def _check(req: dict) -> None:
             raise QueryError(f"date_trunc must be one of {', '.join(TRUNC)}")
         if g.get("date_part") and g["date_part"] not in PARTS:
             raise QueryError(f"date_part must be one of {', '.join(PARTS)}")
-    if req.get("range_buckets"):
-        raise QueryError("range_buckets isn't available in minipeek (Mixpeek's MVS aggregation path doesn't apply it "
-                         "either); group by the field, or filter each range")
+    for rb in req.get("range_buckets") or []:
+        if not rb.get("field") or not rb.get("boundaries"):
+            raise QueryError("each range_buckets entry needs a field and at least one boundary")
     if (req.get("sort_direction") or "desc") not in ("asc", "desc"):
         raise QueryError("sort_direction is asc or desc")
+
+
+def _bucket_label(value, rb: dict) -> str:
+    """Mixpeek's _range_bucket_label: the bucket a value falls in; a value on a boundary starts its bucket."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return rb.get("default_bucket") or "other"
+    bounds = sorted(rb["boundaries"])
+    if value < bounds[0]:
+        return f"< {bounds[0]}"
+    for low, high in zip(bounds, bounds[1:]):
+        if low <= value < high:
+            return f"{low} - {high}"
+    return f">= {bounds[-1]}"
 
 
 def _rows(ns, collection_id: str, filters) -> list[dict]:
@@ -183,11 +197,12 @@ def aggregate(svc, ns, collection: str, req: dict) -> dict:
     group_by, aggs, having = req.get("group_by") or [], req["aggregations"], req.get("having") or []
     docs = _rows(ns, cid, req.get("filters"))
     info = {"collection_id": cid, "group_by_fields": len(group_by), "aggregation_count": len(aggs)}
-    if (not group_by and not req.get("unwind") and not having
+    buckets = req.get("range_buckets") or []
+    if (not group_by and not buckets and not req.get("unwind") and not having
             and all(op["function"] == "count" and not op.get("field") and not op.get("distinct_field") for op in aggs)):
         return {"results": [{"group": {}, "metrics": {op["alias"]: len(docs) for op in aggs}}], "total_groups": 1,
                 "query_info": {**info, "count_source": "documents/list include_total"}}
-    if not group_by:
+    if not group_by and not buckets:
         raise QueryError("group_by is required unless every aggregation is a count. To count the documents that "
                          "match your filters, omit group_by and send only {\"function\": \"count\", \"alias\": "
                          "\"<name>\"} aggregations (no unwind, range_buckets or having)")
@@ -204,7 +219,7 @@ def aggregate(svc, ns, collection: str, req: dict) -> dict:
             rows.append(d)
     groups: dict[str, dict] = defaultdict(lambda: {"docs": [], "key": {}})
     for d in rows:
-        key = {}
+        key = {"_bucket_" + rb["field"].replace(".", "_"): _bucket_label(_get(d, rb["field"]), rb) for rb in buckets}
         for g in group_by:
             v = _get(d, g["field"])
             if g.get("date_trunc") and v is not None:
