@@ -26,7 +26,7 @@ API = os.environ.get("MIXPEEK_REGISTRY_API", "https://api.mixpeek.com")
 NS = os.environ.get("MIXPEEK_REGISTRY_NAMESPACE", "model-registry")  # where record() writes evidence
 LISTING = os.environ.get("MIXPEEK_REGISTRY_LISTING", "mixpeek-models")
 FIELDS = ("key", "kind", "subject_id", "name", "availability", "category", "summary", "license", "size_mb", "cpu_ok",
-          "commercial_use", "wins", "losses", "runs")
+          "commercial_use", "wins", "losses", "runs", "source", "runtime")
 
 
 def _key() -> str | None:
@@ -96,6 +96,27 @@ def runtime_for_hub(repo: str, revision: str | None = None) -> dict | None:
     return rt
 
 
+def runtime_from_card(x: dict) -> dict | None:
+    """A harvested Hugging Face card (source huggingface, registry/marketplace/harvest.manifest.yaml) as a runtime:
+    its ONNX export, tokenizer, pooling and prefixes run here (embed.register), and Mixpeek imports the same repo at
+    the same commit from a manifest extractor declared with source.huggingface. None when the card lacks any of them."""
+    rt = x.get("runtime") or {}
+    repo = rt.get("hf_repo")
+    if x.get("source") != "huggingface" or not repo or not rt.get("onnx_files") or not rt.get("tokenizer") \
+            or rt.get("pooling") not in ("cls", "mean") or not rt.get("fits"):
+        return None
+    slug = "_".join(p for p in "".join(c if c.isalnum() else "_" for c in repo.lower()).split("_") if p)[:48]
+    ex = f"hf_{slug}"
+    commit = rt.get("commit")
+    return {"id": x.get("subject_id") or f"hf:{repo}", "fits": [rt["fits"]], "local_onnx": True,
+            "onnx_ref": f"hf://{repo}" + (f"@{commit}" if commit else ""), "onnx_files": list(rt["onnx_files"]),
+            "tokenizer": rt["tokenizer"], "pooling": rt["pooling"], "max_tokens": rt.get("max_tokens") or 512,
+            "query_prefix": rt.get("query_prefix") or "", "document_prefix": rt.get("document_prefix") or "",
+            "extractor": f"{ex}@v1", "feature_uris": [f"mixpeek://{ex}@v1/embedding"], "extractor_declared": True,
+            "hub_id": repo, "hub_revision": commit, "category": x.get("category"), "size_mb": x.get("size_mb"),
+            "license": x.get("license")}
+
+
 def candidates(items: list[dict], need: str) -> list[dict]:
     """The registry's models, in the order it returned them, that can serve `need` (a fit like "embed:text") here and
     on Mixpeek: an ONNX export with its tokenizer and encoding (so minipeek runs the vectors Mixpeek makes), and a
@@ -104,7 +125,7 @@ def candidates(items: list[dict], need: str) -> list[dict]:
     for x in items:
         if x.get("kind") != "model":
             continue
-        rt = runtime_for(x["subject_id"])
+        rt = runtime_from_card(x) if x.get("source") == "huggingface" else runtime_for(x["subject_id"])
         if not rt or need not in (rt.get("fits") or []) or not rt.get("local_onnx") or not rt.get("feature_uris"):
             continue
         if not (rt.get("extractor_value") or rt.get("extractor_declared")):

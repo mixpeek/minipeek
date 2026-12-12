@@ -1581,10 +1581,10 @@ def api_call(docs, p, ctx):
             _, raw = _http(url, p.get("method") or "GET", hdr, p.get("body"), float(p.get("timeout") or 10))
             if len(raw) > int(p.get("max_response_size") or 10485760):
                 raise RuntimeError("response over max_response_size")
-            try:
+            try:  # as Mixpeek's api_call: the response is JSON, or the call fails (a text page is web_scrape's)
                 val: Any = json.loads(raw)
             except json.JSONDecodeError:
-                val = raw.decode(errors="replace")
+                raise RuntimeError("the response is not JSON; api_call parses JSON (fetch a page with web_scrape)") from None
             if p.get("response_path") and isinstance(val, dict):
                 val = get(val, p["response_path"])
             put(r, p.get("output_field") or "api_response", val)

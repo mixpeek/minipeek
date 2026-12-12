@@ -1,0 +1,127 @@
+{
+ "collection_identifiers": [
+  "col_09acbbe2e9",
+  "col_c76afa61ce"
+ ],
+ "stages": [
+  {
+   "stage_name": "find",
+   "stage_type": "filter",
+   "stage_id": "feature_search",
+   "parameters": {
+    "searches": [
+     {
+      "feature_uri": "bm25",
+      "lexical": true,
+      "lexical_field": "card",
+      "weight": 1.0,
+      "collection_identifiers": [
+       "col_09acbbe2e9"
+      ],
+      "query": {
+       "input_mode": "text",
+       "value": "{{INPUT.query}}"
+      },
+      "top_k": 50
+     },
+     {
+      "feature_uri": "bm25",
+      "lexical": true,
+      "lexical_field": "card",
+      "weight": 1.0,
+      "collection_identifiers": [
+       "col_c76afa61ce"
+      ],
+      "query": {
+       "input_mode": "text",
+       "value": "{{INPUT.query}}"
+      },
+      "top_k": 50,
+      "filters": {
+       "AND": [
+        {
+         "field": "listed",
+         "operator": "eq",
+         "value": true
+        }
+       ]
+      }
+     }
+    ],
+    "fusion": "rrf",
+    "final_top_k": 50
+   }
+  },
+  {
+   "stage_name": "by_commercial_only",
+   "stage_type": "filter",
+   "stage_id": "attribute_filter",
+   "parameters": {
+    "field": "commercial_use",
+    "operator": "eq",
+    "value": "{{INPUT.commercial_only}}"
+   },
+   "run_if": {
+    "field": "INPUT.commercial_only",
+    "operator": "exists",
+    "value": true
+   }
+  },
+  {
+   "stage_name": "by_kind",
+   "stage_type": "filter",
+   "stage_id": "attribute_filter",
+   "parameters": {
+    "field": "kind",
+    "operator": "eq",
+    "value": "{{INPUT.kind}}"
+   },
+   "run_if": {
+    "field": "INPUT.kind",
+    "operator": "exists",
+    "value": true
+   }
+  },
+  {
+   "stage_name": "by_max_size_mb",
+   "stage_type": "filter",
+   "stage_id": "attribute_filter",
+   "parameters": {
+    "field": "size_mb",
+    "operator": "lte",
+    "value": "{{INPUT.max_size_mb}}"
+   },
+   "run_if": {
+    "field": "INPUT.max_size_mb",
+    "operator": "exists",
+    "value": true
+   }
+  },
+  {
+   "stage_name": "only_runnable",
+   "stage_type": "filter",
+   "stage_id": "attribute_filter",
+   "parameters": {
+    "field": "runnable",
+    "operator": "eq",
+    "value": true
+   }
+  },
+  {
+   "stage_name": "top",
+   "stage_type": "reduce",
+   "stage_id": "limit",
+   "parameters": {
+    "limit": 5
+   }
+  },
+  {
+   "stage_name": "short",
+   "stage_type": "apply",
+   "stage_id": "json_transform",
+   "parameters": {
+    "template": "{\"key\": {{ DOC.key | default(none) | tojson }}, \"kind\": {{ DOC.kind | default(none) | tojson }}, \"subject_id\": {{ DOC.subject_id | default(none) | tojson }}, \"name\": {{ DOC.name | default(none) | tojson }}, \"url\": {{ DOC.url | default(none) | tojson }}, \"availability\": {{ DOC.availability | default(none) | tojson }}, \"category\": {{ DOC.category | default(none) | tojson }}, \"summary\": {{ DOC.summary | default(none) | tojson }}, \"license\": {{ DOC.license | default(none) | tojson }}, \"size_mb\": {{ DOC.size_mb | default(none) | tojson }}, \"cpu_ok\": {{ DOC.cpu_ok | default(none) | tojson }}, \"commercial_use\": {{ DOC.commercial_use | default(none) | tojson }}, \"wins\": {{ DOC.wins | default(none) | tojson }}, \"losses\": {{ DOC.losses | default(none) | tojson }}, \"source\": {{ DOC.source | default(none) | tojson }}, \"runtime\": {{ DOC.runtime | default(none) | tojson }}}"
+   }
+  }
+ ]
+}
