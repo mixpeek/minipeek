@@ -15,9 +15,16 @@ a changed one updates its object in place (reconcile.on_update, default on). sch
 blobs and fields (file, constant, filename_regex, folder_path, metadata and tag sources); with no mapping the file
 goes to the bucket's first blob property. Then the new and changed objects are submitted as one batch, unless
 skip_batch_submission. A file that fails goes to the dead-letter queue with its error.
+
+An http_api connection (http_api.py) reads the JSON API at source_path instead: each item is keyed by its
+item_id_field, an item whose item_modified_field is not newer than the last completed run is skipped (an item that
+never landed is taken whatever its time), and an item whose body hash is unchanged is skipped. With no schema_mapping
+the item's JSON goes to the bucket's "content" blob property (else its first blob property), as Mixpeek's default
+maps the file to content; a mapping reads the item's top-level fields as metadata sources keyed http_api_<field>.
 """
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import threading
@@ -25,6 +32,7 @@ import time
 from datetime import datetime, timezone
 
 from . import connections as cx
+from . import http_api
 
 BLOB_TYPES = ("image", "video", "audio", "text", "pdf", "document", "file")
 _RUNNING: dict[str, threading.Thread] = {}
@@ -52,6 +60,8 @@ def create(svc, ns, bucket: str, body: dict) -> dict:
     if not body.get("connection_id"):
         raise SyncError("connection_id is required")
     conn = cx.get_raw(svc.store, body["connection_id"])
+    if conn["provider_type"] == "http_api" and not str(body.get("source_path") or "").strip().startswith(("http://", "https://")):
+        raise SyncError("source_path is required for an http_api connection: the API URL, http:// or https://")
     mode = body.get("sync_mode") or "continuous"
     if mode not in ("initial_only", "continuous"):
         raise SyncError("sync_mode is initial_only or continuous")
@@ -84,8 +94,11 @@ def create(svc, ns, bucket: str, body: dict) -> dict:
     return public(rec)
 
 
+PRIVATE = ("dlq", "sync_checkpoints", "http_api_modified_since")
+
+
 def public(s: dict) -> dict:
-    return {k: v for k, v in s.items() if k not in ("dlq", "sync_checkpoints")} | {"sync_checkpoints": {}}
+    return {k: v for k, v in s.items() if k not in PRIVATE} | {"sync_checkpoints": {}}
 
 
 def list_(svc, ns, bucket: str, body: dict | None = None, limit: int = 20, offset: int = 0) -> dict:
@@ -217,6 +230,108 @@ def _mapped(svc, b: dict, s: dict, conn: dict, f: dict, path: str) -> dict:
     return body
 
 
+_TRANSFORMS = {"lowercase": str.lower, "uppercase": str.upper, "trim": str.strip}
+
+
+def _transform(val, name):
+    if not name or not isinstance(val, str):
+        return val
+    if name == "json_parse":
+        try:
+            return json.loads(val)
+        except ValueError:
+            return val
+    return _TRANSFORMS.get(name, lambda v: v)(val)
+
+
+def _mapped_http(svc, b: dict, s: dict, conn: dict, f: dict, path: str) -> dict:
+    """The object body for an http_api item, as Mixpeek's SchemaMappingApplicator maps a FileInfo."""
+    types = svc._schema_types(b)
+    blob_props = [k for k, t in types.items() if t in BLOB_TYPES]
+    default = "content" if types.get("content") in BLOB_TYPES else (blob_props[0] if blob_props else None)
+    maps = ((s.get("schema_mapping") or {}).get("mappings")) or (
+        {default: {"target_type": "blob", "source": {"type": "file"}}} if default else {})
+    if not maps:
+        raise SyncError("the bucket has no blob property and the sync no schema_mapping")
+    body: dict = {"blobs": [], "metadata": {"provider": "http_api", "connection_id": conn["connection_id"],
+                                             "source": "storage_sync", "mime_type": f["mime_type"],
+                                             "original_path": f["path"], "source_object_id": f["file_id"],
+                                             **f["metadata"]}}
+    for target, m in maps.items():
+        src = m.get("source") or {}
+        st = src.get("type")
+        if st == "file":
+            val = path if m.get("target_type") == "blob" else None
+        elif st == "constant":
+            val = src.get("value")
+        elif st == "filename_regex":
+            mm = re.search(src["pattern"], f["name"])
+            val = mm.group(1) if mm and mm.groups() else src.get("default")
+        elif st == "folder_path":
+            segs = [x for x in f["path"].split("/")[:-1] if x]
+            seg = src.get("segment")
+            if src.get("full_path"):
+                val = "/".join(f["path"].split("/")[:-1])
+            elif not segs:
+                val = None
+            elif seg is None:
+                val = segs[-1]
+            else:
+                val = segs[seg] if -len(segs) <= seg < len(segs) else None
+        elif st == "metadata":
+            k = src.get("key") or ""
+            val = f["metadata"].get(k.lower()) or f["metadata"].get(k)
+            if val is None:
+                val = f.get(k)  # the item's own fields, by their full key: http_api_<field>
+        elif st == "tag":
+            val = None  # an API item has no tags
+        else:
+            raise SyncError(f"mapping source {st!r} reads another provider; an http_api sync maps file, constant, "
+                            "filename_regex, folder_path and metadata (http_api_<field>)")
+        val = _transform(val, m.get("transform")) if m.get("target_type") != "blob" else val
+        if m.get("target_type") == "blob":
+            if val is not None:
+                body["blobs"].append({"property": m.get("blob_property") or target, "key_prefix": f"/{f['name']}",
+                                      "type": m.get("blob_type") if m.get("blob_type") not in (None, "auto")
+                                      else types.get(m.get("blob_property") or target), "data": val})
+        elif val is not None:
+            body[target] = val
+        elif m.get("required"):
+            raise SyncError(f"Required field '{target}' could not be extracted")
+    return body
+
+
+def _listing(svc, s: dict, conn: dict, cps: dict, objs: dict) -> list[dict]:
+    """The run's entries, one per file or item: ref (checkpoint and DLQ key), token (what a change changes),
+    size, data() and body(path)."""
+    if conn["provider_type"] == "http_api":
+        since = s.get("http_api_modified_since") or (s.get("file_filters") or {}).get("modified_after")
+        since_dt = http_api.parse_timestamp(since) if since else None
+
+        def keep(fid):  # never landed: taken whatever its modified time
+            cp = cps.get(fid)
+            return not cp or cp.get("object_id") not in objs
+
+        pv = http_api.Provider(conn["provider_config"])
+        out = []
+        for f in pv.iter_objects(s["source_path"], since_dt, keep):
+            content = f.pop("content")
+            out.append({"ref": f["file_id"], "token": f["metadata"][http_api.ITEM_HASH_KEY], "size": f["size"],
+                        "data": (lambda c=content: c), "suffix": ".json",
+                        "body": (lambda bk, path, f=f: _mapped_http(svc, bk, s, conn, f, path))})
+        return out
+    out = []
+    for f in cx.list_files(conn, s["source_path"]):
+        if not cx.matches(f, s.get("file_filters")):
+            continue
+        k = f["key"]
+        out.append({"ref": f"s3://{f['bucket']}/{k}", "token": f["etag"], "size": f["size"],
+                    "data": (lambda f=f: cx.fetch(conn, f["bucket"], f["key"])),
+                    "suffix": "." + k.rsplit(".", 1)[-1][:8] if "." in k else "",
+                    "body": (lambda bk, path, f=f: _mapped(svc, bk, s, conn, f, path))})
+    return out
+
+
 def _run(svc, ns, sync_id: str, job_id: str) -> None:
     from . import media
 
@@ -227,21 +342,20 @@ def _run(svc, ns, sync_id: str, job_id: str) -> None:
     new_ids: list[str] = []
     try:
         conn = cx.get_raw(svc.store, s["connection_id"])
-        listed = [f for f in cx.list_files(conn, s["source_path"]) if cx.matches(f, s.get("file_filters"))]
+        cps = s.setdefault("sync_checkpoints", {})
+        objs = {o["object_id"]: o for o in ns.rows("buckets", b["bucket_id"])}
+        listed = _listing(svc, s, conn, cps, objs)
         listed = listed[: s.get("max_objects_per_run") or 100000]
         job.update({"total_files": len(listed), "phase": "syncing"})
         ns.put("sync_jobs", job)
-        cps = s.setdefault("sync_checkpoints", {})
-        objs = {o["object_id"]: o for o in ns.rows("buckets", b["bucket_id"])}
-        for i, f in enumerate(listed):
-            ref = f"s3://{f['bucket']}/{f['key']}"
+        for i, e in enumerate(listed):
+            ref = e["ref"]
             cp = cps.get(ref)
             try:
-                if cp and cp.get("etag") == f["etag"] and s.get("skip_duplicates", True) and cp.get("object_id") in objs:
+                if cp and cp.get("etag") == e["token"] and s.get("skip_duplicates", True) and cp.get("object_id") in objs:
                     continue
-                data = cx.fetch(conn, f["bucket"], f["key"])
-                path = str(media.keep_bytes(data, "." + f["key"].rsplit(".", 1)[-1][:8] if "." in f["key"] else ""))
-                body = _mapped(svc, b, s, conn, f, path)
+                path = str(media.keep_bytes(e["data"](), e["suffix"]))
+                body = e["body"](b, path)
                 if cp and cp.get("object_id") in objs:
                     if not (s.get("reconcile") or {}).get("on_update", True):
                         continue
@@ -249,14 +363,14 @@ def _run(svc, ns, sync_id: str, job_id: str) -> None:
                     ns.upsert_rows("buckets", b["bucket_id"], [o], "object_id")
                 else:
                     o = svc.create_objects(ns, b["bucket_id"], [body])[0]
-                cps[ref] = {"etag": f["etag"], "object_id": o["object_id"]}
+                cps[ref] = {"etag": e["token"], "object_id": o["object_id"]}
                 new_ids.append(o["object_id"])
                 job["files_synced"] += 1
-                s["total_bytes_synced"] = s.get("total_bytes_synced", 0) + f["size"]
-            except Exception as e:  # noqa: BLE001 - one file's failure goes to the dead-letter queue
+                s["total_bytes_synced"] = s.get("total_bytes_synced", 0) + e["size"]
+            except Exception as ex:  # noqa: BLE001 - one file's failure goes to the dead-letter queue
                 job["files_failed"] += 1
                 s.setdefault("dlq", []).append({"dlq_id": f"dlq_{secrets.token_hex(5)}", "file_path": ref,
-                                                 "error_type": type(e).__name__, "error_message": str(e)[:500],
+                                                 "error_type": type(ex).__name__, "error_message": str(ex)[:500],
                                                  "retry_count": 0, "status": "pending", "created_at": _now()})
             job["progress_percent"] = round(100.0 * (i + 1) / max(len(listed), 1), 1)
         if new_ids and not s.get("skip_batch_submission"):
@@ -268,6 +382,9 @@ def _run(svc, ns, sync_id: str, job_id: str) -> None:
         s.update({"total_files_discovered": len(listed), "total_files_synced": s.get("total_files_synced", 0) + job["files_synced"],
                   "total_files_failed": s.get("total_files_failed", 0) + job["files_failed"], "last_error": None,
                   "consecutive_failures": 0})
+        if conn["provider_type"] == "http_api":
+            # the next run's modified_since: this run's start, so an item changed while it ran is taken next time
+            s["http_api_modified_since"] = job["started_at"]
         job.update({"status": "completed", "phase": "done"})
     except Exception as e:  # noqa: BLE001 - the run's failure is the job's answer
         s.update({"last_error": f"{type(e).__name__}: {str(e)[:300]}", "consecutive_failures": s.get("consecutive_failures", 0) + 1})

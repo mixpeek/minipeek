@@ -3,8 +3,10 @@ create, list, get, patch, delete, test, folders and files. They are kept per sto
 namespaces, in connections.json.
 
 minipeek reads the S3-compatible providers: s3, tigris and backblaze, with S3Config's access-key credentials,
-region, endpoint_url (MinIO, R2, a local S3), bucket_name and verify_ssl. A connection of another provider is
-stored as sent, and testing or syncing it is refused by name: that provider runs on Mixpeek Cloud.
+region, endpoint_url (MinIO, R2, a local S3), bucket_name and verify_ssl; and http_api, a JSON API whose URL is
+each sync's source_path (http_api.py, HTTPAPIConfig: checked on create and patch, its header values masked on read).
+A connection of another provider is stored as sent, and testing or syncing it is refused by name: that provider runs
+on Mixpeek Cloud.
 """
 from __future__ import annotations
 
@@ -14,6 +16,8 @@ import os
 import secrets
 import threading
 from datetime import datetime, timezone
+
+from . import http_api
 
 S3_LIKE = ("s3", "tigris", "backblaze")
 _LOCK = threading.RLock()
@@ -52,13 +56,23 @@ def _public(c: dict) -> dict:
     for k in ("secret_access_key", "session_token", "private_key", "password", "client_secret", "api_key"):
         if cred.get(k):
             cred[k] = "********"
+    if isinstance(cred.get("headers"), dict):  # http_api: the Authorization header lives here
+        cred["headers"] = {k: "********" for k in cred["headers"]}
     return out
+
+
+def _check(provider_type: str, cfg) -> None:
+    if provider_type == "http_api":
+        errs = http_api.config_errors(cfg)
+        if errs:
+            raise ConnectionError_("invalid provider_config: " + "; ".join(errs))
 
 
 def create(store, body: dict) -> dict:
     for k in ("name", "provider_type", "provider_config"):
-        if not body.get(k):
+        if not body.get(k) and not (k == "provider_config" and body.get(k) == {}):  # {} is a whole http_api config
             raise ConnectionError_(f"{k} is required")
+    _check(body["provider_type"], body["provider_config"])
     with _LOCK:
         rows = _load(store)
         if any(r["name"] == body["name"] for r in rows.values()):
@@ -105,6 +119,8 @@ def patch(store, ident: str, body: dict) -> dict:
     with _LOCK:
         rows = _load(store)
         c = get_raw(store, ident)
+        if "provider_config" in body:
+            _check(c["provider_type"], body["provider_config"])
         for k in ("name", "description", "metadata", "write_enabled", "is_active", "provider_config"):
             if k in body:
                 c[k] = body[k]
@@ -126,6 +142,9 @@ def delete(store, ident: str) -> dict:
 # ---- reading an S3-compatible store ------------------------------------------------------------------------
 
 def client(c: dict):
+    if c["provider_type"] == "http_api":
+        raise ConnectionError_("an http_api connection has no folders or files: a sync lists its items from the "
+                               "API URL in source_path")
     if c["provider_type"] not in S3_LIKE:
         raise ConnectionError_(f"provider {c['provider_type']!r} runs on Mixpeek Cloud; minipeek reads "
                                f"{', '.join(S3_LIKE)}")
@@ -173,8 +192,19 @@ def list_files(c: dict, path: str | None, max_results: int | None = None) -> lis
     return out
 
 
-def test(store, c: dict | str) -> dict:
+def _sync_url(store, connection_id: str) -> str | None:
+    """The source_path of a sync reading this connection: an http_api connection has no URL of its own."""
+    for ns in store.namespaces():
+        for s in ns.list("syncs"):
+            if s.get("connection_id") == connection_id and s.get("source_path"):
+                return s["source_path"]
+    return None
+
+
+def test(store, c: dict | str, url: str | None = None) -> dict:
     c = get_raw(store, c) if isinstance(c, str) else c
+    if c["provider_type"] == "http_api":
+        return http_api.test(c["provider_config"], url or _sync_url(store, c["connection_id"]))
     try:
         cl = client(c)
         b = (c["provider_config"] or {}).get("bucket_name")
