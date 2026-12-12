@@ -178,6 +178,44 @@ def region_crops(data: bytes, spec: dict) -> list[tuple[str, dict, bytes]]:
     return out
 
 
+def _html_article(ref: Any, p: dict) -> tuple[dict | None, str | None]:
+    """source_type html, as Mixpeek's text_extractor does it: the field holds a page's markup, inline or a file
+    (path, https URL, file:// or data: URI). Returns ({"text", "meta"}, None) or (None, why).
+
+    The article body is embedded, not the field's value: before this the path or URL itself was embedded as the
+    document's text with no word (MF-5253). Needs trafilatura (pip install 'minipeek[html]'), as Mixpeek uses.
+    """
+    try:
+        import trafilatura
+    except ImportError:
+        return None, "source_type html needs trafilatura: pip install 'minipeek[html]'"
+    raw = str(ref)
+    if not raw.lstrip().startswith("<"):
+        try:
+            raw = media.read_bytes(raw).decode("utf-8", errors="replace")
+        except (OSError, ValueError) as e:
+            return None, f"source_type html could not read the page at the mapped input: {e}"
+    body = trafilatura.extract(raw, include_comments=False, include_tables=True)
+    extraction = "article"
+    if not body and p.get("html_allow_page_text"):
+        body = trafilatura.html2txt(raw)
+        extraction = "page_text"
+    if not body:
+        return None, "no article body found"
+    md = trafilatura.extract_metadata(raw)
+    meta = {"extraction": extraction}
+    if md is not None:
+        for key, attr in (("title", "title"), ("author", "author"), ("published_on", "date"),
+                          ("site_name", "sitename"), ("description", "description"), ("canonical_url", "url")):
+            if getattr(md, attr, None):
+                meta[key] = getattr(md, attr)
+    import re as _re
+    lang = _re.search(r"<html[^>]*\blang=[\"']([^\"']+)", raw, _re.I)
+    if lang:
+        meta["language"] = lang.group(1)
+    return {"text": body, "meta": meta}, None
+
+
 def _warn(d: dict, msg: str) -> None:
     d["_internal"].setdefault("warnings", []).append(msg)
 
@@ -258,7 +296,8 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
         uris = uris if p.get("run_multimodal_embedding") is not False else []
     out_name = embed.parse_uri(uris[0])[2] if uris else None
     emb = embed.embedder(out_name) if out_name else None
-    if emb is not None and name in ("text_extractor", "image_extractor"):  # one batch for every row, then cache hits
+    html = name == "text_extractor" and p.get("source_type") == "html"
+    if emb is not None and name in ("text_extractor", "image_extractor") and not html:  # one batch, then cache hits
         vals = [v for v in (_input(r, fe, "text" if name == "text_extractor" else "image") for r in rows) if v]
         if vals and name == "text_extractor":
             emb.text([c for v in vals for c in split_text(str(v), p)])
@@ -276,9 +315,16 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             docs.append(d)
         elif name == "text_extractor":
             text = _input(row, fe, "text")
+            article, why = (_html_article(text, p) if html and text else (None, None))
+            if html:
+                text = article["text"] if article else None
             chunks = split_text(str(text), p) if text else [None]
             for i, chunk in enumerate(chunks):
                 d = _base(row, coll, from_collection)
+                if article:
+                    d["html_article"] = article["meta"]
+                if why:
+                    _warn(d, why)
                 d["text"] = chunk
                 if len(chunks) > 1 or (p.get("split_by") or "none") != "none":
                     d["chunk_index"] = i

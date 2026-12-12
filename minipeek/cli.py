@@ -41,6 +41,14 @@ def _kv(items):
     return out
 
 
+def _read_manifest(ref: str) -> str:
+    """A manifest from a path or an https URL (MF-5253: a URL raised FileNotFoundError)."""
+    if ref.startswith(("http://", "https://", "file://", "data:")):
+        from . import media
+        return media.read_bytes(ref).decode("utf-8")
+    return open(ref).read()
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="minipeek", description="A local, single-process Mixpeek.")
     ap.add_argument("--home", help="store directory (MINIPEEK_HOME, default ~/.minipeek)")
@@ -267,7 +275,7 @@ def main(argv=None) -> int:
     svc = Service(Store(a.home))
     try:
         if a.cmd == "apply":
-            r = svc.apply_manifest(open(a.manifest).read(), mode=a.mode, dry_run=a.dry_run, params=_kv(a.param))
+            r = svc.apply_manifest(_read_manifest(a.manifest), mode=a.mode, dry_run=a.dry_run, params=_kv(a.param))
             for x in r["resources"]:
                 print(f"{x['status']:>12}  {x['resource_type']:<11} {x['name']}" + (f"  ({x['error']})" if x.get("error") else ""))
             for b in r["seed_batches"]:
