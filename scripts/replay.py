@@ -33,7 +33,10 @@ VOLATILE = {"took", "latency", "elapsed", "duration_ms", "processing_time_ms", "
             "bottleneck_stages",  # explain names the slowest stage by measured time, which varies run to run
             # each host's own identity and storage: who called (a key, or minipeek), where it keeps a file, and the
             # host-specific hints (a curl line or a Studio link naming that host)
-            "actor_id", "actor_type", "s3_key", "presigned_url", "curl", "studio_url", "internal_id"}
+            "actor_id", "actor_type", "s3_key", "presigned_url", "curl", "studio_url", "internal_id",
+            # the change feed's position: each host numbers its own feed (an org's seq on Mixpeek, a process's here)
+            # and its cursors are opaque tokens over that number
+            "seq", "cursor", "next_cursor"}
 
 
 def _is_id_key(k: str) -> bool:

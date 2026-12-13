@@ -1249,11 +1249,17 @@ def create_app(store: Store | None = None) -> FastAPI:
         return svc.execute_adhoc(svc.ns(x_namespace), body)
 
     @app.get("/v1/events")
-    def list_events(event_type: str | None = Query(None), limit: int = Query(100), cursor: str | None = Query(None),
+    def list_events(event_type: str | None = Query(None), limit: int | None = Query(None),
+                    page_size: int | None = Query(None), cursor: str | None = Query(None),
+                    next_cursor: str | None = Query(None), after: str | None = Query(None),
+                    namespace_id: str | None = Query(None), collection_id: str | None = Query(None),
                     x_namespace: str = NS):
+        """ListEventsResponse: the change feed after the cursor, ascending seq; a namespace narrows it."""
         from . import platform_events
 
-        return platform_events.listing(svc.ns(x_namespace), event_type, limit, cursor)
+        scope = x_namespace or namespace_id
+        return platform_events.listing(svc.ns(scope) if scope else None, event_type, limit or page_size or 100,
+                                       cursor or next_cursor or after, collection_id)
 
     @app.post("/v1/retrievers/{r}/execute")
     def execute(r: str, body: dict = Body(default={}), x_namespace: str = NS):

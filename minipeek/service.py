@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 
+from . import platform_events
 from . import catalog, embed, events, extract
 from . import execute_report as report
 from .filters import get, matches
@@ -459,6 +460,10 @@ class Service:
             write.append(obj)
         if write:
             ns.upsert_rows("buckets", b["bucket_id"], write, "object_id")
+            for o in write:
+                platform_events.change(ns, "object.created", "insert",
+                                       {"object_id": o["object_id"], "bucket_id": b["bucket_id"], "namespace_id": ns.id,
+                                        "blob_count": len(o.get("blobs") or [])})
         return out
 
     def object_view(self, ns: Namespace, row: dict, *, created: bool = False, count: bool = False) -> dict:
@@ -574,6 +579,9 @@ class Service:
         ns.write_rows("collections", rec["collection_id"], [])
         events.emit("resource", ns.name, action="created", type="collection", name=rec["collection_name"],
                     extractor=fe.get("feature_extractor_name"), source=src)
+        platform_events.change(ns, "collection.created", "insert",
+                               {"collection_id": rec["collection_id"], "collection_name": rec["collection_name"],
+                                "namespace_id": ns.id, "bucket_ids": list((rec.get("source") or {}).get("bucket_ids") or [])})
         return self.collection_view(ns, rec, created=True)
 
     def collection_view(self, ns: Namespace, rec: dict, created: bool = False) -> dict:
@@ -848,6 +856,12 @@ class Service:
                     bt["errors"].append({"collection_id": coll["collection_id"], "tier": tier,
                                          ("source_document_id" if from_coll else "object_id"): source_id, "error": err})
                 bt["documents_written"][coll["collection_name"]] = bt["documents_written"].get(coll["collection_name"], 0) + len(new_docs)
+                if new_docs:
+                    ids_ = [d.get("document_id") for d in new_docs]
+                    platform_events.change(ns, "collection.documents.written", "other",
+                                           {"namespace_id": ns.id, "collection_id": coll["collection_id"],
+                                            "document_ids": ids_, "count": len(ids_), "operation": "upsert",
+                                            "batch_id": bt["batch_id"]})
                 done.add(coll["collection_id"])
                 for child in ns.list("collections"):
                     if child["source"]["type"] == "collection" and coll["collection_id"] in child["source"].get("collection_ids", []) \
@@ -1559,6 +1573,10 @@ class Service:
         try:
             out = ns.put("taxonomies", rec)
             events.emit("resource", ns.name, action="created", type="taxonomy", name=rec["taxonomy_name"])
+            platform_events.change(ns, "taxonomy.created", "insert",
+                                   {"taxonomy_id": out.get("taxonomy_id"), "taxonomy_name": out.get("taxonomy_name"),
+                                    "taxonomy_type": (out.get("config") or {}).get("taxonomy_type") or "flat",
+                                    "namespace_id": ns.id, "version": out.get("version", 1)})
             return out
         except Conflict as e:
             raise ApiError(409, str(e)) from None
@@ -1679,6 +1697,11 @@ class Service:
         try:
             out = ns.put("clusters", rec)
             events.emit("resource", ns.name, action="created", type="cluster", name=rec["cluster_name"])
+            platform_events.change(ns, "cluster.created", "insert",
+                                   {"cluster_id": out.get("cluster_id"), "cluster_name": out.get("cluster_name"),
+                                    "cluster_type": "vector", "namespace_id": ns.id,
+                                    "collection_ids": list(rec["collection_ids"]),
+                                    "output_collection_ids": list(rec["collection_ids"])})
             return out
         except Conflict as e:
             raise ApiError(409, str(e)) from None
