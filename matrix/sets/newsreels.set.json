@@ -2,7 +2,7 @@
  "set_id": "public-newsreels",
  "schema": "manifest-evolution/input-set@1",
  "internal": false,
- "source": "Universal Newsreels on the Internet Archive, Public Domain (http://creativecommons.org/licenses/publicdomain/): https://archive.org/details/1947-01-13_US_Will_Keep_Faith_Says_Byrnes, https://archive.org/details/1960-09-29_spotlight_of_history_on_the_un, https://archive.org/details/1959-10-05_West_Coast_Hails_First_World_Series (orphan source); story lists from the archive descriptions, times and shots labelled by mxp-decomp",
+ "source": "Universal Newsreels on the Internet Archive, Public Domain (http://creativecommons.org/licenses/publicdomain/): https://archive.org/details/1947-01-13_US_Will_Keep_Faith_Says_Byrnes, https://archive.org/details/1960-09-29_spotlight_of_history_on_the_un, https://archive.org/details/1959-10-05_West_Coast_Hails_First_World_Series (orphan source); story lists from the archive descriptions, times and shots labelled by minipeek",
  "media_ref": "url (archive.org 512kb MP4s), or recipe+file cut by build_newsreels_media.sh",
  "roles": {
   "newsreel": null,
@@ -796,7 +796,7 @@
    "query_id": "vq01",
    "kind": "piece_to_parent",
    "text": "a boxer down on the canvas while the referee stands over him",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -826,7 +826,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -837,7 +837,7 @@
    "query_id": "vq02",
    "kind": "piece_to_parent",
    "text": "a strange wheeled contraption standing in a park",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -860,7 +860,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -871,7 +871,7 @@
    "query_id": "vq03",
    "kind": "piece_to_parent",
    "text": "a fashion model in a coat with a big fur collar",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -894,7 +894,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -905,7 +905,7 @@
    "query_id": "vq04",
    "kind": "piece_to_parent",
    "text": "a man climbing down the outside wall of a tall building",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -928,7 +928,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -939,7 +939,7 @@
    "query_id": "vq05",
    "kind": "attribute_filter",
    "text": "newsreels released in 1960",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -947,7 +947,7 @@
      "pieces": [],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -958,7 +958,7 @@
    "query_id": "vq06",
    "kind": "attribute_filter",
    "text": "the sports stories",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -974,7 +974,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -992,7 +992,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1004,7 +1004,7 @@
    "query_id": "vq07",
    "kind": "attribute_filter",
    "text": "the story whose title card reads 'War Hazard Eliminated'",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1020,7 +1020,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1031,7 +1031,7 @@
    "query_id": "vq08",
    "kind": "meaning",
    "text": "a huge crowd of protesters waving flags and banners",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1061,7 +1061,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1072,7 +1072,7 @@
    "query_id": "vq09",
    "kind": "meaning",
    "text": "explosions on a lake",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1095,7 +1095,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1106,7 +1106,7 @@
    "query_id": "vq10",
    "kind": "meaning",
    "text": "an American football game",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1122,7 +1122,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1133,7 +1133,7 @@
    "query_id": "vq11",
    "kind": "meaning",
    "text": "a big propeller bomber taking off at an air show",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1149,7 +1149,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1160,7 +1160,7 @@
    "query_id": "vq12",
    "kind": "meaning",
    "text": "a statesman addressing an audience from a lectern",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1176,7 +1176,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1194,7 +1194,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1205,7 +1205,7 @@
    "query_id": "vq13",
    "kind": "meaning",
    "text": "a baseball game in a packed stadium",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1221,7 +1221,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1239,7 +1239,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1257,7 +1257,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1269,7 +1269,7 @@
    "query_id": "vq14",
    "kind": "join",
    "text": "spectators watching from ringside during the amateur boxing story",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1292,7 +1292,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1304,7 +1304,7 @@
    "query_id": "vq15",
    "kind": "join",
    "text": "the crowd in the stands during the football story",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1327,7 +1327,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1352,7 +1352,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1363,7 +1363,7 @@
    "query_id": "vq16",
    "kind": "join",
    "text": "an airliner on the tarmac within the United Nations story",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1386,7 +1386,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1397,7 +1397,7 @@
    "query_id": "vq17",
    "kind": "join",
    "text": "people applauding during the fashion parade",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1420,7 +1420,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames every 2 s and the archive.org story list, 2026-12-01",
+       "by": "minipeek agent, from frames every 2 s and the archive.org story list, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1431,7 +1431,7 @@
    "query_id": "vq18",
    "kind": "no_answer",
    "text": "a tennis match",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": true,
    "true_positives": []
   },
@@ -1439,7 +1439,7 @@
    "query_id": "vq19",
    "kind": "no_answer",
    "text": "a rocket launch",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": true,
    "true_positives": []
   },
@@ -1447,7 +1447,7 @@
    "query_id": "vq20",
    "kind": "no_answer",
    "text": "a motor race on a track",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": true,
    "true_positives": []
   }

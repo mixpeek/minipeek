@@ -1,7 +1,7 @@
 {
  "date": "2026-12-09T04:22:12.272277Z",
  "api": "https://api.mixpeek.com",
- "manifest": "/Users/ethan/Dev/mixpeek-public/minipeek/examples/notes.manifest.yaml",
+ "manifest": "examples/notes.manifest.yaml",
  "namespace": "integrity-1796790132",
  "minipeek_digest": "d7f7c8d8aeb4c31290963ef94adce7406f0e7a98829f396247e388113d8e66cd",
  "documents": 12,

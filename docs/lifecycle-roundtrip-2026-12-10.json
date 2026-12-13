@@ -91,7 +91,7 @@
   }
  ],
  "findings": [
-  "Mixpeek bug: the export keeps a taxonomy_enrichment trigger's collection as an id (collection_id: col_...), so a re-apply elsewhere targets the source namespace's collection; filed with mixpeek-frustrations",
+  "Mixpeek bug: the export keeps a taxonomy_enrichment trigger's collection as an id (collection_id: col_...), so a re-apply elsewhere targets the source namespace's collection; filed with Mixpeek's issue tracker",
   "divergence: for an inline-label taxonomy Cloud creates a labels bucket, a labels collection and a lookup retriever, and exports them; minipeek creates none",
   "round-trip by name: cluster, taxonomy, retrievers search and by_topic, and three of four triggers with action, type, condition, threshold and status"
  ],

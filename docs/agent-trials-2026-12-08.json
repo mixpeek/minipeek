@@ -6,7 +6,7 @@
    "agent": "claude",
    "model": "sonnet",
    "scenario": "12 notes, no examples",
-   "prompt": "Use minipeek to make my notes in ~/.amux/tmp/mxp-decomp/scn-noex/samples searchable by meaning.",
+   "prompt": "Use minipeek to make my notes in a scratch folder/scn-noex/samples searchable by meaning.",
    "calls": [
     "ToolSearch",
     "explore"
@@ -25,7 +25,7 @@
    "agent": "claude",
    "model": "sonnet",
    "scenario": "CSV catalog rows pointing at product images",
-   "prompt": "With minipeek, make the products in ~/.amux/tmp/mxp-decomp/scn-csv/samples/catalog.csv findable by description.",
+   "prompt": "With minipeek, make the products in a scratch folder/scn-csv/samples/catalog.csv findable by description.",
    "calls": [
     "ToolSearch",
     "explore"
@@ -44,7 +44,7 @@
    "agent": "codex",
    "model": "gpt-6-luna",
    "scenario": "12 notes, no examples",
-   "prompt": "Use minipeek to make my notes in ~/.amux/tmp/mxp-decomp/scn-noex/samples searchable by meaning.",
+   "prompt": "Use minipeek to make my notes in a scratch folder/scn-noex/samples searchable by meaning.",
    "calls": [
     "explore"
    ],
@@ -65,7 +65,7 @@
    "agent": "codex",
    "model": "gpt-6-luna",
    "scenario": "CSV catalog rows pointing at product images",
-   "prompt": "With minipeek, make the products in ~/.amux/tmp/mxp-decomp/scn-csv/samples/catalog.csv findable by description.",
+   "prompt": "With minipeek, make the products in a scratch folder/scn-csv/samples/catalog.csv findable by description.",
    "calls": [
     "explore"
    ],
@@ -86,7 +86,7 @@
    "agent": "gemini",
    "model": "gemini-3.1-pro-preview",
    "scenario": "12 notes, no examples",
-   "prompt": "Use minipeek to make my notes in ~/.amux/tmp/mxp-decomp/scn-noex/samples searchable by meaning.",
+   "prompt": "Use minipeek to make my notes in a scratch folder/scn-noex/samples searchable by meaning.",
    "calls": [
     "update_topic",
     "explore"
@@ -108,7 +108,7 @@
    "agent": "gemini",
    "model": "gemini-3.1-pro-preview",
    "scenario": "CSV catalog rows pointing at product images",
-   "prompt": "With minipeek, make the products in ~/.amux/tmp/mxp-decomp/scn-csv/samples/catalog.csv findable by description.",
+   "prompt": "With minipeek, make the products in a scratch folder/scn-csv/samples/catalog.csv findable by description.",
    "calls": [
     "update_topic",
     "explore",

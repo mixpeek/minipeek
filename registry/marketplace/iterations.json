@@ -8330,5 +8330,5 @@
   "n": 91
  },
  "winner_scored_from": "confirm.json local answers (tokens: see mixpeek_* in confirm.json)",
- "roles_note": "url added 12-08 (Ethan: each result links to its page); a field the climb's field_roles reads as a facet"
+ "roles_note": "url added 12-08 (Mixpeek: each result links to its page); a field the climb's field_roles reads as a facet"
 }

@@ -1003,7 +1003,7 @@
    "sha": "05f6251",
    "note": "overnight 12-10 1/3, load 32.37 28.44 30.33",
    "parity": {
-    "error": "ek/scripts/parity_check.py\", line 57, in minipeek_routes\n    from minipeek.server import create_app\n  File \"/Users/ethan/Dev/mixpeek-public/minipeek/minipeek/server.py\", line 15, in <module>\n    from fastapi import Body, FastAPI, Header, Query, Request\nModuleNotFoundError: No module named 'fastapi'\n"
+    "error": "ek/scripts/parity_check.py\", line 57, in minipeek_routes\n    from minipeek.server import create_app\n  File \"minipeek/server.py\", line 15, in <module>\n    from fastapi import Body, FastAPI, Header, Query, Request\nModuleNotFoundError: No module named 'fastapi'\n"
    },
    "speed": {
     "import_core_s": 0,
@@ -1079,7 +1079,7 @@
    "sha": "05f6251",
    "note": "overnight 12-10 2/3, load 23.32 22.07 26.63",
    "parity": {
-    "error": "ek/scripts/parity_check.py\", line 57, in minipeek_routes\n    from minipeek.server import create_app\n  File \"/Users/ethan/Dev/mixpeek-public/minipeek/minipeek/server.py\", line 15, in <module>\n    from fastapi import Body, FastAPI, Header, Query, Request\nModuleNotFoundError: No module named 'fastapi'\n"
+    "error": "ek/scripts/parity_check.py\", line 57, in minipeek_routes\n    from minipeek.server import create_app\n  File \"minipeek/server.py\", line 15, in <module>\n    from fastapi import Body, FastAPI, Header, Query, Request\nModuleNotFoundError: No module named 'fastapi'\n"
    },
    "speed": {
     "import_core_s": 0,

@@ -38,6 +38,6 @@
  "replaces": "mixpeek-model-registry (find_v2 in the model-registry namespace: E5 dense + BM25, a Ray Serve embed per query). Retired 2026-12-08 after mixpeek.com/models moved to this listing (live bundle Models-Cs5yImS3.js); it had 0 subscribers. Listing and retriever configs kept in retired/.",
  "told_seo": {
   "when": "2026-12-07",
-  "how": "amux send mixpeek-seo: switch the /models panel from mixpeek-model-registry to mixpeek-models"
+  "how": "a message to the site's owners: switch the /models panel from mixpeek-model-registry to mixpeek-models"
  }
 }

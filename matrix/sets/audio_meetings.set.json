@@ -899,7 +899,7 @@
    "query_id": "aq01",
    "kind": "piece_to_parent",
    "text": "someone introduces himself as the industrial designer",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -922,7 +922,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -933,7 +933,7 @@
    "query_id": "aq02",
    "kind": "piece_to_parent",
    "text": "my favourite animal would be a monkey",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -949,7 +949,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -960,7 +960,7 @@
    "query_id": "aq03",
    "kind": "piece_to_parent",
    "text": "Ninja Homer, made in Japan",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -983,7 +983,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -994,7 +994,7 @@
    "query_id": "aq04",
    "kind": "piece_to_parent",
    "text": "is everything gonna be plastic? we're quite far over",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1010,7 +1010,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1021,7 +1021,7 @@
    "query_id": "aq05",
    "kind": "attribute_filter",
    "text": "the topic annotated as 'closing' in each meeting",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1037,7 +1037,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1055,7 +1055,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1067,7 +1067,7 @@
    "query_id": "aq06",
    "kind": "attribute_filter",
    "text": "the kick-off meeting of the series",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1075,7 +1075,7 @@
      "pieces": [],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1086,7 +1086,7 @@
    "query_id": "aq07",
    "kind": "attribute_filter",
    "text": "anything said by the user interface designer",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1102,7 +1102,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1120,7 +1120,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1138,7 +1138,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1150,7 +1150,7 @@
    "query_id": "aq08",
    "kind": "attribute_filter",
    "text": "the detailed design meeting, the last one in the series held in this set",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1158,7 +1158,7 @@
      "pieces": [],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1169,7 +1169,7 @@
    "query_id": "aq09",
    "kind": "meaning",
    "text": "people draw their favourite animal on the whiteboard",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1199,7 +1199,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1210,7 +1210,7 @@
    "query_id": "aq10",
    "kind": "meaning",
    "text": "should the remote control use voice commands",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1247,7 +1247,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1258,7 +1258,7 @@
    "query_id": "aq11",
    "kind": "meaning",
    "text": "the remote has to sell for 25 euros and cost no more than 12.50 to produce",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1281,7 +1281,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1292,7 +1292,7 @@
    "query_id": "aq12",
    "kind": "meaning",
    "text": "choosing the age range of the customers to aim the product at",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1308,7 +1308,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1319,7 +1319,7 @@
    "query_id": "aq13",
    "kind": "meaning",
    "text": "the design costs too much, so features have to be dropped to fit the budget",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1335,7 +1335,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1346,7 +1346,7 @@
    "query_id": "aq14",
    "kind": "meaning",
    "text": "it was hard to collaborate because they could only talk inside the meeting room",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1362,7 +1362,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1373,7 +1373,7 @@
    "query_id": "aq15",
    "kind": "meaning",
    "text": "a self-charging remote you power by shaking it, like an automatic watch",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1389,7 +1389,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1401,7 +1401,7 @@
    "query_id": "aq16",
    "kind": "meaning",
    "text": "teletext is dropped and the remote should only control the television",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1417,7 +1417,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1428,7 +1428,7 @@
    "query_id": "aq17",
    "kind": "join",
    "text": "the user interface designer speaking while the team discusses speech recognition",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1451,7 +1451,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1463,7 +1463,7 @@
    "query_id": "aq18",
    "kind": "join",
    "text": "the marketing expert names his favourite animal during the whiteboard drawing exercise",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1486,7 +1486,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1497,7 +1497,7 @@
    "query_id": "aq19",
    "kind": "join",
    "text": "the project manager asks about plastic while the costing sheet is being gone through",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1520,7 +1520,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from AMI transcripts and topic annotations, 2026-12-01",
+       "by": "minipeek agent, from AMI transcripts and topic annotations, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1532,7 +1532,7 @@
    "query_id": "aq20",
    "kind": "no_answer",
    "text": "a customer calls to ask for a refund",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": true,
    "true_positives": []
   },
@@ -1540,7 +1540,7 @@
    "query_id": "aq21",
    "kind": "no_answer",
    "text": "the weather forecast for the weekend",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": true,
    "true_positives": []
   },
@@ -1548,7 +1548,7 @@
    "query_id": "aq22",
    "kind": "no_answer",
    "text": "the team sets a launch date for the product",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": true,
    "true_positives": [],
    "note": "checked: no utterance in ES2002a/b/d mentions a launch or release date"

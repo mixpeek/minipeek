@@ -2,7 +2,7 @@
  "set_id": "public-space-entities",
  "schema": "manifest-evolution/input-set@1",
  "internal": false,
- "source": "NASA Image and Video Library (https://images.nasa.gov; NASA media generally not copyrighted, https://www.nasa.gov/nasa-brand-center/images-and-media/) for videos, caption files and photos; Wikipedia lead summaries (CC BY-SA 4.0, revision ids in each text's media.url); shots and image labels by mxp-decomp",
+ "source": "NASA Image and Video Library (https://images.nasa.gov; NASA media generally not copyrighted, https://www.nasa.gov/nasa-brand-center/images-and-media/) for videos, caption files and photos; Wikipedia lead summaries (CC BY-SA 4.0, revision ids in each text's media.url); shots and image labels by minipeek",
  "media_ref": "url (NASA videos and images, Wikipedia revisions; caption and summary text inline), or recipe+file cut by build_space_entities_media.sh",
  "roles": {
   "entity": null,
@@ -667,7 +667,7 @@
    "query_id": "eq01",
    "kind": "piece_to_parent",
    "text": "touchdown confirmed",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -690,7 +690,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -701,7 +701,7 @@
    "query_id": "eq02",
    "kind": "piece_to_parent",
    "text": "a rover selfie with a small helicopter in the background",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -713,7 +713,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -724,7 +724,7 @@
    "query_id": "eq03",
    "kind": "piece_to_parent",
    "text": "boosters and ignition, and liftoff",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -761,7 +761,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -772,7 +772,7 @@
    "query_id": "eq04",
    "kind": "piece_to_parent",
    "text": "struts unfold to place the secondary mirror almost 24 feet from the primary mirror",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -795,7 +795,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -806,7 +806,7 @@
    "query_id": "eq05",
    "kind": "attribute_filter",
    "text": "missions launched before 2000",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -814,7 +814,7 @@
      "pieces": [],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -825,7 +825,7 @@
    "query_id": "eq06",
    "kind": "attribute_filter",
    "text": "missions whose destination is the Moon",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -833,7 +833,7 @@
      "pieces": [],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -843,7 +843,7 @@
      "pieces": [],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -854,7 +854,7 @@
    "query_id": "eq07",
    "kind": "attribute_filter",
    "text": "crewed missions",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -862,7 +862,7 @@
      "pieces": [],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -873,7 +873,7 @@
    "query_id": "eq08",
    "kind": "meaning",
    "text": "an astronaut walking on the Moon",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -888,7 +888,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -899,7 +899,7 @@
    "query_id": "eq09",
    "kind": "meaning",
    "text": "a gold hexagonal telescope mirror",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -918,7 +918,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -929,7 +929,7 @@
    "query_id": "eq10",
    "kind": "meaning",
    "text": "a rocket waiting on the launch pad at sunrise",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -941,7 +941,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -952,7 +952,7 @@
    "query_id": "eq11",
    "kind": "meaning",
    "text": "a landing site chosen because an old river delta may hold signs of past microbial life",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -964,7 +964,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -975,7 +975,7 @@
    "query_id": "eq12",
    "kind": "meaning",
    "text": "an infrared observatory built to see the first galaxies",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -987,7 +987,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -999,7 +999,7 @@
    "query_id": "eq13",
    "kind": "meaning",
    "text": "a space probe that has travelled beyond the Sun's heliosphere",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1011,7 +1011,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1023,7 +1023,7 @@
    "query_id": "eq14",
    "kind": "meaning",
    "text": "a space telescope held by a shuttle's robotic arm above Earth",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1035,7 +1035,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1047,7 +1047,7 @@
    "query_id": "eq15",
    "kind": "join",
    "text": "the call that the parachute has deployed, while the parachute is seen opening",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1070,7 +1070,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1082,7 +1082,7 @@
    "query_id": "eq16",
    "kind": "join",
    "text": "the sky crane call-out while the rover hangs on cables below the descent stage",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1105,7 +1105,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1116,7 +1116,7 @@
    "query_id": "eq17",
    "kind": "join",
    "text": "'Orion is now flying free' said over a view from the spacecraft itself",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1139,7 +1139,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1150,7 +1150,7 @@
    "query_id": "eq18",
    "kind": "join",
    "text": "the narration about making the mirror weightless while gloved hands handle cables",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": false,
    "true_positives": [
     {
@@ -1173,7 +1173,7 @@
      ],
      "labels": [
       {
-       "by": "mxp-decomp agent, from frames, NASA captions, images and summary text, 2026-12-01",
+       "by": "minipeek agent, from frames, NASA captions, images and summary text, 2026-12-01",
        "relevant": true
       }
      ]
@@ -1184,7 +1184,7 @@
    "query_id": "eq19",
    "kind": "no_answer",
    "text": "a space shuttle landing on a runway",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": true,
    "true_positives": []
   },
@@ -1192,7 +1192,7 @@
    "query_id": "eq20",
    "kind": "no_answer",
    "text": "astronauts floating inside the International Space Station",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": true,
    "true_positives": []
   },
@@ -1200,7 +1200,7 @@
    "query_id": "eq21",
    "kind": "no_answer",
    "text": "a Chinese rover on the far side of the Moon",
-   "source": "mxp-decomp",
+   "source": "minipeek",
    "no_answer": true,
    "true_positives": []
   }
