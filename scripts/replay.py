@@ -25,12 +25,15 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
-VOLATILE_SUFFIX = ("_at", "_time", "_ms", "_seconds", "_sec_wall")
+VOLATILE_SUFFIX = ("_at", "_ms", "_seconds", "_sec_wall")
+# measured timings named *_time; a document's start_time and end_time are content and stay compared
+TIMING = {"processing_time", "execution_time", "response_time", "query_time", "total_time", "elapsed_time", "wall_time",
+          "time", "latency_time", "search_time", "fetch_time"}
 VOLATILE = {"took", "latency", "elapsed", "duration_ms", "processing_time_ms", "timestamp", "request_id", "trace_id",
             "bottleneck_stages",  # explain names the slowest stage by measured time, which varies run to run
             # each host's own identity and storage: who called (a key, or minipeek), where it keeps a file, and the
             # host-specific hints (a curl line or a Studio link naming that host)
-            "actor_id", "actor_type", "s3_key", "presigned_url", "curl", "studio_url"}
+            "actor_id", "actor_type", "s3_key", "presigned_url", "curl", "studio_url", "internal_id"}
 
 
 def _is_id_key(k: str) -> bool:
@@ -101,7 +104,57 @@ def pair(rec: list, got: list, ids: dict | None = None) -> list[tuple]:
         else:
             left_rec.append(x)
     left_got = [y for y in got if id(y) not in used]
+    sig_r, sig_g = [_signature(x) for x in left_rec], [_signature(y) for y in left_got]
+    if left_rec and len(set(sig_r)) == len(sig_r) == len(sig_g) and set(sig_r) == set(sig_g):
+        # unnamed rows (documents) each host returned in its own order: paired by their content, ids left out
+        by_sig = dict(zip(sig_g, left_got))
+        return out + [(x, by_sig[k]) for x, k in zip(left_rec, sig_r)]
+    if left_rec and len(left_rec) == len(left_got) and all(isinstance(x, dict) for x in left_rec + left_got):
+        # contents differ a little between hosts (a duration's precision): each row pairs with the other host's row
+        # it shares the most values with, when that choice is unambiguous
+        leaves_g = [_leaves(y) for y in left_got]
+        pairs, taken = [], set()
+        for x in left_rec:
+            lx = _leaves(x)
+            scores = [(len(lx & lg), j) for j, lg in enumerate(leaves_g) if j not in taken]
+            scores.sort(reverse=True)
+            if not scores or (len(scores) > 1 and scores[0][0] == scores[1][0]):
+                return out + list(zip(left_rec, left_got))
+            taken.add(scores[0][1])
+            pairs.append((x, left_got[scores[0][1]]))
+        return out + pairs
     return out + list(zip(left_rec, left_got))
+
+
+def _leaves(x: Any) -> set:
+    """An item's (path, value) pairs, ids, URLs, hashes and timestamps left out."""
+    out: set = set()
+
+    def walk(v, path):
+        if isinstance(v, dict):
+            for k, w in v.items():
+                if not (_is_id_key(k) or k.endswith(("_ids", "_hash", "_at")) or k in VOLATILE or k.startswith("_")):
+                    walk(w, f"{path}.{k}")
+        elif isinstance(v, list):
+            for i, w in enumerate(v):
+                walk(w, f"{path}[{i}]")
+        else:
+            out.add((path, round(v, 3) if isinstance(v, float) else v if isinstance(v, (str, int, bool, type(None))) else str(v)))
+    walk(x, "")
+    return out
+
+
+def _signature(x: Any) -> str:
+    """An item's content without what each host mints for itself (ids, URLs, hashes) or times: two hosts' answers
+    for the same document share it."""
+    def strip(v):
+        if isinstance(v, dict):
+            return {k: strip(w) for k, w in v.items() if not _is_id_key(k) and not k.endswith(("_ids", "_hash"))
+                    and k not in VOLATILE and not k.endswith("_at") and not k.startswith("_")}  # start_time is content
+        if isinstance(v, list):
+            return [strip(w) for w in v]
+        return round(v, 3) if isinstance(v, float) else v
+    return json.dumps(strip(x), sort_keys=True, default=str)
 
 
 def rewrite(x: Any, ids: dict[str, str]) -> Any:
@@ -122,7 +175,7 @@ def rewrite(x: Any, ids: dict[str, str]) -> Any:
 def normal(x: Any) -> Any:
     if isinstance(x, dict):
         return {k: (_uncommented(v) if k == "manifest" and isinstance(v, str) else normal(v)) for k, v in sorted(x.items())
-                if k not in VOLATILE and not k.endswith(VOLATILE_SUFFIX)}
+                if k not in VOLATILE and k not in TIMING and not k.endswith(VOLATILE_SUFFIX)}
     if isinstance(x, list):
         out = [normal(v) for v in x]
         names = [_name(v) for v in x]
@@ -343,6 +396,12 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
         if keep is not None:  # --keep-answers: the replayed host's answers, to see its values
             keep.append({"call": i, "method": c["method"], "path": c["path"], "status": status, "response": got})
         want, got_n = normal(rewrite(c.get("response"), ids)), normal(got)
+        if c["path"].endswith("/documents/list") and not (c.get("body") or {}).get("sort") \
+                and isinstance(want, dict) and isinstance(got_n, dict):
+            # a list with no sort has no defined order on either host: its rows compare as a set
+            for side in (want, got_n):
+                if isinstance(side.get("results"), list):
+                    side["results"] = sorted(side["results"], key=_signature)
         if status == c.get("status") and status < 300:
             want, got_n = _open_keys_dropped(want, got_n, _model(c["method"], c["path"]))
         diff = None if status == c.get("status") else f"status {c.get('status')} vs {status}"
