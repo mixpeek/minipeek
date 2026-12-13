@@ -36,10 +36,10 @@ extractor at the same commit, which Mixpeek imports.
 
 ## Found on the way
 
-In Mixpeek (sent to mixpeek-frustrations): web_scrape returns empty text for a plain-text page; api_call renders
+In Mixpeek (reported to Mixpeek's team): web_scrape returns empty text for a plain-text page; api_call renders
 `{{DOC.field}}` empty inside a retriever enrichment; `on_error: skip` leaves no trace of why; the http_api sync does not
 expose its id field as `http_api_<id>`; a passthrough field whose values mix a boolean and strings (the Hub's `gated`)
-fails its batch (backend fix dated 12-17).
+fails its batch (Mixpeek fix dated 12-17).
 
 In minipeek (fixed): manifests apply storage_connections and bucket_syncs; a namespace's batches no longer drop each
 other's documents; api_call renders template values unencoded and parses JSON only, as Mixpeek's does; retriever

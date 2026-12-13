@@ -1,4 +1,4 @@
-"""A video that fails extraction costs only itself (MF-5200).
+"""A video that fails extraction costs only itself.
 
 A full e.l.f. apply (801 videos, 2 h 9 m) wrote 0 scenes: one 30.63 s video's last scene ended at the file's end,
 frame_at(30.60) read nothing, and the batch dropped the whole collection. Newer ffmpeg also refuses to encode mjpeg

@@ -1,5 +1,5 @@
 """Invisible watermarks with Adobe TrustMark (variant Q, BCH_SUPER error correction by default), the settings a
-customer's evaluation measured (mxp-presales, 12-10).
+customer's evaluation measured (12-10).
 
     embed(image_bytes, payload)        -> PNG bytes carrying the payload (a bit string, "0101...")
     decode(image_bytes)                -> {"present": bool, "payload": "0101..." or None, "method", "model_type"}

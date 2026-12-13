@@ -2,10 +2,10 @@
 
 Each teacher sees a query and its top candidates (title, description and the first words of speech) and answers
 {"best": id or null, "relevant": [ids]}. Answers are cached one JSON object per line ({"id", "cands", "best",
-"relevant"}, mxp-presales' teacher.jsonl format), so a run resumes and its labels can be read back by flag_run.
+"relevant"}, the training spec's teacher.jsonl format), so a run resumes and its labels can be read back by flag_run.
 
 A teacher is named "<provider>:<model>":
-- claude-cli:claude-opus-5-5   the local `claude -p` (no tools), as mxp-presales runs Opus
+- claude-cli:claude-opus-5-5   the local `claude -p` (no tools), as the training spec runs Opus
 - gemini:gemini-4-neon         the Generative Language API (GEMINI_API_KEY)
 - anthropic:<model>            the Anthropic API (ANTHROPIC_API_KEY)
 Every call is a model call that may bill; the caller caps how many queries it sends.

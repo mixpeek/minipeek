@@ -1,6 +1,6 @@
-"""Signals from Mixpeek as the next round, end to end on a live Mixpeek (Ethan, 12-03: "users should be able to provide
-eval criteria too and export mixpeek cloud signals/annotations as a mvs and import into minipeek to use as the next
-round of iteration").
+"""Signals from Mixpeek as the next round, end to end on a live Mixpeek (12-03: users provide eval
+criteria, and export Mixpeek Cloud signals and annotations as .mvs, imported into minipeek as the next round of
+iteration).
 
     MIXPEEK_API_KEY=... python scripts/signals_roundtrip.py [--api https://api.mixpeek.com] [--dataset scifact]
         [--out docs/signals-roundtrip-YYYY-MM-DD.json] [--keep]

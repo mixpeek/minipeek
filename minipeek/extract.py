@@ -163,7 +163,7 @@ def tile_grid(data: bytes, grid: dict) -> list[tuple[int, bytes]]:
 def region_crops(data: bytes, spec: dict) -> list[tuple[str, dict, bytes]]:
     """A grid of crops for small things in a big image (logos): grid n (3) at steps of W/(n+1), each crop `size`
     (0.5) of the side, saved as JPEG at `quality` (90) before embedding, as a customer's evaluation built them
-    (mxp-presales, 12-10). -> [(label "gx,gy", box as fractions {x1, y1, x2, y2}, bytes)]."""
+    (12-10). -> [(label "gx,gy", box as fractions {x1, y1, x2, y2}, bytes)]."""
     from PIL import Image
 
     spec = spec if isinstance(spec, dict) else {}
@@ -186,7 +186,7 @@ def _html_article(ref: Any, p: dict) -> tuple[dict | None, str | None]:
     (path, https URL, file:// or data: URI). Returns ({"text", "meta"}, None) or (None, why).
 
     The article body is embedded, not the field's value: before this the path or URL itself was embedded as the
-    document's text with no word (MF-5253). Needs trafilatura (pip install 'minipeek[html]'), as Mixpeek uses.
+    document's text with no word. Needs trafilatura (pip install 'minipeek[html]'), as Mixpeek uses.
     """
     try:
         import trafilatura
@@ -248,7 +248,7 @@ def pdf_pages(ref: str, dpi: int = 100) -> list[tuple[int, bytes]]:
 
 
 def pdf_blocks(ref: str, min_text_length: int = 20) -> list[dict]:
-    """document_graph_extractor's rows, one per text block (MF-5253): page_number (from 1), block_index (from 0 on
+    """document_graph_extractor's rows, one per text block: page_number (from 1), block_index (from 0 on
     its page), object_type, bbox, text_raw, total_pages, source_file. PyMuPDF's blocks with their boxes when it is
     installed (Mixpeek's default layout_detector), else poppler's text split into paragraphs, with no box."""
     src = media.local_path(ref)
@@ -429,7 +429,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                 d["_internal"]["embedder"] = emb.name
                 docs.append(d)
         elif name == "image_extractor" and _is_pdf(_input(row, fe, "image")):
-            # A PDF as an image: one document per page, as Mixpeek's image_extractor reads a PDF (MF-5253)
+            # A PDF as an image: one document per page, as Mixpeek's image_extractor reads a PDF
             ref = _input(row, fe, "image")
             pages = pdf_pages(ref, int(p.get("render_dpi") or 100))
             vecs = emb.image([b for _, b in pages]) if pages else []

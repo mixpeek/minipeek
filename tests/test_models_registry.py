@@ -1,5 +1,5 @@
 """A namespace's own models on Mixpeek's routes (POST /v1/namespaces/{namespace_id}/models and the routes beside it):
-upload an archive, deploy it, and a rerank stage names it by model_id; a new process deploys it again (mxp-presales R7)."""
+upload an archive, deploy it, and a rerank stage names it by model_id; a new process deploys it again (training spec R7)."""
 import io
 import tarfile
 
@@ -85,7 +85,7 @@ collections: [{name: c, namespace: f1, source: {type: bucket, bucket: b},
 
 
 def test_an_uploaded_cross_encoder_runs_at_its_own_length(monkeypatch):
-    """mxp-presales G20: a student trained at 384 tokens (its tokenizer's model_max_length) must score at 384; forcing
+    """Training spec G20: a student trained at 384 tokens (its tokenizer's model_max_length) must score at 384; forcing
     512 moved long articles' scores by up to 0.79. With no max_tokens given, CrossEncoder gets no max_length and
     reads the model's own; a manifest's explicit max_tokens is still passed."""
     import sys

@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
-"""Is mxp-decomp's goal met? Ethan's asks to this worker, 12-03 to 12-07, as eight steps that can each be measured.
+"""Is the decomposition goal met? Mixpeek's asks, 12-03 to 12-07, as eight steps that can each be measured.
 
-  MSG-126496  a local client's agent one-shots a state-of-the-art decomposition and stops at diminishing returns
-  MSG-128099  bring your own coding agent: tested with Gemini, Claude and Codex (Grok dropped
-              by Ethan 12-06 15:20: "Forget xAI"; untested)
-  MSG-126609  users give eval criteria; Mixpeek signals and annotations exported as .mvs feed minipeek's next round
-  MSG-126809, MSG-127012  as little drift as possible between minipeek, Mixpeek and mvs-format
-  MSG-129752/54/56  a searchable model registry hosted on Mixpeek, used by minipeek, good at stage discovery (F1/F2)
-  mixpeek-vision (Ethan approved): minipeek and mvs-format on PyPI
+  a local client's agent one-shots a state-of-the-art decomposition and stops at diminishing returns
+  bring your own coding agent: tested with Gemini, Claude and Codex (Grok dropped 12-06; untested)
+  users give eval criteria; Mixpeek signals and annotations exported as .mvs feed minipeek's next round
+  as little drift as possible between minipeek, Mixpeek and mvs-format
+  a searchable model registry hosted on Mixpeek, used by minipeek, good at stage discovery (F1/F2)
+  minipeek and mvs-format on PyPI (approved)
 
 Steps (each reads committed files or a public endpoint; nothing here needs a secret except the GitHub read in 1):
 1. drift-mixpeek: the latest nightly "minipeek in step with this repo" job on mixpeek/mixpeek passed.
 2. drift-mvs: minipeek/_mvs_wal.py is byte-for-byte mvs-format main's python/mvs/wal.py.
 3. agents: the newest docs/agent-trials-*.json has a one-shot trial (first minipeek call is explore, and it finished
    with a winner not worse than round 0) for each of claude, gemini and codex.
-4. matrix: every entry-point matrix row finishes in one explore call (manifest-evo-check.sh reads N of N).
+4. matrix: every entry-point matrix row finishes in one explore call (the matrix checker named by
+   MINIPEEK_MATRIX_CHECK reads N of N).
 5. signals: the newest docs/signals-roundtrip-*.json is a live Mixpeek round trip (export as .mvs, import, explore
    again) whose second round is not worse than the first on held-out questions, from at least 20 signal examples.
 6. registry: on Mixpeek, every eval family's held-out hit@3 is at least 0.80 (registry/marketplace/confirm.json).
 7. registry-live: registry/marketplace/check.py passes (the listing answers with no key, no model runs).
-8. pypi: minipeek and mvs-format install from PyPI (needs Ethan's trusted publishers or token).
+8. pypi: minipeek and mvs-format install from PyPI (needs PyPI trusted publishers or a token).
 
 Prints one JSON line {"done": N, "total": 8, "summary": ...}; exits 0 only when all eight pass.
 """
@@ -53,8 +53,10 @@ def drift_mixpeek():
     tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if not tok:
         try:
-            out = subprocess.run(["bash", "-c", 'eval "$(~/.amux/github-app/get-token.sh)" >/dev/null 2>&1; printf %s "$GH_TOKEN"'],
-                                 capture_output=True, text=True, timeout=60).stdout.strip()
+            # MINIPEEK_GH_TOKEN_CMD: an optional shell command that prints a GitHub token
+            cmd = os.environ.get("MINIPEEK_GH_TOKEN_CMD")
+            out = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True,
+                                 timeout=60).stdout.strip() if cmd else ""
             tok = out or None
         except Exception:  # noqa: BLE001
             tok = None
@@ -93,9 +95,9 @@ def agents():
 
 
 def matrix():
-    s = Path.home() / ".amux" / "scripts" / "manifest-evo-check.sh"
+    s = Path(os.environ.get("MINIPEEK_MATRIX_CHECK") or "/nonexistent")  # a script printing {"done", "total"}
     if not s.exists():
-        return False, "manifest-evo-check.sh missing"
+        return False, "matrix checker missing (set MINIPEEK_MATRIX_CHECK)"
     r = subprocess.run(["bash", str(s)], capture_output=True, text=True, timeout=600)
     try:
         d = json.loads(r.stdout.strip().splitlines()[-1])
@@ -143,7 +145,7 @@ def pypi():
         except Exception:  # noqa: BLE001
             pass
     miss = [n for n in ("mvs-format", "minipeek") if n not in have]
-    return not miss, "both on PyPI" if not miss else f"not on PyPI: {', '.join(miss)} (needs Ethan: trusted publishers or token)"
+    return not miss, "both on PyPI" if not miss else f"not on PyPI: {', '.join(miss)} (needs PyPI trusted publishers or a token)"
 
 
 STEPS = [("drift-mixpeek", drift_mixpeek), ("drift-mvs", drift_mvs), ("agents", agents), ("matrix", matrix),

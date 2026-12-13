@@ -2,7 +2,7 @@
 
     MIXPEEK_API_KEY=... python scripts/lifecycle_proof.py --dataset scifact [--out docs/lifecycle-proof-<dataset>.json]
 
-Ethan, 12-08 14:30: confirm the full lifecycle (local iteration, MVS export, Parquet, integration) and that local
+Mixpeek's direction, 12-08: confirm the full lifecycle (local iteration, MVS export, Parquet, integration) and that local
 iteration uses the model registry, the marketplace listing, to select its models. Each stage is recorded with what
 shows it passed:
 
@@ -228,7 +228,7 @@ def main() -> int:
 
             return examples
 
-        # integrity (Ethan 12-08): the digests survive the local .mvs and Parquet round trips, and a push to Mixpeek
+        # integrity (12-08): the digests survive the local .mvs and Parquet round trips, and a push to Mixpeek
         # Cloud read back as Cloud's own .mvs export
         from minipeek import integrity
 

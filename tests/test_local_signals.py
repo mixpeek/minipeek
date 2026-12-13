@@ -1,5 +1,5 @@
-"""Signals recorded in minipeek itself, as Mixpeek records them (Ethan, 12-08: "minipeek should just be a minimal
-mixpeek for fast iteration"): search, act on results, and read the signals back as examples, with no Mixpeek."""
+"""Signals recorded in minipeek itself, as Mixpeek records them (12-08: minipeek is a minimal
+Mixpeek for fast iteration): search, act on results, and read the signals back as examples, with no Mixpeek."""
 
 import json
 from pathlib import Path

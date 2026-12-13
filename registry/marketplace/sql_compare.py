@@ -1,4 +1,4 @@
-"""SQL on the registry cards against the BM25 listing, on the same 257 questions (Ethan, 12-08 11:47).
+"""SQL on the registry cards against the BM25 listing, on the same 257 questions (12-08).
 
     MIXPEEK_API_KEY=... python3 registry/marketplace/sql_compare.py [--local-only]
 

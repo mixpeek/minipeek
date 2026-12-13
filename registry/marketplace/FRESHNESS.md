@@ -1,7 +1,7 @@
 # Keeping the registry cards current on Mixpeek itself
 
-Ethan, 12-08 08:13: keep the models in the retriever up to date with the registry using Mixpeek's own platform.
-Ethan, 12-08 11:47, picking option 1 below: "Ok do that - also there shouldn't be any inference here".
+Mixpeek's direction, 12-08: keep the models in the retriever up to date with the registry using Mixpeek's own platform.
+Mixpeek's decision, 12-08: option 1 below, with no inference anywhere on the path.
 
 ## How it works
 
@@ -54,7 +54,7 @@ derives. The `registry-fresh` workflow runs it daily at 09:23 UTC.
 The two syncs run on Mixpeek (connections mixpeek-discovery-model-cards and mixpeek-discovery-stage-cards, daily).
 Their first run wrote 135 cards beside the 135 `sync.py` had written: the bucket's unique key on `key` did not merge
 them, and the public listing returned each result twice for about ten minutes, until `--retire-hand-written` deleted
-the old ones (reported to mixpeek-frustrations). Re-confirmed on Mixpeek after: synthetic held-out hit@3 0.919, MRR
+the old ones (reported to Mixpeek's team). Re-confirmed on Mixpeek after: synthetic held-out hit@3 0.919, MRR
 0.829, F2@5 0.555, unchanged; real use hit@3 0.471 against 0.529 before. That one question of 17 is the cost of the
 stage cards losing minipeek's measured sentence (stage runs have no catalog record to write back to). A stage
 write-back slot in the catalog would bring it back.

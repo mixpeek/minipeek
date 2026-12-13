@@ -203,7 +203,7 @@ def feature_search(docs, p, ctx):
             cand = [d for d in pool if (d.get("_vectors") or {}).get(out) is not None and _live(d)]
             m = np.asarray([d["_vectors"][out] for d in cand], dtype=np.float32) if cand else None
         if not cand:
-            if pool:  # documents are here and none carries this feature's vector: minipeek did not embed it (MF-5253)
+            if pool:  # documents are here and none carries this feature's vector: minipeek did not embed it
                 ctx.warnings.append(f"feature_search: no document in this retriever's collections carries a vector "
                                     f"for {s['feature_uri']}; minipeek did not embed that feature, so this search "
                                     f"returned nothing")
@@ -371,7 +371,7 @@ def _llm_filter_batch(docs, p, ctx):
     """One call over every candidate (batch: true): criteria is the system prompt, user_template lists the candidates
     ({{CANDIDATES}}, each from candidate_template with DOC) beside the input, and the model answers {"ids": [...]};
     the candidates whose id_field it names are kept, in their order. Jinja templates (sandboxed), so a template can
-    cut the input ({{ INPUT.query[:600] }}), as a customer's verifier did (mxp-presales, 12-10)."""
+    cut the input ({{ INPUT.query[:600] }}), as a customer's verifier did (12-10)."""
     import re as _re
 
     from jinja2.sandbox import SandboxedEnvironment
@@ -1087,7 +1087,7 @@ def json_transform(docs, p, ctx):
     for d in docs:
         try:
             shaped = json.loads(t.render(DOC=d, INPUT=ctx.inputs))
-            # as Mixpeek returns it (MF-5282, 6750c70bc6c): the keys the template shaped, plus the document's id
+            # as Mixpeek returns it (Mixpeek 6750c70bc6c): the keys the template shaped, plus the document's id
             if isinstance(shaped, dict) and "document_id" not in shaped and d.get("document_id") is not None:
                 shaped["document_id"] = d["document_id"]
             out.append(shaped)
@@ -1694,7 +1694,7 @@ def subscribed_listing(docs, p, ctx):
 
 def audio_match(docs, p, ctx):
     """Scores each candidate's whole recording against a query clip, one document per recording (its segment 0),
-    best first, as a customer's audio evaluation scored (mxp-presales, 12-10; audio.py). method: clap (the best
+    best first, as a customer's audio evaluation scored (12-10; audio.py). method: clap (the best
     window-pair cosine over the recording's audio_fingerprint_extractor segments, the query cut the same way:
     segment_duration_sec and segment_hop_sec, model), chromaprint (fpcalc of the query against the stored chromaprint,
     best offset) or chroma (CENS, 12 key shifts). query is a URL, path or data URI, templated."""

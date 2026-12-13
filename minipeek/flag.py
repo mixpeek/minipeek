@@ -68,7 +68,7 @@ def features(doc: dict, rank: str, signals: Iterable[str] = (), rerankers: Itera
     """rank: the taxonomy prefix whose top pick is served. signals: other taxonomies (score shape, whether their top
     pick is rank's top, and rank-top's score in them minus their max). rerankers: taxonomies whose retriever reranks
     (max, and rank-top's score). fields: numeric document fields as they are. matches: (a, b) field pairs, 1 when
-    equal (the article's IAB tier-1 against the top video's, which the rank taxonomy's enrichment_fields with
+    equal (the query's category tier-1 against the top candidate's, which the rank taxonomy's enrichment_fields with
     merge_mode replace writes on the article). keys: see keys_of."""
     r = assignments(doc, rank)
     rk = keys_of(doc, rank, keys)
@@ -116,7 +116,7 @@ None, unjudged says why). gold_missing lists the matched gold queries it has no 
     out = {"best_relevant": good, "of": len(matched), "said_none": said_none,
            "gold_missing": sorted(q for q, g in gold.items() if g and q not in answers),
            "passed": bool(matched) and good >= math.ceil(min_best * len(matched)) and said_none <= max_none}
-    if len(matched) < min_overlap:  # too few gold answers to judge: 3 of 4 is not evidence (mxp-presales G14)
+    if len(matched) < min_overlap:  # too few gold answers to judge: 3 of 4 is not evidence (training spec G14)
         out.update(passed=None, unjudged=f"{len(matched)} gold answers, under min_overlap {min_overlap}")
     return out
 
@@ -204,7 +204,7 @@ def cross_validate(X: np.ndarray, truths: dict[str, tuple], train_on, C: float =
     With score_on unset, every truth is split, trained and scored as before: train_on's hit trains the flag, its
     contract picks the cutoff on the training fold, and every truth is scored on the held-out fold.
 
-    With score_on set (Ethan's rule: human labels score, teacher labels only train): the folds are 2 x reps over the
+    With score_on set (the rule: human labels score, teacher labels only train): the folds are 2 x reps over the
     queries score_on labelled, stratified by its match. train_on is a truth name or a list of them in priority order
     (["human", "consensus"]: a query's human label when it has one, else the teachers'). The flag trains on every
     query those sources labelled except the held-out fold, with weight teacher_weight on a row whose label is not

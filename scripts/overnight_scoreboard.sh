@@ -1,6 +1,6 @@
 #!/bin/bash
 # Three scoreboard runs (best of 3 each) in the quiet hours, then the goal checker's verdict, committed.
-# The timing axes can only settle on a quiet machine (12-09: load 15-43 all day). Run by an amux shell schedule,
+# The timing axes can only settle on a quiet machine (12-09: load 15-43 all day). Run by a nightly shell schedule,
 # detached (`nohup ... &`): three runs take longer than the scheduler's fixed 600 s shell limit (12-10).
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -16,8 +16,9 @@ for c in "${MINIPEEK_PYTHON:-}" /usr/local/opt/python@3.11/bin/python3.11 python
 done
 fail() {  # the run is detached from the scheduler (its shell limit is 600 s), so it reports its own failure
   echo "FAILED: $1" >> "$LOG"
-  command -v amux >/dev/null && amux send mxp-decomp --stdin <<MSG >/dev/null 2>&1
-Overnight scoreboard (SCHED-3544) failed: $1. Log: $LOG
+  # MINIPEEK_NOTIFY_CMD: an optional command that reads a failure message on stdin
+  [ -n "${MINIPEEK_NOTIFY_CMD:-}" ] && bash -c "$MINIPEEK_NOTIFY_CMD" <<MSG >/dev/null 2>&1
+Overnight scoreboard failed: $1. Log: $LOG
 MSG
   exit 1
 }
@@ -25,7 +26,7 @@ MSG
 echo "python: $PY" >> "$LOG"
 echo "load before: $(uptime)" >> "$LOG"
 for n in 1 2 3; do
-  AMUX_RESOURCES_ACK="overnight scoreboard" nice -n 10 "$PY" scripts/scoreboard.py --mixpeek "$MX" \
+  nice -n 10 "$PY" scripts/scoreboard.py --mixpeek "$MX" \
     --note "overnight $(date +%m-%d) $n/3, load $(uptime | sed 's/.*averages: //')" >> "$LOG" 2>&1 \
     || fail "scoreboard run $n/3 exited non-zero"
 done

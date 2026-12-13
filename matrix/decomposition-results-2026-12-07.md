@@ -1,9 +1,8 @@
 # Entry-point matrix: results, 2026-12-06 to 12-07 (GKE)
 
-Ethan, 12-06 14:53: deeper trees and forks where the answer lives two or three tiers down; enough questions for the
+Mixpeek's direction, 12-06: deeper trees and forks where the answer lives two or three tiers down; enough questions for the
 sign test to separate a winner from round 0; a tie with round 0 reported as a tie; both in CI; rerun everything.
-This run is the whole matrix on GKE (ephemeral-tenant, 6 CPU and 16 GiB per Job, local models only, under meta's
-grant meta-grant-1206-decomp-matrix), on minipeek 9ccb0c5 with the fixes below for the rows they changed.
+This run is the whole matrix on GKE (6 CPU and 16 GiB per Job, local models only), on minipeek 9ccb0c5 with the fixes below for the rows they changed.
 
 ## What the rerun counts
 
@@ -54,9 +53,9 @@ so a reranker over OCR text looked free and pages-evidence reranked past its row
 timed); an image OCR cannot read failed its whole tier (now it warns on that document); two "page" images were
 one-page PDFs (rendered now); a macOS tar's AppleDouble files broke a row's sample copy (skipped now).
 
-## The model and stage registry (Ethan 12-06 18:06 to 18:19)
+## The model and stage registry (12-06)
 
-explore asks a registry hosted as a Mixpeek namespace (model-registry, Ethan's personal org) which models and stages fit
+explore asks a registry hosted as a Mixpeek namespace (model-registry) which models and stages fit
 a goal, and writes each run's held-out result back as evidence. 97 models and 38 stages come from the public discovery
 API; 49 evidence rows came from this matrix. The retriever an agent called, find_v2, was published at
 mxp.co/r/mixpeek-model-registry until 2026-12-08, when the zero-model listing
@@ -134,14 +133,14 @@ for the Mac) and is reported on its own below.
 | 2. Noisy labels mislead the climb | a label audit (an e5 screen, then the cross-encoder, passage by passage) sets aside labels both readers reject; when 10% or more look wrong, only strong evidence moves the winner off round 0 | products-noisy 0.603 vs 0.553 (0.531 vs 0.553 before); on products with a quarter of the answers swapped the audit caught 8 of 13, and flagged 1 of 48 right labels; nothing on the long reports, notes or SciFact |
 | 3. Hollow ties on small sets | every run reports its evidence: on the held-out third, how many questions the winner is better, worse and the same on against round 0, with a sign test | the evidence column below; 1 row reads strong, most read weak or none, as they should on 4 to 22 questions |
 | 4. Slow runs | judge calls four at a time; the reranker reads max(10, 3k) candidates (it read 30, 84% of a page-image run's time); a corpus over 600 samples climbs on a sample; the climb keeps the measured cost of the final build and does not start a decomposition that cannot fit | pages-judge 1098 s -> 506 s (0.398 -> 0.553); pages-none 1096 s -> 491 s; products-judge 542 s -> 331 s; meetings-mrr 1373 s -> 843 s; the page-image trial ran past 30 minutes and now takes 7 to 9 minutes on Claude Code and Gemini CLI; SciFact below |
-| 5. Hosted Mixpeek is a separate step | `explore --confirm-on API` (`mixpeek_api` over MCP) sends the winner, the runner-up and round 0 to Mixpeek with their documents and vectors, runs the same searches there, picks on Mixpeek's scores and keeps the winner's namespace | confirmed on Mixpeek's standalone image (main, 12-05) for products-f2, pdfs-mrr, notes-f2, reports-f2 and pages-ndcg; on reports-f2 and pages-ndcg Mixpeek's scores picked the runner-up. pages-f2 confirmed after two fixes (7 of 7 searches, same top 3, same order): minipeek's reranker had read a page's title when a candidate had no text, where Mixpeek's drops the candidate, so a local ocr+rerank winner did not hold on Mixpeek; minipeek now reads documents as Mixpeek does, and confirm names a finalist whose search Mixpeek refuses. A reranked finalist was confirmed on the standalone image run as a 6-CPU pod on GKE with bge-reranker served: on products-ndcg, minilm+captions+bm25+rerank returned the same top 10 in the same order on 18 of 18 searches (ndcg10 0.800 on both sides). The winner there, captions+rerank, was refused once on a freshly started pod (a rerank window with no `text`, sent to mixpeek-frustrations), then confirmed twice on a warm one: the same top 10 in the same order on 18 of 18 searches, ndcg10 0.800 on both sides. A reranked finalist on page images confirmed too: confirm now builds an OCR tier on Mixpeek as a no-op (passthrough_extractor) carrying minipeek's own OCR text, declared on the bucket, so it needs no model key. On pages-f2, ocr+rerank returned the same top 3 in the same order on 7 of 7 searches, and Mixpeek scored it 0.538 against 0.269 for the local winner, so confirm kept it |
+| 5. Hosted Mixpeek is a separate step | `explore --confirm-on API` (`mixpeek_api` over MCP) sends the winner, the runner-up and round 0 to Mixpeek with their documents and vectors, runs the same searches there, picks on Mixpeek's scores and keeps the winner's namespace | confirmed on Mixpeek's standalone image (main, 12-05) for products-f2, pdfs-mrr, notes-f2, reports-f2 and pages-ndcg; on reports-f2 and pages-ndcg Mixpeek's scores picked the runner-up. pages-f2 confirmed after two fixes (7 of 7 searches, same top 3, same order): minipeek's reranker had read a page's title when a candidate had no text, where Mixpeek's drops the candidate, so a local ocr+rerank winner did not hold on Mixpeek; minipeek now reads documents as Mixpeek does, and confirm names a finalist whose search Mixpeek refuses. A reranked finalist was confirmed on the standalone image run as a 6-CPU pod on GKE with bge-reranker served: on products-ndcg, minilm+captions+bm25+rerank returned the same top 10 in the same order on 18 of 18 searches (ndcg10 0.800 on both sides). The winner there, captions+rerank, was refused once on a freshly started pod (a rerank window with no `text`, reported to Mixpeek's team), then confirmed twice on a warm one: the same top 10 in the same order on 18 of 18 searches, ndcg10 0.800 on both sides. A reranked finalist on page images confirmed too: confirm now builds an OCR tier on Mixpeek as a no-op (passthrough_extractor) carrying minipeek's own OCR text, declared on the bucket, so it needs no model key. On pages-f2, ocr+rerank returned the same top 3 in the same order on 7 of 7 searches, and Mixpeek scored it 0.538 against 0.269 for the local winner, so confirm kept it |
 
 Confirming on Mixpeek found three places where minipeek and Mixpeek disagreed, all fixed in minipeek:
 a chosen text model was written as `model`, which Mixpeek's text extractor drops (it reads `embedding_model`);
 BM25 needs a declared text index, or Mixpeek indexes the field as a keyword and lexical search finds nothing;
 and rrf ranked from 1 where Mixpeek ranks from 0. After them, the same top results come back on both sides on
 every search tried (12 of 12, 7 of 7, 6 of 6, 16 of 16 per finalist), in the same order except near-ties under
-BM25. The two silent failures on Mixpeek's side went to mixpeek-frustrations. A finalist Mixpeek cannot build
+BM25. The two silent failures on Mixpeek's side were reported to Mixpeek's team. A finalist Mixpeek cannot build
 (OCR needs Vertex credentials the standalone image lacked) is named and skipped.
 
 ## The matrix
@@ -216,8 +215,8 @@ sample the evidence is none (+1/-2 of 20).
 
 The same six prompts through Claude Code (Sonnet), Gemini CLI (gemini-3.1-pro-preview on Vertex) and Codex
 (gpt-6-luna, ChatGPT sign-in), each with minipeek's MCP server and nothing else configured. Strict one shot means
-the agent's first call is `explore` and it finishes, and the agent makes no other call. Grok is untested (Ethan
-dropped xAI on 12-06: "Forget xAI"); the coding-agent check covers Claude Code, Gemini CLI and Codex.
+the agent's first call is `explore` and it finishes, and the agent makes no other call. Grok is untested (xAI was
+dropped on 12-06); the coding-agent check covers Claude Code, Gemini CLI and Codex.
 
 | prompt | Claude Code | Gemini CLI | Codex |
 |---|---|---|---|

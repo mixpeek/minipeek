@@ -1,4 +1,4 @@
-"""The cluster -> taxonomy lifecycle as one chain (Ethan 12-09: "the full clustering -> taxonomy evolution"): clusters
+"""The cluster -> taxonomy lifecycle as one chain (12-09: the full clustering -> taxonomy evolution): clusters
 on two topics become a taxonomy (centroids labelled by cluster); a third topic arrives; a drift trigger re-clusters
 (k raised through Mixpeek's PATCH /v1/clusters); the taxonomy then labels a new third-topic note with the new
 cluster, and re-executing the taxonomy relabels every existing note against the current clusters."""

@@ -111,7 +111,7 @@ def evidence_rows(results: dict, source: str) -> list[dict]:
 
 
 def upsert(api: str, key: str, bucket: str, rows: list[dict], ns: str = NS, prune: bool = False) -> int:
-    """Write rows whose content changed, as new objects. An org may block re-extraction (Ethan's personal org does:
+    """Write rows whose content changed, as new objects. An org may block re-extraction (one org does:
     an upsert is stored and its documents are never rebuilt), so a changed row's old object is deleted, with its
     documents, and the row is created again; an unchanged row is left alone."""
     import hashlib

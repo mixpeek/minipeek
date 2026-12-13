@@ -9,7 +9,7 @@ AND/OR/NOT tree), unwind, group_by with date_trunc and date_part, the ten aggreg
 (an alias, or group.<alias> / metrics.<alias>), sort_direction and limit. A request with only count aggregations and
 no group_by is a filtered count, as Mixpeek serves it. Each range bucket is a group dimension named
 _bucket_<field> and labelled "< b0", "bi - bi+1", ">= bN" or its default_bucket ("other") for a missing or
-non-numeric value, as Mixpeek's MVS path applies it since MF-5340.
+non-numeric value, as Mixpeek's MVS path applies it.
 """
 from __future__ import annotations
 

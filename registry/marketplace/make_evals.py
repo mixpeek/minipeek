@@ -1,7 +1,7 @@
 """Model-discovery questions with right answers, for the registry retriever (registry/evals.json).
 
-Five families an agent asks when it picks models and stages (Ethan 12-06 18:10: "discover, iterate, identify ...
-retriever stage discovery"), plus the 60 agent-turn questions written before (family agent_turn):
+Five families an agent asks when it picks models and stages (12-06: discovery, iteration and
+identification of models and retriever stages), plus the 60 agent-turn questions written before (family agent_turn):
 
 - task_modality: a task over a modality ("detect objects in photos"). Truth: the runnable models of that category
   that take that modality, computed from the cards' facets.

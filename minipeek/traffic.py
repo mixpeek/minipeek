@@ -11,7 +11,7 @@ import os
 
 
 def _lane() -> str | None:
-    """The Mixpeek lane this process runs for: MIXPEEK_LANE, else the amux session it runs in. A user's own run has
+    """The Mixpeek lane this process runs for: MIXPEEK_LANE, else the agent session the process runs in. A user's own run has
     neither, and its calls stay a customer's."""
     return (os.environ.get("MIXPEEK_LANE") or os.environ.get("AMUX_SESSION") or "").strip() or None
 

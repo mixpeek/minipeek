@@ -1,5 +1,5 @@
-"""explore with no model anywhere: criteria `models: none` (Ethan 12-07: "free, no cost, and should not require any ray
-serve").
+"""explore with no model anywhere: criteria `models: none` (12-07: free, no cost, and no Ray
+Serve).
 
 The climb searches only what costs no inference: passthrough extraction (rows kept as they are), BM25 over each text
 field as its own arm with its own weight, fusion, attribute filters an agent's structured inputs switch on (run_if, so

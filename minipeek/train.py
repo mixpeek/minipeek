@@ -227,7 +227,7 @@ def run(svc, ns, retriever: str, human: list[dict], unlabelled: list[str], judge
 # the features the collection's flat taxonomies wrote at ingest, deployed as json_transform plus score_threshold.
 
 def load_answers(path: str | Path) -> dict[str, dict]:
-    """A teacher's answers, one JSON object per line: {"id", "best", "relevant"} (mxp-presales' teacher.jsonl)."""
+    """A teacher's answers, one JSON object per line: {"id", "best", "relevant"} (the training spec's teacher.jsonl)."""
     return {r["id"]: r for r in map(json.loads, open(path)) if r.get("id")}
 
 
@@ -246,7 +246,7 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     feature source; the flag with its out-of-fold scores is cross-validated too (cv_student, student_reps
     repetitions, since each split trains three students).
 
-    train_on and score_on (Ethan's rule, 12-09: human labels score, teacher labels only train): score_on="human"
+    train_on and score_on (the rule, 12-09: human labels score, teacher labels only train): score_on="human"
     splits and scores only the gold queries; train_on is "human", "teacher" (the gated consensus) or "both" (a query's
     human label where it has one, else the teachers'), and the held-out fold is never trained on. The defaults keep
     the earlier run: train and score on the consensus."""
@@ -257,7 +257,7 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     rows = svc.list_documents(ns, collection, {"limit": 1_000_000})["results"]
     ids = [str(r.get(id_field)) for r in rows]
     # min_overlap: a teacher with fewer matched gold answers is not judged; unjudged="keep" keeps it (recorded), "drop"
-    # leaves it out (mxp-presales G14). Human-only training needs no teacher at all (G13).
+    # leaves it out (training spec G14). Human-only training needs no teacher at all (G13).
     gates = {n: flag.gate_teacher(t, gold, min_overlap=min_overlap) for n, t in teachers.items()}
     kept = {n: t for n, t in teachers.items()
             if gates[n]["passed"] or (gates[n]["passed"] is None and unjudged == "keep")}
@@ -368,7 +368,7 @@ def flag_run(svc, ns, collection: str, *, rank: str, signals: list[str], reranke
     return rec
 
 
-# ---- a student reranker, out of fold (mxp-presales round 14) --------------------------------------------------------
+# ---- a student reranker, out of fold (training spec round 14) --------------------------------------------------------
 
 def student_target(teachers: dict[str, dict], qid: str, cid: str) -> float:
     """The share of teachers that call cid relevant to qid (relevant or best): 1, 0.5 or 0 with two teachers."""
@@ -443,7 +443,7 @@ def oof_student(queries: list[dict], teachers: dict[str, dict], trainer=torch_st
     return extra
 
 
-# ---- labels from frozen evaluation datasets (mxp-presales' R1 and R3) -----------------------------------------------
+# ---- labels from frozen evaluation datasets (training spec R1 and R3) -----------------------------------------------
 
 def _doc_keys(ns, doc_ids: set[str], key_field: str | None) -> dict[str, str]:
     """document_id -> the shared key a ranked list carries (key_field on the labelled document, e.g. vid)."""
@@ -527,7 +527,7 @@ def labels_from_dataset(ns, dataset_id, *, id_field: str, key_field: str | None 
 
 def eval_folds(svc, ns, retriever: str, dataset: str, folds: list, ids: list[str], names: list[str], spec: dict,
                C: float, id_field: str) -> dict:
-    """mxp-presales' R6: each CV fold scored by Mixpeek's evaluations API, not by the flag's own contract. A fold's model
+    """Training spec R6: each CV fold scored by Mixpeek's evaluations API, not by the flag's own contract. A fold's model
     becomes the retriever's flag stages (match_flag, no_match_cutoff replaced), and runs as an evaluation candidate
     over the human dataset with metrics hit at 1 and unjudged "false" (an unjudged top counts as wrong). The fold's
     score is pass_rate_at_1 over its held-out queries: a hit at 1 for an answerable query, nothing returned for one
@@ -571,7 +571,7 @@ def eval_folds(svc, ns, retriever: str, dataset: str, folds: list, ids: list[str
 
 
 
-# ---- promotion, gated (mxp-presales' R8) ----------------------------------------------------------------------------
+# ---- promotion, gated (training spec R8) ----------------------------------------------------------------------------
 
 def run_score(run: dict) -> float | None:
     """A training run's score: its evaluations pass_rate_at_1 when it has one (R6), else its CV pass rate on the truth

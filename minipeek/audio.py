@@ -10,7 +10,7 @@ normalize_embeddings, max_audio_length_sec (120). Beyond Cloud's (docs/PARITY.md
     chroma_cens      true: librosa CENS chroma (22050 Hz, hop 2048), on segment 0 as chroma_cens [12][T]
 
 The audio_match stage scores candidates against a query clip per object, as a customer's evaluation did
-(mxp-presales, 12-10): clap = the best window-pair cosine, chromaprint = the best-offset bit agreement, chroma = the
+(12-10): clap = the best window-pair cosine, chromaprint = the best-offset bit agreement, chroma = the
 best of 12 key shifts and time offsets of mean diagonal similarity.
 """
 from __future__ import annotations

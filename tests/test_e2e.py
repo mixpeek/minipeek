@@ -503,7 +503,7 @@ retrievers:
 
 
 def test_a_retriever_whose_collections_name_a_bucket_reads_its_objects(home):
-    """MF-5253: Mixpeek lets a retriever's collections name a bucket (rtsp-live-monitoring's match-monitor reads
+    """Mixpeek lets a retriever's collections name a bucket (rtsp-live-monitoring's match-monitor reads
     bucket camera-segments) and reads its objects; minipeek refused it, "collection 'camera-segments' not found"."""
     man = """version: '1.0'
 namespaces:
@@ -543,7 +543,7 @@ retrievers:
 
 
 def test_inference_answers_a_realtime_embedding_as_mixpeek_does(home):
-    """MF-5253: ux-session-analysis's acceptance step query-embedding-served posts to /v1/inference, which minipeek
+    """ux-session-analysis's acceptance step query-embedding-served posts to /v1/inference, which minipeek
     answered 404. It answers the vector under data.embedding, as run_acceptance.py reads it."""
     from fastapi.testclient import TestClient
 

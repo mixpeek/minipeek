@@ -1,11 +1,10 @@
 # minipeek as Mixpeek's parity twin
 
-Ethan, 12-08 18:23: "test every exhaustive functionality that we claim in mixpeek entirely via minipeek and iterate
-continue iterating until its fast af and btw minipeek should also be parity of mixpeek (minus the infra stuff/ray) so
-we should use it for cicd and tweaking fast/improving/finding bugs". And 18:20: "minipeek should just be a minimal
-mixpeek for fast iteration".
+Mixpeek's direction, 12-08: test every capability Mixpeek claims entirely through minipeek, and keep iterating
+until it is fast. minipeek is at parity with Mixpeek minus the infrastructure (Ray), so Mixpeek uses it for CI/CD,
+fast tuning and finding bugs. minipeek is a minimal Mixpeek for fast iteration.
 
-## Hard rule: no invented APIs (Ethan, 12-08 evening)
+## Hard rule: no invented APIs (12-08)
 
 minipeek exposes only Mixpeek's existing core APIs: not every Mixpeek API, the core ones the full lifecycle needs, plus
 full manifest export of every resource, rapid manifest iteration, and CI/CD coverage of that lifecycle. Every route,
@@ -15,15 +14,15 @@ simulate, load-mvs, the UI) are clients of those APIs, not new API surface. `scr
 minipeek /v1 route Mixpeek lacks (`extra_minipeek_routes` must stay empty), and `tests/test_no_invented_routes.py`
 fails the build when a route outside Mixpeek's spec appears.
 
-The rule limits routes, request bodies and response shapes, and nothing else (Ethan, 12-10). Models, extractors,
+The rule limits routes, request bodies and response shapes, and nothing else (12-10). Models, extractors,
 retriever stages and methods are free in minipeek. When minipeek runs a capability that Cloud lacks, that is a Cloud
-gap: file it with Mixpeek's backend as a dated requirement, and keep the capability in the manifest.
+gap: file it with Mixpeek's team as a dated requirement, and keep the capability in the manifest.
 
-## The goal, formal (Ethan, 12-08 ~19:50)
+## The goal, formal (12-08)
 
 minipeek is Mixpeek core: minimal, the staging tier for CI/CD, and open source. It runs the full lifecycle (decomposition,
-clustering, promotion of clusters to taxonomies, multi-stage retrieval, training a student from a teacher as in the
-mxp-presales case, generalised), on miniature versions of Mixpeek's infrastructure: miniray, a mini MVS shard and a mini
+clustering, promotion of clusters to taxonomies, multi-stage retrieval, training a student from a teacher as in
+Mixpeek's training spec, generalised), on miniature versions of Mixpeek's infrastructure: miniray, a mini MVS shard and a mini
 control plane (Mongo, Redis, Celery stand-ins). It keeps full parity with the API contracts Mixpeek Cloud and minipeek
 share, and exported data moves between the two with an integrity guarantee.
 
@@ -41,10 +40,10 @@ Measured on `docs/scoreboard.json`, read by `scripts/parity_goal.py`, until each
 | resource use | idle and peak RSS; dependency count |
 | complexity | minipeek-only lines of code (falls as Mixpeek's core replaces it); core dependencies |
 
-## Where it sits (Ethan, 12-08 18:49)
+## Where it sits (12-08)
 
 minipeek is the staging tier: every change is built and tested there first, locally and fast. Mixpeek cloud is the
-canary, then production. mixpeek-cicd owns the CI wiring and the rollout gates (asked 12-08 18:50); minipeek's side
+canary, then production. Mixpeek's CI owners own the CI wiring and the rollout gates (asked 12-08); minipeek's side
 (its gaps and its speed) stays here. No Ray, no services, nothing that is not needed to answer the same as Mixpeek.
 
 ## What parity means here
@@ -90,10 +89,10 @@ served), Retriever API Keys.
 | 12-08 night | 66/418 | dev_e2e_test: PASS, every leg (upload, batch, documents, retriever, replay, clustering, measurement contract) | 70 s at 100 objects, real MiniLM | added /v1/events, ad hoc execute, GET /v1/clusters/{id} |
 | 12-08 late | 62/418 | dev_e2e_test passes namespace, bucket, upload, collection, batch + task polling, documents, retriever create and execute (5 results); fails at replay (`/v1/events` resource.executed) | about 1 min (20 objects, hash embeddings) | gaps fixed: /healthz, /v1/tasks, REST stage `config`, legacy query `text` |
 
-## Direction (Ethan, 12-08 19:02-19:05): Mixpeek's own code plus miniray
+## Direction (12-08): Mixpeek's own code plus miniray
 
-"Create a mini version of ray that is tested against the methods we use and bake that into minipeek ... the full
-minipeek code is parity with mixpeek cloud and the only difference is really miniray". Mixpeek uses a narrow Ray
+Build a mini version of Ray, tested against the methods Mixpeek uses, into minipeek, so the full minipeek code is at
+parity with Mixpeek Cloud and the only difference is miniray. Mixpeek uses a narrow Ray
 slice (measured 12-08): core `remote/get/put/wait`, named actors, `kill/cancel`, resource and context queries (about
 15 functions); Serve `deployment/run/get_app_handle/batch/status`; Data `from_items/from_pandas/read_parquet`, custom
 datasources and datasinks, `map/map_batches` (with `ActorPoolStrategy`), `filter/materialize/take_all`. Plan:
@@ -104,16 +103,16 @@ datasources and datasinks, `map/map_batches` (with `ActorPoolStrategy`), `filter
    else they import (Mongo, Redis, object storage, settings). That list decides how much of the hand-written
    minipeek is replaced by Mixpeek's code.
 
-## Goal closed (Ethan, 12-09: "Mark it done")
+## Goal closed (12-09)
 
 Delivered: minipeek serves only Mixpeek's core API (86 routes, none invented, enforced); Mixpeek's staging CI runs
-its four e2e scripts against minipeek, green 4/4 (required after 7 passing days, mixpeek-cicd); lifecycle proofs text
+its four e2e scripts against minipeek, green 4/4 (required after 7 passing days); lifecycle proofs text
 10/10, image 10/10, document 10/10, audio 9/10, video 9/10 (the misses are the registry offering no outside model);
 .mvs and Parquet integrity verified both ways through Cloud; clusters -> taxonomies -> drift -> re-cluster as one
 tested chain; miniray, the local VectorStoreProvider (34 of 47 methods) and Mixpeek's own stages run opt-in;
-mxp-presales' training spec built and reproduced. Continuing under their owners: the speed axes' verdict from the
-nightly scoreboard (SCHED-3544, scripts/overnight_scoreboard.sh); a customer's training run at 85% on Cloud (mxp-presales); publishing
-the core (Ethan: not yet).
+Mixpeek's training spec built and reproduced. Continuing under their owners: the speed axes' verdict from the
+nightly scoreboard (scripts/overnight_scoreboard.sh); a customer's training run on Cloud; publishing the core
+(Mixpeek's decision: not yet).
 
 ## Known divergences (minipeek vs Mixpeek Cloud), each closed by the shared core or named here until it is
 
@@ -122,33 +121,33 @@ the core (Ethan: not yet).
 | 12-08, corrected 12-09 | taxonomy matching | runs the taxonomy's whole retriever | WITHDRAWN: Cloud runs it too, since 2026-10-01 (ff1c41b2502, run_retriever_config); measured 12-09 on Cloud, a flat taxonomy whose retriever is feature_search then rerank stores the reranker's order. Both store a match's `score`; a rerank stage writes its score to `score_field` (default scores.rerank, the same on both), so set score_field: score to store the reranker's score (Cloud measured: 0.618/0.247/0.00002 stored, equal to the retriever run directly) | none (the apply-time warning claiming otherwise was removed) |
 | 12-08 | stages, manifest, extractors | minipeek's own implementations | Mixpeek's | the shared core replaces them (DESIGN.md steps 4-6) |
 | 12-08 | training (teacher to student) | minipeek.train | weight training only (fusion, rerank blend) | the training kinds move into the core and Mixpeek's auto-evaluation dispatch |
-| 12-08 | rerankers | any local ONNX cross-encoder by inference_name | served rerankers only; relevance_criteria read by decision models only | a model is served on Cloud (backend) |
+| 12-08 | rerankers | any local ONNX cross-encoder by inference_name | served rerankers only; relevance_criteria read by decision models only | a model is served on Cloud |
 | 12-08 | vector index names in .mvs | named after the model output (`multilingual_e5_large_instruct_v1`) | named after the extractor (`text_extractor_v1_embedding`) | the shared extractors name them alike; `load_mvs` maps a single index meanwhile |
 | 12-08 | collection export names | export writes the namespace manifest beside the data | the export named its folder by collection id only | fixed in Mixpeek (exists.json carries collection_name), landing 12-08 |
 | 12-08 | cluster triggers: cron and interval | due triggers fire at the next batch completion (no scheduler process) | a scheduler fires them on time | minipeek gets a scheduler, or stays: staging runs are driven by batches |
 | 12-10 | trigger actions | cluster, taxonomy_enrichment, retriever_execution | also batch_rerun, collection_trigger, alert_evaluation | refused by name in minipeek; add when a lifecycle needs one |
 | 12-10, closed 12-11 | inline-label taxonomy | expanded at parse into the same `<taxonomy>-labels` bucket and collection, `<taxonomy>-lookup` retriever and seed (minipeek/taxonomy_labels.py, a port of Mixpeek's) | the same | closed; minipeek reads which features embed text from its own extractors instead of Mixpeek's registry |
-| 12-10 | trigger export | a taxonomy_enrichment trigger exports `collection: <name>` | Cloud exports `collection_id: col_...` (a Mixpeek bug, filed with mixpeek-frustrations) | Cloud's exporter converts it to a name |
+| 12-10 | trigger export | a taxonomy_enrichment trigger exports `collection: <name>` | Cloud exports `collection_id: col_...` (a Mixpeek bug, filed with Mixpeek's team) | Cloud's exporter converts it to a name |
 | 12-08, closed 12-10 | taxonomy drift (js_divergence) | evaluated: the label distribution of the last 168 h of assignments (recorded by apply_taxonomy) against the baseline, re-enriching through /v1/triggers (minipeek/triggers.py) | the same, from ClickHouse taxonomy_events | closed (025da72); volume() and js_divergence() are tested equal to Mixpeek's own functions |
-| 12-09 | taxonomy names in a manifest | resolved to ids at creation (a bad name fails at apply) | the manifest path keeps names, and the engine then enriches zero documents | Cloud resolves names on apply (mxp-presales filed it with mixpeek-frustrations) |
+| 12-09 | taxonomy names in a manifest | resolved to ids at creation (a bad name fails at apply) | the manifest path keeps names, and the engine then enriches zero documents | Cloud resolves names on apply (filed with Mixpeek's team) |
 | 12-09 | seed order across taxonomies | seed batches index synchronously, in manifest order | a later seed's taxonomy can run before an earlier seed's collection is searchable, and nothing re-runs it | Cloud orders or re-runs; meanwhile seed the searched collections first |
 | 12-09 | shared core in one process | minipeek's mvs-format `mvs` and Mixpeek's server `mvs` are both top-level packages; with the shared core on, Mixpeek's shadows minipeek's | one `mvs` | run the shared core in its own process under Mixpeek's venv (scripts/shared_core/); closes when the core is packaged under one name |
-| 12-09 | manifest extractors[].source.huggingface: task, max_tokens, prompt (f8d5c2e, mxp-presales, per Ethan 12-09 08:58) | accepted: a Hub cross-encoder declared with task: score runs as a rerank model | Mixpeek's HuggingFaceSourceSpec has repo, revision, framework, token_secret and extra=forbid, so apply refuses these fields | backend's any-model-kind spec (F1) lands the fields on Mixpeek; minipeek renames to them then. Until then a manifest using them does not push |
+| 12-09 | manifest extractors[].source.huggingface: task, max_tokens, prompt (f8d5c2e, 12-09) | accepted: a Hub cross-encoder declared with task: score runs as a rerank model | Mixpeek's HuggingFaceSourceSpec has repo, revision, framework, token_secret and extra=forbid, so apply refuses these fields | Mixpeek's any-model-kind spec lands the fields on Mixpeek; minipeek renames to them then. Until then a manifest using them does not push |
 
-## Work state (kept here: the board is off for this lane)
+## Work state
 
-Done, 12-08 (minipeek commits on main; Mixpeek commits landed through amux land):
+Done, 12-08 (minipeek commits on main; Mixpeek commits landed on Mixpeek's main):
 
-- scoreboard + goal checker (`scripts/scoreboard.py`, `scripts/parity_goal.py`, ~/.amux/scripts/minipeek-parity-goal-check.sh)
+- scoreboard + goal checker (`scripts/scoreboard.py`, `scripts/parity_goal.py`)
 - miniray + contract suite (8/8 on miniray and real Ray 2.49.2)
-- design doc and spike in mixpeek `research/minipeek-parity/`
+- design doc and spike in Mixpeek's repo
 - Mixpeek: lazy torch/transformers on the E5 path (text path import 7.1 -> 3.9 s); collection .mvs export names its
   collection; cluster_label read on the on-demand and enrichment taxonomy paths
 - local signals (interactions, annotations, simulated user, imports) as Mixpeek stores them
 - training, local: judge grading, flag, distilled reranker, gate on human labels, runs in mxp_training_runs
-- parity bar per Ethan's rule: the listed Mixpeek e2e scripts pass (dev_e2e, edge_lineage, object_edges_traverse,
+- parity bar per the 12-08 rule: the listed Mixpeek e2e scripts pass (dev_e2e, edge_lineage, object_edges_traverse,
   counts_truth) and no invented route; route share reported only
-- training to mxp-presales' customer spec (docs/TRAINING.md): gated teachers, consensus, CV logistic flag deployed as
+- training to Mixpeek's training spec (docs/TRAINING.md): gated teachers, consensus, CV logistic flag deployed as
   json_transform plus score_threshold, read path on existing stages; acceptance within 1.5 points
 - drift and re-clustering on Mixpeek's Cluster Triggers routes (event, conditional drift and volume, cosine_drift
   against the last run's centroids), fired in process after each batch
@@ -162,7 +161,7 @@ Done, 12-08 (minipeek commits on main; Mixpeek commits landed through amux land)
   MINIPEEK_MIXPEEK_REPO=<checkout> MINIPEEK_SHARED_STAGES=<ids|all> routes those stages in retriever execute.
   scripts/shared_core/stage_parity.py runs each transform stage both ways: 10/10 equal after two fixes it found
   (deduplicate ignored Mixpeek's singular `field` alias; sort_attribute took `sort_field`/`sort_direction`, aliases
-  Mixpeek does not have). Publishing the core so the open-source minipeek ships it: Ethan, 12-09, "Not yet". The
+  Mixpeek does not have). Publishing the core so the open-source minipeek ships it: not yet (Mixpeek's decision, 12-09). The
   shared stages stay opt-in (MINIPEEK_MIXPEEK_REPO): staging CI uses Mixpeek's code, open-source minipeek its own.
 - CI (12-09): Mixpeek's minipeek-staging job (schedules.yml, every 3 h, report-only until dev_e2e passes 7 days
   running) is green 4/4 from run 48265059928 (minipeek 6011577): dev_e2e 36 s, edge_lineage 8 s,
@@ -197,31 +196,30 @@ Queue, in order:
 5. Speed/resources iteration from the scoreboard: server import (FastAPI 1.9 s), model loads are disk-bound (2.2 GB E5
    cold; ORT optimisation level is not the lever, measured 12-08), explore seconds per variant (20 s).
 6. Training kinds into Mixpeek's auto-evaluation dispatch (after the core moves); a served Qwen3 reranker and taxonomy
-   matching through the retriever await Ethan (asked via mxp-presales 12-08).
-7. CI: mixpeek-cicd wires parity_check (asked 12-08 18:50).
+   matching through the retriever await Mixpeek's decision (asked 12-08).
+7. CI: Mixpeek's CI owners wire parity_check (asked 12-08).
 
-## Training lifecycle (Ethan 12-09 ~20:55; mxp-presales' lifecycle contract R1-R9)
+## Training lifecycle (12-09; the training spec's lifecycle contract R1-R9)
 
-Done: R4 + R5, miniray ray.train and ray.tune, one contract for miniray and Ray (79ecbbe; mixpeek
-research/minipeek-parity/TRAIN-TUNE-CONTRACT.md). Inputs for what is next:
-- R1/R3 (studio-plg, 513a17e): freeze with POST /v1/retrievers/evaluations/datasets {dataset_name, from_annotations:
+Done: R4 + R5, miniray ray.train and ray.tune, one contract for miniray and Ray (79ecbbe). Inputs for what is next:
+- R1/R3 (Mixpeek 513a17e): freeze with POST /v1/retrievers/evaluations/datasets {dataset_name, from_annotations:
   {as_of, retriever_id, relevant_labels, source_field, reviewed_only, sources, min_sources, or_reviewed}}; cite
   dataset_id (immutable). Eval truth = {reviewed_only: true}; train set = {source_field: "metadata.provenance.author",
-  sources: [model ids], or_reviewed: true}. train.teach() must write per studio/docs/annotations/LABELS.md:
+  sources: [model ids], or_reviewed: true}. train.teach() must write per Mixpeek's annotation label rules:
   metadata.provenance.author = model id, never metadata.reviewed, label not_relevant (not "irrelevant"), retriever_id
   set, and one annotation per query with label no_answer for "none fit". Read the human set by dataset_id, and gate
   through POST /v1/retrievers/{id}/evaluations with candidates, not train.contract().
-- Test data (mxp-presales, local only): a customer's labels as annotations in the LABELS.md shape, frozen as a human
-  dataset (67 queries) and a teacher dataset (450).
+- Test data (local only): a customer's labels as annotations in that shape, frozen as a human dataset and a
+  teacher dataset.
   Teachers are Opus and Fable only.
 - R6: score with pass_rate_at_1 and evaluation_config.unjudged "false" (exclude reads 95.5% where the truth is 91.0%).
-  G10 closes with existing options: end the playlist with document_enrich strategy "replace", fields_to_merge
-  [document_id, vid, title]; check that Cloud's replace keeps document_id.
+  G10 closes with existing options: end the result list with document_enrich strategy "replace", fields_to_merge
+  [document_id, <key field>, title]; check that Cloud's replace keeps document_id.
 
-## API coverage for a customer app's whole backend (Ethan 12-10 09:14 and 09:42)
+## API coverage for an app's whole backend (12-10)
 
-The goal: a customer's app runs entirely on minipeek and moves to cloud by swapping only the host and API key, with
-any manifest and any models. The matrix lives in Mixpeek's private repo (12-10):
+The goal: an app runs entirely on minipeek and moves to cloud by swapping only the host and API key, with
+any manifest and any models. On 12-10
 minipeek serves 115 of Mixpeek's 564 operations, every one of them present in cloud. Every route below is in
 Mixpeek's openapi.json; minipeek invents none. Committed dates:
 
@@ -232,25 +230,25 @@ Mixpeek's openapi.json; minipeek invents none. Committed dates:
 - 12-16: manifest validate/diff/export/generate/lint; taxonomies; retriever executions, execute/batch,
   execute/explain, typeahead; namespaces PUT, clone, snapshots.
 - 12-17: bucket syncs, jobs, metrics, source-adapter/status. Replay on cloud with field-by-field comparison.
-- 12-18: record and replay in CI on the customer's manifest.
+- 12-18: record and replay in CI on an app's manifest.
 - From 12-19: tier 2 (models, extractors, agents).
 - 12-19: a video_compose plugin (join ordered pieces as a playlist, a copy or a re-encode) and llm_enrich's
-  scope: all on the plugin path, from Mixpeek's research/query-time-creation (Ethan 12-10 11:25 ET).
+  scope: all on the plugin path, from Mixpeek's query-time creation design (12-10).
 
-## A customer demo's methods, run from its manifest (mxp-presales, 12-10; Ethan: models are free in minipeek)
+## A demo's methods, run from its manifest (12-10; models are free in minipeek)
 
 | capability | manifest form | minipeek | Cloud |
 |---|---|---|---|
 | Hub image embedders (CLIP, SigLIP, SigLIP2), with text-tower queries | `extractors: - {name, version, source: {huggingface: {repo, task: image-embedding}}}`, then the collection's `feature_extractor_name` | yes (transformers, get_image_features / get_text_features; SigLIP text padded to 64) | Cloud has it in its own form: `{framework: transformers, revision: <sha>}` runs under image_extractor (extends_for_source), and minipeek accepts that form too |
 | face_identity_extractor (SCRFD + ArcFace r100, 512-d per face) | the collection's `feature_extractor_name: face_identity_extractor`, parameters as Cloud's (detection_threshold, min_face_size, max_faces_per_image, output_mode) | yes (insightface antelopev2, det_size 640; documents as Cloud's) | Cloud has it; divergence: minipeek runs scrfd_10g for every `detection_model` value (Cloud defaults to scrfd_2.5g) |
 | image tiles, as Cloud's `tile_grid` | `image_extractor` with `parameters: {tile_grid: {cols, rows, include_full_frame}}` | yes (Cloud's geometry: non-overlapping crops, JPEG q85 at 448 px, tile 0 the full frame at 640 px; tile_index and frame_key) | Cloud has it |
-| overlapping regions for small objects (logos): a 3x3 grid of half-size crops at quarter steps plus the whole image | `image_extractor` (or a declared Hub image extractor) with `parameters: {regions: {grid: 3, size: 0.5, quality: 90, include_whole: true}}` | yes (one document per crop, with region and region_box) | gap (CG-3): Cloud's tile_grid crops do not overlap and are 1/cols of the side |
+| overlapping regions for small objects (logos): a 3x3 grid of half-size crops at quarter steps plus the whole image | `image_extractor` (or a declared Hub image extractor) with `parameters: {regions: {grid: 3, size: 0.5, quality: 90, include_whole: true}}` | yes (one document per crop, with region and region_box) | gap: Cloud's tile_grid crops do not overlap and are 1/cols of the side |
 | an LLM verify step over candidates, on a local model | `llm_filter` with `provider: mlx`, `model_name`, `criteria` (the system prompt) and `batch: true`, `candidate_template`, `user_template`, `id_field`, `max_tokens` | yes (mlx-lm; one call per query, the ids it names kept) | gap: Cloud's llm_filter judges each document with hosted providers; no local MLX model and no batch mode |
 | audio_fingerprint_extractor (CLAP per segment) | the collection's `feature_extractor_name: audio_fingerprint_extractor`, Cloud's parameters (segment_duration_sec, segment_hop_sec, sample_rate, max_audio_length_sec), plus `model`, `chromaprint: true`, `chroma_cens: true` | yes (documents as Cloud's; the index is named from the model, Cloud's default laion__clap_htsat_tiny) | Cloud has it with CLAP htsat-tiny only; gap: choosing the CLAP model, and the chromaprint and CENS track features |
 | matching a clip against recordings (reuse and cover detection) | an `audio_match` stage: `{query, method: clap, chromaprint or chroma, model, segment_duration_sec, segment_hop_sec, top_k}` | yes (one document per recording, best first) | gap: no stage scores a clip against a recording's segments or fingerprint |
 | invisible watermarks (Adobe TrustMark, variant Q, BCH_SUPER) | decode: `image_extractor` with `parameters: {watermark: {model_type: Q, encoding: BCH_SUPER}}` writes `watermark {present, payload}` on each document; embed: `minipeek watermark embed IMAGE --payload BITS --out FILE` (no route) | yes (trustmark; a 32-bit payload comes back exactly, a clean image reads absent; BCH_SUPER pads the payload to 40 data bits) | gap: Cloud has no watermark decode or embed |
 
-## Behaviour changes to match Cloud (12-10, found while serving StratRat's route families)
+## Behaviour changes to match Cloud (12-10, found while serving a customer app's route families)
 
 - **Taxonomy execute writes nothing.** `POST /v1/taxonomies/{t}/execute` (and Cloud's older
   `/v1/taxonomies/execute/{t}`) tests a taxonomy on 1 to 5 sample documents (`source_documents`, or the first five of
@@ -267,7 +265,7 @@ Mixpeek's openapi.json; minipeek invents none. Committed dates:
 
 | capability | manifest form | minipeek | Cloud |
 |---|---|---|---|
-| video_compose v1: join ordered pieces (clip files or time ranges) at playlist, copy or reencode, one bill of materials | a collection's `feature_extractor_name: video_compose` with `input_mappings: {pieces: <field>}` and `parameters: {level, width, height, fps}` | yes (compose.py from Mixpeek's prototype; video only, as the prototype) | planned: `server/engine/extractors/video_compose/v1/`, backend |
+| video_compose v1: join ordered pieces (clip files or time ranges) at playlist, copy or reencode, one bill of materials | a collection's `feature_extractor_name: video_compose` with `input_mappings: {pieces: <field>}` and `parameters: {level, width, height, fps}` | yes (compose.py from Mixpeek's prototype; video only, as the prototype) | planned in Mixpeek's engine |
 | llm_enrich calling a plugin per candidate | `llm_enrich` with `feature_uri` | yes (built-in video_compose, or a declared Python plugin) | Cloud has it |
 | llm_enrich `scope: all` (one call over the ordered working set) and `persist: <collection>` | `llm_enrich {feature_uri, scope: all, persist}` | yes | planned with the stages owner; ahead of Cloud until it lands |
 - **Taxonomy step analytics rebuild events from documents.** Cloud logs each label assignment; minipeek keeps the

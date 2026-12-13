@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The parity scoreboard (Ethan 12-08 19:23): every axis measured the same way each run, appended to docs/scoreboard.json.
+"""The parity scoreboard (12-08): every axis measured the same way each run, appended to docs/scoreboard.json.
 
     python scripts/scoreboard.py [--mixpeek ~/Dev/mixpeek] [--note "what changed"] [--quick]
 

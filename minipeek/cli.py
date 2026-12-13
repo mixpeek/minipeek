@@ -42,7 +42,7 @@ def _kv(items):
 
 
 def _read_manifest(ref: str) -> str:
-    """A manifest from a path or an https URL (MF-5253: a URL raised FileNotFoundError)."""
+    """A manifest from a path or an https URL (a URL used to raise FileNotFoundError)."""
     if ref.startswith(("http://", "https://", "file://", "data:")):
         from . import media
         return media.read_bytes(ref).decode("utf-8")
@@ -127,7 +127,7 @@ def main(argv=None) -> int:
     s.add_argument("--train-on", dest="train_on", default="consensus", choices=["consensus", "teacher", "human", "both"],
                    help="labels the flag trains on (teacher = the gated consensus)")
     s.add_argument("--score-on", dest="score_on", choices=["human", "consensus"],
-                   help="labels the folds are split and scored on; human: Ethan's rule, teacher labels only train")
+                   help="labels the folds are split and scored on; human: human labels score, teacher labels only train")
     s.add_argument("--id-field", default="document_id", help="--flag: the query document field the labels key on")
     s.add_argument("--dataset", help="judge mode: JSON [{query, expect}] human labels (the gate)")
     s.add_argument("--unlabelled", help="judge mode: JSON list of queries for the teacher")

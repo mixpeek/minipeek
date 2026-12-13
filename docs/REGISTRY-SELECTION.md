@@ -1,4 +1,4 @@
-# Registry-driven model selection (Ethan, 12-08 14:30 and 14:37)
+# Registry-driven model selection (12-08)
 
 Ask: explore picks its models per tier from the model registry (the free mixpeek-models listing), the client gets
 everything it needs per model from the catalog, "the catalog needs to be properly discoverable", no inference on the

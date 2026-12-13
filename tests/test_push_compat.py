@@ -1,6 +1,6 @@
 """push --documents refuses vectors Mixpeek cannot take, before writing any document.
 
-Reported 2026-12-04 (mixpeek MF-5196): under MINIPEEK_EMBEDDINGS=onnx, a multimodal_extractor collection's vectors come
+Reported 2026-12-04: under MINIPEEK_EMBEDDINGS=onnx, a multimodal_extractor collection's vectors come
 from SigLIP (768 dimensions), the local stand-in for Vertex multimodal embedding, while Mixpeek's index for that output
 is 1408-dimensional. push --documents applied the manifest, then died on the first image collection's upsert with a
 422, leaving the namespace half pushed.

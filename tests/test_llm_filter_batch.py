@@ -1,6 +1,6 @@
 """llm_filter batch mode: one local-model call over every candidate, criteria as the system prompt, the candidates
 listed by candidate_template inside user_template, and the ids the model names kept in order (a customer's
-verifier, mxp-presales 12-10; checked against their own run: 20 of 20 prompts confirmed the same ids)."""
+verifier, 12-10; checked against their own run: 20 of 20 prompts confirmed the same ids)."""
 import types
 
 import pytest

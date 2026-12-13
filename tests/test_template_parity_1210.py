@@ -1,4 +1,4 @@
-"""Three gaps the 9-template rerun on minipeek found (MF-5253, 12-10), each where Mixpeek behaves otherwise.
+"""Three gaps the 9-template rerun on minipeek found (12-10), each where Mixpeek behaves otherwise.
 
 1. multimodal_extractor v2 names its vector gemini-embedding-2, so a retriever searching
    mixpeek://multimodal_extractor@v2/gemini-embedding-2 found no vector (video-moderation, rtsp-live-monitoring).

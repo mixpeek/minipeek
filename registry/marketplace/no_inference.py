@@ -1,6 +1,6 @@
 """Nothing on the registry listing's path runs a model: the check, for the manifest, the native sync and live Mixpeek.
 
-Ethan, 12-08 11:47: "there shouldn't be any inference here". The path is: the discovery API serves cards (plain code,
+Mixpeek's decision, 12-08: no inference anywhere on this path. The path is: the discovery API serves cards (plain code,
 server/shared/inference/catalog/cards.py) -> two http_api bucket syncs (native_sync.json) -> a passthrough collection
 -> a lexical retriever with filters. Each function returns the problems it finds; empty means no inference.
 

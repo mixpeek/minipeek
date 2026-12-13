@@ -1,4 +1,4 @@
-"""The learned flag on real minipeek primitives (mxp-presales' review of fccf6b0): each signal is a flat taxonomy over
+"""The learned flag on real minipeek primitives (a review of fccf6b0): each signal is a flat taxonomy over
 its OWN collection, so assignment ids differ across signals and agreement must compare a shared key (the vid lists the
 taxonomies' append enrichment writes); the IAB match compares the article's label with the top video's (the rank
 taxonomy's replace enrichment). Then the read path, existing stages only: the article document, json_transform
@@ -158,7 +158,7 @@ def test_a_taxonomy_stores_its_retrievers_final_scores(home):
 
 
 def test_a_lexical_only_search_needs_no_feature_uri(home):
-    """As Mixpeek (MF-5281, 08b880d28b8): a feature_search whose only search is lexical names no feature_uri, and
+    """As Mixpeek (08b880d28b8): a feature_search whose only search is lexical names no feature_uri, and
     manifest apply accepts it."""
     svc = Service()
     r = svc.apply_manifest("""version: '1.0'

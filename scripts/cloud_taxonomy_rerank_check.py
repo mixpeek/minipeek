@@ -1,6 +1,6 @@
 """Does Mixpeek Cloud's flat taxonomy run its retriever's later stages (a rerank) when it materializes? (a customer's ask
-#1, approved by Ethan 12-09.) Built through the API with ids (MF-5297: manifest taxonomies kept names), videos indexed
-before the article is ingested. Compares the article's stored assignment scores with the same retriever run directly
+#1, approved 12-09.) Built through the API with ids (the manifest path kept taxonomy names), candidates indexed
+before the query document is ingested. Compares the query document's stored assignment scores with the same retriever run directly
 (feature_search then rerank) and with feature_search alone. Prints one JSON line; the namespace is deleted.
 
     MIXPEEK_API_KEY=... python scripts/cloud_taxonomy_rerank_check.py"""

@@ -46,7 +46,7 @@ Any coding agent that speaks MCP works the same way: Claude Code, Gemini CLI (`m
 long enough for a run). `scripts/agent_trial.py --agent claude|gemini|codex` runs the same prompt through each and
 records whether `explore` was the first call and finished. On 12-08 all three did, on both prompts tried (notes
 with no examples, and a CSV catalog pointing at images): [`docs/agent-trials-2026-12-08.json`](docs/agent-trials-2026-12-08.json).
-Grok Build is untested: Ethan dropped xAI on 12-06 ("Forget xAI"). `--agent grok` exists in the script.
+Grok Build is untested: xAI was dropped on 12-06. `--agent grok` exists in the script.
 
 **What it reports besides the winner.**
 - *Evidence*: on the held-out third, how many questions the winner is better, worse and the same on against round
@@ -507,6 +507,6 @@ minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpe
 
 ## License
 
-MIT with the [Commons Clause](https://commonsclause.com), the same license as [amux](https://github.com/mixpeek/amux). You can use, modify and redistribute minipeek, including at work. You can't sell it: that covers charging for minipeek itself, or for a product or service whose value comes entirely or substantially from minipeek. Releases 0.1.0 and 0.1.1 stay under plain Apache-2.0.
+MIT with the [Commons Clause](https://commonsclause.com). You can use, modify and redistribute minipeek, including at work. You can't sell it: that covers charging for minipeek itself, or for a product or service whose value comes entirely or substantially from minipeek. Releases 0.1.0 and 0.1.1 stay under plain Apache-2.0.
 
 "Mixpeek" and "minipeek" are trademarks of Mixpeek, Inc., and the license grants no right to use them. Made by [Mixpeek](https://mixpeek.com).

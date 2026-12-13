@@ -717,7 +717,7 @@ class Service:
                     bt["errors"].append({"collection_id": coll["collection_id"], "tier": tier, "error": f"{type(e).__name__}: {e}"})
                     continue
                 # One bad object no longer discards the collection: it is recorded on its own, as the cloud records a
-                # per-object failure, and the rest are written (MF-5200).
+                # per-object failure, and the rest are written.
                 for source_id, err in failed:
                     bt["errors"].append({"collection_id": coll["collection_id"], "tier": tier,
                                          ("source_document_id" if from_coll else "object_id"): source_id, "error": err})
@@ -1020,7 +1020,7 @@ class Service:
             cond = (s.get("parameters") or {}).get("conditions")
             if s.get("stage_id") == "attribute_filter" and isinstance(cond, dict) and "field" in cond and "operator" in cond:
                 # Mixpeek reads conditions as a LogicalOperator (AND / OR / NOT, or field-name shorthand) and refuses a
-                # bare condition (mxp-presales, 12-09, on Cloud); refused the same way here so it fails before Cloud
+                # bare condition (measured on Cloud, 12-09); refused the same way here so it fails before Cloud
                 raise ApiError(422, f"stage '{s.get('stage_name')}': conditions must be a LogicalOperator, e.g. "
                                     "{\"AND\": [{\"field\", \"operator\", \"value\"}]}, or give field, operator and value "
                                     "at the top level of parameters; a bare condition under conditions is refused by Mixpeek")
@@ -1351,7 +1351,7 @@ class Service:
                "match_field": body.get("match_field"), "target_field": body.get("target_field") or "taxonomy", "created_at": now()}
         # names resolve to ids when the taxonomy is made, as Mixpeek's API stores them; a missing retriever or source
         # collection fails here, not as a taxonomy that matches nothing (Cloud's manifest path kept names and enriched
-        # zero documents, mxp-presales 12-09)
+        # zero documents, measured 12-09)
         cfg = rec["config"] = dict(rec["config"])
         cfg = rec["config"] = self._config_ids(ns, cfg)  # `retriever: <name>` / `collection: <name>`, as Cloud's apply
         if cfg.get("retriever_id"):

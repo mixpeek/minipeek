@@ -148,7 +148,7 @@ _MLX: dict = {}
 
 def mlx_chat(model: str, system: str, user: str, *, max_tokens: int = 256, temperature: float = 0.0) -> str:
     """One chat turn on a local MLX model (mlx_lm), greedy at temperature 0, as a customer's verifier ran it
-    (mxp-presales, 12-10: Qwen3-4B-Instruct-2507-4bit, max_tokens 60)."""
+    (12-10: Qwen3-4B-Instruct-2507-4bit, max_tokens 60)."""
     try:
         from mlx_lm import generate, load
         from mlx_lm.sample_utils import make_sampler

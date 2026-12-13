@@ -1,5 +1,5 @@
 """A Hub image model declared in a manifest (extractors: source.huggingface, task: image-embedding) becomes an image
-extractor with its own text tower for text queries, as an app's manifest names CLIP or SigLIP2 (mxp-presales, 12-10)."""
+extractor with its own text tower for text queries, as an app's manifest names CLIP or SigLIP2 (12-10)."""
 from minipeek import embed, extract, plugins
 from minipeek.manifest import declare_extractors
 
@@ -15,7 +15,7 @@ def test_a_hub_image_model_registers_as_an_image_extractor(home):
 
 
 def test_clouds_hub_form_infers_an_image_model_from_its_framework(home):
-    """Cloud's form: namespace and a pinned revision, framework instead of task (CG-2, mxp-presales 12-10)."""
+    """Cloud's form: namespace and a pinned revision, framework instead of task (12-10)."""
     out = declare_extractors([{"name": "so400m", "version": "v1", "namespace": "x",
                                "source": {"huggingface": {"repo": "google/siglip2-so400m-patch14-384",
                                                           "revision": "a" * 40, "framework": "transformers"}}}])

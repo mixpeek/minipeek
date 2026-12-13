@@ -1,4 +1,4 @@
-"""text_extractor source_type html runs as on Mixpeek (MF-5253, mixpeek-homepage-claude 12-12).
+"""text_extractor source_type html runs as on Mixpeek (12-12).
 
 The html-to-structured-data converter applied locally completed and stored the field's VALUE, the page's path,
 as the document's text, and embedded it: a silent wrong answer. minipeek now reads the page, embeds the article

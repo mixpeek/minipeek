@@ -44,7 +44,7 @@ def test_a_flat_taxonomy_materialises_ranked_matches_at_ingest(home):
 
 
 def test_an_export_reapplies_with_its_taxonomy_refs_and_extractors(home):
-    """mxp-presales G16 and G17: the export writes a taxonomy's retriever and source collection by name (as Mixpeek's
+    """Training spec G16 and G17: the export writes a taxonomy's retriever and source collection by name (as Mixpeek's
     exporter does) and the manifest's extractors: block; applied as another namespace, the taxonomy resolves and runs,
     and a new process registers the extractor again from the namespace."""
     import yaml

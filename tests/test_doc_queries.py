@@ -50,7 +50,7 @@ def test_aggregate(home):
     gt = agg({"aggregations": [{"function": "count", "alias": "total"}], "filters": {"spend": {"gt": 9}}}).json()
     assert gt["results"][0]["metrics"]["total"] == 3
     assert agg({"aggregations": [{"function": "sum", "field": "spend", "alias": "s"}]}).status_code == 422
-    # range_buckets as Mixpeek's MVS path applies it (MF-5340): a group dimension _bucket_<field>, a value on a
+    # range_buckets as Mixpeek's MVS path applies it: a group dimension _bucket_<field>, a value on a
     # boundary in the bucket it starts, a document without the field in default_bucket
     hist = agg({"aggregations": [{"function": "count", "alias": "n"}],
                 "range_buckets": [{"field": "spend", "boundaries": [10, 30]}], "sort_by": "n"}).json()

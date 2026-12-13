@@ -1,5 +1,4 @@
-"""import-mvs stops on a failed manifest apply with the apply's own errors, before any GET or upsert (studio-plg,
-12-10: a key that can't delete namespaces made apply answer success=false, and the import stopped on a bare 404)."""
+"""import-mvs stops on a failed manifest apply with the apply's own errors, before any GET or upsert (12-10: a key that can't delete namespaces made apply answer success=false, and the import stopped on a bare 404)."""
 import pytest
 
 from minipeek import mvs_import, push

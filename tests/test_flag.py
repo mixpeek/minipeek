@@ -118,7 +118,7 @@ collections: [{name: arts, namespace: fl, source: {type: bucket, bucket: a},
     assert out["stages"][0]["stage_id"] == "json_transform" and set(out["cutoff_cv"]) == {"mean", "sd", "min", "max"}
     assert out["model"]["spec"]["keys"] == "{prefix}_vids" and "s.agrees" in out["features"]
     assert ns.find("collections", "mxp_training_runs") is not None
-    # a JSON map names each taxonomy's key field (mxp-presales G12), with the same result
+    # a JSON map names each taxonomy's key field (training spec G12), with the same result
     rc = cli.main(["train", "fl", "arts", "--flag", "--rank", "r", "--signals", "s",
                    "--keys", json.dumps({"r": "r_vids", "s": "s_vids"}),
                    "--teacher", f"t1={tmp_path / 't1.jsonl'}", "--teacher", f"t2={tmp_path / 't2.jsonl'}",
@@ -166,7 +166,7 @@ def test_oof_student_never_scores_a_query_it_trained_on():
 
 
 def test_json_transform_keeps_the_documents_id_and_only_the_template_keys():
-    """Mixpeek (MF-5282): a transformed document is the template's keys plus document_id; score and the other
+    """Mixpeek: a transformed document is the template's keys plus document_id; score and the other
     platform fields come back only when the template names them."""
     out = json_transform([{"document_id": "d1", "score": 0.9, "title": "x", "collection_id": "c"}],
                          {"template": '{"t": "{{ DOC.title }}"}'}, types.SimpleNamespace(inputs={}))
@@ -174,7 +174,7 @@ def test_json_transform_keeps_the_documents_id_and_only_the_template_keys():
 
 
 def test_human_labels_score_and_teacher_labels_only_train():
-    """Ethan's rule (12-09): with score_on, the folds are split and scored on the human-labelled queries only, the
+    """The rule (12-09): with score_on, the folds are split and scored on the human-labelled queries only, the
     flag trains on the chosen sources' labels, and a held-out query is never trained on."""
     rng = np.random.default_rng(0)
     n = 120
@@ -225,7 +225,7 @@ def _rows(n=60, seed=1):
 
 
 def test_human_only_training_needs_no_teacher(monkeypatch):
-    """mxp-presales G13: train_on=human trains and scores on the gold alone; no teacher is required."""
+    """Training spec G13: train_on=human trains and scores on the gold alone; no teacher is required."""
     from minipeek import signal_store, train
 
     monkeypatch.setattr(signal_store, "write", lambda *a, **k: None)
@@ -238,7 +238,7 @@ def test_human_only_training_needs_no_teacher(monkeypatch):
 
 
 def test_a_teacher_with_too_little_gold_overlap_is_not_gated(monkeypatch):
-    """mxp-presales G14: 3 of 4 gold answers is not evidence; under min_overlap the teacher is kept unjudged (or
+    """Training spec G14: 3 of 4 gold answers is not evidence; under min_overlap the teacher is kept unjudged (or
     dropped with unjudged=drop), and its missing gold queries are listed for labelling."""
     from minipeek import signal_store, train
 
@@ -257,7 +257,7 @@ def test_a_teacher_with_too_little_gold_overlap_is_not_gated(monkeypatch):
 
 
 def test_teacher_truth_is_where_the_teachers_agree():
-    """Round 17's rule (mxp-presales G15): a teacher training row is a query whose served top every teacher judges the
+    """Round 17's rule (training spec G15): a teacher training row is a query whose served top every teacher judges the
     same way; a split query is no row at all."""
     a = {"q1": {"best": "v1", "relevant": []}, "q2": {"best": None, "relevant": []}, "q3": {"best": "x", "relevant": ["v3"]}}
     b = {"q1": {"best": "v1", "relevant": []}, "q2": {"best": "v2", "relevant": []}, "q3": {"best": None, "relevant": []}}
@@ -283,7 +283,7 @@ def test_both_trains_on_agreed_teacher_rows_and_reports_them(monkeypatch):
 
 
 def test_labels_come_from_a_frozen_dataset(home):
-    """mxp-presales R1/R3: gold and teacher answers read from a frozen evaluation dataset (its queries, its marked
+    """Training spec R1/R3: gold and teacher answers read from a frozen evaluation dataset (its queries, its marked
     no-answer queries and its per-source provenance), mapped to the key the ranked lists carry, with a citation."""
     from minipeek import eval_datasets, train
     from minipeek.service import Service

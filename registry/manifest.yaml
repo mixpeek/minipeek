@@ -1,5 +1,5 @@
-# The model and stage registry minipeek discovers from, hosted as a Mixpeek namespace (Ethan 12-06: "mixpeek
-# collection should be the host for the models"). scripts/registry_sync.py fills it from the public discovery API
+# The model and stage registry minipeek discovers from, hosted as a Mixpeek namespace (12-06: a Mixpeek
+# collection hosts the models). scripts/registry_sync.py fills it from the public discovery API
 # and from minipeek's matrix results; explore asks its retrievers which models and stages to try.
 version: '1.0'
 metadata:

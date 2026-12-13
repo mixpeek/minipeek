@@ -1,4 +1,4 @@
-"""The integrity guarantee (Ethan, 12-08): a namespace's digests survive its .mvs and Parquet round trips, and a
+"""The integrity guarantee (12-08): a namespace's digests survive its .mvs and Parquet round trips, and a
 changed field, a changed vector or a missing document is named."""
 from pathlib import Path
 

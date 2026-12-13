@@ -1,6 +1,6 @@
 """An integrity guarantee for data that moves between minipeek and Mixpeek Cloud (.mvs and Parquet, either way).
 
-Ethan, 12-08 ~19:50: exported MVS and Parquet data imported across Mixpeek and minipeek should carry an integrity
+Mixpeek's requirement, 12-08: exported MVS and Parquet data imported across Mixpeek and minipeek should carry an integrity
 guarantee. Each export writes integrity.json beside the data: per collection, the document count and one digest per
 document over
 

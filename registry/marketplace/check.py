@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Is the zero-model marketplace registry retriever done? (Ethan, 12-07 14:42: "a marketplace retriever ... iterate
-locally on the models registry against use cases for model discovery ... then push that to mixpeek cloud ... free, no
-cost, and should not require any ray serve".)
+"""Is the zero-model marketplace registry retriever done? (12-07: a marketplace retriever, iterated locally on the
+models registry against model-discovery use cases, then pushed to Mixpeek Cloud: free, no cost, and no Ray Serve.)
 
 Six steps, each read from committed files in this repo, plus one live call to the listing. Prints one JSON line
 {"done": N, "total": 6, "summary": ...} and exits 0 only when all six pass.

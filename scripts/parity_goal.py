@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Is the parity goal met? Reads docs/scoreboard.json (scripts/scoreboard.py). One JSON line; exit 0 only when all pass.
 
-Ethan, 12-08 19:23: keep iterating until parity, speed, resource use, start/stop, model loading, functionality,
+Mixpeek's direction, 12-08: keep iterating until parity, speed, resource use, start/stop, model loading, functionality,
 decomposition, indexing and retrieval all show diminishing returns.
 
 An axis has reached diminishing returns when its key numbers moved less than the threshold in each of the last two
 run-to-run steps (3% for times, rates and sizes, or the runs' own repeat spread when larger; 0.005 for scores). Parity is met only at full coverage: every
 listed Mixpeek e2e script passing (at least four) and no route outside Mixpeek's spec; the share of all routes is
-reported only (Ethan, 12-08 evening: the core APIs the full lifecycle needs).
+reported only (12-08: the core APIs the full lifecycle needs).
 """
 from __future__ import annotations
 
@@ -71,8 +71,8 @@ def main() -> int:
     res = {}
     last = runs[-1] if runs else {}
     p = last.get("parity") or {}
-    # Ethan, 12-08 evening: minipeek is "the core Mixpeek APIs that already exist, not necessarily every Mixpeek API,
-    # but the core ones needed for the full lifecycle". So parity is: every listed Mixpeek e2e script passes against
+    # 12-08: minipeek is the core Mixpeek APIs that already exist, the ones the full lifecycle needs, and not
+    # necessarily every Mixpeek API. So parity is: every listed Mixpeek e2e script passes against
     # minipeek, and minipeek serves no route Mixpeek does not have. The share of all routes is reported, not required.
     res["parity"] = (p.get("e2e_failed") == 0 and (p.get("e2e_scripts") or 0) >= 4 and p.get("invented_routes") == 0,
                      f"e2e {p.get('e2e_scripts', '?')} scripts, failing {p.get('e2e_failed')}; invented routes "

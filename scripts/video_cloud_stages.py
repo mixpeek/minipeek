@@ -1,4 +1,4 @@
-"""The video lifecycle proof's Cloud stages, with Mixpeek extracting the videos itself (Ethan, 12-09: "Yes, run it").
+"""The video lifecycle proof's Cloud stages, with Mixpeek extracting the videos itself (approved 12-09).
 
 minipeek embeds video with SigLIP, its local stand-in for Vertex multimodal embedding, so push refuses those vectors
 and the proof's confirm and Cloud integrity stages were blocked. Here the winning namespace's manifest is pushed, the

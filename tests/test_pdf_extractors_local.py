@@ -1,4 +1,4 @@
-"""A PDF manifest runs locally as on Mixpeek (MF-5253, mixpeek-homepage-claude 12-12).
+"""A PDF manifest runs locally as on Mixpeek (12-12).
 
 document_graph_extractor@v1 had no local implementation and image_extractor on a PDF raised
 UnidentifiedImageError, so no PDF manifest (the pdf-to-images and document converters) ran in minipeek.

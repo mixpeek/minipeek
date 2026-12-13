@@ -692,8 +692,8 @@ def test_reviewed_only_and_sources_select_labels_and_provenance_names_each_pair(
         m = {"provenance": {"author": author}, **({"reviewed": True} if reviewed else {})}
         return _a(aid, doc, label, t=t, metadata=m, version=version)
     anns = [a("a1", "d1", "relevant", "teacher-a"), a("a2", "d2", "relevant", "teacher-b"),
-            a("a3", "d2", "not_relevant", "ethan", reviewed=True, t=1, version=2),
-            a("a4", "d3", "relevant", "ethan", reviewed=True, t=2)]
+            a("a3", "d2", "not_relevant", "reviewer-a", reviewed=True, t=1, version=2),
+            a("a4", "d3", "relevant", "reviewer-a", reviewed=True, t=2)]
     sf = {"source_field": "metadata.provenance.author", "relevant_labels": ["relevant"]}
     qs, meta = queries_from_annotations(anns, _src(reviewed_only=True, **sf))
     assert [q["relevant_documents"] for q in qs] == [["d3"]] and meta["annotations_filtered_out"] == 2
@@ -702,7 +702,7 @@ def test_reviewed_only_and_sources_select_labels_and_provenance_names_each_pair(
     qs, meta = queries_from_annotations(anns, _src(**sf))
     d2 = meta["provenance"][qs[0]["query_id"]]["d2"]
     assert [(p["source"], p["label"], p["version"], p["reviewed"]) for p in d2] == [
-        ("ethan", "not_relevant", 2, True), ("teacher-b", "relevant", 1, False)]
+        ("reviewer-a", "not_relevant", 2, True), ("teacher-b", "relevant", 1, False)]
 
 
 def test_hit_scores_the_ranking_as_shown_when_unjudged_results_are_excluded():

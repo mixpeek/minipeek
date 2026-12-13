@@ -36,7 +36,7 @@ ONNX = {  # output -> (repo, model file(s), tokenizer file, max tokens)
 }
 ONNX["vertex_multimodal_embedding"] = ONNX["google_siglip_base_v1"]
 ONNX["gemini-embedding-2"] = ONNX["google_siglip_base_v1"]
-# Mixpeek's document_graph_extractor names its e5 vector by the model's Hub id (MF-5253)
+# Mixpeek's document_graph_extractor names its e5 vector by the model's Hub id
 ONNX["intfloat__multilingual_e5_large_instruct"] = ONNX["multilingual_e5_large_instruct_v1"]
 MODELS = {
     "multilingual_e5_large_instruct_v1": ("st", "intfloat/multilingual-e5-large-instruct"),
@@ -385,7 +385,7 @@ DEFAULT_INSTRUCTION = "Given a web search query, retrieve relevant passages that
 def register_reranker(name: str, repo: str, revision: str | None = None, max_tokens: int | None = None,
                       prompt: dict | None = None) -> None:
     """max_tokens None: the model's own length (its tokenizer's model_max_length), as an uploaded model trained at
-    384 must run at 384 (mxp-presales G20: forcing 512 changed long articles' scores)."""
+    384 must run at 384 (training spec G20: forcing 512 changed long documents' scores)."""
     HF_RERANKERS[name] = {"repo": repo, "revision": revision, "max_tokens": int(max_tokens) if max_tokens else None,
                           "prompt": {"query": (prompt or {}).get("query") or "{query}",
                                      "document": (prompt or {}).get("document") or "{document}"}}

@@ -1,4 +1,4 @@
-"""No inference anywhere on the registry listing's path (Ethan, 12-08 11:47: "there shouldn't be any inference here").
+"""No inference anywhere on the registry listing's path (12-08: no inference anywhere on this path).
 
 The listing's manifest, the native sync spec and, when a key is set, what Mixpeek actually runs for the listing must
 name no model, no extractor that runs one and no Ray Serve app. Each check has a negative control: the same input

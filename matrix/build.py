@@ -4,7 +4,7 @@ Each builder writes `samples/` under the directory it is given and returns the t
 that answer it. The scenario (scenarios.yaml) then decides what explore sees of that truth: all of it, the questions
 alone, nothing, a noisy copy, or five files of it.
 
-Public sets (sets/*.set.json, input-set@1 with the A-1b extensions, built by Mixpeek's research lane from public data;
+Public sets (sets/*.set.json, input-set@1 with the A-1b extensions, built by Mixpeek's research team from public data;
 licences are in each file's `source`) are rebuilt from their media URLs. A file already on disk is used when
 MATRIX_MEDIA names a directory holding it (by the URL's file name or the set's `file`); otherwise it is downloaded once
 into minipeek's media cache. Pieces (stories, topics, pages) are cut from their roots with ffmpeg or pdftoppm.

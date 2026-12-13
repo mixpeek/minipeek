@@ -1,6 +1,6 @@
 # The model registry as a free marketplace retriever
 
-Ethan, 12-07: iterate locally on the model registry against model-discovery use cases until the decomposition and
+Mixpeek's direction, 12-07: iterate locally on the model registry against model-discovery use cases until the decomposition and
 retriever are right, then push that to Mixpeek Cloud as a free marketplace retriever that needs no Ray Serve.
 
 Live: [mixpeek.com/marketplace/mixpeek-models](https://mixpeek.com/marketplace/mixpeek-models) (short link
@@ -69,7 +69,7 @@ size and CPU 0.67. Size and CPU is the weak family: the limit works when the cal
 alone ("runs on CPU") match many cards.
 
 Mixpeek returns 527 tokens where minipeek returns 300 for the same three records: it re-attaches document fields to a
-json_transform's output (reported to mixpeek-frustrations).
+json_transform's output (reported to Mixpeek's team).
 
 ## 12-08: more questions, plain words for stages
 
@@ -134,7 +134,7 @@ model, live included.
 
 ## 12-08: SQL on the same cards
 
-Ethan, 12-08 11:47: compare a SQL connector on the same collections against the listing. `sql_compare.py` runs
+Mixpeek's direction, 12-08: compare a SQL connector on the same collections against the listing. `sql_compare.py` runs
 every arm over the same 135 cards with the listing's filters (runnable always; kind, max_size_mb and
 commercial_only when a question passes them), takes the top 5 as the listing's short record, and scores them with
 minipeek's scorer. No model runs in any arm. Results in `sql_compare.json`.

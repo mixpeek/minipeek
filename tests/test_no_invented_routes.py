@@ -1,4 +1,4 @@
-"""Hard rule (Ethan, 12-08 evening; docs/PARITY.md): minipeek invents no API. Every /v1 route it serves is one of
+"""Hard rule (12-08; docs/PARITY.md): minipeek invents no API. Every /v1 route it serves is one of
 Mixpeek's (server/openapi.json, read from MIXPEEK_REPO or ~/Dev/mixpeek when present; Mixpeek's nightly
 minipeek_compat check 3 holds the same line from its side), and nothing outside /v1 is served except the listed local
 pieces: the health probe Mixpeek's e2e calls, the storage adapter a presigned upload URL points at, and the local UI."""

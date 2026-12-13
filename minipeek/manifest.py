@@ -194,7 +194,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         return svc.ns(item.get("namespace") or default_ns)
 
     # the manifest's extractors: entries are kept on their namespace, so an export writes them again and a new
-    # process registers them again (mxp-presales G17)
+    # process registers them again (training spec G17)
     by_ns: dict = {}
     for x in m.get("extractors") or []:
         by_ns.setdefault(x.get("namespace") or default_ns, []).append({k: v for k, v in x.items() if k != "namespace"})
@@ -696,7 +696,7 @@ def export(svc, ns, seed: bool = True, manifest_name: str | None = None) -> str:
                 flat = {k: v for k, v in o.items() if k not in OBJECT_SYSTEM_FIELDS
                         and k not in blobs and k not in texts and not k.startswith("_")}
                 # a text property's value goes under texts, as Mixpeek's seed takes it: a bucket with a text property
-                # refuses an object of flat fields alone (mxp-presales on Cloud, 12-09)
+                # refuses an object of flat fields alone (measured on Cloud, 12-09)
                 types = svc._schema_types(b)
                 for k in [k for k in flat if types.get(k) == "text" and isinstance(flat[k], str) and flat[k].strip()]:
                     texts[k] = flat.pop(k)

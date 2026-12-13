@@ -4,7 +4,7 @@ height}, detection_score and landmarks {left_eye, right_eye, nose, left_mouth, r
 mixpeek://face_identity_extractor@v1/insightface__arcface.
 
 Runs insightface's antelopev2 pack (SCRFD-10G detection, glintr100 recognition) at det_size 640, the settings a
-customer's evaluation measured (mxp-presales, 12-10). Parameters as Cloud's: detection_threshold (0.5),
+customer's evaluation measured (12-10). Parameters as Cloud's: detection_threshold (0.5),
 min_face_size (20 px), max_faces_per_image, output_mode per_face (or per_image: the largest face only).
 detection_model names Cloud's SCRFD sizes; minipeek runs scrfd_10g for every one (docs/PARITY.md).
 A query image is embedded by its largest face, so feature_search with an image input finds that person.
