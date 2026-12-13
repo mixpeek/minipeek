@@ -402,6 +402,13 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
             for side in (want, got_n):
                 if isinstance(side.get("results"), list):
                     side["results"] = sorted(side["results"], key=_signature)
+        for side in (want, got_n):
+            # a batch's tiers are sorted by collection id, and ids are minted on each host: a tier compares as a set
+            if isinstance(side, dict) and isinstance(side.get("dag_tiers"), list):
+                side["dag_tiers"] = [sorted(t) if isinstance(t, list) else t for t in side["dag_tiers"]]
+                for t in side.get("tier_tasks") or []:
+                    if isinstance(t, dict) and isinstance(t.get("collection_ids"), list):
+                        t["collection_ids"] = sorted(t["collection_ids"])
         if status == c.get("status") and status < 300:
             want, got_n = _open_keys_dropped(want, got_n, _model(c["method"], c["path"]))
         diff = None if status == c.get("status") else f"status {c.get('status')} vs {status}"

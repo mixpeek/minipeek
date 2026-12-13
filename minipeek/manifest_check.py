@@ -39,7 +39,8 @@ def _parse(text: str, params: dict | None) -> tuple[dict, list[dict]]:
 
 
 def _ns_of(kind: str, item: dict, default: str | None) -> str | None:
-    return None if kind == "namespace" else (item.get("namespace") or default)
+    """api/manifest/controllers._namespace_of: a namespace belongs to itself."""
+    return item.get("name") if kind == "namespace" else (item.get("namespace") or default)
 
 
 #: the sections Mixpeek's validate counts in `resources`, each answered (0 when the manifest has none)

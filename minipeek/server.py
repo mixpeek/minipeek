@@ -22,7 +22,7 @@ from fastapi import Body, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 from . import __version__, plugins, uploads
-from .service import ApiError, Service, page_info, public
+from .service import ApiError, Service, error_envelope, page_info, public
 from .store import NotFound, Store
 
 
@@ -42,12 +42,11 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.exception_handler(ApiError)
     async def _api_error(_req: Request, e: ApiError):
-        return JSONResponse({"success": False, "status": e.status, "error": {"message": e.message, **e.detail}},
-                            status_code=e.status)
+        return JSONResponse(error_envelope(e.status, e.message, **e.detail), status_code=e.status)
 
     @app.exception_handler(NotFound)
     async def _nf(_req: Request, e: NotFound):
-        return JSONResponse({"success": False, "status": 404, "error": {"message": str(e)}}, status_code=404)
+        return JSONResponse(error_envelope(404, str(e)), status_code=404)
 
     @app.exception_handler(Exception)
     async def _unhandled(req: Request, e: Exception):
@@ -59,9 +58,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         print(f"unhandled error on {req.method} {req.url.path}:", file=sys.stderr)
         traceback.print_exception(e, file=sys.stderr)
         sys.stderr.flush()
-        return JSONResponse({"success": False, "status": 500,
-                             "error": {"message": f"{type(e).__name__}: {e}"[:1000], "type": "InternalError"}},
-                            status_code=500)
+        return JSONResponse(error_envelope(500, f"{type(e).__name__}: {e}"[:1000]), status_code=500)
 
     NS = Header(None, alias="X-Namespace")
 
@@ -430,8 +427,8 @@ def create_app(store: Store | None = None) -> FastAPI:
                 st = str(bt.get("status") or "PENDING")
                 bid = bt["batch_id"]
                 return {"task_id": bt.get("task_id") or task_id, "task_type": "api_buckets_batches_process", "status": st,
-                        "inputs": {"batch_id": bid, "bucket_id": bt.get("bucket_id"), "namespace_id": n.id},
-                        "outputs": {"documents_written": bt.get("documents_written") or {}},
+                        # Mixpeek's create_task for a batch sets neither: the batch carries both
+                        "inputs": None, "outputs": None,
                         "additional_data": {"batch_id": bid, "namespace_id": n.id},
                         "error": "; ".join(e.get("error", "") for e in bt.get("errors") or [])[:2000] or None,
                         "cancellation": None, "queue_position": None, "estimated_wait_minutes": None}

@@ -64,6 +64,30 @@ class ApiError(Exception):
         self.status, self.message, self.detail = status, message, detail
 
 
+# Mixpeek's error envelope (shared/errors/contract.py): every error names its type, a stable code and the code's
+# entry on the errors page, plus details. The type is the APIError subclass Mixpeek raises for the status.
+ERROR_TYPES = {400: "BadRequestError", 401: "AuthenticationError", 402: "PaymentRequiredError", 403: "ForbiddenError",
+               404: "NotFoundError", 409: "ConflictError", 422: "ValidationError", 429: "TooManyRequestsError",
+               500: "InternalServerError", 501: "NotImplementedError", 502: "BadGatewayError",
+               503: "ServiceUnavailableError", 504: "TimeoutError"}
+ERRORS_DOC = "https://mixpeek.com/docs/resources/errors"
+
+
+def error_envelope(status: int, message: str, **extra) -> dict:
+    """{success, status, error: {message, type, code, help_url, details, ...}} as Mixpeek answers an error."""
+    import re
+
+    err: dict = {"message": message, **extra}
+    err.setdefault("type", ERROR_TYPES.get(status, "InternalServerError" if status >= 500 else "BadRequestError"))
+    if not isinstance(err.get("details"), dict):
+        err["details"] = {}
+    if not err.get("code"):
+        named = err["details"].get("error_code")
+        err["code"] = named if isinstance(named, str) and named else re.sub(r"(?<!^)(?=[A-Z])", "_", err["type"]).lower()
+    err.setdefault("help_url", f"{ERRORS_DOC}#{err['code'].replace('_', '-')}")
+    return {"success": False, "status": status, "error": err}
+
+
 def now() -> float:
     return time.time()
 
@@ -724,8 +748,8 @@ class Service:
         return out
 
     def batch_view(self, ns: Namespace, bt: dict) -> dict:
-        """A batch as Mixpeek's BatchResponse answers it: the collections it runs (collection_ids, and dag_tiers by
-        tier, in creation order), one TierTaskInfo per tier with an extractor job per extractor once it has run, documents_written
+        """A batch as Mixpeek's BatchResponse answers it: the collections it runs (collection_ids in creation order, and dag_tiers by
+        tier, each sorted by collection id), one TierTaskInfo per tier with an extractor job per extractor once it has run, documents_written
         as one count, failed_objects, status_diagnostics once it has finished, lifecycle as Mixpeek's batch_lifecycle derives it, and metadata with
         BatchMetadata's typed keys. minipeek resubmits nothing on its own, so both resubmit limits are 0; the
         submitting key is unknown, so the submitted_by fields stay null. Its own run records (per-collection counts,
@@ -736,8 +760,11 @@ class Service:
         written = bt.get("documents_written") if isinstance(bt.get("documents_written"), dict) else {}
         errors = bt.get("errors") or []
         tier_tasks = []
+        # Mixpeek's build_collection_dag sorts each tier by collection id; the bucket's system collection leads
+        sorted_ids = [[c["collection_id"] for c in t if c.get("system")] +
+                      sorted(c["collection_id"] for c in t if not c.get("system")) for t in tiers]
         for i, tier in enumerate(tiers):
-            ids = [c["collection_id"] for c in tier]
+            ids = sorted_ids[i]
             jobs: dict[str, dict] = {}
             for c in tier if ran else []:
                 fe = c.get("feature_extractor") or {}
@@ -770,7 +797,7 @@ class Service:
         out = {k: v for k, v in bt.items() if k not in ("errors", "tiers", "triggers_fired", "submitted_at", "started_at",
                                                         "completed_at", "documents_written", "collection_ids", "cancellation")}
         out.update({"collection_ids": [c["collection_id"] for t in tiers for c in t],
-                    "dag_tiers": [[c["collection_id"] for c in t] for t in tiers], "total_tiers": max(len(tiers), 1),
+                    "dag_tiers": sorted_ids, "total_tiers": max(len(tiers), 1),
                     "current_tier": max(len(tiers) - 1, 0) if ran else 0, "tier_tasks": tier_tasks,
                     "documents_written": sum(int(v or 0) for v in written.values()) if ran else None,
                     "failed_objects": failed, "failed_object_count": len(failed),

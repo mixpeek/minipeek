@@ -32,6 +32,37 @@ IMAGE_TASKS = ("image-embedding", "image_embedding", "zero-shot-image-classifica
 IMAGE_MODEL_TYPES = ("clip", "siglip", "siglip2", "dinov2", "vit", "blip", "align")
 
 
+
+# shared/manifest/models.py map_stage_collection_refs: a collection a manifest names inside a stage's parameters is
+# stored as its id at apply, as spec.collections is. Ids and templates pass through; a name that resolves to nothing
+# is left as written.
+_STAGE_COLLECTION_LIST_KEYS = ("collection_identifiers", "collection_ids", "example_collection_ids", "centroid_collection_ids")
+_STAGE_COLLECTION_ID_KEYS = ("target_collection_id", "reference_collection_id")
+
+
+def _stage_collection_refs(value, ns):
+    def one(ref):
+        if not isinstance(ref, str) or not ref or ref.startswith("col_") or "{{" in ref:
+            return ref
+        have = ns.find("collections", ref)
+        return have["collection_id"] if have else ref
+
+    if isinstance(value, list):
+        return [_stage_collection_refs(v, ns) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for k, v in value.items():
+        if k in _STAGE_COLLECTION_LIST_KEYS and isinstance(v, list):
+            out[k] = [one(x) for x in v]
+        elif k in _STAGE_COLLECTION_ID_KEYS and isinstance(v, str):
+            out[k] = one(v)
+        elif k == "document_ref" and isinstance(v, dict) and "collection_id" in v:
+            out[k] = {**v, "collection_id": one(v["collection_id"])}
+        else:
+            out[k] = _stage_collection_refs(v, ns)
+    return out
+
 def _image_model(hf: dict) -> bool:
     """As Cloud's extends_for_source (shared/extractors/org_model_source.py): framework transformers or onnx runs
     under image_extractor, sentence-transformers under text_extractor; with no framework, an image-input model
@@ -104,20 +135,25 @@ def _subst(x: Any, params: dict) -> Any:
 
 
 def _order_collections(cols: list[dict]) -> list[dict]:
+    """Creation order, as Mixpeek's DependencyResolver gives it (shared/manifest/resolver.py): Kahn's algorithm, the
+    ready collection with the smallest name first, so a collection is created after the collection it reads from."""
     names = {c["name"] for c in cols}
+
+    def dep(c):
+        src = c.get("source") or {}
+        d = src.get("collection") if src.get("type") == "collection" else None
+        return d if d in names else None
+
     done: list[dict] = []
     left = list(cols)
     while left:
-        progressed = False
-        for c in list(left):
-            src = c.get("source") or {}
-            dep = src.get("collection") if src.get("type") == "collection" else None
-            if dep is None or dep not in names or dep in {d["name"] for d in done}:
-                done.append(c)
-                left.remove(c)
-                progressed = True
-        if not progressed:
+        made = {d["name"] for d in done}
+        ready = [c for c in left if dep(c) is None or dep(c) in made]
+        if not ready:
             raise ValueError("collections' sources form a cycle: " + ", ".join(c["name"] for c in left))
+        c = min(ready, key=lambda c: c["name"])
+        done.append(c)
+        left.remove(c)
     return done
 
 
@@ -250,7 +286,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
     for r in m.get("retrievers") or []:
         put("retrievers", r, svc.create_retriever, {"retriever_name": r["name"], "description": r.get("description"),
                                                     "collection_identifiers": r.get("collections") or [],
-                                                    "stages": r.get("stages") or [], "input_schema": r.get("input_schema") or {},
+                                                    "stages": _stage_collection_refs(r.get("stages") or [], ns_of(r)), "input_schema": r.get("input_schema") or {},
                                                     **({"planner": r["planner"]} if r.get("planner") else {})})
     for t in m.get("taxonomies") or []:
         cfg = copy.deepcopy(t.get("config") or {})
