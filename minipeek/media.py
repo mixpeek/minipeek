@@ -72,12 +72,41 @@ def duration(path: str) -> float:
     return float(d.get("format", {}).get("duration") or 0.0)
 
 
+def _streams_span(d: dict) -> float | None:
+    """Seconds from the first audio or video stream's start to the last one's end; None unless every such stream
+    states both (Mixpeek's ffmpeg tasks._streams_span)."""
+    starts, ends = [], []
+    for st in d.get("streams", []):
+        if st.get("codec_type") not in ("video", "audio"):
+            continue
+        try:
+            a, n = float(st["start_time"]), float(st["duration"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        if n <= 0 or a != a or n != n:
+            return None
+        starts.append(a)
+        ends.append(a + n)
+    return max(ends) - min(starts) if starts else None
+
+
+def container_duration(d: dict) -> float:
+    """The file's duration as Mixpeek's multimodal_extractor reads it (tasks._get_video_duration): the container's
+    (format) duration, capped at the span its streams cover, else the video stream's duration."""
+    fmt = d.get("format", {}).get("duration")
+    if fmt is not None:
+        span = _streams_span(d)
+        return min(float(fmt), span) if span else float(fmt)
+    v = next((s for s in d.get("streams", []) if s.get("codec_type") == "video" and "duration" in s), None)
+    return float(v["duration"]) if v else 0.0
+
+
 def video_info(path: str) -> dict:
     d = probe(str(path))
     v = next((s for s in d.get("streams", []) if s.get("codec_type") == "video"), {})
     num, _, den = (v.get("avg_frame_rate") or "0/1").partition("/")
     fps = float(num) / float(den or 1) if float(den or 1) else 0.0
-    return {"duration": float(d.get("format", {}).get("duration") or 0.0), "width": v.get("width"),
+    return {"duration": container_duration(d), "width": v.get("width"),
             "height": v.get("height"), "fps": round(fps, 3) if fps else None}
 
 
