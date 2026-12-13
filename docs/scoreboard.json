@@ -2142,6 +2142,111 @@
     "peak_mb": 4663.4,
     "wall_s": 520.742
    }
+  },
+  {
+   "date": "2026-12-13T06:01:44Z",
+   "sha": "88496af",
+   "note": "overnight 12-13 1/3, load 23.16 23.77 27.93",
+   "parity": {
+    "routes_served": 211,
+    "routes_in_scope": 413,
+    "route_share": 0.5109,
+    "invented_routes": 0,
+    "e2e_scripts": 4,
+    "e2e_steps": 11,
+    "e2e_failed": 0,
+    "e2e_failed_at": {},
+    "e2e_seconds": 46.8
+   },
+   "speed": {
+    "import_core_s": 0.177,
+    "_spread": {
+     "import_core_s": 0.5085,
+     "import_server_s": 1.6247,
+     "cold_start_s": 0.1551,
+     "stop_s": 0.1308
+    },
+    "import_core_peak_mb": 47.3,
+    "import_server_s": 0.445,
+    "import_server_peak_mb": 69.4,
+    "idle_server_mb": 79.6,
+    "cold_start_s": 0.735,
+    "stop_s": 0.214
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.364,
+     "texts_per_s": 1021.3,
+     "peak_mb": 311.9,
+     "wall_s": 0.549
+    },
+    "e5": {
+     "load_s": 2.257,
+     "texts_per_s": 32.5,
+     "peak_mb": 1769.7,
+     "wall_s": 4.475
+    },
+    "siglip": {
+     "load_s": 0.791,
+     "texts_per_s": 13.4,
+     "peak_mb": 869.9,
+     "wall_s": 5.708
+    },
+    "bge_reranker": {
+     "load_s": 1.68,
+     "pairs_per_s": 21.7,
+     "peak_mb": 1614.4,
+     "wall_s": 3.271
+    },
+    "_spread": {
+     "minilm": {
+      "load_s": 0.3736,
+      "texts_per_s": 0.0806,
+      "peak_mb": null,
+      "wall_s": 0.2568
+     },
+     "e5": {
+      "load_s": 1.1174,
+      "texts_per_s": 0.0906,
+      "peak_mb": null,
+      "wall_s": 0.537
+     },
+     "siglip": {
+      "load_s": 0.9836,
+      "texts_per_s": 0.2885,
+      "peak_mb": null,
+      "wall_s": 0.4082
+     },
+     "bge_reranker": {
+      "load_s": 3.6774,
+      "pairs_per_s": 0.0188,
+      "peak_mb": null,
+      "wall_s": 2.0086
+     }
+    }
+   },
+   "retrieval": {
+    "error": [
+     "TypeError: unsupported operand type(s) for /: 'NoneType' and 'float'"
+    ],
+    "_spread": {
+     "error": null
+    }
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 47.42,
+    "explore_s": 1564.9,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 5447.8,
+    "wall_s": 1565.151
+   }
   }
  ]
 }
