@@ -134,27 +134,103 @@ def _subst(x: Any, params: dict) -> Any:
     return x
 
 
-def _order_collections(cols: list[dict]) -> list[dict]:
-    """Creation order, as Mixpeek's DependencyResolver gives it (shared/manifest/resolver.py): Kahn's algorithm, the
-    ready collection with the smallest name first, so a collection is created after the collection it reads from."""
-    names = {c["name"] for c in cols}
+def _creation_order(m: dict) -> list[tuple[str, dict]]:
+    """The buckets, collections, retrievers, taxonomies and clusters in the order Mixpeek's DependencyResolver creates
+    them (shared/manifest/resolver.py): Kahn's algorithm over keys "<type>:<name>", the smallest ready key first. A
+    collection follows its source bucket or collection and the taxonomies it applies (unless a taxonomy is itself
+    built on it); a retriever follows the collections and taxonomies it names; a taxonomy its retriever and
+    collections; a cluster its source collections."""
+    items = {f"{k}:{x['name']}": (k, x) for k, sec in (("bucket", "buckets"), ("collection", "collections"),
+                                                        ("retriever", "retrievers"), ("taxonomy", "taxonomies"),
+                                                        ("cluster", "clusters"))
+             for x in m.get(sec) or [] if isinstance(x, dict) and x.get("name")}
+    deps: dict[str, set] = {k: set() for k in items}
 
-    def dep(c):
-        src = c.get("source") or {}
-        d = src.get("collection") if src.get("type") == "collection" else None
-        return d if d in names else None
+    def add(key, kind, name):
+        if isinstance(name, str) and f"{kind}:{name}" in items:
+            deps[key].add(f"{kind}:{name}")
 
-    done: list[dict] = []
-    left = list(cols)
-    while left:
-        made = {d["name"] for d in done}
-        ready = [c for c in left if dep(c) is None or dep(c) in made]
+    def walk_refs(v, key):
+        names: list = []
+        _stage_collection_refs(v, _Names(names))
+        for n in names:
+            add(key, "collection", n)
+
+    for key, (kind, x) in items.items():
+        if kind == "collection":
+            src = x.get("source") or {}
+            add(key, "bucket", src.get("bucket")) if src.get("type", "bucket") == "bucket" else add(key, "collection", src.get("collection"))
+        elif kind == "retriever":
+            for c in x.get("collections") or []:
+                add(key, "collection", c)
+            walk_refs(x.get("stages") or [], key)
+            for st in x.get("stages") or []:
+                p = ((st.get("config") or {}).get("parameters") if "parameters" not in st else st.get("parameters")) or {}
+                if (st.get("stage_id") or (st.get("config") or {}).get("stage_id")) == "taxonomy_enrich":
+                    add(key, "taxonomy", p.get("taxonomy") or p.get("taxonomy_id"))
+        elif kind == "taxonomy":
+            for k2, ref in _config_refs(x.get("config") or {}):
+                add(key, k2, ref)
+        elif kind == "cluster":
+            for c in x.get("source_collections") or []:
+                add(key, "collection", c)
+
+    def reaches(start, target, seen=None):
+        seen = seen if seen is not None else set()
+        if start == target:
+            return True
+        seen.add(start)
+        return any(reaches(d, target, seen) for d in deps.get(start, ()) if d not in seen)
+
+    for key, (kind, x) in items.items():  # taxonomy_applications, unless the taxonomy is built on this collection
+        if kind == "collection":
+            for a in x.get("taxonomy_applications") or []:
+                t = f"taxonomy:{a.get('taxonomy') or a.get('taxonomy_id')}"
+                if t in items and not reaches(t, key):
+                    deps[key].add(t)
+    out, done = [], set()
+    while len(done) < len(items):
+        ready = [k for k in items if k not in done and deps[k] <= done]
         if not ready:
-            raise ValueError("collections' sources form a cycle: " + ", ".join(c["name"] for c in left))
-        c = min(ready, key=lambda c: c["name"])
-        done.append(c)
-        left.remove(c)
-    return done
+            left = ", ".join(sorted(k for k in items if k not in done))
+            raise ValueError("manifest resources depend on each other in a cycle: " + left)
+        k = min(ready)
+        done.add(k)
+        out.append(items[k])
+    return out
+
+
+def _config_refs(node) -> list[tuple[str, str]]:
+    """resolver._config_refs: every retriever and collection a taxonomy config names, at any depth."""
+    found: list[tuple[str, str]] = []
+    if isinstance(node, dict):
+        for kind in ("retriever", "collection"):
+            if isinstance(node.get(kind), str) and not node.get(f"{kind}_id"):
+                found.append((kind, node[kind]))
+        if isinstance(node.get("parent_collection"), str) and not node.get("parent_collection_id"):
+            found.append(("collection", node["parent_collection"]))
+        for key, kind, prefix in (("collection_id", "collection", "col_"), ("parent_collection_id", "collection", "col_"),
+                                  ("retriever_id", "retriever", "ret_")):
+            ref = node.get(key)
+            if isinstance(ref, str) and ref and not ref.startswith(prefix):
+                found.append((kind, ref))
+        for v in node.values():
+            found.extend(_config_refs(v))
+    elif isinstance(node, list):
+        for v in node:
+            found.extend(_config_refs(v))
+    return found
+
+
+class _Names:
+    """A stand-in namespace for _stage_collection_refs that records the collection names a stage refers to."""
+
+    def __init__(self, sink: list):
+        self.sink = sink
+
+    def find(self, kind, ref):
+        self.sink.append(ref)
+        return None
 
 
 def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: dict | None = None) -> dict:
@@ -268,27 +344,27 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         except (ApiError, Conflict, ValueError, KeyError) as e:
             res(label, item["name"], ns.name, "failed", error=getattr(e, "message", str(e)))
 
-    for b in m.get("buckets") or []:
+    def make_bucket(b):
         put("buckets", b, svc.create_bucket, {"bucket_name": b["name"], "description": b.get("description"),
                                               "bucket_schema": b.get("schema") or {"properties": {}},
                                               "unique_key": b.get("unique_key"), "metadata": b.get("metadata")})
-    _apply_connections_and_syncs(svc, m, ns_of, res, mode)
-    for c in _order_collections(m.get("collections") or []):
+
+    def make_collection(c):
         src = c.get("source") or {}
         source = {"type": "bucket", "bucket_ids": [src["bucket"]]} if src.get("type", "bucket") == "bucket" else \
             {"type": "collection", "collection_ids": [src["collection"]]}
-        ns = ns_of(c)
-        # taxonomy_applications attach after the taxonomies exist, which is after the retrievers they search
-        # (Mixpeek resolves these references in passes after creating resources)
+        # taxonomy_applications attach in the pass below, once every taxonomy exists
         put("collections", c, svc.create_collection, {"collection_name": c["name"], "description": c.get("description"),
                                                       "source": source, "feature_extractor": c.get("feature_extractor"),
                                                       "taxonomy_applications": [], "metadata": c.get("metadata")})
-    for r in m.get("retrievers") or []:
+
+    def make_retriever(r):
         put("retrievers", r, svc.create_retriever, {"retriever_name": r["name"], "description": r.get("description"),
                                                     "collection_identifiers": r.get("collections") or [],
                                                     "stages": _stage_collection_refs(r.get("stages") or [], ns_of(r)), "input_schema": r.get("input_schema") or {},
                                                     **({"planner": r["planner"]} if r.get("planner") else {})})
-    for t in m.get("taxonomies") or []:
+
+    def make_taxonomy(t):
         cfg = copy.deepcopy(t.get("config") or {})
         if cfg.get("retriever") and cfg.get("source_collection"):  # expanded or hand-wired: Cloud stores the config only
             t = {k: v for k, v in t.items() if k not in ("labels", "nodes", "match_on", "match_field")}
@@ -298,6 +374,24 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                                                    "target_field": t.get("target_field"),
                                                    "labels": t.get("labels") or [{"label": n["name"], "description": n.get("description")}
                                                                                  for n in t.get("nodes") or []]})
+
+    def make_cluster(cl):
+        put("clusters", cl, svc.create_cluster, {"cluster_name": cl["name"], "description": cl.get("description"),
+                                                 "collection_ids": cl.get("source_collections") or [],
+                                                 "feature_uri": cl.get("feature_uri"), "algorithm": cl.get("algorithm"),
+                                                 "vector_config": cl.get("vector_config"), "filters": cl.get("filters"),
+                                                 "enrich_source_collection": cl.get("enrich_source_collection")})
+
+    make = {"bucket": make_bucket, "collection": make_collection, "retriever": make_retriever,
+            "taxonomy": make_taxonomy, "cluster": make_cluster}
+    synced = False
+    for kind, item in _creation_order(m):
+        if kind != "bucket" and not synced:  # every bucket exists: the connections and syncs that fill them
+            _apply_connections_and_syncs(svc, m, ns_of, res, mode)
+            synced = True
+        make[kind](item)
+    if not synced:
+        _apply_connections_and_syncs(svc, m, ns_of, res, mode)
     for c in m.get("collections") or []:
         if not c.get("taxonomy_applications"):
             continue
@@ -316,20 +410,20 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
             ns.put("collections", {**coll, "taxonomy_applications": apps})
     for c in m.get("collections") or []:
         _apply_retriever_enrichments(svc, ns_of(c), c, res)
-    for cl in m.get("clusters") or []:
-        put("clusters", cl, svc.create_cluster, {"cluster_name": cl["name"], "description": cl.get("description"),
-                                                 "collection_ids": cl.get("source_collections") or [],
-                                                 "feature_uri": cl.get("feature_uri"), "algorithm": cl.get("algorithm"),
-                                                 "vector_config": cl.get("vector_config"), "filters": cl.get("filters"),
-                                                 "enrich_source_collection": cl.get("enrich_source_collection")})
     for t in m.get("triggers") or []:
         _apply_trigger(svc, ns_of(t), t, mode, res)
     seed_batches = []
     # a taxonomy's generated label bucket is seeded first: its labels must be indexed before the documents that the
     # taxonomy classifies are processed against them
     gen = {b["name"] for b in m.get("buckets") or [] if str(b.get("description") or "").startswith("Generated for taxonomy")}
+    gen_desc = {b["name"]: b.get("description") for b in m.get("buckets") or []}
     for s in sorted(m.get("seed") or [], key=lambda s: s.get("bucket") not in gen):
         ns = svc.ns(s.get("namespace") or default_ns)
+        bk = ns.find("buckets", s["bucket"])
+        if bk is not None and s.get("objects") and len(ns.rows("buckets", bk["bucket_id"])) >= len(s["objects"]):
+            # a seed an earlier apply ran: Mixpeek answers it exists and starts no second batch
+            res("seed", s["bucket"], None, "exists")
+            continue
         bodies = []
         for o in s.get("objects") or []:
             b = ns.get("buckets", s["bucket"])
@@ -349,6 +443,12 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
             bt = svc.submit_batch(ns, s["bucket"], bt["batch_id"])
             seed_batches.append({"bucket": s["bucket"], "batch_id": bt["batch_id"], "status": bt["status"],
                                  "documents_written": bt.get("documents_written"), "errors": bt.get("errors")})
+            # Mixpeek reports each seed as a resource, its batch the id, a taxonomy's labels naming the taxonomy
+            import re as _re
+
+            made_for = _re.match(r"Generated for taxonomy '(.+)'", str(gen_desc.get(s["bucket"]) or ""))
+            res("seed", s["bucket"], None, "created", bt["batch_id"])
+            results[-1]["generated_for"] = made_for.group(1) if made_for else None
     if m.get("edges"):
         warnings.append(f"{len(m['edges'])} edges are kept on their objects only when written inline; edges: sections are not resolved here yet")
     return _summary(results, warnings, dry_run=False, seed_batches=seed_batches)

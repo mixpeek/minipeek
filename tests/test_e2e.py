@@ -77,7 +77,7 @@ def test_export_round_trips_into_a_new_namespace(home, videos):
     # the taxonomy's inline labels export as the label collection they expand into, as Mixpeek exports them
     assert {c["name"] for c in m["collections"]} == {"ad_whole", "ad_segments", "ad_scenes", "ad_titles", "ad_library",
                                                        "ad_tone-labels"}
-    assert m["collections"][3]["taxonomy_applications"] == [{"taxonomy": "ad_tone", "execution_mode": "materialize"}]
+    assert next(c for c in m["collections"] if c["name"] == "ad_titles")["taxonomy_applications"] == [{"taxonomy": "ad_tone", "execution_mode": "materialize"}]
     assert "local-file blobs were left out" in text  # the test videos are files, not URLs
     m2 = yaml.safe_load(seeded(videos))
     m2["parameters"][0]["default"] = "ads-copy"

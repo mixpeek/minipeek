@@ -64,7 +64,8 @@ def test_apply_labels_documents_and_round_trips(tmp_path, monkeypatch):
     monkeypatch.setenv("MINIPEEK_EMBEDDINGS", "hash")
     svc = Service(Store(tmp_path / "a"))
     out = M.apply(svc, MANIFEST)
-    assert out["failed_count"] == 0 and out["created_count"] == 7, out
+    # 7 resources and 2 seeds (the labels and the documents), each a seed resource as on Mixpeek
+    assert out["failed_count"] == 0 and out["created_count"] == 9, out
     ns = svc.ns("tl")
     tax = ns.find("taxonomies", "mood")
     assert not tax.get("labels") and tax["config"]["retriever_id"].startswith("ret_")

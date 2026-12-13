@@ -1836,15 +1836,34 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/v1/manifest/apply", openapi_extra={"requestBody": {"content": {
         "multipart/form-data": {"schema": {"type": "object", "properties": {"manifest_file": {"type": "string", "format": "binary"}}}},
         "application/x-yaml": {"schema": {"type": "string"}}}}})
-    async def manifest_apply(request: Request, mode: str = Query("upsert"), dry_run: bool = Query(False)):
+    async def manifest_apply(request: Request, mode: str = Query("upsert"), dry_run: bool = Query(False),
+                             wait_for_seed: bool = Query(False)):
         """Apply a namespace manifest: a multipart `manifest_file` (as Mixpeek takes it) or the YAML as the body.
         The multipart `parameters` field (a JSON object, as on Mixpeek) or query `param.<name>=<value>` sets a
-        manifest parameter."""
+        manifest parameter. Seeds run before the answer here; as on Mixpeek, each is a `seed` resource, and
+        seed_batches reports them only when the caller asked to wait for them (wait_for_seed)."""
         text, params = await _manifest_form(request)
+        header = request.headers.get("x-namespace")
+        caller = svc.store.find_namespace(header) if header else None
         try:
             out = svc.apply_manifest(text, mode=mode, dry_run=dry_run, params=params)
         except (ValueError, KeyError) as e:
             raise ApiError(422, f"manifest: {e}") from None
+        if not wait_for_seed:
+            out["seed_batches"] = []
+        declared = {r["name"] if r["resource_type"] == "namespace" else r.get("namespace")
+                    for r in out.get("resources") or []} - {None}
+        warning = None  # caller_namespace.apply_warning
+        if header and caller is None:
+            warning = (f"X-Namespace '{header}' names no namespace in this organization, and apply does not read it: "
+                       f"it builds in the namespaces the manifest declares ({', '.join(sorted(declared)) or 'none'}).")
+        elif caller is not None and caller.name not in declared and caller.id not in declared:
+            warning = (f"X-Namespace is '{caller.name}' ({caller.id}), but the manifest declares "
+                       f"{', '.join(sorted(declared)) or 'no namespace'}, so apply builds there and nothing goes into "
+                       f"'{caller.name}' or reads its buckets. To build in '{caller.name}', name it under namespaces: "
+                       f"and apply with mode=create_missing.")
+        if warning:
+            out["warnings"] = [*(out.get("warnings") or []), warning]
         return {**out, **_next_steps(out, str(request.base_url).rstrip("/"))}
 
     def _next_steps(out: dict, base: str) -> dict:
