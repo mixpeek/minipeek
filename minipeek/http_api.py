@@ -15,7 +15,7 @@ HTTPAPIConfig): a sync's source_path is a JSON API URL, and each item of each re
 
 Each item is listed as Mixpeek's FileInfo: file_id (the id), name "<id>.json", path "/<host>/<id>.json",
 mime_type application/json, its JSON body as the content, metadata {"http_api_item_sha256": <body hash>}, and
-every top-level scalar or list field beside them as http_api_<field>.
+every top-level scalar or list field beside them as http_api_<field>, the id field included.
 """
 from __future__ import annotations
 
@@ -267,7 +267,7 @@ class Provider:
                        "mime_type": "application/json", "modified_at": modified.isoformat() if modified else None,
                        "md5_hash": None, "metadata": {ITEM_HASH_KEY: hashlib.sha256(content).hexdigest()},
                        **{f"http_api_{k}": v for k, v in item.items()
-                          if isinstance(v, (str, int, float, bool, list)) and k != self.id_field},
+                          if isinstance(v, (str, int, float, bool, list))},  # the id field too, as Mixpeek's sync does
                        "content": content}
 
 

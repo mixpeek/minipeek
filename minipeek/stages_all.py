@@ -1563,8 +1563,24 @@ def _http(url: str, method: str = "GET", headers: dict | None = None, body: Any 
         return r.status, r.read()
 
 
+
+def _skipped_on_error(ctx, stage_id: str, skipped: list) -> None:
+    """Mixpeek's skip trace (shared/retrievers/stages/skip_trace.py): documents passed through under on_error=skip
+    leave a count, a sample naming each document, URL and error (20 at most), and one warning, in the stage's
+    metadata and the run's warnings. The run is not marked degraded."""
+    if not skipped:
+        return
+    sample = [{"document_id": d, "url": u, "error": str(e)[:300]} for d, u, e in skipped[:20]]
+    warning = (f"{stage_id}: {len(skipped)} document(s) passed through without the field under on_error=skip; "
+               f"first: {sample[0]['url']}: {sample[0]['error']}")
+    ctx.meta["skipped_on_error_count"] = ctx.meta.get("skipped_on_error_count", 0) + len(skipped)
+    ctx.meta.setdefault("skipped_on_error", []).extend(sample[: 20 - len(ctx.meta.get("skipped_on_error", []))])
+    ctx.meta.setdefault("warnings", []).append(warning)
+    if warning not in ctx.warnings:
+        ctx.warnings.append(warning)
+
 def api_call(docs, p, ctx):
-    out = []
+    out, skipped = [], []
     allowed = set(p.get("allowed_domains") or [])
     for d in docs:
         r = dict(d)
@@ -1597,12 +1613,14 @@ def api_call(docs, p, ctx):
             if (p.get("on_error") or "skip") == "raise":
                 raise StageError(f"api_call: {e}") from None
             r.setdefault("_internal", {}).setdefault("warnings", []).append(f"api_call: {e}")
+            skipped.append((d.get("document_id"), url, e))
         out.append(r)
+    _skipped_on_error(ctx, "api_call", skipped)
     return out
 
 
 def web_scrape(docs, p, ctx):
-    out = []
+    out, skipped = [], []
     for d in docs:
         r = dict(d)
         url = p.get("url") or get(d, p.get("url_field") or "metadata.url")
@@ -1620,8 +1638,10 @@ def web_scrape(docs, p, ctx):
             if (p.get("on_error") or "skip") != "skip":
                 raise StageError(f"web_scrape: {e}") from None
             r.setdefault("_internal", {}).setdefault("warnings", []).append(f"web_scrape: {e}")
+            skipped.append((d.get("document_id"), url, e))
         out.append(r)
         time.sleep(float(p.get("delay_between_requests") or 0))
+    _skipped_on_error(ctx, "web_scrape", skipped)
     return out
 
 

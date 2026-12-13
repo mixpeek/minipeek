@@ -949,6 +949,8 @@ class Service:
             agg["errors"] += r["errors"]
             for k, v in r["skipped"].items():
                 agg["skipped"][k] = agg["skipped"].get(k, 0) + v
+            if r.get("stage_calls_skipped_on_error"):
+                agg["stage_calls_skipped_on_error"] = agg.get("stage_calls_skipped_on_error", 0) + r["stage_calls_skipped_on_error"]
             for d in r["error_details"]:
                 if len(agg["error_details"]) < 20:
                     agg["error_details"].append(d)
@@ -980,7 +982,14 @@ class Service:
                 if not inputs:
                     skip("no_inputs")
                     continue
-                results = self.execute(ns, rid, {"inputs": inputs, "limit": 100}, mode="enrichment")["documents"]
+                answer = self.execute(ns, rid, {"inputs": inputs, "limit": 100}, mode="enrichment")
+                results = answer["documents"]
+                # calls a stage skipped under on_error=skip: the document is still written, without that stage's
+                # field, so it is counted apart from the skipped documents (Mixpeek's tasks.py, on_skipped)
+                n_skip = sum(int(((st or {}).get("metadata") or {}).get("skipped_on_error_count") or 0)
+                             for st in ((answer.get("stage_statistics") or {}).get("stages") or {}).values())
+                if n_skip:
+                    stats["stage_calls_skipped_on_error"] = stats.get("stage_calls_skipped_on_error", 0) + n_skip
                 if not results:
                     skip("empty_answer")
                     continue
@@ -1897,6 +1906,8 @@ def _add_enrichment_results(agg: dict, res: dict, cid: str) -> None:
     agg["total_errors"] += res.get("errors", 0)
     for k, v in (res.get("skipped") or {}).items():
         agg["skipped"][k] = agg["skipped"].get(k, 0) + v
+    if res.get("stage_calls_skipped_on_error"):
+        agg["stage_calls_skipped_on_error"] = agg.get("stage_calls_skipped_on_error", 0) + int(res["stage_calls_skipped_on_error"])
     if len(agg["error_details"]) < 20:
         for err in (res.get("error_details") or [])[:5]:
             agg["error_details"].append({**err, "collection_id": cid})
@@ -1910,6 +1921,8 @@ def _enrichment_outcome(results: dict | None) -> tuple[dict | None, bool]:
     skipped = dict(results.get("skipped") or {})
     record: dict = {"processed": results.get("total_processed", 0), "enriched": results.get("total_enriched", 0),
                     "errors": results.get("total_errors", 0), "skipped": skipped}
+    if results.get("stage_calls_skipped_on_error"):
+        record["stage_calls_skipped_on_error"] = results["stage_calls_skipped_on_error"]
     if results.get("error_details"):
         record["errors_sample"] = [{"document_id": e.get("document_id"), "error": str(e.get("error", "Unknown"))[:200],
                                     "error_type": e.get("error_type", "Unknown"), "collection_id": e.get("collection_id")}
