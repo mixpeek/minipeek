@@ -32,6 +32,11 @@ def test_feed_orders_resumes_and_carries_lifecycle_events(monkeypatch, tmp_path)
     assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)
     kinds = [e["event_type"] for e in first + rest]
     assert kinds.count("object.created") == 2 and "collection.documents.written" in kinds
-    wrote = next(e for e in rest if e["event_type"] == "collection.documents.written")["payload"]
+    wrote = next(e for e in rest if e["event_type"] == "collection.documents.written"
+                 and e["payload"]["batch_id"] != "system_collection_import")["payload"]
     assert wrote["count"] == 2 and wrote["operation"] == "upsert"
+    # each object: its point in the bucket's system collection, the object, the bucket's ingest, in Mixpeek's order
+    i = kinds.index("object.created")
+    assert kinds[i - 1:i + 2] == ["collection.documents.written", "object.created", "resource.executed"]
+    assert (first + rest)[i + 1]["resource_type"] == "bucket"
     assert c.get("/v1/events", params={"cursor": "nope"}, headers=h).status_code == 400

@@ -460,10 +460,22 @@ class Service:
             write.append(obj)
         if write:
             ns.upsert_rows("buckets", b["bucket_id"], write, "object_id")
-            for o in write:
+            for o in write:  # Mixpeek's three, in its order: the object's point in the bucket's system collection,
+                # the object, and the bucket's ingest as an execution
+                point = "doc_" + hashlib.sha1(o["object_id"].encode()).hexdigest()[:24]
+                platform_events.change(ns, "collection.documents.written", "other",
+                                       {"namespace_id": ns.id, "collection_id": bucket_collection_id(b["bucket_id"]),
+                                        "document_ids": [point], "count": 1, "operation": "upsert",
+                                        "batch_id": "system_collection_import"})
                 platform_events.change(ns, "object.created", "insert",
                                        {"object_id": o["object_id"], "bucket_id": b["bucket_id"], "namespace_id": ns.id,
                                         "blob_count": len(o.get("blobs") or [])})
+                platform_events.change(ns, "resource.executed", "other",
+                                       {"namespace_id": ns.id, "resource_type": "bucket", "resource_id": b["bucket_id"],
+                                        "resource_version": None, "event": "executed", "execution_id": o["object_id"],
+                                        "cost_credits": 0.0, "output_count": 1, "error_class": "", "feature_uris": [],
+                                        "model_versions": {}, "dropped_documents": [], "pinned_revision": None},
+                                       resource_type="bucket")
         return out
 
     def object_view(self, ns: Namespace, row: dict, *, created: bool = False, count: bool = False) -> dict:

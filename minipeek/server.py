@@ -1878,7 +1878,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         readiness (empty: no extractor here needs a Ray Serve app) and rollback_orphans (empty: nothing is left
         half-made)."""
         steps = []
-        for r in out.get("resources") or [] if out.get("success") and not out.get("dry_run") else []:
+        order = out.pop("_declared_retrievers", None) or []  # Mixpeek lists them as the manifest declares them
+        rank = {n: i for i, n in enumerate(order)}
+        made = sorted(out.get("resources") or [], key=lambda r: rank.get(r.get("name"), len(rank))
+                      if r.get("resource_type") == "retriever" else len(rank))
+        for r in made if out.get("success") and not out.get("dry_run") else []:
             n = svc.store.find_namespace(r.get("namespace") or "") if r.get("resource_type") == "retriever" else None
             ret = n.find("retrievers", r.get("resource_id") or r["name"]) if n is not None else None
             if ret is None:

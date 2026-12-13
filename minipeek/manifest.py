@@ -451,7 +451,9 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
             results[-1]["generated_for"] = made_for.group(1) if made_for else None
     if m.get("edges"):
         warnings.append(f"{len(m['edges'])} edges are kept on their objects only when written inline; edges: sections are not resolved here yet")
-    return _summary(results, warnings, dry_run=False, seed_batches=seed_batches)
+    out = _summary(results, warnings, dry_run=False, seed_batches=seed_batches)
+    out["_declared_retrievers"] = [r["name"] for r in m.get("retrievers") or [] if isinstance(r, dict)]
+    return out
 
 
 
