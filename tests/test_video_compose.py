@@ -56,7 +56,7 @@ def test_batch_and_scope_all(tmp_path, home):
     svc.create_objects(ns, "cuts", [{"pieces": [{"source": a, "id": "x"}, {"source": b, "id": "y"}]}, {"clip": a}, {"clip": b}])
     svc.create_batch(ns, "cuts", {"auto_submit": True})
     renders = [d for d in ns.rows("collections", ns.find("collections", "renders")["collection_id"]) if d.get("video_url")]
-    assert len(renders) == 1 and renders[0]["level"] == "copy" and [p["id"] for p in renders[0]["pieces"]] == ["x", "y"]
+    assert len(renders) == 1 and renders[0]["level"] == "copy" and [p["id"] for p in renders[0]["bill_of_materials"]] == ["x", "y"]
     out = svc.execute(ns, "reel", {"inputs": {"q": "x"}})
     assert len(out["documents"]) == 1
     doc = out["documents"][0]

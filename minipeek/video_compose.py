@@ -10,7 +10,7 @@ Two paths, as the design has them:
 
 - batch: a collection's extractor. Each source row names its pieces (input_mappings pieces, default the row's
   `pieces` field: [{source, start, end, id}]) and becomes one document with the composed file at `video_url`, the
-  bill of materials at `pieces`, and duration, level, width and height.
+  bill of materials at `bill_of_materials`, and duration, level, width and height.
 - query time: llm_enrich with feature_uri mixpeek://video_compose@v1/compose. Per candidate it trims that
   candidate's own range; with scope: all it joins the ordered working set into one document (stages_all.py).
 
@@ -80,7 +80,8 @@ def rows_to_docs(rows: list[dict], fe: dict, base) -> list[dict]:
             d["_internal"].setdefault("warnings", []).append(f"video_compose: {e}")
             out.append(d)
             continue
-        d.update({"video_url": res.get("file"), "pieces": res["pieces"], "duration": res["duration"],
+        # the bill of materials has its own field, so the caller's pieces stay at their path (as on Mixpeek)
+        d.update({"video_url": res.get("file"), "bill_of_materials": res["pieces"], "duration": res["duration"],
                   "level": res["level"], **({"width": res["width"], "height": res["height"]} if res.get("file") else {})})
         out.append(d)
     return out
