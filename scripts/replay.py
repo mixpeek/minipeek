@@ -34,8 +34,9 @@ VOLATILE = {"took", "latency", "elapsed", "duration_ms", "processing_time_ms", "
 
 
 def _is_id_key(k: str) -> bool:
-    """Values each host mints for itself: ids, where it stores a file (a URL or path), and a hash over ids."""
-    return k in ("id", "url", "data", "config_hash") or k.endswith(("_id", "_url"))
+    """Values each host mints for itself: ids, where it stores a file (a URL or path), a hash over ids, and an
+    object's content_hash, which hashes where the host stored the file when the request carried no bytes."""
+    return k in ("id", "url", "data", "config_hash", "content_hash") or k.endswith(("_id", "_url"))
 
 
 MINTED = re.compile(r"^([a-z]+_)+[0-9a-f]{6,}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$|^mvs_bucket_")

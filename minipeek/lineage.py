@@ -75,11 +75,16 @@ def _extractor(ns, collection_id: str) -> str | None:
     return f"{fe.get('feature_extractor_name')}_{fe.get('version', 'v1')}" if fe.get("feature_extractor_name") else None
 
 
+def _provenance(d: dict) -> dict | None:
+    """The document's _internal.provenance, as Mixpeek's lineage answers it (null when it has none)."""
+    return (d.get("_internal") or {}).get("provenance") or d.get("provenance")
+
+
 def lineage(svc, ns, collection: str, document_id: str) -> dict:
     c, d = _doc(ns, svc, collection, document_id)
     lin = _lin(d)
     if not lin.get("root_object_id"):
-        return {"document_id": document_id, "collection_id": c["collection_id"], "provenance": d.get("provenance"),
+        return {"document_id": document_id, "collection_id": c["collection_id"], "provenance": _provenance(d),
                 "lineage": None, "depth": 0, "total_steps": 0,
                 "message": "Document does not have lineage information"}
     chain = [*(ancestors(svc, ns, collection, document_id)), d]
@@ -90,7 +95,7 @@ def lineage(svc, ns, collection: str, document_id: str) -> dict:
     src = next((x for x in chain if x.get("document_id") == src_doc), None)
     root_bucket = next((b["bucket_id"] for b in ns.list("buckets")
                         if any(o.get("object_id") == lin["root_object_id"] for o in ns.rows("buckets", b["bucket_id"]))), None)
-    return {"document_id": document_id, "collection_id": c["collection_id"], "provenance": d.get("provenance"),
+    return {"document_id": document_id, "collection_id": c["collection_id"], "provenance": _provenance(d),
             "lineage": {"root_object_id": lin["root_object_id"], "root_bucket_id": root_bucket,
                         "source_type": "collection" if src_doc else "bucket",
                         "source_object_id": lin.get("source_object_id"), "source_document_id": src_doc,

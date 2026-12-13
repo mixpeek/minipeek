@@ -846,6 +846,9 @@ def create_app(store: Store | None = None) -> FastAPI:
         cid = svc._get(ns, "collections", c)["collection_id"]
         out = public(next(d for d in ns.rows("collections", cid) if d["document_id"] == did))
         out.pop("metadata", None)  # DocumentResponse declares no metadata; Cloud keeps it and does not echo it
+        # the schema version the document was written in: v1, metadata kept nested under `metadata`, as minipeek
+        # stores it (Mixpeek's create_payload: the request's, else v1 unless the flat schema is enabled)
+        out["document_schema_version"] = body.get("document_schema_version") or "v1"
         return out
 
     # retrievers

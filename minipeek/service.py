@@ -129,6 +129,9 @@ def select_fields(doc: dict, select: list[str] | None) -> dict:
         return doc
     # the vectors return_vectors asked for survive a select too (_select_keep_fields)
     out = {k: doc[k] for k in (*SELECT_ALWAYS, "_vectors") if k in doc}
+    # Mixpeek re-validates the trimmed document as DocumentModel, whose list fields default to empty: document_blobs
+    # and edges answer [] unless select names them
+    out.update({"document_blobs": [], "edges": []})
     for field in select:
         parts = str(field).split(".")
         cur: Any = doc
@@ -197,6 +200,15 @@ def _page_answer(page_of: dict, returned: int, total: int, execution_id: str, la
             "has_next": nxt < total}
 
 
+def _listed(doc: dict, vectors: bool) -> dict:
+    """A listed document: without return_vectors, Cloud's list names the vectors each document holds under _vectors
+    ([] when it holds none), with or without a select."""
+    out = public(doc, vectors)
+    if not vectors:
+        out["_vectors"] = sorted((doc.get("_vectors") or {}).keys())
+    return out
+
+
 def doc_page(results: list[dict], total: int | None, off: int, lim: int, **extra) -> dict:
     """Mixpeek's ListDocumentsResponse: total_documents and stats.total_documents are the count, null unless the
     request set include_total, and avg_blobs_per_document is source_blobs per document on the page."""
@@ -232,6 +244,34 @@ def evidence_of(doc: dict) -> list[dict]:
 
 ROOT_LINEAGE = ("root_object_id", "source_object_id", "source_document_id")
 
+#: The organization id Mixpeek writes as _internal.internal_id; minipeek has one tenant, which it calls local.
+LOCAL_INTERNAL_ID = "local"
+
+
+def object_content_hash(blobs: list[dict], key_prefix: str | None) -> str | None:
+    """An object's content address, as Mixpeek's create_object derives it: from the blobs' bytes when every blob
+    carries them in the request (a checksum, or inline text: utils.derive_object_content_hash), else the structural
+    hash of the request, each blob's property, key_prefix, type and data (utils.generate_object_hash). Every document
+    made from the object carries it as _internal.content_hash."""
+    if not blobs:
+        return None
+    per = []
+    for bl in blobs:
+        data = bl.get("data")
+        if bl.get("checksum"):
+            per.append(str(bl["checksum"]))
+        elif bl.get("type") == "text" and isinstance(data, str) and not data.startswith(URL_SCHEMES):
+            per.append("sha256:" + hashlib.sha256(data.encode("utf-8")).hexdigest())
+        else:
+            per = None
+            break
+    if per:
+        return hashlib.sha256(":".join(sorted(per)).encode("utf-8")).hexdigest()
+    hashes = sorted(hashlib.sha256(json.dumps({"property": bl.get("property"), "key_prefix": bl.get("key_prefix"),
+                                               "type": bl.get("type"), "data": bl.get("data")}, sort_keys=True,
+                                              default=str).encode("utf-8")).hexdigest() for bl in blobs)
+    return hashlib.sha256(json.dumps({"key_prefix": key_prefix, "blobs": hashes}, sort_keys=True).encode("utf-8")).hexdigest()
+
 
 def public(doc: dict, vectors: bool = False, retrieval: bool = False) -> dict:
     """A document as the API returns it: _vectors only when asked, and _internal's times as ISO strings, as Mixpeek's
@@ -241,6 +281,7 @@ def public(doc: dict, vectors: bool = False, retrieval: bool = False) -> dict:
     minipeek keeps the root copies in storage for its filters and stages, and the embedder that made the document
     under _internal.embedder, answered as provenance.model."""
     drop = ("_vectors", "source_object_id", "source_document_id", "_internal") if retrieval else ("_vectors", *ROOT_LINEAGE)
+    drop = (*drop, "_content_hash")  # a bucket object's content address, kept for the documents made from it
     out = {k: v for k, v in doc.items() if k not in drop}
     it = out.get("_internal")
     if isinstance(it, dict):
@@ -250,6 +291,7 @@ def public(doc: dict, vectors: bool = False, retrieval: bool = False) -> dict:
                 it[k] = _iso_ts(it[k])
     if not retrieval:
         out.setdefault("document_blobs", copy.deepcopy((it if isinstance(it, dict) else {}).get("document_blobs") or []))
+        out.setdefault("edges", [])  # DocumentResponse.edges: the document's typed edges, empty when it has none
     if vectors and doc.get("_vectors"):
         out["_vectors"] = {k: (v.tolist() if hasattr(v, "tolist") else v) for k, v in doc["_vectors"].items()}
     return out
@@ -357,8 +399,14 @@ class Service:
         for prop in types:
             if isinstance(props.get(prop), dict) and props[prop].get("required") and prop not in fields:
                 raise ApiError(422, f"object is missing required property '{prop}' of bucket {b['bucket_name']}")
+        hashed = []
+        for bl, kept in zip(body.get("blobs") or [], blobs):
+            # an upload is answered by reference to the stored file, as Mixpeek's confirm creates its object
+            data = {"url": kept["properties"]["url"]} if bl.get("upload_id") else bl.get("data")
+            hashed.append({**bl, "data": data})
         return {"object_id": new_id("objects"), "bucket_id": b["bucket_id"], "key_prefix": body.get("key_prefix"), **fields, "blobs": blobs,
-                "edges": body.get("edges") or [], "metadata": body.get("metadata") or {}, "created_at": now()}
+                "edges": body.get("edges") or [], "metadata": body.get("metadata") or {}, "created_at": now(),
+                "_content_hash": object_content_hash(hashed, body.get("key_prefix"))}
 
     def create_object(self, ns: Namespace, bucket_ident: str, body: dict) -> dict:
         return self.create_objects(ns, bucket_ident, [body])[0]
@@ -395,7 +443,8 @@ class Service:
         and on a create the WriteConsistency note on when it becomes searchable. Cloud's object has no metadata
         field, so an empty one is not answered."""
         blob_props = {bl.get("property") for bl in row.get("blobs") or []}
-        out = {k: v for k, v in row.items() if not (k == "metadata" and not v) and k not in blob_props}
+        out = {k: v for k, v in row.items() if not (k == "metadata" and not v) and k not in blob_props
+               and k != "_content_hash"}
         out["blobs"] = [blob_view(bl, row["object_id"]) for bl in row.get("blobs") or []]
         out.setdefault("key_prefix", None)
         out.setdefault("status", "PENDING")
@@ -613,8 +662,11 @@ class Service:
                           reverse=str(s.get("direction", "asc")).startswith("desc"))
         off, lim = int(body.get("offset") or 0), int(body.get("limit") or 10)
         page = rows[off: off + lim]
-        return doc_page([select_fields(public(r, bool(body.get("return_vectors"))), body.get("select")) for r in page],
-                        len(rows) if _counted(body) else None, off, lim)
+        # the retriever's filter diagnostics on the list's filters, as Mixpeek's _warn_on_filter_diagnostics adds them
+        warned = self.filter_index_advisories(ns, [c["collection_id"]], {"conditions": body["filters"]}) \
+            if body.get("filters") else []
+        return doc_page([select_fields(_listed(r, bool(body.get("return_vectors"))), body.get("select")) for r in page],
+                        len(rows) if _counted(body) else None, off, lim, **({"warnings": warned} if warned else {}))
 
     def upsert_documents(self, ns: Namespace, coll_ident: str, docs: list[dict]) -> dict:
         """Write documents as they are (vectors under _vectors or `vectors`), as Mixpeek's BYO upsert does."""
@@ -1008,7 +1060,11 @@ class Service:
             dflt = (buckets.get(lin.get("root_bucket_id")) or {}).get("default_provenance") or {}
             thumbs = [{"field": "thumbnail", "role": "thumbnail", "type": "image", "url": d["thumbnail_url"]}] \
                 if isinstance(d.get("thumbnail_url"), str) else []
-            it.update({"namespace_id": ns.id, "document_id": d["document_id"], "collection_id": coll["collection_id"],
+            # the source's content address, carried to every document made from it, as Mixpeek's rows carry the
+            # object's content_hash (or the parent document's, for a collection source)
+            chash = (src.get("_internal") or {}).get("content_hash") if from_coll else src.get("_content_hash")
+            it.update({"internal_id": LOCAL_INTERNAL_ID, "content_hash": chash,
+                       "namespace_id": ns.id, "document_id": d["document_id"], "collection_id": coll["collection_id"],
                        "source_blobs": src_blobs, "modality": modality or ("text" if name == "text_extractor" else None),
                        "mime_type": mime, "size_bytes": size,
                        "metadata": {"batch_id": batch_id, "feature_extractor_id": f"{name}_{ver}"},

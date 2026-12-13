@@ -70,9 +70,11 @@ def test_select_keeps_nesting_and_system_ids():
     doc = {"document_id": "d1", "collection_id": "c1", "title": "t", "start_time": 0.0, "nothing": None,
            "metadata": {"id": "x", "row": {"current_version": {"urls": {"poster": "p"}, "version": 2}}, "other": 1}}
     assert select_fields(doc, ["metadata.id", "metadata.row.current_version.urls", "missing.path", "nothing"]) == {
-        "document_id": "d1", "collection_id": "c1",
+        "document_id": "d1", "collection_id": "c1", "document_blobs": [], "edges": [],
         "metadata": {"id": "x", "row": {"current_version": {"urls": {"poster": "p"}}}}}
-    assert select_fields(doc, ["start_time"]) == {"document_id": "d1", "collection_id": "c1", "start_time": 0.0}
+    # Cloud's DocumentModel defaults: document_blobs and edges answer [] unless selected
+    assert select_fields(doc, ["start_time"]) == {"document_id": "d1", "collection_id": "c1", "start_time": 0.0,
+                                                  "document_blobs": [], "edges": []}
     assert select_fields(doc, ["*"]) is doc and select_fields(doc, None) is doc and select_fields(doc, []) is doc
 
 
@@ -90,7 +92,11 @@ def test_list_in_on_nested_metadata_with_select(home):
     assert sorted(d["metadata"]["id"] for d in got) == ["lib-1", "lib-3"]
     for d in got:
         assert d["metadata"]["row"] == {"current_version": {"urls": {"poster": f"https://x.example/{d['metadata']['id'][-1]}.jpg"}}}
-        assert {k for k, v in d.items() if v is not None} == {"document_id", "collection_id", "metadata"}
+        # Cloud's selected row (calls 19 and 38 of the replay): the selection, the ids, and the model's list
+        # defaults document_blobs and edges ([]) with _vectors naming the vectors held ([] here)
+        assert {k for k, v in d.items() if v is not None} == {"document_id", "collection_id", "metadata",
+                                                              "document_blobs", "edges", "_vectors"}
+        assert d["document_blobs"] == d["edges"] == d["_vectors"] == []
     # the same read across the namespace trims the same way
     r = c.post("/v1/documents/list", headers=H, json={
         "filters": {"AND": [{"field": "metadata.id", "operator": "in", "value": ["lib-2"]}]}, "select": ["metadata.id"]})
