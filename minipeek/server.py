@@ -674,7 +674,10 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/v1/collections/list")
     def list_collections(x_namespace: str = NS):
         ns = svc.ns(x_namespace)
-        rows = [svc.collection_view(ns, c) for c in ns.list("collections")]
+        # each bucket's system collection first, as Cloud lists them. Cloud's mxp_ event collections exist once Cloud
+        # has recorded events or webhook deliveries in them; minipeek keeps those as events, not collections
+        rows = [svc.system_collection_view(ns, b) for b in ns.list("buckets")] + \
+               [svc.collection_view(ns, c) for c in ns.list("collections")]
         taxa = {a.get("taxonomy_id") for c in rows for a in c.get("taxonomy_applications") or []}
         docs = sum(int(c.get("document_count") or 0) for c in rows)
         return {"results": rows, "pagination": page_info(len(rows)), "total_count": len(rows), "warnings": [],

@@ -1,0 +1,440 @@
+{
+ "note": "What Mixpeek Cloud answers on a collection for each extractor minipeek runs, as Cloud answered on 2026-12-12 (replay of scripts/ad_review_session.py): output_properties are the extractor's own output_schema properties (the collection adds its passthrough fields and _internal, contract/passthrough_output_base.json), payload_indexes the indexes Cloud lists on such a collection, and vector_indexes each output's index descriptor by output name. minipeek/service.py collection_view uses them; an index's dimensions and inference names are replaced by the embedder minipeek runs.",
+ "extractors": {
+  "multimodal_extractor": {
+   "output_properties": {
+    "start_time": {
+     "type": "float",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": true
+    },
+    "end_time": {
+     "type": "float",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": true
+    },
+    "start_frame": {
+     "type": "integer",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "end_frame": {
+     "type": "integer",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "fps": {
+     "type": "float",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "source_fps": {
+     "type": "float",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "analysis_fps": {
+     "type": "float",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "width": {
+     "type": "integer",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "height": {
+     "type": "integer",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "aspect_ratio": {
+     "type": "float",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "duration": {
+     "type": "float",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "transcription": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "description": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "ocr_text": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "json_output": {
+     "type": "object",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "thumbnail_url": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "source_video_url": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "video_segment_url": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "multimodal_extractor_v1_multimodal_embedding": {
+     "type": "array",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "internal_metadata": {
+     "type": "object",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    }
+   },
+   "payload_indexes": [
+    {
+     "field_name": "split_window",
+     "type": "keyword",
+     "field_schema": {
+      "type": "keyword",
+      "is_tenant": false
+     },
+     "is_protected": false
+    }
+   ],
+   "vector_indexes": {
+    "vertex_multimodal_embedding": {
+     "display_name": "multimodal embedding",
+     "description": "Vector index for multimodal content embeddings (video/image/gif/text).",
+     "type": "single",
+     "index": {
+      "name": "multimodal_extractor_v1_multimodal_embedding",
+      "description": "Dense vector embedding for multimodal content in unified embedding space.",
+      "dimensions": 1408,
+      "type": "dense",
+      "distance": "Cosine",
+      "datatype": "float32",
+      "on_disk": null,
+      "supported_inputs": [
+       "video",
+       "text",
+       "image"
+      ],
+      "inference_name": "google__vertex_multimodal",
+      "inference_service_id": "google/vertex-multimodal",
+      "purpose": null,
+      "vector_name_override": null,
+      "supports_multi_query": false
+     }
+    }
+   }
+  },
+  "text_extractor": {
+   "output_properties": {
+    "text": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "text_extractor_v1_embedding": {
+     "type": "array",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "video_id": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "title": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "channel": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "video_url": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "duration_seconds": {
+     "type": "integer",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "publish_date": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "start_ms": {
+     "type": "integer",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "end_ms": {
+     "type": "integer",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "segment_index": {
+     "type": "integer",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "heading_path": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "chunk_kind": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "code_language": {
+     "type": "string",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    },
+    "total_segments": {
+     "type": "integer",
+     "default": null,
+     "items": null,
+     "properties": null,
+     "examples": null,
+     "description": null,
+     "enum": null,
+     "required": false
+    }
+   },
+   "payload_indexes": [
+    {
+     "field_name": "text",
+     "type": "text",
+     "field_schema": {
+      "type": "text",
+      "tokenizer": "word",
+      "min_token_len": 2,
+      "max_token_len": 15,
+      "lowercase": true,
+      "analyzer": null
+     },
+     "is_protected": false
+    }
+   ],
+   "vector_indexes": {
+    "multilingual_e5_large_instruct_v1": {
+     "display_name": "text embedding",
+     "description": "Vector index for text embeddings.",
+     "type": "single",
+     "index": {
+      "name": "text_extractor_v1_embedding",
+      "description": "Dense vector embedding for text.",
+      "dimensions": 1024,
+      "type": "dense",
+      "distance": "Cosine",
+      "datatype": "float32",
+      "on_disk": null,
+      "supported_inputs": [
+       "string",
+       "text"
+      ],
+      "inference_name": "intfloat__multilingual_e5_large_instruct",
+      "inference_service_id": "intfloat/multilingual-e5-large-instruct",
+      "purpose": null,
+      "vector_name_override": null,
+      "supports_multi_query": false
+     }
+    }
+   }
+  }
+ }
+}

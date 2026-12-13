@@ -550,6 +550,21 @@ def match_vector(doc: dict, output: str, match_field: str | None = None):
 
 
 @lru_cache(maxsize=None)
+def local_model(output: str) -> dict:
+    """The model minipeek runs for an output and the dimension it writes, read from the tables without loading it:
+    the hashing embedder under MINIPEEK_EMBEDDINGS=hash or for an output no model serves, else the model
+    contract/embeddings.json lists for the output."""
+    output = output.rsplit("/", 1)[-1]
+    if mode() == "hash" or output not in MODELS:
+        return {"model": HashEmbedder.name, "dimensions": HASH_DIM}
+    import json
+    from pathlib import Path
+
+    p = Path(__file__).parent / "contract" / "embeddings.json"
+    known = (json.loads(p.read_text()).get("outputs") or {}).get(output) or {} if p.exists() else {}
+    return {"model": known.get("model") or MODELS[output][1], "dimensions": known.get("dimensions")}
+
+
 def embedder(output: str):
     """The embedder for a feature URI's output name (or a full URI), with its vectors cached by content."""
     return Cached(_embedder(output))

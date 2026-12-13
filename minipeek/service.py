@@ -542,8 +542,32 @@ class Service:
             if fe0.get("include_all_source_fields"):
                 fields = {**copy.deepcopy(props), **fields}
             out["output_schema"] = {"properties": {**fields, **copy.deepcopy(base)}}
+        lineage_schema = copy.deepcopy(out.get("output_schema"))
+        known = _extractor_outputs().get(fe0.get("feature_extractor_name") or "")
+        if known:
+            # Cloud's output_schema for this extractor: the passthrough fields, the extractor's own outputs and
+            # _internal; source_lineage holds that, and the collection's adds each taxonomy's target field
+            fields = {}
+            for fp in fe0.get("field_passthrough") or []:
+                fp = fp if isinstance(fp, dict) else {"source_path": fp}
+                name = fp.get("target_path") or fp.get("source_path")
+                if name:
+                    fields[name] = _schema_field(props.get(fp.get("source_path")) or {"type": "string"})
+            if fe0.get("include_all_source_fields"):
+                fields = {**{k: _schema_field(v) for k, v in props.items()}, **fields}
+            lineage_schema = {"properties": {**fields, **copy.deepcopy(known["output_properties"]),
+                                             "_internal": copy.deepcopy(_passthrough_base().get("_internal"))}}
+            whole = copy.deepcopy(lineage_schema)
+            for app in rec.get("taxonomy_applications") or []:
+                tax = ns.find("taxonomies", app.get("taxonomy_id") or app.get("taxonomy") or "") if isinstance(app, dict) else None
+                if tax is not None:
+                    whole["properties"].setdefault(tax.get("target_field") or "taxonomy", _schema_field({"type": "string"}))
+            out["output_schema"] = whole
+            if not rec.get("payload_indexes"):
+                out["payload_indexes"] = copy.deepcopy(known["payload_indexes"])
+            out["vector_indexes"] = [_vector_index(v, known) for v in out.get("vector_indexes") or []]
         out["source_lineage"] = [{"source_config": copy.deepcopy(src), "feature_extractor": copy.deepcopy(fe0),
-                                  "output_schema": copy.deepcopy(out.get("output_schema"))}]
+                                  "output_schema": lineage_schema}]
         out["feature_uris"] = [v["feature_uri"] for v in rec.get("vector_indexes") or []]
         fe = out.get("feature_extractor")
         if isinstance(fe, dict) and fe.get("feature_extractor_name"):  # FeatureExtractorConfig's id: name + version
@@ -552,6 +576,28 @@ class Service:
         for k in ("created_at", "updated_at"):  # Mixpeek's times are ISO strings
             out[k] = _iso_ts(out.get(k))
         return out
+
+    def system_collection_view(self, ns: Namespace, b: dict) -> dict:
+        """A bucket's system collection, mvs_bucket_<bucket id>, as Cloud lists it beside the namespace's collections:
+        the bucket's objects as its documents, every source field passed through, no vectors and no indexes of its
+        own. The same collection the decomposition tree and a batch's first tier name."""
+        bid = b["bucket_id"]
+        created = _iso_ts(b.get("created_at"))
+        return {"collection_id": bucket_collection_id(bid), "collection_name": SYSTEM + bid,
+                "description": f"The system collection for bucket {bid}: each of the bucket's objects is one document "
+                               "here. Managed by minipeek.",
+                "input_schema": None, "output_schema": None,
+                "feature_extractor": {"feature_extractor_name": "passthrough_extractor", "version": "v1", "params": None,
+                                      "parameters": None, "input_mappings": {}, "field_passthrough": [],
+                                      "include_all_source_fields": True, "feature_extractor_id": "passthrough_extractor_v1"},
+                "source": {"type": "bucket", "bucket_ids": [bid], "source_namespace_id": None, "collection_id": None,
+                           "collection_ids": None, "inherited_bucket_ids": None, "source_filters": None, "field_map": None},
+                "source_bucket_schemas": None, "source_lineage": [], "vector_indexes": [], "payload_indexes": [],
+                "enabled": True, "metadata": None, "created_at": created, "updated_at": created,
+                "lifecycle_state": "active", "document_count": len(ns.rows("buckets", bid)), "schema_version": 1,
+                "schema_sync_enabled": True, "schema_validation": "off", "taxonomy_applications": None,
+                "feature_uris": [], "vector_count": 0, "taxonomy_count": 0, "retriever_count": 0,
+                "indexing_status": "unknown", "indexing_status_scoped": True, "warnings": None}
 
     def list_documents(self, ns: Namespace, coll_ident: str, body: dict | None = None) -> dict:
         from .signal_store import EXECUTIONS, flush_executions
@@ -1627,6 +1673,34 @@ class Service:
         from .manifest import export
 
         return export(self, ns, seed=seed, manifest_name=manifest_name)
+
+
+@functools.lru_cache(maxsize=1)
+def _extractor_outputs() -> dict:
+    p = Path(__file__).parent / "contract" / "extractor_outputs.json"
+    return json.loads(p.read_text())["extractors"] if p.exists() else {}
+
+
+def _schema_field(spec: dict) -> dict:
+    """A bucket schema property as Cloud answers it inside an output_schema: every key its field model declares."""
+    return {"type": None, "default": None, "items": None, "properties": None, "examples": None, "description": None,
+            "enum": None, "required": False, **copy.deepcopy(spec if isinstance(spec, dict) else {})}
+
+
+def _vector_index(vi: dict, known: dict) -> dict:
+    """A collection's vector index as Cloud describes it for the same extractor output (display_name, description,
+    type and the index's own descriptor), with the dimensions and inference names of the embedder minipeek runs for
+    that output: the hashing embedder under MINIPEEK_EMBEDDINGS=hash, else the model contract/embeddings.json names."""
+    desc = (known.get("vector_indexes") or {}).get(vi.get("name") or "")
+    if not desc:
+        return vi
+    out = {**vi, **copy.deepcopy(desc)}
+    idx = out.get("index")
+    if isinstance(idx, dict):
+        local = embed.local_model(vi.get("name") or "")
+        idx.update({"dimensions": local["dimensions"], "inference_name": local["model"],
+                    "inference_service_id": local["model"]})
+    return out
 
 
 @functools.lru_cache(maxsize=1)
