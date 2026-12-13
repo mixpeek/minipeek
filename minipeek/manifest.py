@@ -341,8 +341,14 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         try:
             rec = create_fn(ns, body)
             res(label, item["name"], ns.name, "created", rec.get(f"{label}_id"))
+            if kind == "collections":  # Mixpeek names the feature URIs a created collection indexes
+                uris = [v.get("feature_uri") for v in rec.get("vector_indexes") or [] if v.get("feature_uri")]
+                results[-1]["feature_uris"] = uris or None
         except (ApiError, Conflict, ValueError, KeyError) as e:
             res(label, item["name"], ns.name, "failed", error=getattr(e, "message", str(e)))
+        made_for = re.match(r"Generated for taxonomy '(.+)'", str(item.get("description") or ""))
+        if made_for:  # a resource a taxonomy's inline labels generated names that taxonomy
+            results[-1]["generated_for"] = made_for.group(1)
 
     def make_bucket(b):
         put("buckets", b, svc.create_bucket, {"bucket_name": b["name"], "description": b.get("description"),
