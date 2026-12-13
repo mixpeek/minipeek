@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 
 from . import catalog, embed, events, extract
+from . import execute_report as report
 from .filters import get, matches
 from .stages import STAGES, Ctx, StageError, render
 from .store import SYSTEM, Conflict, Namespace, NotFound, Store, new_id
@@ -1139,7 +1140,8 @@ class Service:
 
     def _run(self, ns: Namespace, r: dict, body: dict, mode: str | None = None, taxonomy_id: str | None = None,
              routing: dict | None = None) -> dict:
-        inputs = dict(body.get("inputs") or {})
+        provided = dict(body.get("inputs") or {})
+        inputs = dict(provided)
         for k, spec in (r.get("input_schema") or {}).items():
             if k not in inputs and isinstance(spec, dict) and "default" in spec:
                 inputs[k] = spec["default"]
@@ -1171,6 +1173,12 @@ class Service:
                                         "and has no default, so the stage would filter nothing. Pass the input, give it a "
                                         "default in input_schema, or skip the stage with run_if when it is absent.")
             n_in = len(docs)
+            # a first stage reads the collection: the documents it processed are the ones it read from the store
+            read_store = ctx.first and s.get("stage_type") == "filter"
+            n_read = len(ctx.pool()) if read_store else n_in
+            if read_store and s["stage_id"] == "attribute_filter":
+                ctx.warnings.extend(w for w in self._index_advisories(ns, r, s.get("parameters") or {})
+                                    if w not in ctx.warnings)
             ctx.meta = {}
             try:
                 params = render(catalog.resolve(s["stage_id"], s.get("parameters")), inputs)
@@ -1191,17 +1199,33 @@ class Service:
                 raise ApiError(422, f"stage {s.get('stage_name')}: {e}") from None
             ctx.first = False
             # the counts Mixpeek's filter and sort stages report in their metadata, beside a stage's own
-            meta = {**({"documents_processed": n_in, "documents_matched": len(docs)} if s.get("stage_type") == "filter"
+            meta = {**({"documents_processed": n_read, "documents_matched": len(docs)} if s.get("stage_type") == "filter"
                        else {}),
+                    # Mixpeek's attribute_filter reports its mode and counts as filter_diagnostics (diagnostics reads it)
+                    **({"filter_mode": "boolean", "filter_diagnostics": {"mode": "boolean", "input_count": n_read,
+                                                                         "output_count": len(docs)}}
+                       if s["stage_id"] == "attribute_filter" else {}),
+                    # feature_search names what it searched where, as Mixpeek's stage metadata (steps reads it)
+                    **({"feature_uris": [x.get("feature_uri") for x in params.get("searches") or [] if isinstance(x, dict)],
+                        "collection_ids_queried": list(r.get("collection_ids") or [])}
+                       if s["stage_id"] == "feature_search" else {}),
                     **({"documents_sorted": len(docs), "sort_field": params.get("field"),
                         "sort_direction": params.get("direction")} if s.get("stage_type") == "sort" else {}),
                     **(ctx.meta or {})}
             stats[s.get("stage_name") or s["stage_id"]] = {"stage_id": s["stage_id"], "input_count": n_in,
                                                           "output_count": len(docs),
+                                                          # a search stage Mixpeek may serve from its stage cache;
+                                                          # minipeek has none, so it never hits
+                                                          **({"cache_hit": False, "stage_cache_hit": False}
+                                                             if s["stage_id"] == "feature_search" else {}),
                                                           "duration_ms": round((time.perf_counter() - t0) * 1000, 2),
                                                           **({"metadata": meta} if meta else {})}
         total = len(docs)
         page_of = _page_request(body)
+        if not page_of and not body.get("limit"):
+            # Mixpeek's default page: the pipeline's declared breadth, else cursor with limit 10
+            # (services._apply_declared_breadth_default)
+            page_of = {"method": "cursor", "size": report.declared_breadth(r.get("stages") or []) or 10, "offset": 0}
         if page_of:
             docs = docs[page_of["offset"]: page_of["offset"] + page_of["size"]]
         elif body.get("limit"):
@@ -1230,6 +1254,9 @@ class Service:
             st.setdefault("efficiency", st["output_count"] / st["input_count"] if st.get("input_count") else 0.0)
             sid = st.pop("stage_id", None)
             st["metadata"] = {"stage_name": sid, "stage_id": sid, "stage_instance": name, **(st.get("metadata") or {})}
+        interp = report.interpretation(r, provided, out)
+        unread = report.unconsumed_warning(interp["ignored_input_keys"])
+        warnings = list(ctx.warnings) + ([unread] if unread and unread not in ctx.warnings else [])
         return {"retriever_id": r["retriever_id"], "execution_id": exe, "status": "completed", "documents": out,
                 **({"results": out} if body.get("include_legacy_results") else {}),
                 "pagination": _page_answer(page_of, len(out), total, exe, list(stats)[-1] if stats else "") if page_of else
@@ -1237,15 +1264,41 @@ class Service:
                                "returned": len(out), "total": total, "cursor": None, "has_next": False},
                 "stage_statistics": {"stages": stats, "total_duration_ms": round(took, 2)},
                 # Mixpeek's steps, one sentence per stage; the time is left out, it is in stage_statistics
-                "steps": [f"{name} ({st['metadata']['stage_name']}): {st['input_count']} in, {st['output_count']} out."
-                          for name, st in stats.items()],
-                "warnings": ctx.warnings, "degraded": [], "enrichment_skipped_stages": [],
+                "steps": report.steps(stats, interp),
+                "warnings": warnings, "degraded": [], "enrichment_skipped_stages": [],
+                "interpretation": interp, "diagnostics": report.diagnostics(stats, len(out)),
+                # minipeek reads its own store, where every acknowledged write is visible to the next read: no replica,
+                # no cached page, so every execute is Mixpeek's 'strong'
+                "consistency_mode": "strong",
                 "completeness": {"embeddings": "complete", "page": "complete", "overall": "complete"},
                 # minipeek bills nothing: Mixpeek answers a run with no billing path as unmetered
                 "budget": {"credits_used": 0.0, "credits_limit": None, "time_elapsed_ms": took, "time_limit_ms": None,
                            "tokens_used": 0, "llm_calls": 0, "metering": "unmetered"},
                 # Mixpeek's ExecuteRetrieverResponse.routing: present when the planner is on
                 "routing": routing if routing and routing.get("adaptation") == "on" else None}
+
+    def _index_advisories(self, ns: Namespace, r: dict, params: dict) -> list[str]:
+        return self.filter_index_advisories(ns, r.get("collection_ids") or [], params)
+
+    def filter_index_advisories(self, ns: Namespace, collection_ids: list[str], params: dict) -> list[str]:
+        """Mixpeek's advisory for an attribute_filter reading the store on a field with no payload index: the
+        namespace's indexes (its own, or Cloud's defaults) and its searched collections' are the indexed fields, and
+        the collections' output_schema says which fields exist and of what type."""
+        from .server import _ns_defaults
+
+        idx = ns.record.get("payload_indexes") or _ns_defaults().get("payload_indexes") or []
+        indexed = {p.get("field_name") for p in idx if isinstance(p, dict)}
+        schemas: dict | None = None
+        for cid in collection_ids:
+            c = ns.find("collections", cid)
+            if c is None:
+                continue
+            view = self.collection_view(ns, c)
+            indexed |= {p.get("field_name") for p in view.get("payload_indexes") or [] if isinstance(p, dict)}
+            props = (view.get("output_schema") or {}).get("properties") or {}
+            if props:
+                schemas = {**props, **(schemas or {})}
+        return report.index_advisories(params, indexed, schemas, ns.id)
 
     def _retrieved(self, ns: Namespace, d: dict, vectors: bool, objs: dict) -> dict:
         """A retrieved document as Mixpeek's execute answers it: what brought it back (_evidence, its own piece when

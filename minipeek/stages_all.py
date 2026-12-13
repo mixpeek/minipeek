@@ -268,10 +268,15 @@ def feature_search(docs, p, ctx):
                 best[k] = (did, s)
         agg = dict(best.values())
     ranked = sorted(agg.items(), key=lambda x: -x[1])[: int(p.get("final_top_k") or 25)]
+    # one search: each result names the feature it was found by, as Mixpeek's results carry feature_uri
+    dense = [x.get("feature_uri") for x in p.get("searches") or [] if not x.get("lexical")]
+    one_uri = dense[0] if len(lists) == 1 and len(p.get("searches") or []) == 1 and dense else None
     out = []
     for did, s in ranked:
         d = dict(by_id[did])
         d["score"] = s
+        if one_uri and isinstance(one_uri, str) and "{{" not in one_uri:
+            d["feature_uri"] = one_uri
         if p.get("include_attribution") and did in attribution:
             d["_internal"] = {**(d.get("_internal") or {}), "retrieval": {"attribution": attribution[did]}}
         if p.get("select_fields"):
