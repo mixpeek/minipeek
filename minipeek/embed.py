@@ -549,7 +549,6 @@ def match_vector(doc: dict, output: str, match_field: str | None = None):
     return embedder(output).text([text], role="query")[0]
 
 
-@lru_cache(maxsize=None)
 def local_model(output: str) -> dict:
     """The model minipeek runs for an output and the dimension it writes, read from the tables without loading it:
     the hashing embedder under MINIPEEK_EMBEDDINGS=hash or for an output no model serves, else the model
@@ -565,6 +564,7 @@ def local_model(output: str) -> dict:
     return {"model": known.get("model") or MODELS[output][1], "dimensions": known.get("dimensions")}
 
 
+@lru_cache(maxsize=None)  # one model load per output: explore asks for it on every query
 def embedder(output: str):
     """The embedder for a feature URI's output name (or a full URI), with its vectors cached by content."""
     return Cached(_embedder(output))
