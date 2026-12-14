@@ -686,6 +686,9 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.get("/v1/collections/{c}")
     def get_collection(c: str, x_namespace: str = NS):
         ns = svc.ns(x_namespace)
+        sb = None if ns.find("collections", c) else svc.system_bucket(ns, c)
+        if sb is not None:  # a bucket's system collection, as the collections list shows it
+            return {**svc.system_collection_view(ns, sb), "document_count_source": "live"}
         # document_count is counted for this request, which Mixpeek names `live`; nothing to do, so no next_steps
         return {**svc.collection_view(ns, svc._get(ns, "collections", c)), "document_count_source": "live"}
 

@@ -692,14 +692,29 @@ class Service:
                 "feature_uris": [], "vector_count": 0, "taxonomy_count": 0, "retriever_count": 0,
                 "indexing_status": "unknown", "indexing_status_scoped": True, "warnings": None}
 
+    def system_bucket(self, ns: Namespace, coll_ident: str) -> dict | None:
+        """The bucket whose system collection this is (by its collection id or its mvs_bucket_<bucket id> name),
+        or None. The collections list names these, so each of its ids reads back."""
+        for b in ns.list("buckets"):
+            if coll_ident in (bucket_collection_id(b["bucket_id"]), SYSTEM + b["bucket_id"]):
+                return b
+        return None
+
     def list_documents(self, ns: Namespace, coll_ident: str, body: dict | None = None) -> dict:
         from .signal_store import EXECUTIONS, flush_executions
 
         if coll_ident == EXECUTIONS or (ns.find("collections", coll_ident) or {}).get("collection_name") == EXECUTIONS:
             flush_executions(ns)  # the buffered execution rows, written before they are read
-        c = self._get(ns, "collections", coll_ident)
         body = body or {}
-        rows = [r for r in ns.rows("collections", c["collection_id"]) if matches(r, body.get("filters"))]
+        sb = None if ns.find("collections", coll_ident) else self.system_bucket(ns, coll_ident)
+        if sb is not None:  # a bucket's system collection: each object one document, keyed by its object id
+            c = {"collection_id": bucket_collection_id(sb["bucket_id"])}
+            source = [{**r, "document_id": r["object_id"], "collection_id": c["collection_id"]}
+                      for r in ns.rows("buckets", sb["bucket_id"])]
+        else:
+            c = self._get(ns, "collections", coll_ident)
+            source = ns.rows("collections", c["collection_id"])
+        rows = [r for r in source if matches(r, body.get("filters"))]
         if body.get("sort"):
             s = body["sort"]
             rows = sorted(rows, key=lambda r: (get(r, s.get("field")) is None, get(r, s.get("field"))),
@@ -708,7 +723,7 @@ class Service:
         page = rows[off: off + lim]
         # the retriever's filter diagnostics on the list's filters, as Mixpeek's _warn_on_filter_diagnostics adds them
         warned = self.filter_index_advisories(ns, [c["collection_id"]], {"conditions": body["filters"]}) \
-            if body.get("filters") else []
+            if body.get("filters") and sb is None else []
         return doc_page([select_fields(_listed(r, bool(body.get("return_vectors"))), body.get("select")) for r in page],
                         len(rows) if _counted(body) else None, off, lim, **({"warnings": warned} if warned else {}))
 
