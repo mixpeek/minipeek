@@ -237,6 +237,35 @@ def _model(method: str, path: str):
     return None
 
 
+# The recording's stand-in embedder: CI records minipeek with MINIPEEK_EMBEDDINGS=hash, so the model a document or a
+# vector index names is "hash" there and the real model on Mixpeek. Only the values that name the model or its output
+# size are set aside, and only where the recording names the stand-in; everything the model's output feeds (counts,
+# durations, fps, scores) is still compared. Each set-aside value is counted in the result as stand_in_values.
+STAND_IN = "hash"
+MODEL_KEYS = ("model", "inference_name", "inference_service_id")
+
+
+def stand_in(want: Any, got: Any) -> int:
+    """Set aside, in place, the model identity both sides name where the recording names the stand-in embedder: the
+    keys in MODEL_KEYS whose recorded value is "hash", and a vector index's dimensions beside such a key. Returns
+    how many values were set aside."""
+    n = 0
+    if isinstance(want, dict) and isinstance(got, dict):
+        named = [k for k in MODEL_KEYS if want.get(k) == STAND_IN and k in got]
+        for k in named:
+            want[k] = got[k] = "<model>"
+            n += 1
+        if named and "dimensions" in want and "dimensions" in got:
+            want["dimensions"] = got["dimensions"] = "<model>"
+            n += 1
+        for k in set(want) & set(got):
+            n += stand_in(want[k], got[k])
+    elif isinstance(want, list) and isinstance(got, list):
+        for a, b in zip(want, got):
+            n += stand_in(a, b)
+    return n
+
+
 def first_diff(a: Any, b: Any, path: str = "$") -> str | None:
     if type(a) is not type(b) and not (isinstance(a, (int, float)) and isinstance(b, (int, float))):
         return f"{path}: {type(a).__name__} vs {type(b).__name__}"
@@ -364,7 +393,7 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
     ids: dict[str, str] = dict(ns_map or {})
     presigned: dict[str, tuple] = {}
     puts: list[dict] = []  # each presigned PUT's status: a failed one explains the confirm after it
-    equal, mismatches, skipped = 0, [], 0
+    equal, mismatches, skipped, set_aside = 0, [], 0, 0
     calls = collapse_polls(calls)
     blocked_rx = [re.compile(x) for x in key_blocked or []]
     blocked: list[dict] = []  # calls the replaying key may not make: not sent, not counted, listed
@@ -414,6 +443,7 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
                         t["collection_ids"] = sorted(t["collection_ids"])
         if status == c.get("status") and status < 300:
             want, got_n = _open_keys_dropped(want, got_n, _model(c["method"], c["path"]))
+        set_aside += stand_in(want, got_n) if status == c.get("status") else 0
         diff = None if status == c.get("status") else f"status {c.get('status')} vs {status}"
         diff = diff or first_diff(want, got_n)
         if diff is None:
@@ -423,7 +453,7 @@ def replay(calls: list[dict], send: Sender, ns_map: dict[str, str] | None = None
                                "diffs": all_diffs(want, got_n) if status == c.get("status") else
                                [diff, json.dumps(got)[:300]]})
     return {"calls": len(calls) - skipped - len(blocked), "equal": equal, "skipped_uploads": skipped,
-            "key_blocked": blocked, "uploads": puts, "mismatches": mismatches}
+            "key_blocked": blocked, "uploads": puts, "stand_in_values": set_aside, "mismatches": mismatches}
 
 
 def main(argv=None) -> int:

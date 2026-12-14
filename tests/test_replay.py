@@ -125,3 +125,25 @@ def test_a_name_under_an_id_key_is_compared_never_mapped():
     replay.learn({"feature_extractor_id": "multimodal_extractor_v1", "document_id": "doc_abc123def0"},
                  {"feature_extractor_id": "text_extractor_v1", "document_id": "doc_3f0ce9ce3d995372"}, ids)
     assert ids == {"doc_abc123def0": "doc_3f0ce9ce3d995372"}
+
+
+def test_stand_in_model_set_aside_and_counted_everything_else_compared():
+    """CI records with the hash embedder; Mixpeek ran the real model. Only the values naming the model (and a vector
+    index's dimensions beside them) are set aside, and only where the recording names the stand-in."""
+    import copy
+    rec = {"_internal": {"provenance": {"model": "hash"}}, "duration": 4.0, "analysis_fps": None,
+           "vector_indexes": [{"index": {"inference_name": "hash", "inference_service_id": "hash", "dimensions": 256}}]}
+    cloud = {"_internal": {"provenance": {"model": "google__vertex_multimodal"}}, "duration": 4.017, "analysis_fps": 1.0,
+             "vector_indexes": [{"index": {"inference_name": "intfloat__multilingual_e5_large_instruct",
+                                           "inference_service_id": "intfloat/multilingual-e5-large-instruct",
+                                           "dimensions": 1024}}]}
+    w, g = copy.deepcopy(rec), copy.deepcopy(cloud)
+    assert replay.stand_in(w, g) == 4
+    diffs = replay.all_diffs(w, g)
+    assert any("duration" in d for d in diffs) and any("analysis_fps" in d for d in diffs)
+    assert not any("model" in d or "inference" in d or "dimensions" in d for d in diffs)
+    # a real model on both sides is still compared, and so is one side naming the stand-in where the other has none
+    w, g = {"model": "e5"}, {"model": "bge"}
+    assert replay.stand_in(w, g) == 0 and replay.first_diff(w, g)
+    w, g = {"model": "hash"}, {}
+    assert replay.stand_in(w, g) == 0 and replay.first_diff(w, g)
