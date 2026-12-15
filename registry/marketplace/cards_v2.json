@@ -1,0 +1,57 @@
+{
+ "about": "The bucket and collection the 12-15 cards land in (model_registry_cards_v2), beside model_registry_cards, which the retriever read before. Passthrough only: no model runs at ingest. Created as the old bucket's schema and the old collection's field_passthrough plus the fields below; no payload index was added, as the old collection has none and its BM25 and filters run without them.",
+ "bucket": {
+  "bucket_name": "model_registry_cards_v2",
+  "schema_added": {
+   "use": {
+    "type": "string"
+   },
+   "local": {
+    "type": "string"
+   },
+   "task": {
+    "type": "string"
+   },
+   "family": {
+    "type": "string"
+   },
+   "variants": {
+    "type": "string"
+   }
+  },
+  "copy_schema_from": "model_registry_cards",
+  "unique_key": {
+   "fields": [
+    "key"
+   ],
+   "default_policy": "upsert"
+  },
+  "bucket_id": "bkt_cf68e1ed"
+ },
+ "collection": {
+  "collection_name": "model_registry_cards_v2",
+  "feature_extractor": {
+   "feature_extractor_name": "passthrough_extractor",
+   "version": "v1",
+   "field_passthrough_added": [
+    {
+     "source_path": "use"
+    },
+    {
+     "source_path": "local"
+    },
+    {
+     "source_path": "task"
+    },
+    {
+     "source_path": "family"
+    },
+    {
+     "source_path": "variants"
+    }
+   ],
+   "copy_field_passthrough_from": "model_registry_cards"
+  },
+  "collection_id": "col_616f469a57"
+ }
+}

@@ -69,3 +69,16 @@ MIXPEEK_API_KEY=... python3 registry/marketplace/publish.py --confirm-only # sco
 ```
 
 After that, `sync.py` is retired for cards. `writeback.py` then a catalog build carries new runs.
+
+## 12-15: extractor cards and the v2 bucket
+
+Discovery now serves a card for every builtin feature extractor (`GET /v1/discovery/extractors`, flat on each item),
+and every model, stage and extractor card carries `use` (the smallest manifest or retriever snippet), `local` (yes,
+stand_in, needs_key or no: how minipeek runs it), `task`, `family` and `variants`. The old collection's
+field passthrough cannot carry new fields, so the cards now land in bucket and collection `model_registry_cards_v2`
+(`cards_v2.json`: the old schema and passthrough plus those five fields). `native_sync.json` has three sources; the
+extractor sync shares the stage connection, since both read a flat list keyed by `key`. The http_api sync parses a
+JSON string into an object, so `use` reaches the listing as a JSON object.
+
+The old bucket `model_registry_cards`, its collection and its two syncs are left running and unread by the
+retriever, as the fallback a rollback points back to.

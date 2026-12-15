@@ -7,9 +7,10 @@
  "execute_url": "https://api.mixpeek.com/v1/marketplace/catalog/mixpeek-models/execute",
  "inputs": {
   "query": "words (required)",
-  "kind": "'model' or 'stage' (optional)",
+  "kind": "'model', 'extractor' or 'stage' (optional)",
   "max_size_mb": "number (optional)",
-  "commercial_only": "true: only models whose licence allows commercial use (optional)"
+  "commercial_only": "true: only models whose licence allows commercial use (optional)",
+  "local": "'yes', 'stand_in', 'needs_key' or 'no': how minipeek runs it (optional)"
  },
  "free": true,
  "tiers": [
@@ -39,5 +40,6 @@
  "told_seo": {
   "when": "2026-12-07",
   "how": "a message to the site's owners: switch the /models panel from mixpeek-model-registry to mixpeek-models"
- }
+ },
+ "returns": "up to 5 records, one per model family: key, kind, subject_id, name, task, summary, use, local, variants, url, availability, category, license, size_mb, cpu_ok, commercial_use, wins, losses, source, runtime. use is the manifest or retriever snippet as a JSON object; local says whether minipeek runs it; variants names the family's other members."
 }

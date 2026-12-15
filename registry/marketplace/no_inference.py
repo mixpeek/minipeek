@@ -95,8 +95,12 @@ def check_live(api: str, key: str, ns: str = "mixpeek-operations") -> list[str]:
             name = fe.get("feature_extractor_name")
             if name not in FREE_EXTRACTORS:
                 out.append(f"collection {c.get('collection_name')}: extractor {name}")
-    syn, _, _ = publish.call(api, key, "POST", f"/v1/buckets/{publish.NAMES['rows']}/syncs/list", {"limit": 100}, ns)
-    for s in syn.get("results") or []:
+    buckets = dict.fromkeys([publish.NAMES["rows"], json.loads((HERE / "native_sync.json").read_text())["bucket"]])
+    found = []
+    for b in buckets:  # the bucket native_sync.json writes, and the one before it while its syncs still run
+        syn, _, _ = publish.call(api, key, "POST", f"/v1/buckets/{b}/syncs/list", {"limit": 100}, ns)
+        found += syn.get("results") or []
+    for s in found:
         if "/v1/discovery/" not in (s.get("source_path") or ""):
             out.append(f"bucket sync {s.get('sync_config_id')}: reads {s.get('source_path')}")
         for t, mp in ((s.get("schema_mapping") or {}).get("mappings") or {}).items():

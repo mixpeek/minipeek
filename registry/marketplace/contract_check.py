@@ -5,8 +5,10 @@ change are still found after it.
     python3 registry/marketplace/contract_check.py --out before.json
     python3 registry/marketplace/contract_check.py --out after.json --against before.json
 
-Writes each lookup's results (key, source) and exits non-zero when a result lacks a contract field, or a curated card
-found before is missing after, other than by being outranked into the top 5 by a harvested model.
+Writes each lookup's results (key, source, variants) and exits non-zero when a result lacks a contract field, or a
+curated card found before is missing after, other than by being outranked into the top 5 by a harvested model or by
+being folded into a returned card of its family (the listing returns one card per family and names the rest in that
+card's `variants`).
 """
 from __future__ import annotations
 
@@ -41,7 +43,8 @@ def main(argv=None) -> int:
         if r["source"] != "registry":
             bad.append(f"{q}: the listing did not answer ({r.get('error')})")
             continue
-        got[q] = [{"key": x.get("key"), "source": x.get("source"), "rank": x.get("rank")} for x in r["items"]]
+        got[q] = [{"key": x.get("key"), "source": x.get("source"), "rank": x.get("rank"), "variants": x.get("variants")}
+                  for x in r["items"]]
         for x in r["items"]:
             missing = [f for f in CONTRACT if f not in x]
             if missing:
@@ -53,8 +56,11 @@ def main(argv=None) -> int:
         for q, items in before.items():
             now = got.get(q) or []
             now_keys = {x["key"] for x in now}
+            folded = {v.strip() for x in now for v in (x.get("variants") or "").split(",") if v.strip()}
             hf_now = sum(1 for x in now if x.get("source") == "huggingface")
             for x in items:
+                if x["key"].split(":", 1)[-1] in folded:  # its family's card was returned, naming it as a variant
+                    continue
                 if x.get("source") != "huggingface" and x["key"] not in now_keys and hf_now == 0:
                     bad.append(f"{q}: curated {x['key']} found before, not after, with no harvested model in its place")
     for b in bad:

@@ -1,4 +1,4 @@
-"""Search cards for the model registry: one flat record per model and stage.
+"""Search cards for the model registry: one flat record per model, feature extractor and stage.
 
 The marketplace listing ``mixpeek-models`` (namespace ``mixpeek-operations``,
 retriever ``model_registry_search``) answers an agent's "which model or stage
@@ -11,6 +11,12 @@ derivation has one home. ``build.py`` writes each model's card into
 ``generated/models.json``; ``GET /v1/discovery/models?view=card`` and
 ``GET /v1/discovery/stages?view=card`` serve them flat, which is the shape an
 ``http_api`` bucket sync maps (it reads an item's top-level fields only).
+
+Each card also says how to use its subject (``use``: the smallest manifest or retriever snippet, as compact JSON,
+built by card_use.py from what the validators accept) and whether minipeek runs it (``local``: yes, stand_in,
+needs_key or no, from minipeek_local.json and the ONNX rule minipeek's contract/models.json is written by).
+Extractor cards come from the extractor registry's definitions (card_use.extractor_cards; discovery's
+GET /v1/discovery/extractors carries them flat on each item).
 
 The words below were chosen on minipeek's eval set (registry/evals.json in
 github.com/mixpeek/minipeek): plain words for size and licence, and for each
@@ -120,6 +126,104 @@ STAGE_WORDS = {
     "score_normalize": "normalize scores to a common range min max z score before fusing",
 }
 
+#: What each builtin feature extractor is for, in the words a caller uses. The registry's descriptions are written
+#: for a reader who already chose the extractor ("Multimodal extractor for VIDEO ..."); a goal says "split a video into
+#: scenes" or "ocr a scanned pdf". The test fails when an extractor in the registry has no line here.
+EXTRACTOR_WORDS = {
+    "text_extractor": "embed text documents articles notes split text into chunks sentences paragraphs semantic text "
+                      "search rag youtube captions",
+    "image_extractor": "embed images photos product pictures visual similarity search images with text pdf pages "
+                       "video keyframes",
+    "multimodal_extractor": "video understanding split a video into segments scenes scene detection shots clips "
+                            "transcription speech to text ocr on screen text descriptions captions search video audio",
+    "passthrough_extractor": "no model store rows json csv metadata as documents keyword bm25 only no inference",
+    "face_identity_extractor": "detect faces recognize people find a person face search photos video",
+    "document_graph_extractor": "pdf extractor scanned pdf pages documents layout blocks paragraphs tables forms ocr "
+                                "handwriting text from pdf",
+    "audio_fingerprint_extractor": "embed audio sound music fingerprint find matching audio clips songs",
+    "video_compose": "join stitch video clips pieces into one video edit compose",
+    "scrolling_text_extractor": "ocr on screen text in video captions tickers scrolling marquee subtitles read text "
+                                "in video",
+    "transcoding_extractor": "convert transcode video to mp4 h264 h265 web playable red arri raw",
+    "universal_extractor": "any file image video audio pdf one extractor embeddings descriptions ocr transcription "
+                           "gemini",
+    "colbert_extractor": "late interaction text search colbert token vectors maxsim",
+    "colqwen_extractor": "visual document search pdf pages slides screenshots no ocr late interaction maxsim",
+    "web_scraper": "crawl a website scrape web pages documentation html code blocks",
+}
+
+#: Words for a card's ``local`` value. Only "yes" says locally: a "no" card must not match a query about local use.
+LOCAL_WORDS = {
+    "yes": "runs locally in minipeek offline on a laptop",
+    "stand_in": "minipeek runs a stand-in model",
+    "needs_key": "minipeek calls it with your own provider key",
+    "no": "mixpeek cloud only",
+}
+EXTRACTOR_PAGE = "https://mixpeek.com/docs/extract/extractors"
+
+
+def compact(x: Any) -> str:
+    """A ``use`` snippet as one line of JSON (an http_api sync keeps strings and drops nested objects)."""
+    return json.dumps(x, separators=(",", ":"), sort_keys=False)
+
+
+def embed_kind(mi: list[str]) -> str:
+    """What an embedder embeds, said once: "text embedding" or "image-text embedding", never both."""
+    s = set(mi)
+    if len(s) >= 3:
+        return "multimodal"
+    if s and s <= {"text"}:
+        return "text"
+    if "image" in s and "text" in s:
+        return "image-text"
+    for k in ("image", "video", "audio", "document"):
+        if k in s:
+            return k
+    return "/".join(sorted(s)) or "vector"
+
+
+EMBED_WORDS = {
+    "text": "text embedding text embedder sentence embeddings text-only",
+    "multimodal": "multimodal embedding one space for text images video audio",
+    "image-text": "image embedding image-text embedding search images with text queries",
+    "image": "image embedding image-only visual",
+    "video": "video embedding clips",
+    "audio": "audio embedding sound",
+    "document": "document page embedding pdf pages",
+}
+
+
+def task_phrase(cat: str, mi: list[str]) -> str:
+    """A model's job in two or three words: "text embedding", "detection: image", "transcription: audio, video"."""
+    if cat == "embedding":
+        return f"{embed_kind(mi)} embedding"
+    return f"{cat.replace('_', ' ')}: {', '.join(mi)}" if mi else cat.replace("_", " ")
+
+
+def minipeek_onnx_model(m: dict[str, Any]) -> bool:
+    """A model minipeek runs on ONNX: an fp32 ONNX format with its files, and an encoding contract.
+    scripts/ci/minipeek_compat.py writes minipeek's contract/models.json from the models this selects."""
+    enc = (m.get("io") or {}).get("encoding")
+    onnx = [f for f in m.get("formats") or []
+            if f.get("format") == "onnx" and f.get("files") and f.get("quantization") in (None, "fp32")]
+    return bool(enc and onnx)
+
+
+def model_local(m: dict[str, Any], table: dict[str, Any] | None) -> str:
+    """Whether minipeek runs the model: yes, needs_key (a provider LLM through minipeek's llm.py) or no."""
+    table = table or {}
+    if minipeek_onnx_model(m):
+        return "yes"
+    for ex, ids in (table.get("extractor_models") or {}).items():
+        if m["id"] in ids and (table.get("extractors") or {}).get(ex) == "yes":
+            return "yes"
+    status = (m.get("run") or {}).get("status") or (m.get("facets") or {}).get("status")
+    cats = table.get("model_need_key_categories") or ("generation", "video_qa")
+    if status == "api" and (m.get("task") or {}).get("category") in cats:
+        return "needs_key"
+    return "no"
+
+
 #: The text fields of a card, in the order search_text joins them.
 TEXT_FIELDS = ("name_text", "task_text", "use_text", "limits_text", "pairs_text", "evidence_text", "measured_text",
                "params_text")
@@ -206,7 +310,7 @@ def local_runtime(m: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def model_card(m: dict[str, Any]) -> dict[str, Any]:
+def model_card(m: dict[str, Any], snippet: str | None = None, local: str = "no") -> dict[str, Any]:
     """A published model record (generated/models.json) as a card, before pairs."""
     t, idn, f, run = m.get("task") or {}, m.get("identity") or {}, m.get("facets") or {}, m.get("run") or {}
     status = run.get("status") or f.get("status") or ""
@@ -223,15 +327,21 @@ def model_card(m: dict[str, Any]) -> dict[str, Any]:
     names = " ".join(dict.fromkeys(
         x for x in [idn.get("display_name"), m["id"], m["id"].replace("-", " "), idn.get("family"),
                     (idn.get("hub_id") or "").split("/")[-1], idn.get("api_name")] if x))
-    task = " ".join([cat, CAT_WORDS.get(cat, ""), "in: " + " ".join(MOD_WORDS.get(x, x) for x in mi),
-                     "out: " + " ".join(MOD_WORDS.get(x, x) for x in mo), t.get("best_at") or ""])
+    # A model that reads images, video or audio takes text only as a query or prompt: saying "text texts words
+    # sentences documents" for it made SigLIP outrank E5 on "multilingual text embeddings".
+    visual = bool({"image", "video", "audio"} & set(mi))
+    in_words = " ".join("text queries prompts" if (x == "text" and visual) else MOD_WORDS.get(x, x) for x in mi)
+    task = " ".join([task_phrase(cat, mi), cat, CAT_WORDS.get(cat, ""),
+                     EMBED_WORDS.get(embed_kind(mi), "") if cat == "embedding" else "",
+                     "in: " + in_words, "out: " + " ".join(MOD_WORDS.get(x, x) for x in mo), t.get("best_at") or ""])
     use = " ".join(uses + [u.replace("-", " ") for u in uses] + list(rec.get("for") or []) + [rec.get("reason") or ""]
                    + list(m.get("templates") or []))
     limits = " ".join([t.get("worst_at") or "", conds, size_words(size),
                        "runs on cpu" if cpu_ok else ("hosted api" if api else "needs gpu"),
                        f"license {lic} licensed {lic}",
                        "commercial use allowed" if idn.get("commercial_use") else "non-commercial restricted license",
-                       STATUS_WORDS.get(status, status), "formats: " + " ".join(f.get("formats") or [])])
+                       STATUS_WORDS.get(status, status), LOCAL_WORDS.get(local, ""),
+                       "formats: " + " ".join(f.get("formats") or [])])
     items = (m.get("evidence") or {}).get("items") or []
     ev = [e for e in items if e.get("kind") != "minipeek_matrix"]
     evidence = "; ".join(f"{e.get('dataset')} {e.get('metric')} {e.get('score')}" for e in ev)[:2000]
@@ -242,6 +352,7 @@ def model_card(m: dict[str, Any]) -> dict[str, Any]:
     measured = (f"Measured by minipeek: won over round 0 on {len(won)} of {len(runs)} runs"
                 + (f" ({', '.join(won)})" if won else "") + "." if runs else "")
     return {"key": f"model:{m['id']}", "kind": "model", "subject_id": m["id"], "name": idn.get("display_name") or m["id"],
+            "task": task_phrase(cat, mi), "family": f"{idn.get('family') or m['id']}:{cat}", "use": snippet, "local": local,
             "availability": status, "runnable": status != "not_runnable", "category": cat, "modalities_in": mi,
             "modalities_out": mo, "license": lic, "commercial_use": bool(idn.get("commercial_use")),
             "size_mb": float(size) if size else None, "params_m": f.get("params_millions"), "cpu_ok": cpu_ok,
@@ -261,18 +372,74 @@ def params_text(schema: dict[str, Any] | None) -> str:
     return " ".join(out)[:3000]
 
 
-def stage_card(s: dict[str, Any]) -> dict[str, Any]:
+def stage_card(s: dict[str, Any], use: str | None = None, local: str = "yes") -> dict[str, Any]:
     """A stage as /v1/discovery/stages lists it, as a card, before pairs."""
     uses = [u if isinstance(u, str) else json.dumps(u) for u in s.get("common_use_cases") or []]
     sid = s["stage_id"]
-    return {"key": f"stage:{sid}", "kind": "stage", "subject_id": sid, "name": sid, "availability": "stage", "runnable": True,
+    return {"key": f"stage:{sid}", "kind": "stage", "subject_id": sid, "name": sid,
+            "task": f"retriever stage ({s.get('category') or 'apply'})", "family": f"stage:{sid}", "use": use,
+            "local": local, "availability": "stage", "runnable": True,
             "category": s.get("category") or "", "modalities_in": [], "modalities_out": [], "license": "",
             "commercial_use": True, "size_mb": None, "params_m": None, "cpu_ok": True, "recommended": False,
             "summary": (s.get("description") or "")[:200], "name_text": f"{sid} {sid.replace('_', ' ')} stage",
             "task_text": f"retriever stage {s.get('category') or ''} {s.get('description') or ''} {STAGE_WORDS.get(sid, '')}",
-            "use_text": " ".join(uses), "limits_text": "", "evidence_text": "", "measured_text": "",
-            "params_text": params_text(s.get("parameter_schema")), "runs": 0, "wins": 0, "losses": 0,
+            "use_text": " ".join(uses), "limits_text": LOCAL_WORDS.get(local, ""), "evidence_text": "",
+            "measured_text": "", "params_text": params_text(s.get("parameter_schema")), "runs": 0, "wins": 0, "losses": 0,
             "url": STAGE_PAGE.format(sid.replace("_", "-")), "detail": "/v1/discovery/stages", "fits": [f"stage:{s.get('category') or 'apply'}"]}
+
+
+#: An extractor's input types in the words the model cards use (the registry says string and pdf).
+EXTRACTOR_INPUT = {"string": "text", "pdf": "document", "array": "structured"}
+#: An extractor's description and parameter docs run to thousands of characters; uncut, BM25's length norm put every
+#: extractor card below short model cards that merely mention its words (median card: about 120 words).
+EXTRACTOR_TEXT_MAX = 600
+
+
+def _first_sentence(text: str) -> str:
+    plain = re.sub(r"[*`#]+", "", text or "").strip()
+    return re.split(r"(?<=[.])\s", re.sub(r"\s+", " ", plain), maxsplit=1)[0][:200]
+
+
+def extractor_card(e: dict[str, Any], used: list[dict[str, Any]], use: str | None, local: str,
+                   note: str = "") -> dict[str, Any]:
+    """A builtin feature extractor as a card, before pairs.
+
+    ``e`` is the registry definition read flat (card_use.extractor_input): name, version, description, category,
+    inputs (supported_input_types), outputs (output field names), vectors (vector index names), resource_type
+    (compute_profile.resource_type: cpu, gpu or api) and parameter_schema (JSON schema). ``used`` is the catalog's
+    models wired into it, each {id, name, default, api}: default when it runs with no parameter set."""
+    name, ver = e["name"], e["version"]
+    inputs = list(dict.fromkeys(EXTRACTOR_INPUT.get(x, x) for x in e.get("inputs") or []))
+    default = [u for u in used if u.get("default")]
+    gpu = e.get("resource_type") == "gpu"
+    # compute_profile says where the work runs; an extractor with none (universal) is judged by its default models
+    api = "api" in (e.get("resource_type"), e.get("workload_type")) or (
+        e.get("resource_type") is None and any(u.get("api") for u in default))
+    outs = list(e.get("outputs") or [])
+    vectors = list(e.get("vectors") or [])
+    limits = ["needs gpu" if gpu else ("calls a hosted provider api" if api else "runs on cpu"),
+              LOCAL_WORDS.get(local, ""), note]
+    return {"key": f"extractor:{name}@{ver}", "kind": "extractor", "subject_id": f"{name}@{ver}", "name": f"{name}@{ver}",
+            "task": f"feature extractor: {', '.join(inputs)}", "family": f"extractor:{name}", "use": use, "local": local,
+            "availability": "extractor", "runnable": True, "category": e.get("category") or "",
+            "modalities_in": inputs, "modalities_out": ["vector"] if vectors else ["structured"], "license": "",
+            "commercial_use": True, "size_mb": None, "params_m": None, "cpu_ok": not gpu and not api,
+            "recommended": False, "summary": _first_sentence(e.get("description") or ""),
+            # the name three times, as a model card's name_text carries its id three ways: an agent that types
+            # "text extractor" finds text_extractor first, not every card that says text and extractor
+            "name_text": f"{name} {name.replace('_', ' ')} {name.replace('_', ' ')} {ver} feature extractor plugin",
+            "task_text": " ".join(["feature extractor plugin", e.get("category") or "", EXTRACTOR_WORDS.get(name, ""),
+                                   "in: " + " ".join(MOD_WORDS.get(x, x) for x in inputs),
+                                   "out: " + " ".join(o.replace("_", " ") for o in outs[:20]),
+                                   re.sub(r"[*`#]+", "", e.get("description") or "")[:EXTRACTOR_TEXT_MAX]]),
+            "use_text": " ".join(["models: " + ", ".join(u["name"] for u in default)] if default else []
+                                 + (["optional: " + ", ".join(u["name"] for u in used if not u.get("default"))]
+                                    if len(used) > len(default) else [])),
+            "limits_text": " ".join(x for x in limits if x), "evidence_text": "", "measured_text": "",
+            "params_text": params_text(e.get("parameter_schema"))[:EXTRACTOR_TEXT_MAX], "runs": 0, "wins": 0,
+            "losses": 0, "url": EXTRACTOR_PAGE, "detail": "/v1/discovery/extractors",
+            "models": [u["id"] for u in default], "vector_indexes": vectors, "needs_gpu": gpu, "needs_api": api,
+            "fits": [f"extract:{x}" for x in inputs]}
 
 
 def _pairs(models: list[dict[str, Any]], cards: dict[str, dict[str, Any]],
@@ -313,7 +480,14 @@ def _name(k: str, cards: dict[str, dict[str, Any]]) -> str:
 def finish(cards: dict[str, dict[str, Any]], models: list[dict[str, Any]], stage_ids: set[str] | None = None) -> None:
     """Fill pairs, pairs_text, search_text and id on each card, in place."""
     pr = _pairs(models, cards, stage_ids)
+    # Near-identical variants (three X-CLIPs, five Gemini Flashes) share a family; each card names the others, so a
+    # retriever that keeps one per family (a deduplicate stage on family) still tells the caller they exist.
+    fam: dict[str, list[str]] = defaultdict(list)
+    for c in cards.values():
+        if c.get("family"):
+            fam[c["family"]].append(c["subject_id"])
     for k, c in cards.items():
+        c["variants"] = ", ".join(sorted(x for x in fam.get(c.get("family") or "", []) if x != c["subject_id"]))[:300]
         ps = pr.get(k, [])
         c["pairs"] = [p for p, _ in ps]
         c["pairs_text"] = "; ".join(f"pairs with {_name(p, cards)} ({p.split(':', 1)[1]}): {why}" for p, why in ps)
@@ -321,16 +495,57 @@ def finish(cards: dict[str, dict[str, Any]], models: list[dict[str, Any]], stage
         c["id"] = k  # the item id an http_api sync keys on; key stays a field it can map
 
 
-def model_cards(models: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Every model's card, keyed by model id (build.py's input: the published records)."""
-    cards = {f"model:{m['id']}": model_card(m) for m in models}
+def _model_cards(models: list[dict[str, Any]], uses: dict[str, str | None] | None,
+                 table: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    return {f"model:{m['id']}": model_card(m, (uses or {}).get(m["id"]), model_local(m, table)) for m in models}
+
+
+def model_cards(models: list[dict[str, Any]], uses: dict[str, str | None] | None = None,
+                table: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    """Every model's card, keyed by model id (build.py's input: the published records). ``uses`` maps a model id to
+    its ``use`` snippet and ``table`` is minipeek_local.json; card_use.model_cards supplies both."""
+    cards = _model_cards(models, uses, table)
     finish(cards, models)
     return {c["subject_id"]: c for c in cards.values()}
 
 
-def stage_cards(stages: list[dict[str, Any]], models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def stage_cards(stages: list[dict[str, Any]], models: list[dict[str, Any]], uses: dict[str, str | None] | None = None,
+                table: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Every stage's card; models are the published records, for what pairs with each stage."""
-    cards = {f"model:{m['id']}": model_card(m) for m in models}
-    cards.update({f"stage:{s['stage_id']}": stage_card(s) for s in stages})
+    table = table or {}
+    refused, keyed = set(table.get("stages_refused") or []), table.get("stages_need_key") or {}
+
+    def local(sid: str) -> str:
+        return "no" if sid in refused else ("needs_key" if sid in keyed else "yes")
+
+    cards = _model_cards(models, None, table)
+    cards.update({f"stage:{s['stage_id']}": stage_card(s, (uses or {}).get(s["stage_id"]), local(s["stage_id"]))
+                  for s in stages})
     finish(cards, models, {s["stage_id"] for s in stages})
     return [cards[f"stage:{s['stage_id']}"] for s in stages]
+
+
+def extractor_cards(extractors: list[dict[str, Any]], models: list[dict[str, Any]],
+                    uses: dict[str, str | None] | None = None, table: dict[str, Any] | None = None,
+                    defaults: dict[str, set[str]] | None = None) -> list[dict[str, Any]]:
+    """Every builtin extractor's card. ``extractors`` are flat definitions (card_use.extractor_input); ``defaults``
+    maps "<name>@<version>" to the model ids it runs with no parameter set (resolve's rule, from card_use)."""
+    table = table or {}
+    status = {m["id"]: ((m.get("run") or {}).get("status") or (m.get("facets") or {}).get("status")) for m in models}
+    names = {m["id"]: (m.get("identity") or {}).get("display_name") or m["id"] for m in models}
+    wired: dict[str, list[str]] = defaultdict(list)
+    for m in models:
+        for w in (m.get("mixpeek_wiring") or {}).get("extractors") or []:
+            if w.get("extractor") and m["id"] not in wired[w["extractor"]]:
+                wired[w["extractor"]].append(m["id"])
+    cards: dict[str, dict[str, Any]] = {}
+    for e in extractors:
+        sid = f"{e['name']}@{e['version']}"
+        dflt = (defaults or {}).get(sid, set())
+        used = [{"id": i, "name": names[i], "default": i in dflt, "api": status.get(i) == "api"}
+                for i in sorted(wired.get(sid, []))]
+        cards[f"extractor:{sid}"] = extractor_card(
+            e, used, (uses or {}).get(sid), (table.get("extractors") or {}).get(e["name"], "no"),
+            (table.get("extractor_notes") or {}).get(e["name"], ""))
+    finish(cards, [])
+    return [cards[f"extractor:{e['name']}@{e['version']}"] for e in extractors]

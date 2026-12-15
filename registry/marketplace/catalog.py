@@ -73,7 +73,12 @@ def build(models: list[dict], stages: list[dict], evidence: list[dict] | None = 
         mcards = [m["card"] for m in models]
     else:
         mcards = list(_cards.model_cards(with_runs(models, evidence)).values())
-    scards = _cards.stage_cards(stages, models)
+    # each stage item carries its use snippet and how minipeek runs it (local), which the copy cannot derive: the
+    # snippet is checked by Mixpeek's validators, and local comes from the catalog's minipeek_local.json
+    uses = {s["stage_id"]: s.get("use") for s in stages}
+    table = {"stages_refused": [s["stage_id"] for s in stages if s.get("local") == "no"],
+             "stages_need_key": {s["stage_id"]: True for s in stages if s.get("local") == "needs_key"}}
+    scards = _cards.stage_cards(stages, models, uses, table)
     return [_row(c) for c in mcards + scards]
 
 

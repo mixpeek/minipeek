@@ -1,7 +1,7 @@
 {
- "about": "The registry's cards synced from Mixpeek's discovery API into the listing's bucket (native_sync.py). Read by tests/test_registry_no_inference.py: only http_api sources on /v1/discovery, only metadata field mappings, passthrough downstream.",
+ "about": "The registry's cards synced from Mixpeek's discovery API into the listing's bucket (native_sync.py). Read by tests/test_registry_no_inference.py: only http_api sources on /v1/discovery, only metadata field mappings, passthrough downstream. 2026-12-15: a third source carries the feature extractors; every source maps use, local, task, family and variants; the bucket is model_registry_cards_v2 (its collection passes the new fields through, which the old collection's field_passthrough cannot).",
  "api": "https://api.mixpeek.com",
- "bucket": "model_registry_cards",
+ "bucket": "model_registry_cards_v2",
  "polling_interval_seconds": 86400,
  "reconcile": {
   "on_update": true,
@@ -48,7 +48,12 @@
     "pairs_text": "pairs_text",
     "evidence_text": "evidence_text",
     "params_text": "params_text",
-    "url": "url"
+    "url": "url",
+    "use": "use",
+    "local": "local",
+    "task": "task",
+    "family": "family",
+    "variants": "variants"
    }
   },
   {
@@ -66,7 +71,12 @@
     "name": "stage_id",
     "category": "category",
     "summary": "description",
-    "url": "url"
+    "url": "url",
+    "use": "use",
+    "local": "local",
+    "task": "task",
+    "family": "family",
+    "variants": "variants"
    },
    "constants": {
     "kind": "stage",
@@ -84,6 +94,45 @@
     "key": "^(.+)\\.json$"
    },
    "note": "the item id (key) is not among an item's mapped fields, so key comes back from the object name, <id>.json"
+  },
+  {
+   "connection_name": "mixpeek-discovery-stage-cards",
+   "description": "registry cards: feature extractors (discovery)",
+   "path": "/v1/discovery/extractors",
+   "provider_config": {
+    "items_path": "",
+    "item_id_field": "key",
+    "request_timeout": 60
+   },
+   "fields": {
+    "card": "search_text",
+    "subject_id": "subject_id",
+    "name": "subject_id",
+    "category": "category",
+    "summary": "summary",
+    "url": "url",
+    "cpu_ok": "cpu_ok",
+    "use": "use",
+    "local": "local",
+    "task": "task",
+    "family": "family",
+    "variants": "variants"
+   },
+   "constants": {
+    "kind": "extractor",
+    "availability": "extractor",
+    "runnable": true,
+    "commercial_use": true,
+    "license": "",
+    "recommended": false,
+    "runs": 0,
+    "wins": 0,
+    "losses": 0
+   },
+   "regex": {
+    "key": "^(.+)\\.json$"
+   },
+   "note": "each item of /v1/discovery/extractors carries its card flat; key comes back from the object name, as for stages. It shares the stage connection: both read a flat list keyed by key, and each sync sets its own URL"
   }
  ]
 }

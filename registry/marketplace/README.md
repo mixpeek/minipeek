@@ -12,6 +12,8 @@ curl -s https://api.mixpeek.com/v1/marketplace/catalog/mixpeek-models/execute \
   -d '{"inputs": {"query": "small text embedder for CPU", "max_size_mb": 200}}'
 ```
 
+Inputs: `query`, and optionally `kind` (model, extractor or stage), `max_size_mb`, `commercial_only` and `local`.
+
 or `minipeek registry find "small text embedder for CPU" --max-size-mb 200`.
 
 ## What it is
@@ -186,6 +188,49 @@ key. SQL fits an agent that already holds an org key for the namespace and asks 
 every Apache-licensed model under 500 MB, or how many stages are in each category. There, `WHERE` and
 `GROUP BY` are exact and ranking doesn't matter. SQL can't replace the listing for keyless callers: the SQL
 endpoint takes organization and user keys only and refuses end-user tokens.
+
+## 12-15: extractors, how to use each result, one card per family
+
+The listing now also answers which feature extractor fits a job, and each result says how to use it. Cards come from
+Mixpeek's catalog (`cards.py`, copied here as `minipeek/_cards.py`): 99 models, 38 stages and 15 extractors, each
+with `use` (the smallest manifest or retriever snippet, as a JSON object), `local` (how minipeek runs it: yes,
+stand_in, needs_key or no), `task`, `family` and `variants`. They land in `model_registry_cards_v2` (`cards_v2.json`)
+through three http_api syncs (`native_sync.json`).
+
+The retriever (`registry_search.stages.json`, applied by `registry_search_patch.py`) keeps its two BM25 legs fused by
+RRF, curated cards and listed harvested models, then adds an optional `local` filter and keeps one result per model
+family, naming the others in `variants`. A single leg over both collections with a `listed` filter was tried on the
+live listing and dropped: curated cards fell out of the top 5 on whole lookups, and some lookups came back with three
+results. Every field a short record had before is still returned, under the same name and type.
+
+Scored with Mixpeek's `registry_eval.json` (40 questions, 14 of them about extractors) on the live listing, no key:
+
+| | recall@1 | recall@3 | recall@5 | extractor recall@5 | search_ms p50 |
+|---|---|---|---|---|---|
+| before (12-15 morning) | 0.575 | 0.625 | 0.637 | 0.107 | 3,225 |
+| one leg, tried and dropped | 0.875 | 1.000 | 0.988 | 1.000 | 2,816 |
+| two legs, live | 0.825 | 0.975 | 0.988 | 1.000 | 3,104 |
+
+The same pass wrote these questions and the extractor words in the cards, so read the scores as in-sample. `contract_check.py`
+passes against a snapshot taken before the change; it now counts a curated card folded into its family's returned
+card (named in `variants`) as still found. `no_inference.py` passes live.
+
+On minipeek's own question set (`../evals.json`), run the same day against the configuration before and after (both
+through Mixpeek's ad hoc retriever execute, minipeek's scorer), the change costs a little:
+
+| | synthetic held-out hit@3 | MRR | F2@5 | real use hit@3 (17) | tokens a turn |
+|---|---|---|---|---|---|
+| before | 0.908 | 0.807 | 0.542 | 0.471 | 864 |
+| after | 0.862 | 0.768 | 0.496 | 0.471 | 1,109 |
+
+Of the 240 synthetic questions, 8 lost a hit in the top 3 and 4 gained one. Half the losses are questions sent with no
+`kind` that now get an extractor card above the model or stage the question names ("search audio clips by a text
+description of the sound" finds `audio_fingerprint_extractor` before `clap-htsat-tiny`). Explore sends `kind` on both
+of its lookups, so it does not meet this; a caller that wants models only should pass `kind: model`. Tokens grew with
+the `use` snippet on every record.
+
+Known gaps: BM25 here does not stem, so "reranks" does not find the rerank stage (the card says "rerank"); harvested
+models carry no `local`, so `local: yes` leaves them out although minipeek runs their ONNX runtime.
 
 ## Confirmed on Mixpeek
 

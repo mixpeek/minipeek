@@ -1,32 +1,34 @@
-"""Give the registry's listing retriever (model_registry_search) the harvested models, keeping its contract.
+"""Apply registry_search.stages.json to the registry's listing retriever (model_registry_search), keeping its contract.
 
     python3 registry/marketplace/registry_search_patch.py [--dry-run]
 
-Read from the live retriever, changed in two places, and sent back by PATCH /v1/retrievers/{id}:
-1. its find stage gains a second BM25 search over the harvest's collection (model_registry_hf), filtered to the models
-   the judge listed. Same field (card), same query, fused with the curated cards by RRF;
-2. its short projection keeps every field it answered and adds source and runtime (null for a curated card).
-Every other stage (the commercial, kind, size and runnable filters, the top 5) is left as it is, and nothing runs a
-model: the stages are BM25, attribute filters, a limit and json_transform, so the retriever needs no Ray Serve.
-The stages sent are written to registry_search.stages.json beside this file. The key is read from the file
-MIXPEEK_API_KEY_FILE names, else MIXPEEK_API_KEY.
+The file beside this script is the retriever as it should run: its collections, its stages and the inputs it adds.
+A collection written as "<name>" is looked up by name in the namespace (model_registry_cards_v2 -> its id). The
+live retriever is read first, and the PATCH /v1/retrievers/{id} sends:
+1. collection_identifiers and stages from the file;
+2. input_schema: the live inputs plus the file's input_schema_added (PATCH accepts a new optional input, and refuses
+   removing or retyping one, so every input a caller sends today keeps working).
+
+Nothing runs a model: every stage is BM25, an attribute filter, a dedup, a limit or json_transform, so the retriever
+needs no Ray Serve. The key is read from the file MIXPEEK_API_KEY_FILE names, else MIXPEEK_API_KEY.
 """
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 API = os.environ.get("MIXPEEK_API_URL", "https://api.mixpeek.com")
-NS = "mixpeek-operations"
+NS = os.environ.get("MIXPEEK_NAMESPACE", "mixpeek-operations")
 HERE = Path(__file__).resolve().parent
+SPEC = HERE / "registry_search.stages.json"
 HARVEST = "model_registry_hf"
-MODEL_FREE = {"feature_search", "attribute_filter", "limit", "json_transform"}
+MODEL_FREE = {"feature_search", "attribute_filter", "deduplicate", "limit", "json_transform"}
 
 
 def key() -> str:
@@ -58,28 +60,13 @@ def find_id(kind: str, name: str) -> str:
     return row[f"{kind[:-1]}_id"]
 
 
-def changed(stages: list[dict], hf_cid: str) -> list[dict]:
-    out = []
-    for s in stages:
-        cfg = s.get("config") or {}
-        stage = {"stage_name": s["stage_name"], "stage_type": s.get("stage_type"), "stage_id": cfg.get("stage_id") or s.get("stage_id"),
-                 "parameters": copy.deepcopy(cfg.get("parameters") or s.get("parameters") or {})}
-        if cfg.get("run_if") or s.get("run_if"):
-            stage["run_if"] = cfg.get("run_if") or s.get("run_if")
-        p = stage["parameters"]
-        if stage["stage_id"] == "feature_search":
-            searches = [x for x in p.get("searches") or [] if hf_cid not in (x.get("collection_identifiers") or [])]
-            curated = searches[0]
-            searches.append({**copy.deepcopy(curated), "collection_identifiers": [hf_cid],
-                             "filters": {"AND": [{"field": "listed", "operator": "eq", "value": True}]}})
-            p["searches"] = searches
-        if stage["stage_id"] == "json_transform" and '"source":' not in p.get("template", ""):
-            t = p["template"].rstrip()
-            assert t.endswith("}"), "the projection is one JSON object"
-            p["template"] = (t[:-1] + ', "source": {{ DOC.source | default(none) | tojson }}, '
-                             '"runtime": {{ DOC.runtime | default(none) | tojson }}}')
-        out.append(stage)
-    return out
+def resolved(spec: dict, ids: dict[str, str]) -> dict:
+    """The spec with every "<name>" collection replaced by its id."""
+    text = json.dumps(spec)
+    for name in set(re.findall(r'"<([a-z0-9_]+)>"', text)):
+        ids.setdefault(name, find_id("collections", name))
+        text = text.replace(f'"<{name}>"', json.dumps(ids[name]))
+    return json.loads(text)
 
 
 def main(argv=None) -> int:
@@ -87,16 +74,21 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     rid = find_id("retrievers", "model_registry_search")
-    hf_cid = find_id("collections", HARVEST)
-    st, r = call("GET", f"/v1/retrievers/{rid}")
-    stages = changed(r["stages"], hf_cid)
+    ids = {HARVEST: find_id("collections", HARVEST)}
+    spec = resolved(json.loads(SPEC.read_text()), ids)
+    stages = spec["stages"]
     assert {s["stage_id"] for s in stages} <= MODEL_FREE, "the listing must run no model"
-    cols = list(dict.fromkeys(list(r.get("collection_identifiers") or r.get("collection_ids") or []) + [hf_cid]))
-    (HERE / "registry_search.stages.json").write_text(json.dumps({"collection_identifiers": cols, "stages": stages}, indent=1) + "\n")
-    print("stages", [s["stage_name"] for s in stages], "collections", cols)
+    st, r = call("GET", f"/v1/retrievers/{rid}")
+    schema = dict(r.get("input_schema") or {})
+    for k, v in (spec.get("input_schema_added") or {}).items():
+        schema.setdefault(k, {"required": False, **v})
+    body = {"collection_identifiers": spec["collection_identifiers"], "stages": stages, "input_schema": schema}
+    print("stages", [s["stage_name"] for s in stages], "collections", body["collection_identifiers"],
+          "inputs", list(schema))
     if a.dry_run:
+        print(json.dumps(body, indent=1))
         return 0
-    st, out = call("PATCH", f"/v1/retrievers/{rid}", {"collection_identifiers": cols, "stages": stages})
+    st, out = call("PATCH", f"/v1/retrievers/{rid}", body)
     print("patch", st, (out.get("error") or {}).get("message", "")[:500])
     return 0 if st < 300 else 1
 

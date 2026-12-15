@@ -106,9 +106,20 @@ def test_served_cards_are_the_derivation():
     probe = set(derive.model_card({"id": "x"}))
     if not all(probe <= set(c) for c in served["models"]):
         pytest.skip("discovery serves cards from older rules (the catalog change is not deployed yet)")
-    derived = derive.model_cards([{k: v for k, v in m.items() if k not in ("card", "search_text")} for m in models])
+    # Two inputs come from Mixpeek rather than the copy: each `use` snippet (built and checked by Mixpeek's own
+    # validators, card_use.py) and minipeek_local.json, the table `local` is read from.
+    repo = Path(os.environ.get("MIXPEEK_REPO", Path.home() / "Dev" / "mixpeek"))
+    r = subprocess.run(["git", "-C", str(repo), "show", "origin/main:server/shared/inference/catalog/minipeek_local.json"],
+                       capture_output=True)
+    if r.returncode:
+        pytest.skip(f"no minipeek_local.json on mixpeek's origin/main at {repo} (set MIXPEEK_REPO)")
+    table = json.loads(r.stdout)
+    uses = {c["subject_id"]: c.get("use") for c in served["models"]}
+    derived = derive.model_cards([{k: v for k, v in m.items() if k not in ("card", "search_text")} for m in models],
+                                 uses, table)
     bad = [c["key"] for c in served["models"] if derived.get(c["subject_id"]) != c]
     assert not bad, f"served cards differ from the derivation: {bad[:10]}"
-    by = {c["key"]: c for c in derive.stage_cards(stages, models)}
-    bad = [s["stage_id"] for s in stages if s.get("search_text") != by[f"stage:{s['stage_id']}"]["search_text"]]
+    by = {c["key"]: c for c in derive.stage_cards(stages, models, {s["stage_id"]: s.get("use") for s in stages}, table)}
+    bad = [s["stage_id"] for s in stages
+           if any(s.get(f) != by[f"stage:{s['stage_id']}"].get(f) for f in ("search_text", "use", "local", "task"))]
     assert not bad, f"served stage search_text differs from the derivation: {bad[:10]}"
