@@ -226,8 +226,89 @@ def model_local(m: dict[str, Any], table: dict[str, Any] | None) -> str:
 
 #: The text fields of a card, in the order search_text joins them.
 TEXT_FIELDS = ("name_text", "task_text", "use_text", "limits_text", "pairs_text", "evidence_text", "measured_text",
-               "params_text")
+               "params_text", "forms_text")
 SEARCH_TEXT_MAX = 8000
+
+# ---- word forms ------------------------------------------------------------------------------------------------------
+# The listing's BM25 does not stem, so "reranks" never met the rerank stage and "transcribes" never met whisper. Each
+# card therefore carries the other forms of its task words (forms_text): the regular inflections of the word's base,
+# and the derived nouns the catalog's own word lists spell. The task words are few on purpose (a model's category
+# word family, a stage's or extractor's name): forms of every word lengthened the cards and lost on minipeek's
+# tuning questions (registry2 run, 12-15).
+
+_SUFFIXES = ("ications", "ication", "ations", "ation", "ings", "ing", "ers", "er", "ors", "or", "ions", "ion",
+             "ies", "ied", "es", "ed", "s")
+_TOKEN = re.compile(r"[^\W_]+")
+
+
+def _bases(w: str) -> set[str]:
+    """w and every reduction of it by one suffix, with the e, y and doubled-consonant spellings put back."""
+    out = {w}
+    for suf in _SUFFIXES:
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            b = w[: -len(suf)]
+            out.add(b)
+            if suf in ("ies", "ied", "ication", "ications"):
+                out.add(b + "y")
+            if suf in ("ing", "ed", "er", "ers", "ation", "ations", "ion", "ions", "es"):
+                out.add(b + "e")
+            if suf in ("ion", "ions") and b.endswith("pt"):
+                out.add(b[:-2] + "be")  # transcription -> transcribe
+            if len(b) >= 4 and b[-1] == b[-2] and b[-1] not in "aeiouls":
+                out.add(b[:-1])  # embedding -> embed
+    return out
+
+
+def _inflections(b: str) -> set[str]:
+    """The regular inflections of a base word: -s, -ing, -ed, -er, -ers."""
+    if not b.isalpha() or len(b) < 3:
+        return set()
+    if b.endswith("y") and b[-2] not in "aeiou":
+        return {b[:-1] + "ies", b[:-1] + "ied", b + "ing", b[:-1] + "ier", b[:-1] + "iers"}
+    stem = b[:-1] if b.endswith("e") else b
+    if 3 <= len(b) <= 5 and b[-1] not in "aeiouwxy" and b[-2] in "aeiou" and b[-3] not in "aeiou":
+        stem = b + b[-1]  # embed -> embedding, embedder
+    return {b + ("es" if b.endswith(("s", "x", "z", "ch", "sh")) else "s")} | {stem + x for x in ("ing", "ed", "er", "ers")}
+
+
+def _vocabulary() -> set[str]:
+    """The words the catalog's own word lists spell: a derived noun is added only when one of them spells it."""
+    words = [*CAT_WORDS.values(), *STAGE_WORDS.values(), *EXTRACTOR_WORDS.values(), *MOD_WORDS.values(),
+             *EMBED_WORDS.values()]
+    return set(_TOKEN.findall(" ".join(words).lower()))
+
+
+def word_forms(words: list[str], vocab: set[str]) -> list[str]:
+    """The other forms of each word: the inflections of its base (the shortest reduction ``vocab`` spells, else the
+    word itself unless it already ends like an inflection), and the derived nouns ``vocab`` spells."""
+    out: list[str] = []
+    for w in words:
+        if len(w) < 4 or not w.isalpha():
+            continue
+        bases = [b for b in _bases(w) if b != w and b in vocab and len(b) >= 4]
+        b = min(bases, key=lambda x: (len(x), x)) if bases else w
+        cand = {w} | (set() if b == w and w.endswith(_SUFFIXES) else _inflections(b))
+        stem = b[:-1] if b.endswith("e") else b
+        for d in (b + "ion", stem + "ion", b + "ation", stem + "ation", b + "or", stem + "or",
+                  b[:-1] + "ication" if b.endswith("y") else "", b[:-2] + "ption" if b.endswith("be") else ""):
+            if d and d in vocab:
+                cand |= {d, d + "s"}
+        if b in vocab:
+            cand.add(b)
+        out.extend(sorted(cand))
+    return out
+
+
+def task_words(c: dict[str, Any]) -> list[str]:
+    """A card's task words: a model's category word and the words of its family in CAT_WORDS (embedding: embed,
+    embedder), a stage's or an extractor's name."""
+    kind = c.get("kind")
+    if kind == "model":
+        cat = c.get("category") or ""
+        base = {b for b in _bases(cat.split("_")[0]) if len(b) >= 4} if cat else set()
+        return [w for w in _TOKEN.findall(CAT_WORDS.get(cat, "")) if _bases(w) & base]
+    name = (c.get("subject_id") or "").split("@")[0]
+    return [w for w in _TOKEN.findall(name.lower()) if w != "extractor"]
 
 
 def size_words(mb: float | None) -> str:
@@ -352,7 +433,10 @@ def model_card(m: dict[str, Any], snippet: str | None = None, local: str = "no")
     measured = (f"Measured by minipeek: won over round 0 on {len(won)} of {len(runs)} runs"
                 + (f" ({', '.join(won)})" if won else "") + "." if runs else "")
     return {"key": f"model:{m['id']}", "kind": "model", "subject_id": m["id"], "name": idn.get("display_name") or m["id"],
-            "task": task_phrase(cat, mi), "family": f"{idn.get('family') or m['id']}:{cat}", "use": snippet, "local": local,
+            # an API model and an open-weights one are not variants of each other (whisper-1 hid whisper-large-v3-turbo
+            # from "speech to text I can self-host"), so the family says which of the two it is
+            "task": task_phrase(cat, mi), "family": f"{idn.get('family') or m['id']}:{cat}" + (":api" if api else ""),
+            "use": snippet, "local": local,
             "availability": status, "runnable": status != "not_runnable", "category": cat, "modalities_in": mi,
             "modalities_out": mo, "license": lic, "commercial_use": bool(idn.get("commercial_use")),
             "size_mb": float(size) if size else None, "params_m": f.get("params_millions"), "cpu_ok": cpu_ok,
@@ -390,9 +474,11 @@ def stage_card(s: dict[str, Any], use: str | None = None, local: str = "yes") ->
 
 #: An extractor's input types in the words the model cards use (the registry says string and pdf).
 EXTRACTOR_INPUT = {"string": "text", "pdf": "document", "array": "structured"}
-#: An extractor's description and parameter docs run to thousands of characters; uncut, BM25's length norm put every
-#: extractor card below short model cards that merely mention its words (median card: about 120 words).
-EXTRACTOR_TEXT_MAX = 600
+#: An extractor card's searchable text is its name, its job in caller words (EXTRACTOR_WORDS), its inputs and where it
+#: runs. Its description, output fields, parameter docs and the names of the models it wraps are left out: they made
+#: an extractor outrank the model a question named ("search audio clips by a text description of the sound" found
+#: universal_extractor on "description" before clap-htsat-tiny), and dropping them lost no extractor question
+#: (registry_eval.json) while minipeek's tuning questions gained (registry2 run, 12-15). The models stay in ``models``.
 
 
 def _first_sentence(text: str) -> str:
@@ -415,7 +501,6 @@ def extractor_card(e: dict[str, Any], used: list[dict[str, Any]], use: str | Non
     # compute_profile says where the work runs; an extractor with none (universal) is judged by its default models
     api = "api" in (e.get("resource_type"), e.get("workload_type")) or (
         e.get("resource_type") is None and any(u.get("api") for u in default))
-    outs = list(e.get("outputs") or [])
     vectors = list(e.get("vectors") or [])
     limits = ["needs gpu" if gpu else ("calls a hosted provider api" if api else "runs on cpu"),
               LOCAL_WORDS.get(local, ""), note]
@@ -429,14 +514,9 @@ def extractor_card(e: dict[str, Any], used: list[dict[str, Any]], use: str | Non
             # "text extractor" finds text_extractor first, not every card that says text and extractor
             "name_text": f"{name} {name.replace('_', ' ')} {name.replace('_', ' ')} {ver} feature extractor plugin",
             "task_text": " ".join(["feature extractor plugin", e.get("category") or "", EXTRACTOR_WORDS.get(name, ""),
-                                   "in: " + " ".join(MOD_WORDS.get(x, x) for x in inputs),
-                                   "out: " + " ".join(o.replace("_", " ") for o in outs[:20]),
-                                   re.sub(r"[*`#]+", "", e.get("description") or "")[:EXTRACTOR_TEXT_MAX]]),
-            "use_text": " ".join(["models: " + ", ".join(u["name"] for u in default)] if default else []
-                                 + (["optional: " + ", ".join(u["name"] for u in used if not u.get("default"))]
-                                    if len(used) > len(default) else [])),
-            "limits_text": " ".join(x for x in limits if x), "evidence_text": "", "measured_text": "",
-            "params_text": params_text(e.get("parameter_schema"))[:EXTRACTOR_TEXT_MAX], "runs": 0, "wins": 0,
+                                   "in: " + " ".join(MOD_WORDS.get(x, x) for x in inputs)]),
+            "use_text": "", "limits_text": " ".join(x for x in limits if x), "evidence_text": "", "measured_text": "",
+            "params_text": "", "runs": 0, "wins": 0,
             "losses": 0, "url": EXTRACTOR_PAGE, "detail": "/v1/discovery/extractors",
             "models": [u["id"] for u in default], "vector_indexes": vectors, "needs_gpu": gpu, "needs_api": api,
             "fits": [f"extract:{x}" for x in inputs]}
@@ -486,11 +566,14 @@ def finish(cards: dict[str, dict[str, Any]], models: list[dict[str, Any]], stage
     for c in cards.values():
         if c.get("family"):
             fam[c["family"]].append(c["subject_id"])
+    vocab = _vocabulary()
     for k, c in cards.items():
         c["variants"] = ", ".join(sorted(x for x in fam.get(c.get("family") or "", []) if x != c["subject_id"]))[:300]
         ps = pr.get(k, [])
         c["pairs"] = [p for p, _ in ps]
         c["pairs_text"] = "; ".join(f"pairs with {_name(p, cards)} ({p.split(':', 1)[1]}): {why}" for p, why in ps)
+        have = set(_TOKEN.findall(" ".join(c[f] for f in TEXT_FIELDS[:-1] if c.get(f)).lower()))
+        c["forms_text"] = " ".join(f for f in dict.fromkeys(word_forms(task_words(c), vocab)) if f not in have)
         c["search_text"] = " ".join(c[f] for f in TEXT_FIELDS if c.get(f))[:SEARCH_TEXT_MAX]
         c["id"] = k  # the item id an http_api sync keys on; key stays a field it can map
 

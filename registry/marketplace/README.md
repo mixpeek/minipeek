@@ -232,6 +232,30 @@ the `use` snippet on every record.
 Known gaps: BM25 here does not stem, so "reranks" does not find the rerank stage (the card says "rerank"); harvested
 models carry no `local`, so `local: yes` leaves them out although minipeek runs their ONNX runtime.
 
+## 12-15, later: second iteration, measured and held back
+
+Mixpeek's catalog changed the cards (`_cards.py` and `cards.jsonl` here follow it): an extractor card's searched text
+is its name, job words, inputs and where it runs, so the names of the models it wraps no longer pull it into model
+lookups; API models have their own family; task words carry their word forms, so "reranks" finds the rerank stage.
+A candidate retriever went with it: the harvest leg at weight 0.98, `local: yes` that also keeps harvested models
+whose ONNX runtime minipeek runs, and a short record that leaves out `task`, `use`, `local` and `variants` when empty.
+
+Measured on Mixpeek, minipeek's 257 questions split into a tuning half and a test half (seed 20261215), synthetic
+questions, minipeek's scorer:
+
+| | tuning hit@3 | test hit@3 | test MRR | real use hit@3 (17) | tokens a turn |
+|---|---|---|---|---|---|
+| before 12-15 (live then) | 0.892 | 0.892 | | 0.471 | |
+| first iteration (live) | 0.867 | 0.883 | 0.739 | 0.471 | 1,113 |
+| candidate | 0.875 | 0.900 | 0.776 | 0.471 | 1,089 |
+
+On the 40-question guard the candidate scored recall@5 0.988 and extractor recall@5 1.0. It stayed live for a few
+minutes and was rolled back: `contract_check.py` failed on one lookup. For "transcribe speech audio",
+`whisper-large-v3-turbo`, now its own family apart from the API `whisper-1`, took the fifth place of
+`qwen3-embedding-0-6b`, a text embedder. The answer is better, and the check counts it as a loss because it only
+excuses a curated card outranked by a harvested one. Whether to widen that rule is left to the owner. The listing
+still runs the first iteration's configuration (`registry_search.stages.json`).
+
 ## Confirmed on Mixpeek
 
 `confirm.json`: every question run on minipeek and on Mixpeek with the same inputs. Same top result on 94% (225 of

@@ -82,3 +82,13 @@ JSON string into an object, so `use` reaches the listing as a JSON object.
 
 The old bucket `model_registry_cards`, its collection and its two syncs are left running and unread by the
 retriever, as the fallback a rollback points back to.
+
+## 12-15, later: the daily syncs no longer refresh the documents
+
+When the catalog changed the cards, the three syncs rewrote the bucket's objects (their `card` and body hash) and
+opened re-extraction batches that processed nothing: re-extraction is blocked for the organization that owns the
+listing, so an object that already has documents is never processed again, and the batches finish with no error.
+The new cards were materialized into a third collection on the same bucket, `model_registry_cards_v3`
+(`col_3251855dc9`), which nothing reads yet. Until re-extraction is allowed for this organization, a card change
+reaches the listing only by a new collection like that one, and the documents in `model_registry_cards_v2` stay as
+they were on 12-15.

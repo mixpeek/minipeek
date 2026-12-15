@@ -1,6 +1,6 @@
 """Apply registry_search.stages.json to the registry's listing retriever (model_registry_search), keeping its contract.
 
-    python3 registry/marketplace/registry_search_patch.py [--dry-run]
+    python3 registry/marketplace/registry_search_patch.py [--dry-run] [--retriever NAME]
 
 The file beside this script is the retriever as it should run: its collections, its stages and the inputs it adds.
 A collection written as "<name>" is looked up by name in the namespace (model_registry_cards_v2 -> its id). The
@@ -72,8 +72,10 @@ def resolved(spec: dict, ids: dict[str, str]) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--retriever", default="model_registry_search", help="name of the retriever to patch (a clone, "
+                                                                          "to try the stages first)")
     a = ap.parse_args(argv)
-    rid = find_id("retrievers", "model_registry_search")
+    rid = find_id("retrievers", a.retriever)
     ids = {HARVEST: find_id("collections", HARVEST)}
     spec = resolved(json.loads(SPEC.read_text()), ids)
     stages = spec["stages"]
@@ -81,7 +83,8 @@ def main(argv=None) -> int:
     st, r = call("GET", f"/v1/retrievers/{rid}")
     schema = dict(r.get("input_schema") or {})
     for k, v in (spec.get("input_schema_added") or {}).items():
-        schema.setdefault(k, {"required": False, **v})
+        # a new optional input, or a new description on one already there (PATCH accepts both; it refuses a retype)
+        schema[k] = {**schema[k], "description": v.get("description")} if k in schema else {"required": False, **v}
     body = {"collection_identifiers": spec["collection_identifiers"], "stages": stages, "input_schema": schema}
     print("stages", [s["stage_name"] for s in stages], "collections", body["collection_identifiers"],
           "inputs", list(schema))
