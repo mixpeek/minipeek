@@ -89,6 +89,6 @@ When the catalog changed the cards, the three syncs rewrote the bucket's objects
 opened re-extraction batches that processed nothing: re-extraction is blocked for the organization that owns the
 listing, so an object that already has documents is never processed again, and the batches finish with no error.
 The new cards were materialized into a third collection on the same bucket, `model_registry_cards_v3`
-(`col_3251855dc9`), which nothing reads yet. Until re-extraction is allowed for this organization, a card change
+(`col_3251855dc9`), which the retriever now reads. Until re-extraction is allowed for this organization, a card change
 reaches the listing only by a new collection like that one, and the documents in `model_registry_cards_v2` stay as
-they were on 12-15.
+they were on 12-15. `model_registry_cards_v2` and its syncs are left as they are.

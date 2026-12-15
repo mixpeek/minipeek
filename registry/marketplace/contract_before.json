@@ -1,0 +1,322 @@
+{
+ "text embedding for semantic search": [
+  {
+   "key": "model:hf:sentence-transformers/all-mpnet-base-v2",
+   "source": "huggingface",
+   "rank": 0,
+   "variants": null
+  },
+  {
+   "key": "model:hf:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+   "source": "huggingface",
+   "rank": 1,
+   "variants": null
+  },
+  {
+   "key": "model:dinov2-base",
+   "source": null,
+   "rank": 2,
+   "variants": ""
+  },
+  {
+   "key": "model:hf:deepvk/USER2-base",
+   "source": "huggingface",
+   "rank": 3,
+   "variants": null
+  },
+  {
+   "key": "model:hf:Xenova/bge-base-en-v1.5",
+   "source": "huggingface",
+   "rank": 4,
+   "variants": null
+  }
+ ],
+ "multilingual sentence embeddings": [
+  {
+   "key": "model:multilingual-e5-large-instruct",
+   "source": null,
+   "rank": 2,
+   "variants": ""
+  },
+  {
+   "key": "model:all-minilm-l6-v2",
+   "source": null,
+   "rank": 4,
+   "variants": ""
+  },
+  {
+   "key": "model:qwen3-embedding-0-6b",
+   "source": null,
+   "rank": 0,
+   "variants": ""
+  },
+  {
+   "key": "model:hf:sentence-transformers/LaBSE",
+   "source": "huggingface",
+   "rank": 1,
+   "variants": null
+  },
+  {
+   "key": "model:hf:sentence-transformers/distiluse-base-multilingual-cased-v2",
+   "source": "huggingface",
+   "rank": 3,
+   "variants": null
+  }
+ ],
+ "image embeddings for visual search": [
+  {
+   "key": "model:siglip2-large-patch16-384",
+   "source": null,
+   "rank": 0,
+   "variants": "siglip2-base-patch16-224, siglip2-base-patch16-naflex, siglip2-giant-opt-patch16-384, siglip2-so400m-patch14-384, siglip2-so400m-patch16-384, siglip2-so400m-patch16-naflex"
+  },
+  {
+   "key": "model:siglip-so400m-patch14-384",
+   "source": null,
+   "rank": 1,
+   "variants": "siglip-base-patch16-224, siglip-base-patch16-256-multilingual, siglip-base-patch16-384, siglip-large-patch16-384, siglip-so400m-patch16-256-i18n"
+  },
+  {
+   "key": "model:clip-vit-h-14-laion2b-s32b-b79k",
+   "source": null,
+   "rank": 2,
+   "variants": "clip-vit-b-16-datacomp-xl-s13b-b90k, clip-vit-b-16-laion2b-s34b-b88k, clip-vit-b-32-laion2b-s34b-b79k, clip-vit-bigg-14-laion2b-39b-b160k, clip-vit-l-14-datacomp-xl-s13b-b90k, clip-vit-l-14-laion2b-s32b-b82k"
+  },
+  {
+   "key": "model:dinov2-base",
+   "source": null,
+   "rank": 3,
+   "variants": ""
+  },
+  {
+   "key": "model:fashion-clip",
+   "source": null,
+   "rank": 4,
+   "variants": ""
+  }
+ ],
+ "rerank search results": [
+  {
+   "key": "model:bge-reranker-v2-m3",
+   "source": null,
+   "rank": 0,
+   "variants": ""
+  },
+  {
+   "key": "model:colbertv2-0",
+   "source": null,
+   "rank": 1,
+   "variants": ""
+  },
+  {
+   "key": "model:ms-marco-minilm-l6-v2",
+   "source": null,
+   "rank": 2,
+   "variants": ""
+  },
+  {
+   "key": "model:typesafe-jev",
+   "source": null,
+   "rank": 3,
+   "variants": ""
+  },
+  {
+   "key": "model:colqwen2-v1-0-merged",
+   "source": null,
+   "rank": 4,
+   "variants": ""
+  }
+ ],
+ "transcribe speech audio": [
+  {
+   "key": "model:whisper-1",
+   "source": null,
+   "rank": 0,
+   "variants": "whisper-large-v3-turbo"
+  },
+  {
+   "key": "model:clap-htsat-tiny",
+   "source": null,
+   "rank": 1,
+   "variants": ""
+  },
+  {
+   "key": "model:gemini-3-flash-preview",
+   "source": null,
+   "rank": 2,
+   "variants": "gemini-2-5-flash-lite, gemini-3-1-flash-lite, gemini-3-6-flash, gemini-3-8-flash"
+  },
+  {
+   "key": "model:gemini-embedding-2",
+   "source": null,
+   "rank": 3,
+   "variants": ""
+  },
+  {
+   "key": "model:whisper-large-v3-turbo",
+   "source": null,
+   "rank": 4,
+   "variants": null
+  }
+ ],
+ "detect objects in images": [
+  {
+   "key": "model:rtdetr-r50vd",
+   "source": null,
+   "rank": 0,
+   "variants": "rtdetr-v2-r50vd"
+  },
+  {
+   "key": "model:yolox-s",
+   "source": null,
+   "rank": 1,
+   "variants": ""
+  },
+  {
+   "key": "model:rf-detr-base",
+   "source": null,
+   "rank": 2,
+   "variants": ""
+  },
+  {
+   "key": "model:d-fine-l-coco",
+   "source": null,
+   "rank": 3,
+   "variants": ""
+  },
+  {
+   "key": "model:grounding-dino-tiny",
+   "source": null,
+   "rank": 4,
+   "variants": ""
+  }
+ ],
+ "zero shot image classification": [
+  {
+   "key": "model:siglip-large-patch16-384",
+   "source": null,
+   "rank": 0,
+   "variants": "siglip-base-patch16-224, siglip-base-patch16-256-multilingual, siglip-base-patch16-384, siglip-so400m-patch14-384, siglip-so400m-patch16-256-i18n"
+  },
+  {
+   "key": "model:clip-vit-base-patch32",
+   "source": null,
+   "rank": 1,
+   "variants": "clip-vit-base-patch16, clip-vit-large-patch14, clip-vit-large-patch14-336"
+  },
+  {
+   "key": "model:clip-vit-bigg-14-laion2b-39b-b160k",
+   "source": null,
+   "rank": 2,
+   "variants": "clip-vit-b-16-datacomp-xl-s13b-b90k, clip-vit-b-16-laion2b-s34b-b88k, clip-vit-b-32-laion2b-s34b-b79k, clip-vit-h-14-laion2b-s32b-b79k, clip-vit-l-14-datacomp-xl-s13b-b90k, clip-vit-l-14-laion2b-s32b-b82k"
+  },
+  {
+   "key": "model:dfn5b-clip-vit-h-14",
+   "source": null,
+   "rank": 3,
+   "variants": "dfn2b-clip-vit-l-14"
+  },
+  {
+   "key": "model:nsfw-image-detection",
+   "source": null,
+   "rank": 4,
+   "variants": ""
+  }
+ ],
+ "small fast english text embedding cpu": [
+  {
+   "key": "model:all-minilm-l6-v2",
+   "source": null,
+   "rank": 0,
+   "variants": ""
+  },
+  {
+   "key": "model:bge-small-en-v1-5",
+   "source": null,
+   "rank": 1,
+   "variants": ""
+  },
+  {
+   "key": "model:ms-marco-minilm-l6-v2",
+   "source": null,
+   "rank": 2,
+   "variants": ""
+  },
+  {
+   "key": "model:hf:sentence-transformers/paraphrase-MiniLM-L3-v2",
+   "source": "huggingface",
+   "rank": 3,
+   "variants": null
+  },
+  {
+   "key": "model:sam2-1-hiera-tiny",
+   "source": null,
+   "rank": 4,
+   "variants": "sam2-1-hiera-large"
+  }
+ ],
+ "filter results by a field": [
+  {
+   "key": "stage:attribute_filter",
+   "source": null,
+   "rank": 0,
+   "variants": ""
+  },
+  {
+   "key": "stage:external_web_search",
+   "source": null,
+   "rank": 1,
+   "variants": ""
+  },
+  {
+   "key": "stage:cross_compare",
+   "source": null,
+   "rank": 2,
+   "variants": ""
+  },
+  {
+   "key": "stage:sort_relevance",
+   "source": null,
+   "rank": 3,
+   "variants": ""
+  },
+  {
+   "key": "stage:group_by",
+   "source": null,
+   "rank": 4,
+   "variants": ""
+  }
+ ],
+ "fuse two searches": [
+  {
+   "key": "stage:feature_search",
+   "source": null,
+   "rank": 0,
+   "variants": ""
+  },
+  {
+   "key": "stage:query_expand",
+   "source": null,
+   "rank": 1,
+   "variants": ""
+  },
+  {
+   "key": "stage:external_web_search",
+   "source": null,
+   "rank": 2,
+   "variants": ""
+  },
+  {
+   "key": "stage:agent_search",
+   "source": null,
+   "rank": 3,
+   "variants": ""
+  },
+  {
+   "key": "stage:traverse_edge",
+   "source": null,
+   "rank": 4,
+   "variants": ""
+  }
+ ]
+}

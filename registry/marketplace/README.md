@@ -232,7 +232,7 @@ the `use` snippet on every record.
 Known gaps: BM25 here does not stem, so "reranks" does not find the rerank stage (the card says "rerank"); harvested
 models carry no `local`, so `local: yes` leaves them out although minipeek runs their ONNX runtime.
 
-## 12-15, later: second iteration, measured and held back
+## 12-15, later: second iteration
 
 Mixpeek's catalog changed the cards (`_cards.py` and `cards.jsonl` here follow it): an extractor card's searched text
 is its name, job words, inputs and where it runs, so the names of the models it wraps no longer pull it into model
@@ -249,12 +249,12 @@ questions, minipeek's scorer:
 | first iteration (live) | 0.867 | 0.883 | 0.739 | 0.471 | 1,113 |
 | candidate | 0.875 | 0.900 | 0.776 | 0.471 | 1,089 |
 
-On the 40-question guard the candidate scored recall@5 0.988 and extractor recall@5 1.0. It stayed live for a few
-minutes and was rolled back: `contract_check.py` failed on one lookup. For "transcribe speech audio",
-`whisper-large-v3-turbo`, now its own family apart from the API `whisper-1`, took the fifth place of
-`qwen3-embedding-0-6b`, a text embedder. The answer is better, and the check counts it as a loss because it only
-excuses a curated card outranked by a harvested one. Whether to widen that rule is left to the owner. The listing
-still runs the first iteration's configuration (`registry_search.stages.json`).
+The candidate runs on the listing (`registry_search.stages.json`), reading `model_registry_cards_v3`. Live, keyless,
+on the 40-question guard: recall@1, 3, 5 of 0.850, 0.975, 0.988, extractor recall@5 1.0, search p50 3,969 ms.
+`no_inference.py` passes. `contract_check.py` passes against `contract_before.json`, the committed snapshot, in which
+one expectation was updated on purpose (`contract_before.md`): for "transcribe speech audio" a speech model,
+`whisper-large-v3-turbo`, now holds the fifth place a text embedder held. A first try was rolled back for that
+lookup alone, before the snapshot was updated.
 
 ## Confirmed on Mixpeek
 

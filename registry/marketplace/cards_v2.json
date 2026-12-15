@@ -53,5 +53,11 @@
    "copy_field_passthrough_from": "model_registry_cards"
   },
   "collection_id": "col_616f469a57"
+ },
+ "v3": {
+  "collection_name": "model_registry_cards_v3",
+  "collection_id": "col_3251855dc9",
+  "source_bucket": "bkt_cf68e1ed",
+  "why": "Created 12-15 on the same bucket with the same passthrough, because re-extraction is blocked for the listing's organization: the syncs rewrote the objects, and their re-extraction batches processed nothing, so the v2 documents kept the old cards. A collection with no documents yet is processed. The retriever reads v3."
  }
 }
