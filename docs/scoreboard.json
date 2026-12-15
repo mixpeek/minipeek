@@ -2457,6 +2457,321 @@
     "peak_mb": 5335.6,
     "wall_s": 1453.646
    }
+  },
+  {
+   "date": "2026-12-15T06:01:52Z",
+   "sha": "c507014",
+   "note": "overnight 12-15 1/3, load 11.58 14.77 17.19",
+   "parity": {
+    "routes_served": 211,
+    "routes_in_scope": 413,
+    "route_share": 0.5109,
+    "invented_routes": 0,
+    "e2e_scripts": 4,
+    "e2e_steps": 11,
+    "e2e_failed": 0,
+    "e2e_failed_at": {},
+    "e2e_seconds": 43.6
+   },
+   "speed": {
+    "import_core_s": 0.176,
+    "_spread": {
+     "import_core_s": 0.5909,
+     "import_server_s": 0.8205,
+     "cold_start_s": 0.309,
+     "stop_s": 0.3487
+    },
+    "import_core_peak_mb": 47.7,
+    "import_server_s": 0.557,
+    "import_server_peak_mb": 69.7,
+    "idle_server_mb": 81.0,
+    "cold_start_s": 0.974,
+    "stop_s": 0.238
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.385,
+     "texts_per_s": 539.2,
+     "peak_mb": 310.7,
+     "wall_s": 0.643
+    },
+    "e5": {
+     "load_s": 2.975,
+     "texts_per_s": 17.5,
+     "peak_mb": 1764.1,
+     "wall_s": 7.168
+    },
+    "siglip": {
+     "load_s": 1.17,
+     "texts_per_s": 7.9,
+     "peak_mb": 911.9,
+     "wall_s": 9.509
+    },
+    "bge_reranker": {
+     "load_s": 2.272,
+     "pairs_per_s": 13.4,
+     "peak_mb": 1627.2,
+     "wall_s": 5.009
+    },
+    "_spread": {
+     "minilm": {
+      "load_s": 0.4623,
+      "texts_per_s": 0.3187,
+      "peak_mb": null,
+      "wall_s": 0.4184
+     },
+     "e5": {
+      "load_s": 0.1062,
+      "texts_per_s": 0.6667,
+      "peak_mb": null,
+      "wall_s": 0.2879
+     },
+     "siglip": {
+      "load_s": 0.406,
+      "texts_per_s": 0.1618,
+      "peak_mb": null,
+      "wall_s": 0.1804
+     },
+     "bge_reranker": {
+      "load_s": 1.0246,
+      "pairs_per_s": 0.1261,
+      "peak_mb": null,
+      "wall_s": 0.5169
+     }
+    }
+   },
+   "retrieval": {
+    "error": [
+     "TypeError: unsupported operand type(s) for /: 'NoneType' and 'float'"
+    ],
+    "_spread": {
+     "error": null
+    }
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 23.76,
+    "explore_s": 784.0,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 4652.3,
+    "wall_s": 784.31
+   }
+  },
+  {
+   "date": "2026-12-15T06:17:42Z",
+   "sha": "c507014",
+   "note": "overnight 12-15 2/3, load 19.01 20.92 21.02",
+   "parity": {
+    "routes_served": 211,
+    "routes_in_scope": 413,
+    "route_share": 0.5109,
+    "invented_routes": 0,
+    "e2e_scripts": 4,
+    "e2e_steps": 11,
+    "e2e_failed": 0,
+    "e2e_failed_at": {},
+    "e2e_seconds": 39.7
+   },
+   "speed": {
+    "import_core_s": 0.193,
+    "_spread": {
+     "import_core_s": 0.4974,
+     "import_server_s": 0.5069,
+     "cold_start_s": 0.3037,
+     "stop_s": 0.0806
+    },
+    "import_core_peak_mb": 46.7,
+    "import_server_s": 0.58,
+    "import_server_peak_mb": 68.6,
+    "idle_server_mb": 79.1,
+    "cold_start_s": 0.787,
+    "stop_s": 0.211
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.353,
+     "texts_per_s": 772.4,
+     "peak_mb": 295.4,
+     "wall_s": 0.568
+    },
+    "e5": {
+     "load_s": 2.505,
+     "texts_per_s": 28.8,
+     "peak_mb": 1746.3,
+     "wall_s": 4.938
+    },
+    "siglip": {
+     "load_s": 0.812,
+     "texts_per_s": 12.0,
+     "peak_mb": 846.4,
+     "wall_s": 6.257
+    },
+    "bge_reranker": {
+     "load_s": 1.895,
+     "pairs_per_s": 17.9,
+     "peak_mb": 1625.8,
+     "wall_s": 3.813
+    },
+    "_spread": {
+     "minilm": {
+      "load_s": 0.4079,
+      "texts_per_s": 0.2354,
+      "peak_mb": null,
+      "wall_s": 0.3011
+     },
+     "e5": {
+      "load_s": 0.0639,
+      "texts_per_s": 0.0868,
+      "peak_mb": null,
+      "wall_s": 0.0389
+     },
+     "siglip": {
+      "load_s": 0.0505,
+      "texts_per_s": 0.6216,
+      "peak_mb": null,
+      "wall_s": 0.5448
+     },
+     "bge_reranker": {
+      "load_s": 1.1166,
+      "pairs_per_s": 0.2431,
+      "peak_mb": null,
+      "wall_s": 0.6189
+     }
+    }
+   },
+   "retrieval": {
+    "error": [
+     "TypeError: unsupported operand type(s) for /: 'NoneType' and 'float'"
+    ],
+    "_spread": {
+     "error": null
+    }
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 21.74,
+    "explore_s": 717.4,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 4643.5,
+    "wall_s": 717.578
+   }
+  },
+  {
+   "date": "2026-12-15T06:31:52Z",
+   "sha": "c507014",
+   "note": "overnight 12-15 3/3, load 23.29 25.72 22.55",
+   "parity": {
+    "routes_served": 211,
+    "routes_in_scope": 413,
+    "route_share": 0.5109,
+    "invented_routes": 0,
+    "e2e_scripts": 4,
+    "e2e_steps": 11,
+    "e2e_failed": 0,
+    "e2e_failed_at": {},
+    "e2e_seconds": 46.1
+   },
+   "speed": {
+    "import_core_s": 0.167,
+    "_spread": {
+     "import_core_s": 0.3772,
+     "import_server_s": 0.6873,
+     "cold_start_s": 0.2048,
+     "stop_s": 0.5933
+    },
+    "import_core_peak_mb": 46.0,
+    "import_server_s": 0.403,
+    "import_server_peak_mb": 66.9,
+    "idle_server_mb": 78.9,
+    "cold_start_s": 0.669,
+    "stop_s": 0.15
+   },
+   "resources": {
+    "core_deps": 7
+   },
+   "models": {
+    "minilm": {
+     "load_s": 0.365,
+     "texts_per_s": 1031.4,
+     "peak_mb": 278.8,
+     "wall_s": 0.547
+    },
+    "e5": {
+     "load_s": 2.215,
+     "texts_per_s": 30.8,
+     "peak_mb": 1749.1,
+     "wall_s": 4.412
+    },
+    "siglip": {
+     "load_s": 0.706,
+     "texts_per_s": 12.4,
+     "peak_mb": 808.5,
+     "wall_s": 5.973
+    },
+    "bge_reranker": {
+     "load_s": 1.827,
+     "pairs_per_s": 18.1,
+     "peak_mb": 1624.5,
+     "wall_s": 3.728
+    },
+    "_spread": {
+     "minilm": {
+      "load_s": 0.2027,
+      "texts_per_s": 1.4823,
+      "peak_mb": null,
+      "wall_s": 0.426
+     },
+     "e5": {
+      "load_s": 1.0822,
+      "texts_per_s": 0.1801,
+      "peak_mb": null,
+      "wall_s": 0.5456
+     },
+     "siglip": {
+      "load_s": 0.3399,
+      "texts_per_s": 0.4253,
+      "peak_mb": null,
+      "wall_s": 0.4184
+     },
+     "bge_reranker": {
+      "load_s": 1.9973,
+      "pairs_per_s": 0.4597,
+      "peak_mb": null,
+      "wall_s": 1.213
+     }
+    }
+   },
+   "retrieval": {
+    "error": [
+     "TypeError: unsupported operand type(s) for /: 'NoneType' and 'float'"
+    ],
+    "_spread": {
+     "error": null
+    }
+   },
+   "method": "best_of_3",
+   "decomposition": {
+    "variants": 33,
+    "s_per_variant": 23.84,
+    "explore_s": 786.7,
+    "heldout_winner": 1.0,
+    "heldout_round0": 0.5,
+    "winner": "sentences3+rerank",
+    "peak_mb": 4630.8,
+    "wall_s": 786.89
+   }
   }
  ]
 }
