@@ -106,7 +106,7 @@ function showApply(r, title) {
   for (const b of r.seed_batches || []) out.append(el('div', { class: 'r' }, el('span', { class: 'st ' + b.status }, b.status), `seed ${b.bucket}: ` + Object.entries(b.documents_written || {}).map(([k, v]) => `${k} ${v}`).join(', '), (b.errors || []).length ? el('span', { class: 'err' }, JSON.stringify(b.errors)) : ''));
   for (const w of r.warnings || []) out.append(el('div', { class: 'r' }, el('span', { class: 'st skipped' }, 'warning'), w));
 }
-$('#validate').onclick = async () => { try { showApply(await api('POST', '/v1/manifest/apply?dry_run=true', yaml.value, true), 'dry run: nothing written'); } catch (e) { $('#apply-out').innerHTML = `<div class="err">${e.message}</div>`; } };
+$('#validate').onclick = async () => { try { showApply(await api('POST', '/v1/manifest/apply?dry_run=true', yaml.value, true), 'dry run: nothing written'); } catch (e) { $('#apply-out').innerHTML = `<div class="err">${esc(e.message)}</div>`; } };
 $('#apply').onclick = async () => {
   $('#apply').disabled = true; $('#apply').textContent = 'Applying…';
   try {
@@ -114,7 +114,7 @@ $('#apply').onclick = async () => {
     showApply(r, 'applied');
     const nsr = r.resources.find((x) => x.resource_type === 'namespace');
     await loadNamespaces(nsr?.name);
-  } catch (e) { $('#apply-out').innerHTML = `<div class="err">${e.message}</div>`; }
+  } catch (e) { $('#apply-out').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
   $('#apply').disabled = false; $('#apply').textContent = 'Apply';
 };
 $('#load-example').onclick = async () => { yaml.value = await api('GET', '/ui/example'); yaml.dispatchEvent(new Event('input')); };
@@ -191,7 +191,7 @@ async function run() {
   const t0 = performance.now();
   let r;
   try { r = await api('POST', `/v1/retrievers/${encodeURIComponent($('#retriever').value)}/execute`, { inputs: readInputs() }); }
-  catch (e) { res.innerHTML = `<div class="err">${e.message}</div>`; return; }
+  catch (e) { res.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
   $('#run-meta').textContent = `${r.documents.length} results · ${r.stage_statistics.total_duration_ms} ms in the engine · ${Math.round(performance.now() - t0)} ms round trip`;
   showRetriever(r.stage_statistics.stages);
   res.innerHTML = '';
@@ -242,7 +242,7 @@ async function showDocs(name) {
     const t = el('table', {}, el('tr', {}, cols.map((c) => el('th', {}, c))));
     for (const d of r.results) t.append(el('tr', {}, cols.map((c) => el('td', { title: JSON.stringify(d[c] ?? '') }, typeof d[c] === 'object' && d[c] !== null ? JSON.stringify(d[c]) : String(d[c] ?? '')))));
     box.innerHTML = ''; box.append(el('div', { class: 'pad muted' }, `${r.pagination.total} documents`), t);
-  } catch (e) { box.innerHTML = `<div class="err">${e.message}</div>`; }
+  } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 }
 
 
@@ -432,6 +432,8 @@ $('#drop').ondrop = (e) => { e.preventDefault(); $('#drop').classList.remove('ov
 async function applyFromLink() {
   const m = new URLSearchParams(location.search).get('manifest'); if (!m) return false;
   history.replaceState(null, '', location.pathname + '#/upload');
+  // any site can link here, and a manifest can run code on this machine: nothing is fetched or applied before a yes
+  if (!confirm(`Apply the manifest at ${m}?\n\nA manifest can run code on this machine. Apply only one you trust.`)) return false;
   try {
     const text = await (await fetch('/ui/manifest?url=' + encodeURIComponent(m))).text();
     yaml.value = text; gutter();
@@ -439,7 +441,7 @@ async function applyFromLink() {
     showApply(r, 'applied from ' + m);
     const nsr = r.resources.find((x) => x.resource_type === 'namespace');
     await loadNamespaces(nsr?.name);
-  } catch (e) { $('#apply-out').innerHTML = `<div class="err">${e.message}</div>`; location.hash = '#/designer'; }
+  } catch (e) { $('#apply-out').innerHTML = `<div class="err">${esc(e.message)}</div>`; location.hash = '#/designer'; }
   return true;
 }
 

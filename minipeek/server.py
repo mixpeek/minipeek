@@ -3,7 +3,8 @@
     minipeek serve                      # http://127.0.0.1:8088
     client = Mixpeek(api_key="local", base_url="http://127.0.0.1:8088")
 
-Any bearer key is accepted: this is a local tool, bound to 127.0.0.1 unless you say otherwise.
+Any bearer key is accepted: this is a local tool, bound to 127.0.0.1 unless you say otherwise. A page
+on another site is refused (callers.py).
 """
 
 from __future__ import annotations
@@ -39,6 +40,10 @@ def create_app(store: Store | None = None) -> FastAPI:
         app.add_middleware(_RecordRequests, path=os.environ["MINIPEEK_RECORD_REQUESTS"])
     if os.environ.get("MINIPEEK_RECORD_CALLS"):  # scripts/replay.py: whole calls, to replay on another host
         app.add_middleware(_RecordCalls, path=os.environ["MINIPEEK_RECORD_CALLS"])
+
+    from .callers import LocalCallers
+
+    app.add_middleware(LocalCallers)  # outermost: a page on another site reaches no route
 
     @app.exception_handler(ApiError)
     async def _api_error(_req: Request, e: ApiError):
