@@ -4,12 +4,13 @@ Issues and pull requests are welcome.
 
 ## minipeek is local
 
-minipeek does one external thing: `minipeek push` sends a manifest and its .mvs export to Mixpeek Cloud. Everything else
-runs on your machine, on files you give it.
+minipeek runs on your machine, on files you give it. It sends your work to one place, and only when you ask:
+`minipeek push` takes the manifest and its .mvs export to Mixpeek Cloud.
 
-A change that connects minipeek to a cloud bucket, a hosted API or any other outside service will not be merged. Those
-integrations run on Mixpeek. Some code written before this rule still makes outside calls; it is due for review, and
-is not a precedent.
+The features that already read from outside when you configure them stay: bucket and web API syncs, the web and API
+stages, your own model provider's key, model downloads, the registry search, and reading labels and evaluations from
+Mixpeek. Please don't add new ones. Connecting to a customer's cloud account, and running as a hosted service, are
+Mixpeek's job.
 
 ## Making a change
 
