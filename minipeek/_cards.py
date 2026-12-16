@@ -91,7 +91,7 @@ STAGE_WORDS = {
     "json_transform": "reshape rename drop flatten fields template response format output shape smaller record",
     "rag_prepare": "prepare context for an llm prompt token budget chunk truncate pack documents",
     "external_reverse_image": "reverse image search on the web where else does this picture appear google lens",
-    "sql_lookup": "join each result with rows from a sql database postgres mysql table lookup prices inventory",
+    "sql_lookup": "join each result with rows from a sql database postgres clickhouse table lookup prices inventory",
     "traverse_edge": "follow relationships links edges between objects graph hop from one document to related ones",
     "unwind": "explode expand an array or list field into one result per element",
     "external_web_search": "web search results from the internet about each result exa fresh news",
@@ -436,6 +436,8 @@ def model_card(m: dict[str, Any], snippet: str | None = None, local: str = "no")
             # an API model and an open-weights one are not variants of each other (whisper-1 hid whisper-large-v3-turbo
             # from "speech to text I can self-host"), so the family says which of the two it is
             "task": task_phrase(cat, mi), "family": f"{idn.get('family') or m['id']}:{cat}" + (":api" if api else ""),
+            # availability is the catalog's run.status (how Mixpeek ships it); what the deployment answering a
+            # request runs is added at request time as deployment_* (deployment.py), which also corrects runnable
             "use": snippet, "local": local,
             "availability": status, "runnable": status != "not_runnable", "category": cat, "modalities_in": mi,
             "modalities_out": mo, "license": lic, "commercial_use": bool(idn.get("commercial_use")),
