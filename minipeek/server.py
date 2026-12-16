@@ -3,8 +3,7 @@
     minipeek serve                      # http://127.0.0.1:8088
     client = Mixpeek(api_key="local", base_url="http://127.0.0.1:8088")
 
-Any bearer key is accepted: this is a local tool, bound to 127.0.0.1 unless you say otherwise. Set MINIPEEK_API_KEY
-and every route but the health checks needs that key.
+Any bearer key is accepted: this is a local tool, bound to 127.0.0.1 unless you say otherwise.
 """
 
 from __future__ import annotations
@@ -33,8 +32,6 @@ def create_app(store: Store | None = None) -> FastAPI:
     app = FastAPI(title="minipeek", version=__version__,
                   description="A local, single-process Mixpeek: same API, same manifests, .mvs on disk.")
 
-    app.state.svc = svc  # the CLI starts the sync poller on it
-
     from .fill import FillResponses
 
     app.add_middleware(FillResponses)  # innermost: the recorders below record the filled answer
@@ -42,18 +39,6 @@ def create_app(store: Store | None = None) -> FastAPI:
         app.add_middleware(_RecordRequests, path=os.environ["MINIPEEK_RECORD_REQUESTS"])
     if os.environ.get("MINIPEEK_RECORD_CALLS"):  # scripts/replay.py: whole calls, to replay on another host
         app.add_middleware(_RecordCalls, path=os.environ["MINIPEEK_RECORD_CALLS"])
-
-    if os.environ.get("MINIPEEK_API_KEY"):  # off by default; set it wherever another machine can reach this server
-        want = f"Bearer {os.environ['MINIPEEK_API_KEY']}".encode()
-
-        @app.middleware("http")
-        async def _require_key(req: Request, call_next):
-            import hmac
-
-            open_ = req.url.path in ("/healthz", "/v1/health")
-            if not open_ and not hmac.compare_digest(req.headers.get("authorization", "").encode(), want):
-                return JSONResponse(error_envelope(401, "missing or wrong API key"), status_code=401)
-            return await call_next(req)
 
     @app.exception_handler(ApiError)
     async def _api_error(_req: Request, e: ApiError):

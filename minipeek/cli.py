@@ -254,7 +254,6 @@ def main(argv=None) -> int:
     if a.cmd == "up":
         import uvicorn
 
-        from . import syncs
         from .server import create_app
 
         store = Store(a.home)
@@ -264,9 +263,9 @@ def main(argv=None) -> int:
             plugins.load()
             Service(store).apply_manifest((Path(__file__).parent / "examples" / "notes.manifest.yaml").read_text())
         url = f"http://{a.host}:{a.port}"
-        if a.host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get("MINIPEEK_API_KEY"):
-            print(f"  warning: {a.host} is reachable from other machines, and MINIPEEK_API_KEY is not set: anyone who "
-                  "can reach it can read and change your namespaces and run code_execution stages", file=sys.stderr)
+        if a.host not in ("127.0.0.1", "localhost", "::1"):
+            print(f"  warning: {a.host} is reachable from other machines, and minipeek has no auth: anyone who can reach "
+                  "it can read and change your namespaces and run code_execution stages", file=sys.stderr)
         print(f"""
   minipeek {__version__}   store {store.root}
 
@@ -275,21 +274,16 @@ def main(argv=None) -> int:
   OpenAPI   {url}/openapi.json   docs {url}/docs
   MCP       claude mcp add minipeek -- minipeek --home {store.root} mcp
 """, flush=True)
-        app = create_app(store)
-        syncs.start_poller(app.state.svc)
-        uvicorn.run(app, host=a.host, port=a.port, log_level="warning", timeout_graceful_shutdown=3,
+        uvicorn.run(create_app(store), host=a.host, port=a.port, log_level="warning", timeout_graceful_shutdown=3,
                     timeout_keep_alive=int(os.environ.get("MINIPEEK_KEEP_ALIVE_S", "75")))
         return 0
 
     if a.cmd == "serve":
         import uvicorn
 
-        from . import syncs
         from .server import create_app
 
-        app = create_app(Store(a.home))
-        syncs.start_poller(app.state.svc)
-        uvicorn.run(app, host=a.host, port=a.port,
+        uvicorn.run(create_app(Store(a.home)), host=a.host, port=a.port,
                     log_level=os.environ.get("MINIPEEK_LOG_LEVEL", "warning"), timeout_graceful_shutdown=3,
                     # an idle connection stays open longer than uvicorn's 5 s default: a client reusing a pooled
                     # connection as the server closes it gets a reset (httpx.ReadError), which a slow host (CI at nice
