@@ -11,7 +11,8 @@ Two ways, and you can do both:
   It refuses, before writing any document, a vector from a stand-in embedder or the hash embedder, or one whose
   dimension differs from its Mixpeek index (contract/embeddings.json lists which embedders are compatible).
 
-The key is read from MIXPEEK_API_KEY. Nothing is sent anywhere but the API URL you name.
+`minipeek push` runs both through cloud.push, which checks, quotes, signs up and verifies around them. The key is
+read from MIXPEEK_API_KEY. Nothing is sent anywhere but the API URL you name.
 """
 
 from __future__ import annotations
@@ -143,11 +144,19 @@ def preextracted(text: str) -> str:
     return yaml.safe_dump(d, sort_keys=False)
 
 
+def _key(key: str | None) -> str:
+    key = key or os.environ.get("MIXPEEK_API_KEY")
+    if not key:
+        raise PushError("no Mixpeek API key: set MIXPEEK_API_KEY, or run `minipeek push NAMESPACE --email EMAIL "
+                        "--accept-terms` to sign up for one")
+    return key
+
+
 def push_manifest(svc: Service, ns_name: str, api: str, key: str | None = None, target: str | None = None,
                   dry_run: bool = False, mode: str = "create_missing", seed: bool = True, carry: bool = False) -> dict:
     """carry: the documents are pushed after, so a tier that only extracts text for the tiers under it becomes a
     no-op carrying that text (see preextracted)."""
-    key = key or os.environ["MIXPEEK_API_KEY"]
+    key = _key(key)
     ns = svc.ns(ns_name)
     text = svc.export_manifest(ns, seed=seed)
     if carry:
@@ -244,7 +253,7 @@ def upsert_collections(api: str, key: str, tid: str, groups: dict[str, list[dict
 def push_documents(svc: Service, ns_name: str, api: str, key: str | None = None, target: str | None = None,
                    names: dict[str, dict[str, str]] | None = None, batch: int = 500) -> dict:
     """Upsert every document, vectors and lineage included, into the same-named collections of the target namespace."""
-    key = key or os.environ["MIXPEEK_API_KEY"]
+    key = _key(key)
     ns = svc.ns(ns_name)
     tns = _req(api, key, None, "GET", f"/v1/namespaces/{target or ns.name}")
     tid = tns.get("namespace_id") or tns.get("namespace", {}).get("namespace_id")

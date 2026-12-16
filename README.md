@@ -157,11 +157,39 @@ minipeek search notes-demo search "a sleepy dog"                      # run a re
 minipeek eval notes-demo search examples/notes.labels.json            # precision, recall, F1, F2, NDCG@10, per family
 minipeek tune notes-demo search examples/notes.labels.json --save-as search_tuned
 minipeek export notes-demo -o tuned.manifest.yaml                     # a manifest Mixpeek applies unchanged
-minipeek push notes-demo --api https://api.mixpeek.com                # apply it to Mixpeek (MIXPEEK_API_KEY)
-minipeek push notes-demo --api https://api.mixpeek.com --documents    # or ship the documents, vectors included
+minipeek push notes-demo                                              # check, quote, apply on Mixpeek, verify (MIXPEEK_API_KEY)
+minipeek push notes-demo --documents                                  # or ship the documents, vectors included
 minipeek export notes-demo --mvs ./share                              # or the .mvs files and the manifest
 minipeek import-mvs ./share --api https://api.mixpeek.com             # into Mixpeek, from the files alone
 ```
+
+### Move it to Mixpeek in one command
+
+`minipeek push NAMESPACE` takes a namespace that works here to Mixpeek and checks that it answers there. An agent can
+run it with no prompts and rerun it until it finishes:
+
+1. **Check.** Before anything is sent, it names each part of the manifest Mixpeek refuses or runs differently, with
+   what to change. A MiniLM collection, for example, is accepted by Mixpeek and then never filled, because Mixpeek's
+   batch path embeds text with E5; push says so and offers `--documents` or E5.
+2. **Key.** `MIXPEEK_API_KEY`, or the key saved by an earlier signup. With neither, `--email EMAIL --accept-terms`
+   signs up for one for that person and saves it in `~/.minipeek/cloud.json` (readable by you only). The key is
+   never printed.
+3. **Quote.** What indexing costs on Mixpeek, from this namespace's object counts. `--max-usd` refuses a push that
+   costs more.
+4. **Activate.** A new key works once its person does two things: saves a card (nothing is charged) and confirms the
+   email Mixpeek sent. push prints both, with the link, and exits 3. Rerun the same command when they are done, or
+   pass `--wait 3600` to keep polling.
+5. **Apply** the manifest (only what is missing is created), then the documents with `--documents`.
+6. **Verify.** The same query on a retriever here and on Mixpeek, top results compared by the bucket's unique key.
+7. **Report.** The namespace on Mixpeek and how to reach it: the execute call, MCP and Studio.
+
+```bash
+minipeek push notes-demo --email you@example.com --accept-terms --json   # exit 3: the person's two steps
+minipeek push notes-demo --json                                           # after them: pushed, verified
+```
+
+Exit codes: 0 done, 1 error, 2 refused before anything was written, 3 waiting on the person, 4 no key. `--dry-run`
+stops after the plan. Over MCP the same command is the `push_to_mixpeek` tool.
 
 `tune` searches variants of a retriever built from what the namespace has: each layer's vectors alone, every layer
 fused, k and score cutoffs, one result per source object, and a hop to a parent layer. It ranks them by F2 minus half
@@ -413,7 +441,8 @@ Its vectors are searchable as `mixpeek://caption_stats@v1/len_vec`, and a manife
 `push --documents` sends your vectors as they are, so it takes only those made by the model Mixpeek runs for the
 same output. It refuses, before writing anything, vectors from the stand-in above (every `multimodal_extractor@v1`
 image and video layer), from the hashing embedder, or with a dimension the Mixpeek index does not have. Push those
-namespaces without `--documents` and Mixpeek extracts them with its own models. The table is
+namespaces without `--documents` and Mixpeek extracts them with its own models. MiniLM goes the other way: Mixpeek takes its vectors with `--documents`, but does not embed
+with it in batch or at query time today, so push names that gap before it sends anything. The table is
 [`minipeek/contract/embeddings.json`](minipeek/contract/embeddings.json), which Mixpeek's CI checks against its
 extractors.
 
@@ -491,7 +520,7 @@ minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpe
 - **API** under `/v1`, on Mixpeek's paths and bodies with the `X-Namespace` header. Point a Mixpeek client at
   `http://127.0.0.1:8088`. The OpenAPI spec is at `/openapi.json`.
 - **MCP**: `claude mcp add minipeek -- minipeek mcp`. Tools: `apply_manifest`, `describe_namespace`,
-  `execute_retriever`, `evaluate_retriever`, `tune_retriever`, `export_manifest`, `list_documents`, `run_cluster`,
+  `execute_retriever`, `evaluate_retriever`, `tune_retriever`, `export_manifest`, `push_to_mixpeek`, `list_documents`, `run_cluster`,
   `sql`, `explore`, `import_signals`, `experiments`. Give an agent your data and your questions, and watch it
   iterate in the designer.
 - **No API of its own.** minipeek serves only Mixpeek's core API, same routes and shapes (docs/PARITY.md, hard

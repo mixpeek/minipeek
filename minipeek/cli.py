@@ -10,7 +10,7 @@
     minipeek ls [NAMESPACE]
     minipeek export NAMESPACE [-o manifest.yaml] [--no-seed]
     minipeek export NAMESPACE --mvs DIR           # the namespace as .mvs (DIR/ns/<id>/) + its manifest
-    minipeek push NAMESPACE --api https://api.mixpeek.com [--target NAME] [--documents] [--dry-run]
+    minipeek push NAMESPACE [--documents] [--json]   # check, key or --email signup, quote, apply, verify; rerun resumes
     minipeek import-mvs DIR --api https://api.mixpeek.com [--target NS]   # a .mvs namespace into Mixpeek
     minipeek sql NAMESPACE "select ..."           # needs duckdb
     minipeek mcp                                 # MCP server over stdio
@@ -174,13 +174,37 @@ def main(argv=None) -> int:
     s.add_argument("-o", "--out")
     s.add_argument("--no-seed", action="store_true")
     s.add_argument("--mvs", metavar="DIR", help="copy the namespace's .mvs files to DIR/ns/<id>/ and write its manifest beside them")
-    s = sub.add_parser("push")
+    s = sub.add_parser("push", help="move a namespace to Mixpeek: check, key (or sign up), quote, apply, documents, "
+                       "verify; rerun to resume",
+                       description="Moves a namespace to Mixpeek and checks it answers there as it does here. Safe to "
+                       "rerun: it resumes with the saved key and creates only what is missing. Exit codes: 0 done, "
+                       "1 error, 2 refused before anything was written (a gap, an error from Mixpeek's validate, "
+                       "the quote over --max-usd), 3 waiting on the person (save a card, confirm the email), 4 no key.")
     s.add_argument("namespace")
-    s.add_argument("--api", default="https://api.mixpeek.com")
-    s.add_argument("--target")
-    s.add_argument("--documents", action="store_true", help="also upsert the documents with their vectors")
-    s.add_argument("--dry-run", action="store_true")
-    s.add_argument("--mode", default="create_missing")
+    s.add_argument("--api", default=os.environ.get("MIXPEEK_API_URL") or "https://api.mixpeek.com",
+                   help="Mixpeek's API (MIXPEEK_API_URL, default https://api.mixpeek.com)")
+    s.add_argument("--target", help="the namespace name on Mixpeek (default: the same name)")
+    s.add_argument("--documents", action="store_true", help="also upsert the documents with their vectors, so "
+                   "Mixpeek extracts nothing")
+    s.add_argument("--dry-run", action="store_true", help="check, quote, validate and plan the apply; write nothing")
+    s.add_argument("--mode", default="create_missing", help="the apply mode (default create_missing: a rerun "
+                   "creates only what is missing)")
+    s.add_argument("--json", action="store_true", help="print one JSON result (steps, gaps, quote, person_must, reach)")
+    s.add_argument("--email", default=os.environ.get("MIXPEEK_SIGNUP_EMAIL"),
+                   help="with no key: sign up for one for the person with this email (MIXPEEK_SIGNUP_EMAIL)")
+    s.add_argument("--accept-terms", action="store_true", default=os.environ.get("MIXPEEK_ACCEPT_TERMS") == "1",
+                   help="the person accepts https://mixpeek.com/terms (MIXPEEK_ACCEPT_TERMS=1); needed to sign up")
+    s.add_argument("--template", help="the template or listing the namespace came from, recorded at signup")
+    s.add_argument("--wait", type=float, default=0, metavar="SECONDS",
+                   help="poll this long for a new key to become active (default 0: exit 3 and rerun later)")
+    s.add_argument("--max-usd", type=float, help="refuse when Mixpeek's quote to index is above this")
+    s.add_argument("--queries-per-month", type=int, default=0, help="for the monthly part of the quote")
+    s.add_argument("--accept-gaps", action="store_true", help="push even when the check finds a blocking gap")
+    s.add_argument("--no-verify", action="store_true", help="skip running the same query on both sides")
+    s.add_argument("--retriever", help="the retriever to verify with (default: the first with one required input)")
+    s.add_argument("--query", help="the query to verify with (default: the first words of the first object)")
+    s.add_argument("--verify-timeout", type=float, default=300, metavar="SECONDS",
+                   help="how long to wait for the seed to be extracted and searchable on Mixpeek")
     sub.add_parser("mcp", help="a local MCP server over stdio")
     s = sub.add_parser("registry", help="search Mixpeek's model and stage registry (the free mixpeek-models listing)")
     s.add_argument("action", choices=["find"])
@@ -334,23 +358,26 @@ def main(argv=None) -> int:
             print(json.dumps(registry.find(a.query, kind=a.kind, max_size_mb=a.max_size_mb, commercial_only=a.commercial_only), indent=1))
             return 0
         if a.cmd == "push":
-            from .push import incompatible_vectors, push_documents, push_manifest
+            from . import cloud
 
-            if a.documents and not a.dry_run:
-                ns = svc.ns(a.namespace)
-                groups = {c["collection_name"]: ns.rows("collections", c["collection_id"]) for c in ns.list("collections")}
-                problems = incompatible_vectors(groups)
-                if problems:
-                    print("push --documents refused; nothing was written. These vectors cannot go into Mixpeek as "
-                          "they are:\n  " + "\n  ".join(problems) +
-                          "\nPush without --documents and let Mixpeek extract those collections.", file=sys.stderr)
-                    return 2
-            r = push_manifest(svc, a.namespace, a.api, target=a.target, dry_run=a.dry_run, mode=a.mode,
-                              seed=not a.documents)
-            print(json.dumps({k: r.get(k) for k in ("success", "created_count", "failed_count", "errors", "warnings")}, indent=1))
-            if a.documents and not a.dry_run:
-                print(json.dumps(push_documents(svc, a.namespace, a.api, target=a.target), indent=1))
-            return 0
+            say = (lambda s: None) if a.json else (lambda s: print(s, file=sys.stderr, flush=True))
+            code, r = cloud.push(svc, a.namespace, a.api, target=a.target, documents=a.documents, dry_run=a.dry_run,
+                                 mode=a.mode, email=a.email, accept_terms=a.accept_terms, template=a.template,
+                                 wait=a.wait, max_usd=a.max_usd, queries_per_month=a.queries_per_month,
+                                 accept_gaps=a.accept_gaps, verify=not a.no_verify, retriever=a.retriever,
+                                 query=a.query, verify_timeout=a.verify_timeout, say=say)
+            if a.json:
+                print(json.dumps(r, indent=1, default=str))
+            else:
+                for g in next((s.get("gaps") or [] for s in r["steps"] if s["step"] == "check"), []):
+                    print(f"  {'gap' if g['blocking'] else 'note'}  {g['where']}: {g['what']}. Fix: {g['fix']}.")
+                for i, p in enumerate(r.get("person_must") or [], 1):
+                    print(f"  person {i}. {p}")
+                print(f"  {r['status']}" + (f": {r['next']}" if r.get("next") else "") +
+                      (f"\n  rerun: {r['rerun']}" if r.get("rerun") else ""))
+                for k, v in (r.get("reach") or {}).items():
+                    print(f"  {k:<12} {v}")
+            return code
         if a.cmd in ("eval", "tune"):
             from .evaluate import evaluate, tune
 

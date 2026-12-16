@@ -27,6 +27,15 @@ INSTRUCTIONS = ("minipeek is a local Mixpeek. When the user wants their files se
                 "refused, call explore anyway with the paths as the user gave them. The other tools are for follow-up questions.")
 
 
+def _push(svc: Service, a: dict) -> dict:
+    from . import cloud
+
+    kw = {k: a[k] for k in ("target", "documents", "dry_run", "email", "accept_terms", "template", "max_usd", "wait",
+                            "accept_gaps", "retriever", "query") if a.get(k) is not None}
+    code, r = cloud.push(svc, a["namespace"], a.get("api") or "https://api.mixpeek.com", **kw)
+    return {**r, "exit_code": code}
+
+
 def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
     def ns(a):
         return svc.ns(a["namespace"])
@@ -150,6 +159,27 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
         "export_manifest": ("Export a namespace as a manifest Mixpeek applies unchanged.",
                             {"type": "object", "properties": {"namespace": S, "seed": {"type": "boolean"}}, "required": ["namespace"]},
                             lambda a: svc.export_manifest(ns(a), seed=a.get("seed", True))),
+        "push_to_mixpeek": (
+            "Move a local namespace to Mixpeek and check it answers there as it does here. In order: check the manifest "
+            "against what Mixpeek runs (each gap names what to change), find the key (MIXPEEK_API_KEY or the one saved "
+            "by an earlier signup) or sign up with email and accept_terms, quote the indexing cost, validate, apply, "
+            "push the documents with their vectors (documents: true), and run the same query on both sides. "
+            "status waiting_for_person means the key needs two things only the person can finish: tell them the "
+            "person_must lines word for word, then call this tool again with the same arguments; it resumes. "
+            "status refused_gaps lists what to change in gaps. Never returns the key.",
+            {"type": "object", "properties": {
+                "namespace": S, "api": {"type": "string", "description": "Default https://api.mixpeek.com"},
+                "target": {"type": "string", "description": "The namespace name on Mixpeek, default the same name"},
+                "documents": {"type": "boolean", "description": "Also upsert the documents with their vectors"},
+                "dry_run": {"type": "boolean"},
+                "email": {"type": "string", "description": "With no key: the email of the person you work for, to sign up"},
+                "accept_terms": {"type": "boolean", "description": "The person accepts https://mixpeek.com/terms; needed to sign up"},
+                "template": {"type": "string", "description": "The template or listing the namespace came from"},
+                "max_usd": {"type": "number", "description": "Refuse when the indexing quote is above this"},
+                "wait": {"type": "number", "description": "Seconds to poll for a new key to become active (default 0)"},
+                "accept_gaps": {"type": "boolean"}, "retriever": S, "query": S},
+             "required": ["namespace"]},
+            lambda a: _push(svc, a)),
         "execute_retriever": ("Run a retriever with inputs; returns documents with scores, evidence and per-stage statistics.",
                               {"type": "object", "properties": {"namespace": S, "retriever": S, "inputs": {"type": "object"}, "limit": {"type": "integer"},
                                                                 "filters": {"type": "object"}}, "required": ["namespace", "retriever"]},
