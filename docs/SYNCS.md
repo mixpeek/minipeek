@@ -28,6 +28,13 @@ Served since 12-10 (docs/PARITY.md, "API coverage for a customer app's whole bac
   endpoint_url and bucket_name). For files on disk, point a local S3-compatible server such as MinIO at the folder
   and name its endpoint_url: Cloud has no folder provider, and minipeek does not invent one. A connection of
   another provider is stored as sent, and testing or syncing it is refused by name: it runs on Cloud.
+- **Roles.** S3Config's role credentials (`type: iam_role`, `role_arn`, `external_id`) are assumed with this machine's
+  own AWS identity and renewed before they expire, so a customer can grant read access to one bucket without a key.
+- **Events and polls.** Point an S3 event rule (EventBridge, an API destination) at the sync's `trigger`, as on Cloud. A
+  trigger during a run answers `queued_follow_up`, and one more run follows it. `minipeek up` and `minipeek serve` also
+  run every continuous sync each `polling_interval_seconds`, which finds a file whose event never came.
+- **Deletes.** With `reconcile.on_delete`, an object whose file left the source goes, with its documents.
+- **Reachable servers.** Set `MINIPEEK_API_KEY` and every route but the health checks needs that bearer key.
 - **Mapping.** schema_mapping sources file, constant, filename_regex, folder_path, metadata and tag are read here;
   with no mapping, the file goes to the bucket's first blob property.
 - **Async, as on Cloud.** `trigger` returns a task at once; the run lists the source, creates or updates one object

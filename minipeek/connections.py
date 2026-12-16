@@ -2,7 +2,7 @@
 create, list, get, patch, delete, test, folders and files. They are kept per store (one organization), beside the
 namespaces, in connections.json.
 
-minipeek reads the S3-compatible providers: s3, tigris and backblaze, with S3Config's access-key credentials,
+minipeek reads the S3-compatible providers: s3, tigris and backblaze, with S3Config's access-key or role credentials,
 region, endpoint_url (MinIO, R2, a local S3), bucket_name and verify_ssl; and http_api, a JSON API whose URL is
 each sync's source_path (http_api.py, HTTPAPIConfig: checked on create and patch, its header values masked on read).
 A connection of another provider is stored as sent, and testing or syncing it is refused by name: that provider runs
@@ -21,6 +21,7 @@ from . import http_api
 
 S3_LIKE = ("s3", "tigris", "backblaze")
 _LOCK = threading.RLock()
+_ROLES: dict[tuple, object] = {}  # (role_arn, external_id) -> a session that renews itself
 
 
 class ConnectionError_(ValueError):
@@ -154,11 +155,37 @@ def client(c: dict):
         raise ConnectionError_("S3 connections need boto3 (pip install boto3)") from None
     cfg = c["provider_config"] or {}
     cred = cfg.get("credentials") or {}
+    kw = {"region_name": cfg.get("region") or "us-east-1", "endpoint_url": cfg.get("endpoint_url"),
+          "verify": cfg.get("verify_ssl", True)}
     if cred.get("type") == "iam_role" or cred.get("role_arn"):
-        raise ConnectionError_("role credentials are assumed by Mixpeek Cloud; use access keys locally")
+        return _role_session(cred).client("s3", **kw)
     return boto3.client("s3", aws_access_key_id=cred.get("access_key_id"), aws_secret_access_key=cred.get("secret_access_key"),
-                        aws_session_token=cred.get("session_token"), region_name=cfg.get("region") or "us-east-1",
-                        endpoint_url=cfg.get("endpoint_url"), verify=cfg.get("verify_ssl", True))
+                        aws_session_token=cred.get("session_token"), **kw)
+
+
+def _role_session(cred: dict):
+    """A session on the customer's role (S3RoleCredentials: role_arn, external_id), assumed with this machine's own AWS
+    identity and renewed before it expires, so a sync longer than the role's hour keeps reading."""
+    import boto3
+    from botocore.credentials import RefreshableCredentials
+    from botocore.session import get_session
+
+    if not cred.get("role_arn") or not cred.get("external_id"):
+        raise ConnectionError_("role credentials need role_arn and external_id")
+
+    def assume():
+        r = boto3.client("sts").assume_role(RoleArn=cred["role_arn"], RoleSessionName="minipeek-sync",
+                                            ExternalId=cred["external_id"], DurationSeconds=3600)["Credentials"]
+        return {"access_key": r["AccessKeyId"], "secret_key": r["SecretAccessKey"], "token": r["SessionToken"],
+                "expiry_time": r["Expiration"].isoformat()}
+
+    key = (cred["role_arn"], cred["external_id"])
+    with _LOCK:
+        if key not in _ROLES:
+            bs = get_session()
+            bs._credentials = RefreshableCredentials.create_from_metadata(assume(), assume, "sts-assume-role")
+            _ROLES[key] = boto3.Session(botocore_session=bs)
+        return _ROLES[key]
 
 
 def split(c: dict, path: str | None) -> tuple[str, str]:

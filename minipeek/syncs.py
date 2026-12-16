@@ -4,7 +4,7 @@ SyncJobModel, SyncMetricsResponse): a sync reads a storage connection's files (c
     create, list, get, patch, delete      the configuration, with Cloud's defaults
     trigger                               answers {sync_job_id, sync_config_id, status, triggered_at} at once and
                                           runs in the background, as Cloud does; a paused sync is refused (409)
-                                          and a running one answers skipped_already_running
+                                          and a running one answers queued_follow_up: one more run follows it
     jobs, jobs/{id}, metrics              the runs, one run's progress, and the configuration's counters
     pause, resume, unlock                 the run state
     dlq, dlq/requeue, dlq/bulk-mark-failed  the files a run could not take, with the reason, and their retry
@@ -36,6 +36,7 @@ from . import http_api
 
 BLOB_TYPES = ("image", "video", "audio", "text", "pdf", "document", "file")
 _RUNNING: dict[str, threading.Thread] = {}
+_FOLLOW: set[str] = set()
 
 
 class SyncError(ValueError):
@@ -161,17 +162,19 @@ def unlock(svc, ns, bucket: str, sync_id: str) -> dict:
 
 # ---- a run ---------------------------------------------------------------------------------------------------
 
-def trigger(svc, ns, bucket: str, sync_id: str) -> dict:
+def trigger(svc, ns, bucket: str, sync_id: str, by: str = "manual") -> dict:
     s = _get(ns, svc._get(ns, "buckets", bucket)["bucket_id"], sync_id)
     if s.get("paused"):
         raise SyncError(f"Sync configuration '{sync_id}' is paused. Resume it, then trigger again.", 409)
     now = _now()
     t = _RUNNING.get(sync_id)
     if s.get("locked") and t is not None and t.is_alive():
+        # a change reported during a run may be past its listing: one more run follows it, however many triggers came
+        _FOLLOW.add(sync_id)
         return {"sync_job_id": s.get("current_sync_run_id"), "sync_config_id": sync_id,
-                "status": "skipped_already_running", "triggered_at": now}
+                "status": "queued_follow_up", "triggered_at": now}
     job = {"sync_job_id": f"sjob_{secrets.token_hex(6)}", "sync_config_id": sync_id, "internal_id": "local",
-           "namespace_id": ns.id, "status": "running", "trigger": "manual", "phase": "listing", "total_files": None,
+           "namespace_id": ns.id, "status": "running", "trigger": by, "phase": "listing", "total_files": None,
            "files_synced": 0, "files_failed": 0, "files_verified": None, "started_at": now, "completed_at": None,
            "updated_at": now, "error": None, "resumed_via": None, "metadata": {}, "progress_percent": 0.0,
            "throughput_files_per_min": None, "lag_seconds": None, "current_cursor": None, "progress": {}}
@@ -332,6 +335,52 @@ def _listing(svc, s: dict, conn: dict, cps: dict, objs: dict) -> list[dict]:
     return out
 
 
+def _drop_gone(svc, ns, b: dict, cps: dict, objs: dict, seen: set[str]) -> int:
+    """reconcile.on_delete: an object whose file left the source goes, with its documents. The whole listing is compared,
+    before max_objects_per_run cuts it, so a file past the cut is never mistaken for a deleted one."""
+    from . import object_ops
+
+    gone = [ref for ref in cps if ref not in seen]
+    for ref in gone:
+        oid = cps.pop(ref).get("object_id")
+        if oid in objs:
+            object_ops.delete(svc, ns, b["bucket_id"], oid)
+            objs.pop(oid)
+    return len(gone)
+
+
+def tick(svc, now: float | None = None) -> list[str]:
+    """Start every continuous sync whose polling interval has passed; the ids started. Events make a sync prompt; the
+    poll is what finds a file whose event never came."""
+    now = time.time() if now is None else now
+    started = []
+    for ns in svc.store.namespaces():
+        for s in ns.list("syncs"):
+            if s.get("sync_mode") != "continuous" or s.get("paused") or not s.get("is_active", True):
+                continue
+            last = s.get("last_sync_at") or s["created_at"]
+            t = _RUNNING.get(s["sync_config_id"])
+            if (t is None or not t.is_alive()) and now - datetime.fromisoformat(last).timestamp() >= s["polling_interval_seconds"]:
+                trigger(svc, ns, s["bucket_id"], s["sync_config_id"], by="schedule")
+                started.append(s["sync_config_id"])
+    return started
+
+
+def start_poller(svc, every: float = 5.0) -> threading.Thread:
+    """Run tick() every few seconds beside the server (cli: up and serve)."""
+    def loop():
+        while True:
+            try:
+                tick(svc)
+            except Exception as e:  # noqa: BLE001 - one bad sync must not stop the others' polls
+                print(f"minipeek: sync poll failed: {type(e).__name__}: {e}", flush=True)
+            time.sleep(every)
+
+    th = threading.Thread(target=loop, name="sync-poller", daemon=True)
+    th.start()
+    return th
+
+
 def _run(svc, ns, sync_id: str, job_id: str) -> None:
     from . import media
 
@@ -345,6 +394,8 @@ def _run(svc, ns, sync_id: str, job_id: str) -> None:
         cps = s.setdefault("sync_checkpoints", {})
         objs = {o["object_id"]: o for o in ns.rows("buckets", b["bucket_id"])}
         listed = _listing(svc, s, conn, cps, objs)
+        if (s.get("reconcile") or {}).get("on_delete") and conn["provider_type"] != "http_api":
+            job["files_deleted"] = _drop_gone(svc, ns, b, cps, objs, {e["ref"] for e in listed})
         listed = listed[: s.get("max_objects_per_run") or 100000]
         job.update({"total_files": len(listed), "phase": "syncing"})
         ns.put("sync_jobs", job)
@@ -397,6 +448,10 @@ def _run(svc, ns, sync_id: str, job_id: str) -> None:
                   "last_job_id": job_id})
         ns.put("sync_jobs", job)
         ns.put("syncs", s)
+        if sync_id in _FOLLOW:
+            _FOLLOW.discard(sync_id)
+            if not s.get("paused"):
+                trigger(svc, ns, s["bucket_id"], sync_id, by="queued_follow_up")
 
 
 def jobs(svc, ns, bucket: str, sync_id: str, body: dict | None = None, limit: int = 20, offset: int = 0) -> dict:
