@@ -35,6 +35,10 @@ def _cards() -> dict[str, dict]:
     return {r["key"]: r for r in rows}
 
 
+#: Card fields that say what runs on the deployment answering the discovery API.
+DEPLOYMENT_FIELDS = {"deployment_batch", "deployment_note", "deployment_query", "deployment_runs", "runnable"}
+
+
 def _stale(built: list[dict], kinds: set[str]) -> list[str]:
     have = {k: v for k, v in _cards().items() if v["kind"] in kinds}
     want = {r["key"]: r for r in built if r["kind"] in kinds}
@@ -52,7 +56,10 @@ def test_cards_match_live_discovery_api():
         models, stages = catalog.load(None)
     except OSError as e:  # urllib's URLError is an OSError: offline, or the API is down
         pytest.skip(f"discovery API unreachable: {e}")
-    stale = _stale(catalog.build(models, stages, []), {"model", "stage"})
+    # What runs on a deployment changes with what is served at that moment (an
+    # app at zero replicas reads as not served), so it is not a staleness signal.
+    stale = [s for s in _stale(catalog.build(models, stages, []), {"model", "stage"})
+             if not set(s.split(": ", 1)[1].split(" differ")[0].split(", ")) <= DEPLOYMENT_FIELDS]
     assert not stale, f"{len(stale)} stale cards (live discovery API):\n" + "\n".join(stale[:30])
 
 
@@ -65,8 +72,11 @@ def test_cards_match_generated_models_json():
         stages, skip = catalog.load(None)[1], set()
     except OSError:
         stages, skip = [], {"pairs", "pairs_text"}
+    # What runs on a deployment (deployment_*, runnable) is answered live per
+    # deployment by the discovery API and is not in the generated file.
+    skip |= DEPLOYMENT_FIELDS
     stale = [s for s in _stale(catalog.build(models, stages, []), {"model"})
-             if not skip or not set(s.split(": ", 1)[1].split(" differ")[0].split(", ")) <= skip]
+             if not set(s.split(": ", 1)[1].split(" differ")[0].split(", ")) <= skip]
     assert not stale, f"{len(stale)} stale cards ({p}):\n" + "\n".join(stale[:30])
 
 
