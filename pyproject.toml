@@ -29,7 +29,8 @@ dependencies = ["numpy>=1.24", "pyyaml>=6", "msgpack>=1.0", "xxhash>=3.0", "zsta
 
 [project.optional-dependencies]
 server = []  # kept so `minipeek[server]` still resolves; the server's dependencies are core since 0.1.1
-models = ["onnxruntime>=1.17", "tokenizers>=0.15", "huggingface_hub>=0.20", "pillow>=10"]
+# tokenizers<1: 1.0 removed Tokenizer.enable_padding, which embed.py calls, and the load failure fell back to the hash embedder
+models = ["onnxruntime>=1.17", "tokenizers>=0.15,<1", "huggingface_hub>=0.20", "pillow>=10"]
 torch = ["sentence-transformers>=2.6", "transformers>=4.40", "torch>=2.1", "pillow>=10"]
 sql = ["duckdb>=1.0", "pyarrow>=14"]
 html = ["trafilatura>=1.6"]  # text_extractor source_type html, as Mixpeek extracts it
