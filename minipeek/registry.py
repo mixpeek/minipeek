@@ -26,7 +26,8 @@ API = os.environ.get("MIXPEEK_REGISTRY_API", "https://api.mixpeek.com")
 NS = os.environ.get("MIXPEEK_REGISTRY_NAMESPACE", "model-registry")  # where record() writes evidence
 LISTING = os.environ.get("MIXPEEK_REGISTRY_LISTING", "mixpeek-models")
 FIELDS = ("key", "kind", "subject_id", "name", "availability", "category", "summary", "license", "size_mb", "cpu_ok",
-          "commercial_use", "wins", "losses", "runs", "source", "runtime", "use", "local", "task", "variants")
+          "commercial_use", "wins", "losses", "runs", "source", "runtime", "use", "local", "task", "variants",
+          "function", "function_reads", "function_writes", "function_pieces")
 
 
 def _key() -> str | None:

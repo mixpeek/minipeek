@@ -1,7 +1,6 @@
 """Apply a manifest written by minipeek resolve to a local minipeek with a folder of videos as its seed, and time each level.
 
-    MINIPEEK_HOME=... MINIPEEK_PLUGINS=examples/ad-decomposition/plugins \\
-        python examples/ad-decomposition/run.py VIDEOS_JSON [--only N] [--namespace ad-tree]
+    MINIPEEK_HOME=... python examples/ad-decomposition/run.py VIDEOS_JSON --manifest plan.yaml [--only N] [--namespace ad-tree]
 
 VIDEOS_JSON is a list of {"path", "asset_id", ...}; fields besides path are kept on each object. Prints each collection's document count and the
 apply's wall time; writes run-<namespace>.json beside the manifest.

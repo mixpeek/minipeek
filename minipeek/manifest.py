@@ -80,7 +80,8 @@ def _image_model(hf: dict) -> bool:
 
 
 def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
-    """Register each `extractors:` entry minipeek can run: a source.huggingface text model whose catalog record (read
+    """Register each `extractors:` entry minipeek can run: a source.catalog function from the model registry
+    (minipeek.cards: any record with a function block, run from that record alone); a source.huggingface text model whose catalog record (read
     from the model registry, no key) names an ONNX export, tokenizer and encoding, or any Hub cross-encoder declared
     with task: score (run with sentence-transformers, named by the rerank stage as <name>_<version>).
     -> [(name, status, error)]."""
@@ -89,6 +90,15 @@ def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
     out = []
     for x in items or []:
         name, ver = x.get("name"), x.get("version", "v1")
+        card = (x.get("source") or {}).get("catalog")
+        if card:  # a function from the model registry: run from its record alone (minipeek.cards)
+            from . import cards
+            try:
+                cards.register_card(name, ver, str(card).removeprefix("catalog://"))
+                out.append((name, "created", None))
+            except cards.CardError as e:
+                out.append((name, "failed", str(e)))
+            continue
         hf = (x.get("source") or {}).get("huggingface") or {}
         if not hf.get("repo"):
             out.append((name, "skipped", "minipeek runs extractors declared with source.huggingface; Mixpeek applies the rest"))

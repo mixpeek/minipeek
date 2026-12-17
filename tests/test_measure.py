@@ -2,7 +2,7 @@
 import yaml
 
 from minipeek import measure as ms
-from minipeek.resolve import Planner, load_functions
+from minipeek.resolve import CLIP, Fn, Planner, llm_functions
 
 
 def test_cut_f1_matches_one_to_one_within_tolerance():
@@ -32,7 +32,8 @@ def test_each_candidate_is_planned_without_its_rivals(tmp_path):
         "output_schema": {"type": "object", "properties": {"scene_spans": {"type": "array", "items": {
             "type": "object", "properties": {"start": {"type": "number"}, "end": {"type": "number"}}}}}},
         "pieces": {"from": "scene_spans", "level": "scene"}}]}))
-    fns = load_functions([str(tmp_path / "f.yaml")], {})
+    fns = [Fn("mm_scenes", "makes", ["video"], dict(CLIP), "scene", "multimodal_extractor")]
+    fns += llm_functions(yaml.safe_load((tmp_path / "f.yaml").read_text()))
     makers = ms.candidates(fns, "scene")
     assert {"mm_scenes", "scene_clips"} <= {f.name for f in makers}
     for fn in makers:

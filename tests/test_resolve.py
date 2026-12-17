@@ -1,5 +1,27 @@
 """minipeek resolve: what is reachable from the keys you have, and a manifest planned from the keys you pick."""
-from minipeek.resolve import BUILTINS, CLIP, Fn, Planner, llm_functions, to_manifest
+from minipeek.resolve import CLIP, Fn, Planner, llm_functions, to_manifest
+
+# Sample functions for the planner, the shapes a registry offers: two scene makers, a transcript, on-screen text and
+# four indexes. They are test data; minipeek itself has none (resolve finds them in the registry).
+SAMPLE = [
+    Fn("mm_scenes", "makes", ["video"], dict(CLIP), "scene", "multimodal_extractor", {"video": "video"},
+       {"split_method": "scene", "scene_detection_threshold": 0.3, "run_multimodal_embedding": False}),
+    Fn("mm_segments", "makes", ["video"], dict(CLIP), "segment", "multimodal_extractor", {"video": "video"},
+       {"split_method": "time", "time_split_interval": 3, "run_multimodal_embedding": False}),
+    Fn("transcribe", "adds", ["video"], {"transcription": "text"}, None, "multimodal_extractor", {"video": "video"},
+       {"split_method": "whole", "run_transcription": True, "run_multimodal_embedding": False}),
+    Fn("ocr", "adds", ["video"], {"ocr_text": "text"}, None, "multimodal_extractor", {"video": "video"},
+       {"split_method": "whole", "run_ocr": True, "run_multimodal_embedding": False}),
+    Fn("image_index", "index", ["image"], {}, "image", "image_extractor", {"image": "image"}, vector="google_siglip_base_v1",
+       query="text or image"),
+    Fn("face_index", "index", ["image"], {}, "face", "face_identity_extractor", {"image": "image"}, {"output_mode": "per_image"},
+       only_on=["face"], vector="insightface__arcface", query="a face photo"),
+    Fn("text_index", "index", ["text"], {}, "text", "text_extractor", {"text": "text"}, vector="multilingual_e5_large_instruct_v1",
+       query="text"),
+    Fn("clap_index", "index", ["video"], {}, "clap", "audio_fingerprint_extractor", {"video": "video"},
+       {"segment_duration_sec": 30, "segment_hop_sec": 30, "model": "laion/clap-htsat-unfused"},
+       vector="laion__clap_htsat_unfused", query="an audio clip"),
+]
 
 HOOK = {"name": "hook_type", "reads": ["transcription", "ocr_text"], "prompt": "Said {transcription}, shown {ocr_text}",
         "output_schema": {"type": "object", "properties": {"hook_type": {"type": "string"}}}}
@@ -13,11 +35,9 @@ OFFER = {"name": "offer_terms", "reads": ["ocr_text", "transcription"], "prompt"
 
 def fns(weights=None, extra=()):
     w = weights or {}
-    out = []
-    for b in BUILTINS:
-        kind = "makes" if b.get("makes") else ("adds" if b.get("adds") else "index")
-        out.append(Fn(b["name"], kind, b["reads"], b.get("writes", {}), b.get("makes") or b.get("index"), b["extractor"],
-                      b.get("inputs", {}), b.get("params", {}), b.get("only_on"), b.get("vector"), b.get("query")))
+    import copy
+
+    out = copy.deepcopy(SAMPLE)
     out += [
         Fn("good_scenes", "makes", ["video"], dict(CLIP), "scene", "good_scenes"),
         Fn("faces", "makes", ["video"], {"image": "image", "span": "spans"}, "face", "faces"),

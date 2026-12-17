@@ -1,7 +1,6 @@
 """Measure every function that can fill a target, on your samples, against your key: the weights resolve plans by.
 
-    minipeek resolve FUNCTIONS.yaml --target scene --target beat ... --measure VIDEOS.json --keys KEYS.yaml \\
-        [--weights-out weights.json] [-o manifest.yaml]
+    minipeek resolve SPEC.yaml --measure VIDEOS.json [--weights-out weights.json] [-o manifest.yaml]
 
 resolve picks, for each target, the best chain of functions by measured weights. This module measures them. For each
 target level that the key covers, every function that can make that level is run on the samples on its own: the
@@ -34,16 +33,18 @@ from pathlib import Path
 import yaml
 
 
-def load_keys(path: str) -> dict:
-    spec = yaml.safe_load(open(path)) or {}
-    src = Path(path).parent / spec["file"]
+def load_keys(path, base: Path | None = None) -> dict:
+    """The truth to measure against: a KEYS.yaml path, or the spec's truth: block (relative to base)."""
+    spec = path if isinstance(path, dict) else (yaml.safe_load(open(path)) or {})
+    base = base or (Path(path).parent if not isinstance(path, dict) else Path("."))
+    src = base / spec["file"]
     doc = yaml.safe_load(open(src)) or {}
     entries = doc[spec["objects"]] if spec.get("objects") else doc
     if isinstance(entries, list):
         entries = {e[spec["match"]]: e for e in entries}
     only = spec.get("only") or {}
     keep = {k: e for k, e in entries.items() if all(e.get(f) in (v if isinstance(v, list) else [v]) for f, v in only.items())}
-    return {"match": spec["match"], "entries": keep, "targets": spec.get("targets") or {}}
+    return {"match": spec["match"], "entries": keep, "targets": spec.get("levels") or spec.get("targets") or {}}
 
 
 def _spans(xs) -> list[tuple[float, float]]:

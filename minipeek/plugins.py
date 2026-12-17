@@ -112,12 +112,15 @@ def register_huggingface(name: str, version: str, repo: str, revision: str | Non
 
 
 def declared() -> list[dict]:
-    """The manifest `extractors:` entries for the source.huggingface extractors registered here."""
+    """The manifest `extractors:` entries for the extractors registered from a manifest: source.huggingface models
+    and source.catalog functions, so an exported manifest names the same sources it was applied with."""
     return [{"name": k.split("@")[0], "version": k.split("@")[1],
              # Mixpeek requires a pinned revision; the commit minipeek resolved stands in when none was given
              "source": {"huggingface": {"repo": v["repo"], **({"revision": v.get("revision") or v.get("commit")}
                                                               if (v.get("revision") or v.get("commit")) else {})}}}
-            for k, v in sorted(REGISTRY.items()) if v.get("kind") == "huggingface"]
+            for k, v in sorted(REGISTRY.items()) if v.get("kind") == "huggingface"] + [
+        {"name": k.split("@")[0], "version": k.split("@")[1], "source": {"catalog": v["card"]}}
+        for k, v in sorted(REGISTRY.items()) if v.get("card")]
 
 
 def _builtin_functions() -> None:

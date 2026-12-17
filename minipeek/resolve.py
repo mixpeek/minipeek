@@ -1,30 +1,29 @@
-"""Which representations can be reached from the one you have, and the manifest that produces the ones you pick.
+"""Plan a decomposition from a spec, with functions found in the model registry, and write its manifest.
 
-    minipeek resolve FUNCTIONS.yaml --offer [--has video] [--has transcription]
-    minipeek resolve FUNCTIONS.yaml --target 'beat>line' --target 'file.hook_type' [--weights W.json] [-o manifest.yaml]
-    minipeek resolve FUNCTIONS.yaml --target scene --target beat --measure VIDEOS.json --keys KEYS.yaml [-o manifest.yaml]
+    minipeek resolve SPEC.yaml [-o manifest.yaml]                       # plan by the registry's ranking
+    minipeek resolve SPEC.yaml --measure VIDEOS.json [-o manifest.yaml]  # plan by what scores best on your videos
+    minipeek resolve SPEC.yaml --offer                                  # every level and key the candidates reach
 
-A representation is a set of typed keys on a document: video, image, text keys (transcription, ocr_text), spans,
-labels. A function declares the keys it reads and the keys it writes; it applies wherever every key it reads is
-present. A function either
+minipeek has no functions of its own. The spec names the levels you want, in your words, and what each must be:
 
-  - makes a level: pieces cut from the document (scenes, faces, lines, beats), each its own document with its own clip
-    and lineage, so the next function runs on it;
-  - adds keys to the document it reads (a transcript, on-screen text, a label);
-  - or indexes a level: a vector on its pieces, never a level of its own.
+    llm: gemini-3-5-flash-lite            # a registry record, for the levels you ask a question for
+    levels:
+      scene:   {need: {reads: video, writes: [spans], pieces: true}, words: shot boundaries}
+      stem:    {need: {reads: video, writes: audio, pieces: true}, words: separate voice and music}
+      beats:   {adds_to: stem, need: {reads: audio, writes: number, pieces: false}, words: tempo beat tracking}
+      section: {ask: {question: "Split this ad into its sections.", field: role, list: [Opening, Middle, Close]}}
+    truth: {file: answers.yaml, objects: ads, match: asset_id, levels: {scene: {spans: scenes, tolerance_s: 0.5}}}
 
-Functions come from the built-in extractors (BUILTINS), Python plugins that declare reads, writes and pieces in
-@extractor, and LLM functions defined in FUNCTIONS.yaml by a prompt, the keys it reads and an output schema (run by
-the llm_function extractor; a list of {start, end} in the output can become pieces).
+For each level, the registry's retriever (the mixpeek-models listing) is asked for every function whose contract fits
+the need, ranked by the level's words, and each is read back as its full record (minipeek.cards). A level with a
+question gets an LLM function from it. A level found nowhere is reported unmet: there is no fallback.
 
---offer lists everything reachable from the starting keys: each level, the keys it can hold, and the best chain to
-each. --target picks from that offer: a level ("beat>line": the lines in each beat), a key on a level
-("file.hook_type", "scene.setting") or an index ("beat@clap"). The resolver then plans how to produce the picks: where
-several chains reach a pick, it takes the best by measured weights (the product of its steps' quality, then USD and
-seconds per minute of video), and steps shared by several picks run once. The plan is written as a manifest.
-
---measure finds those weights itself (minipeek.measure): every function that can make a target the key covers runs
-on your videos on its own, and its pieces are scored against the key, so the plan picks by what scored best here.
+A function either makes a level (pieces with their own span and lineage, so the next function runs on them) or adds
+keys to the level it reads. Where several chains reach a level, the plan takes the best by weights: the product of
+its steps' quality, then USD and seconds per minute of video. --measure finds those weights (minipeek.measure): each
+candidate for a level the truth covers runs on your videos on its own and is scored against the truth; an unmeasured
+candidate keeps the retriever's order. The plan is written as a manifest whose extractors: name each function by its
+registry record (source: {catalog: <id>}), so applying it anywhere fetches the same functions.
 """
 from __future__ import annotations
 
@@ -36,31 +35,8 @@ from pathlib import Path
 
 import yaml
 
-# ---- the built-in extractors, typed ------------------------------------------------------------------------------
+# a piece made from a list of spans (span_clips): its own clip, picture and span
 CLIP = {"video": "video", "image": "image", "span": "spans"}
-BUILTINS = [
-    {"name": "mm_scenes", "makes": "scene", "reads": ["video"], "writes": CLIP,
-     "extractor": "multimodal_extractor", "inputs": {"video": "video"},
-     "params": {"split_method": "scene", "scene_detection_threshold": 0.3, "run_multimodal_embedding": False}},
-    {"name": "mm_segments", "makes": "segment", "reads": ["video"], "writes": CLIP,
-     "extractor": "multimodal_extractor", "inputs": {"video": "video"},
-     "params": {"split_method": "time", "time_split_interval": 3, "run_multimodal_embedding": False}},
-    {"name": "transcribe", "adds": True, "reads": ["video"], "writes": {"transcription": "text"},
-     "extractor": "multimodal_extractor", "inputs": {"video": "video"},
-     "params": {"split_method": "whole", "run_transcription": True, "run_multimodal_embedding": False}},
-    {"name": "ocr", "adds": True, "reads": ["video"], "writes": {"ocr_text": "text"},
-     "extractor": "multimodal_extractor", "inputs": {"video": "video"},
-     "params": {"split_method": "whole", "run_ocr": True, "run_multimodal_embedding": False}},
-    {"name": "image_index", "index": "image", "reads": ["image"], "extractor": "image_extractor",
-     "inputs": {"image": "image"}, "vector": "google_siglip_base_v1", "query": "text or image"},
-    {"name": "face_index", "index": "face", "reads": ["image"], "only_on": ["face"], "extractor": "face_identity_extractor",
-     "inputs": {"image": "image"}, "params": {"output_mode": "per_image"}, "vector": "insightface__arcface", "query": "a face photo"},
-    {"name": "text_index", "index": "text", "reads": ["text"], "extractor": "text_extractor", "inputs": {"text": "text"},
-     "vector": "multilingual_e5_large_instruct_v1", "query": "text"},
-    {"name": "clap_index", "index": "clap", "reads": ["video"], "extractor": "audio_fingerprint_extractor",
-     "inputs": {"video": "video"}, "params": {"segment_duration_sec": 30, "segment_hop_sec": 30, "model": "laion/clap-htsat-unfused"},
-     "vector": "laion__clap_htsat_unfused", "query": "an audio clip"},
-]
 # the field a key is read from on a piece; a key not listed is a field of its own name
 FIELD = {"video": "video_segment_url", "image": "thumbnail_url", "audio": "video_segment_url"}
 MEDIA = ("video", "image", "audio")
@@ -80,8 +56,10 @@ class Fn:
     only_on: list | None = None
     vector: str | None = None
     query: str | None = None
-    source: str = "built-in"       # built-in | plugin | llm
+    source: str = "registry"       # registry | llm | plugin (span_clips, minipeek's own mechanism)
     weight: dict = field(default_factory=dict)
+    card: str | None = None        # the registry record that runs it (source registry)
+    rank: int = 0                  # its place in the registry retriever's answer for its level
 
 
 def _type(prop: dict) -> str:
@@ -106,26 +84,66 @@ def llm_functions(doc: dict) -> list[Fn]:
     return out
 
 
-def load_functions(paths, weights: dict) -> list[Fn]:
-    from . import plugins
+def ask_function(level: str, ask: dict, llm: str | None) -> dict:
+    """An LLM function for a level the spec asks a question for: spans of the video, each with a value from its list."""
+    if not llm:
+        raise ValueError(f"level {level} asks a question, and the spec names no llm (a registry record id)")
+    field_ = ask.get("field", "label")
+    values = list(ask.get("list") or [])
+    prompt = ask["question"].strip() + (f" Give each a {field_}, one of: {', '.join(values)}." if values else "")
+    item = {"start": {"type": "number"}, "end": {"type": "number"},
+            field_: {"type": "string", **({"enum": values} if values else {})}}
+    key = f"{level}_spans"
+    return {"name": f"ask_{level}", "reads": ["video"], "prompt": prompt, "model": llm,
+            "output_schema": {"type": "object", "properties": {key: {"type": "array", "items": {
+                "type": "object", "properties": item, "required": ["start", "end", field_]}}}, "required": [key]},
+            "pieces": {"from": key, "level": level}}
 
-    plugins.load()
-    out = []
-    for b in BUILTINS:
-        kind = "makes" if b.get("makes") else ("adds" if b.get("adds") else "index")
-        out.append(Fn(b["name"], kind, b["reads"], b.get("writes", {}), b.get("makes") or b.get("index"), b["extractor"],
-                      b.get("inputs", {}), b.get("params", {}), b.get("only_on"), b.get("vector"), b.get("query")))
-    for key, spec in plugins.REGISTRY.items():
-        if spec.get("kind") != "python" or not spec.get("reads") or spec.get("pieces") == "span":
-            continue  # span_clips is used by LLM functions, one level per list of spans
-        name = key.split("@")[0]
-        out.append(Fn(name, "makes" if spec.get("pieces") else "adds", spec["reads"], spec.get("writes", {}), spec.get("pieces"),
-                      name, source="plugin"))
-    for p in paths or []:
-        out += llm_functions(yaml.safe_load(open(p)) or {})
-    for fn in out:
-        fn.weight = weights.get(fn.name, {})
-    return out
+
+def spec_functions(spec: dict, weights: dict | None = None) -> tuple[list[Fn], list[str]]:
+    """Every candidate for every level of a decomposition spec, and the targets to plan.
+
+    A level says where it comes from (from: file, or another level) and what it needs: a contract the registry's
+    functions are matched on (need: {reads, writes, pieces}, found through the registry's retriever with the level's
+    words), or a question for an LLM (ask: {question, list, field}), or both, to compare. A level that adds keys to
+    another (on: <level>) is planned as that level's key. Nothing here names a function: the registry offers them."""
+    from . import cards, registry
+
+    llm = spec.get("llm")
+    if llm:
+        rec = next((r for r in registry.catalog() if r.get("id") == llm), None)
+        llm = ((rec or {}).get("identity") or {}).get("api_name") or llm
+    fns, targets = [], []
+    levels = spec.get("levels") or {}
+
+    def path(name: str) -> str:
+        L = levels.get(name) or {}
+        parent = L.get("adds_to") or L.get("from") or "file"
+        return name if parent == "file" else f"{path(parent)}>{name}"
+
+    for level, L in levels.items():
+        found = []
+        if L.get("need"):
+            n = L["need"]
+            found = cards.discover(n.get("reads"), n.get("writes"), n.get("pieces"), L.get("words", ""))
+            for rank, rec in enumerate(found):
+                c = rec["function"]["contract"]
+                writes = dict(c["writes"])
+                if c["pieces"] and any("video" in r.split("|") for r in c["reads"]):
+                    writes = {"video": "video", **writes}  # a piece of a video is a span of it, so the next function reads it
+                fns.append(Fn(f"{level}:{rec['id']}", "makes" if c["pieces"] else "adds", list(c["reads"]), writes,
+                              level if c["pieces"] else None, f"{level}_{rec['id'].replace('-', '_')}",
+                              params=dict(L.get("params") or {}), card=rec["id"], rank=rank))
+        if L.get("ask"):
+            fns += llm_functions({"llm_functions": [ask_function(level, L["ask"], llm)]})
+        if L.get("adds_to"):  # adds keys to another level: the target is that level holding the first key it adds
+            key = next(iter(found[0]["function"]["contract"]["writes"])) if found else level
+            targets.append(f"{path(L['adds_to'])}.{key}")
+        else:
+            targets.append(path(level))
+    for fn in fns:
+        fn.weight = (weights or {}).get(fn.name, {})
+    return fns, targets
 
 
 @dataclass
@@ -150,7 +168,9 @@ class Planner:
 
     def score(self, fn: Fn) -> tuple:
         w = fn.weight
-        return (-(w.get("quality") if w.get("quality") is not None else 0.5), w.get("usd_per_min", 0.0), w.get("seconds_per_min", 0.0))
+        # an unmeasured candidate counts 0.5, less a little per place down the registry retriever's answer for its level
+        q = w.get("quality") if w.get("quality") is not None else 0.5 - 0.001 * fn.rank
+        return (-q, w.get("usd_per_min", 0.0), w.get("seconds_per_min", 0.0))
 
     def chain(self, c: Coll) -> list:
         out = []
@@ -249,12 +269,15 @@ class Planner:
                 indexes.append((c, idx_fn))
         steps = sorted(chosen.values(), key=lambda c: (len(c.level), len(self.chain(c))))
         for c in steps:
-            c.name = "_".join(c.level[1:]) if c.fn.kind == "makes" else "_".join(c.level[1:] or ("videos",)) + f"_{c.fn.name}"
+            # an added-key collection is named by what adds them: a registry function's extractor name holds its level
+            # and record (beat_grid_librosa_beat_track), an LLM function's its own name
+            c.name = "_".join(c.level[1:]) if c.fn.kind == "makes" else "_".join(c.level[1:] or ("videos",)) + f"_{c.fn.extractor if c.fn.card else c.fn.name}"
         return steps, indexes, unmet
 
 
 def to_manifest(steps, indexes, namespace="decomp", bucket_fields=("asset_id",)) -> dict:
     colls = []
+    declared: dict[str, dict] = {}
 
     def passthrough(c: Coll) -> list:
         """Keys a collection keeps from its source: an added-key step keeps everything its source holds."""
@@ -265,6 +288,9 @@ def to_manifest(steps, indexes, namespace="decomp", bucket_fields=("asset_id",))
 
     def fe(fn: Fn, c: Coll | None, src_is_bucket: bool):
         e = {"feature_extractor_name": fn.extractor, "version": "v1", "field_passthrough": passthrough(c) if c else [{"source_path": f} for f in bucket_fields]}
+        if fn.card:  # a registry function reads its row's media itself; the manifest names it under extractors:
+            declared.setdefault(fn.extractor, {"name": fn.extractor, "version": "v1", "namespace": namespace,
+                                               "source": {"catalog": fn.card}})
         if fn.inputs:
             e["input_mappings"] = {k: (k if src_is_bucket else FIELD.get(v, v)) for k, v in fn.inputs.items()}
         if fn.params:
@@ -294,6 +320,7 @@ def to_manifest(steps, indexes, namespace="decomp", bucket_fields=("asset_id",))
                                                                     "top_k": 50}], "final_top_k": 50}}]})
     return {"version": "1.0", "metadata": {"name": namespace, "description": "Written by minipeek resolve."},
             "namespaces": [{"name": namespace, "description": "A decomposition planned from picked keys."}],
+            **({"extractors": list(declared.values())} if declared else {}),
             "buckets": [{"name": "videos", "namespace": namespace, "schema": {"properties": {"video": {"type": "video", "required": True},
                                                                                              **{f: {"type": "string"} for f in bucket_fields}}}}],
             "collections": colls, "retrievers": retrievers}
@@ -301,28 +328,27 @@ def to_manifest(steps, indexes, namespace="decomp", bucket_fields=("asset_id",))
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="minipeek resolve")
-    ap.add_argument("functions", nargs="*", help="YAML files with llm_functions")
+    ap.add_argument("spec", help="the decomposition spec: levels (need or ask), llm, and truth to measure against")
     ap.add_argument("--has", action="append", default=None, help="a key the starting representation already holds (default: video)")
-    ap.add_argument("--target", action="append", default=[])
-    ap.add_argument("--weights", help="JSON: function name -> {quality, usd_per_min, seconds_per_min, metric}")
+    ap.add_argument("--weights", help="JSON: candidate name -> {quality, usd_per_min, seconds_per_min, metric}")
     ap.add_argument("--namespace", default="decomp")
     ap.add_argument("--offer", "--reachable", dest="offer", action="store_true",
-                    help="list every level and key reachable from the starting keys, with the best chain to each")
+                    help="list every level and key reachable from the starting keys with the spec's candidates")
     ap.add_argument("--json", action="store_true", help="with --offer: print JSON")
     ap.add_argument("--measure", metavar="VIDEOS_JSON",
-                    help="run every function that can make a keyed target on these videos and score it (minipeek.measure)")
-    ap.add_argument("--keys", help="with --measure: KEYS.yaml, where the truth for each target is")
+                    help="run every candidate for each level the spec's truth covers on these videos and score it")
     ap.add_argument("--weights-out", help="with --measure: write the measured weights here")
     ap.add_argument("-o", "--out")
     a = ap.parse_args(argv)
-    fns = load_functions(a.functions, json.load(open(a.weights)) if a.weights else {})
+    spec = yaml.safe_load(open(a.spec)) or {}
+    fns, targets = spec_functions(spec, json.load(open(a.weights)) if a.weights else {})
     if a.measure:
         from . import measure as ms
 
-        if not a.keys:
-            ap.error("--measure needs --keys")
-        w = ms.measure(fns, a.target, ms.videos_from(a.measure), ms.load_keys(a.keys), start=tuple(a.has or ["video"]),
-                       log=lambda m: print(m, file=sys.stderr))
+        if not spec.get("truth"):
+            ap.error("--measure needs a truth: block in the spec")
+        w = ms.measure(fns, targets, ms.videos_from(a.measure), ms.load_keys(spec["truth"], base=Path(a.spec).parent),
+                       start=tuple(a.has or ["video"]), log=lambda m: print(m, file=sys.stderr))
         for fn in fns:
             if fn.name in w:
                 fn.weight = {**fn.weight, **w[fn.name]}
@@ -340,13 +366,11 @@ def main(argv=None):
             for k, ch in lv["keys"].items():
                 print(f"    {k:18s} <- {' -> '.join(ch) or 'given'}")
         return
-    steps, indexes, unmet = P.plan(a.target)
+    steps, indexes, unmet = P.plan(targets)
     for t, why in unmet:
         print(f"unmet {t}: {why}", file=sys.stderr)
     for c in steps:
-        print(f"{c.name:34s} {c.fn.name:18s} from {c.source.name or 'videos'}", file=sys.stderr)
-    for c, fn in indexes:
-        print(f"{(c.name or 'videos') + '__' + fn.level:34s} {fn.name:18s} index", file=sys.stderr)
+        print(f"{c.name:34s} {c.fn.name:34s} from {c.source.name or 'videos'}", file=sys.stderr)
     text = yaml.safe_dump(to_manifest(steps, indexes, a.namespace), sort_keys=False, width=120)
     if a.out:
         Path(a.out).write_text(text)

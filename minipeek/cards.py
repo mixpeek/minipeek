@@ -1,0 +1,212 @@
+"""Functions from the model registry: run any record that carries a function block, with nothing built in.
+
+A registry record (GET /v1/discovery/models, or MINIPEEK_REGISTRY_CATALOG) can say how to run it as a function: its
+contract (the typed keys it reads and writes, whether it makes pieces), pinned requirements, the programs it calls,
+default parameters, and its adapter's source with a sha256. minipeek runs it from that record alone:
+
+- the adapter's source is checked against its sha256, so what runs is what the registry published;
+- its requirements go into an environment of their own, made once and cached by the set of requirements, so two
+  functions never share or break each other's packages;
+- the adapter runs in that environment as run(item, params) -> [piece], over JSON on a pipe.
+
+A manifest names a card in its `extractors:` section, the way it names a Hub model:
+
+    extractors:
+      - name: shots
+        version: v1
+        source: {catalog: pyscenedetect-content}
+
+and a collection uses it like any extractor (`feature_extractor_name: shots`), with its parameters. No function's
+name appears in minipeek: which functions exist is the registry's, and which one a decomposition uses is the
+manifest's.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from . import media, registry
+
+# The adapter runs in its own environment: this loads it from its file, reads {item, params} from stdin and writes
+# the pieces to stdout as JSON. Anything the adapter prints goes to stderr, so stdout stays the answer.
+RUNNER = r"""
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("adapter", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+real_stdout = sys.stdout
+sys.stdout = sys.stderr
+spec.loader.exec_module(mod)
+req = json.load(sys.stdin)
+out = mod.run(req["item"], req["params"])
+real_stdout.write(json.dumps(out))
+"""
+
+
+class CardError(RuntimeError):
+    pass
+
+
+def _home() -> Path:
+    d = media.cache_dir() / "functions"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def record(card_id: str) -> dict:
+    """The registry record for card_id, with its function block checked against its hash."""
+    rec = next((r for r in registry.catalog() if r.get("id") == card_id), None)
+    if rec is None:
+        raise CardError(f"the registry has no record {card_id!r}")
+    fn = rec.get("function")
+    if not fn:
+        raise CardError(f"{card_id} has no function block: the registry does not say how to run it as a function")
+    if hashlib.sha256(fn["source"].encode()).hexdigest() != fn.get("sha256"):
+        raise CardError(f"{card_id}: the adapter's source does not match its sha256")
+    return rec
+
+
+def functions() -> list[dict]:
+    """Every record in the registry that can run as a function."""
+    return [r for r in registry.catalog() if r.get("function")]
+
+
+def fits(contract: dict, reads: str | None = None, writes: str | list | None = None, pieces: bool | None = None) -> bool:
+    """Whether a function's contract reads a key of type `reads`, writes a key of type `writes` (a list: exactly these
+    types and no others), and makes pieces or not."""
+    if reads and not any(reads in r.split("|") for r in contract.get("reads") or []):
+        return False
+    types = set((contract.get("writes") or {}).values())
+    if isinstance(writes, list) and types != set(writes):
+        return False
+    if isinstance(writes, str) and writes not in types:
+        return False
+    return pieces is None or bool(contract.get("pieces")) == pieces
+
+
+def _overlap(query: str, rec: dict) -> int:
+    """How many of the query's words a record's own description holds (name, task, what it is best at)."""
+    t, idn = rec.get("task") or {}, rec.get("identity") or {}
+    text = " ".join([rec.get("id", ""), idn.get("display_name") or "", t.get("category") or "", t.get("best_at") or "",
+                     " ".join(t.get("modalities_out") or [])]).lower().replace("_", " ").replace("-", " ")
+    words = {w for w in query.lower().replace("-", " ").split() if len(w) > 3}
+    return sum(w in text for w in words)
+
+
+def discover(reads: str | None = None, writes: str | list | None = None, pieces: bool | None = None, words: str = "") -> list[dict]:
+    """The registry's functions that can fill a need, found through the registry's retriever (the mixpeek-models
+    listing searched by what the need reads and writes), each read back as its full record and checked against its
+    contract. The listing ranks; the contract decides. Records the listing has not indexed yet are found in the catalog."""
+    query = " ".join(x for x in ["runs as a function", f"reads {reads}" if reads else "", f"writes {' '.join(writes) if isinstance(writes, list) else writes}" if writes else "",
+                                 "pieces" if pieces else "", words] if x)
+    by_id = {r["id"]: r for r in functions()}
+    found = registry.find(query)
+    ranked = [x.get("subject_id") for x in found.get("items") or [] if x.get("kind") == "model"]
+    # a record the listing has not indexed yet (published since its last sync) is ranked here by the same words
+    # against its own description, after every record the listing ranked
+    rest = sorted((i for i in by_id if i not in ranked), key=lambda i: -_overlap(query, by_id[i]))
+    order = [i for i in ranked if i in by_id] + rest
+    return [by_id[i] for i in order if fits(by_id[i]["function"]["contract"], reads, writes, pieces)]
+
+
+def environment(fn: dict) -> str:
+    """The python of an environment holding fn's requirements, made once per set of requirements."""
+    missing = [t for t in fn.get("tools") or [] if not shutil.which(t)]
+    if missing:
+        raise CardError(f"needs {', '.join(missing)} on PATH")
+    reqs = sorted(fn["requirements"])
+    key = hashlib.sha256(json.dumps([sys.version_info[:2], reqs]).encode()).hexdigest()[:16]
+    d = _home() / f"env-{key}"
+    py = d / "bin" / "python"
+    if not (d / ".ready").exists():
+        if d.exists():
+            shutil.rmtree(d)
+        subprocess.run([sys.executable, "-m", "venv", str(d)], check=True)
+        uv = shutil.which("uv")
+        cmd = ([uv, "pip", "install", "--python", str(py), "-q"] if uv else [str(py), "-m", "pip", "install", "-q"]) + reqs
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        if p.returncode != 0:
+            raise CardError(f"installing {' '.join(reqs)} failed: {p.stderr.strip()[-400:]}")
+        (d / ".ready").write_text(json.dumps(reqs))
+    return str(py)
+
+
+def call(card_id: str, item: dict, params: dict | None = None, rec: dict | None = None) -> list[dict]:
+    """Run a card's function on one item: {path, start, end, ...keys}. Returns its pieces (or the keys it adds)."""
+    rec = rec or record(card_id)
+    fn = rec["function"]
+    src = _home() / "src" / f"{fn['sha256'][:24]}.py"
+    if not src.exists():
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text(fn["source"])
+    key = hashlib.sha256(json.dumps([card_id, fn["sha256"], item.get("path"), item.get("start"), item.get("end"),
+                                     params], sort_keys=True, default=str).encode()).hexdigest()[:24]
+    out_dir = _home() / "out" / key
+    done = out_dir / "result.json"
+    if done.exists():  # the same function on the same span with the same parameters: read it back
+        return json.loads(done.read_text())
+    out_dir.mkdir(parents=True, exist_ok=True)
+    args = {**(fn.get("params") or {}), **(params or {})}
+    p = subprocess.run([environment(fn), "-c", RUNNER, str(src)], input=json.dumps({"item": {**item, "out_dir": str(out_dir)},
+                                                                                  "params": args}),
+                       capture_output=True, text=True, timeout=int(os.environ.get("MINIPEEK_FUNCTION_TIMEOUT", "3600")))
+    if p.returncode != 0:
+        raise CardError(f"{card_id} failed: {p.stderr.strip()[-600:]}")
+    out = json.loads(p.stdout or "[]")
+    done.write_text(json.dumps(out))
+    return out
+
+
+# a piece's keys as minipeek's documents hold them: a picture is the document's thumbnail, a sound its audio file
+FIELD = {"image": "thumbnail_url", "audio": "audio_url"}
+
+
+def _span(row: dict, reads: list[str]) -> tuple[str, float | None, float | None, float]:
+    """The file a function reads for this row, the span of it, and where that file sits on the root's clock."""
+    wants_audio = any("audio" in r.split("|") and "video" not in r.split("|") for r in reads)
+    if wants_audio and row.get("audio_url"):  # a sound with its own file (a separated source): read all of it
+        return str(media.local_path(row["audio_url"])), None, None, float(row.get("start_time") or 0.0)
+    src = row.get("source_video_url") or row.get("video") or row.get("audio")
+    if not src:
+        raise CardError("the row has no video or audio to read")
+    path = str(media.local_path(src))
+    if row.get("start_time") is not None and row.get("end_time") is not None:
+        return path, float(row["start_time"]), float(row["end_time"]), 0.0
+    return path, None, None, 0.0
+
+
+def register_card(name: str, version: str, card_id: str) -> dict:
+    """Register the registry's function card_id as the extractor name@version a manifest's collections use."""
+    from . import plugins
+
+    rec = record(card_id)
+    c = rec["function"]["contract"]
+
+    def run(row, params, ctx):
+        path, a, b, offset = _span(row, c["reads"])
+        root = row.get("source_video_url") or path
+        item = {"path": path, "start": a, "end": b}
+        if row.get("audio_url"):
+            item["audio"] = str(media.local_path(row["audio_url"]))
+        got = call(card_id, item, {k: v for k, v in (params or {}).items()}, rec)
+        docs = []
+        for i, piece in enumerate(got):
+            doc = {FIELD.get(k, k): v for k, v in piece.items() if k not in ("start", "end")}
+            s = piece.get("start", a if a is not None else 0.0)
+            e = piece.get("end", b)
+            doc.update({"start_time": None if s is None else round(float(s) + offset, 3),
+                        "end_time": None if e is None else round(float(e) + offset, 3), "source_video_url": root})
+            if c["pieces"]:
+                doc.setdefault("span_index", i)
+            docs.append(doc)
+        return docs
+
+    spec = {"kind": "python", "fn": run, "vectors": {}, "card": card_id,
+            "description": (rec.get("task") or {}).get("best_at") or card_id,
+            "reads": list(c["reads"]), "writes": dict(c["writes"]), "pieces": name if c["pieces"] else None}
+    plugins.REGISTRY[f"{name}@{version}"] = spec
+    return spec
