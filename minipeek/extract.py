@@ -681,16 +681,38 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
                     d["_internal"].setdefault("embedder", temb.name)
             if key in frames:  # as Mixpeek writes it: a chained image tier maps image: thumbnail_url
                 d["thumbnail_url"] = str(media.keep_bytes(frames[key], ".jpg"))
-            if p.get("run_ocr") and key in frames:
-                try:
-                    d["ocr_text"] = media.ocr(frames[key])
-                except ValueError as ex:
-                    _warn(d, f"OCR could not read this frame: {str(ex)[:160]}")
+            if p.get("run_ocr") and media.video_info(path)["width"]:
+                d["ocr_text"] = _ocr_span(path, a, b, d)
             if needs_clip:
                 _describe(d, p, video=seg)
             out.append(d)
         out_by_row[idx] = out
     return [d for i in range(len(rows)) for d in out_by_row.get(i, [])]
+
+
+OCR_FPS, OCR_MAX_FRAMES = 1.0, 60
+
+
+def _ocr_span(path: str, a: float, b: float, d: dict) -> str:
+    """The text on screen across a span, as Mixpeek's OCR reads the segment and not one frame: one frame a second (at
+    most 60, spread over the span), each read by Tesseract, lines kept once each in the order they first appear."""
+    n = max(1, min(OCR_MAX_FRAMES, int((b - a) * OCR_FPS)))
+    ts = [a + (b - a) * (i + 0.5) / n for i in range(n)]
+    seen, lines, failed = set(), [], 0
+    for jpg in media.frames_at(path, ts, width=1024):
+        try:
+            text = media.ocr(jpg)
+        except ValueError:
+            failed += 1
+            continue
+        for line in text.splitlines():
+            norm = " ".join(line.split()).lower()
+            if len(norm) >= 2 and norm not in seen:
+                seen.add(norm)
+                lines.append(" ".join(line.split()))
+    if failed:
+        _warn(d, f"OCR could not read {failed} of {n} frames")
+    return "\n".join(lines)
 
 
 def _multimodal_still(row, coll, fe, p, from_collection, out_name, emb) -> list[dict]:
