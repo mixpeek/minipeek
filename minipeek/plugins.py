@@ -40,12 +40,19 @@ import yaml
 REGISTRY: dict[str, dict] = {}
 
 
-def extractor(name: str, version: str = "v1", vectors: dict[str, int] | None = None, description: str = ""):
-    """Register a function as the extractor `name@version`."""
+def extractor(name: str, version: str = "v1", vectors: dict[str, int] | None = None, description: str = "",
+              reads: list[str] | None = None, writes: dict[str, str] | None = None, pieces: str | None = None):
+    """Register a function as the extractor `name@version`.
+
+    reads, writes and pieces are optional typed declarations the decomposition resolver (resolve.py) reads:
+    reads lists the keys it needs on its input (types such as video, image, audio, text, spans, or a field name;
+    "video|image" means either), writes maps each key it writes to its type, and pieces names the level its
+    documents form when it writes several per input (scene, face, beat). They change nothing at run time."""
 
     def wrap(fn: Callable) -> Callable:
         REGISTRY[f"{name}@{version}"] = {"kind": "python", "fn": fn, "vectors": dict(vectors or {}),
-                                         "description": description or (fn.__doc__ or "").strip()}
+                                         "description": description or (fn.__doc__ or "").strip(),
+                                         "reads": list(reads or []), "writes": dict(writes or {}), "pieces": pieces}
         return fn
 
     return wrap

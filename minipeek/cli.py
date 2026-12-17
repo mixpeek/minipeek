@@ -233,7 +233,15 @@ def main(argv=None) -> int:
     s.add_argument("--payload", help="embed: the bits to carry, e.g. 0101...")
     s.add_argument("--model-type", default="Q")
     s.add_argument("--encoding", default="BCH_SUPER")
+    s = sub.add_parser("resolve", help="plan a decomposition from target keys (e.g. 'beat>face', 'line@text') and write its manifest",
+                       add_help=False)
+    s.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
+    if a.cmd == "resolve":  # needs no store: reads the function catalog and writes a manifest
+        from . import resolve
+
+        resolve.main(a.rest)
+        return 0
     if a.cmd == "watermark":  # needs no store
         from pathlib import Path
 

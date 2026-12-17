@@ -44,6 +44,31 @@ def _post(url: str, body: dict, headers: dict) -> dict:
         raise RuntimeError(f"{url.split('?')[0]} answered {e.code}: {e.read().decode()[:500]}") from None
 
 
+INLINE_VIDEO_CAP = 18_000_000
+
+
+def analysis_copy(video: str) -> Path:
+    """A smaller copy of a video for a model to read: 720 px on its long side, 2 Mbit/s, sound kept. Cached by content.
+    Gemini takes inline video up to about 20 MB; a phone-sized 1080x1920 ad is often more."""
+    import hashlib
+    import os
+    import subprocess
+
+    from . import media
+
+    st = Path(video).stat()
+    dest = media.cache_dir() / f"analysis_{hashlib.sha256(f'{Path(video).resolve()}:{st.st_size}:{st.st_mtime_ns}'.encode()).hexdigest()[:24]}.mp4"
+    if not dest.exists():
+        tmp = str(dest) + ".part.mp4"
+        p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf", "scale='if(gt(iw,ih),720,-2)':'if(gt(iw,ih),-2,720)'",
+                            "-c:v", "libx264", "-preset", "veryfast", "-b:v", "2M", "-maxrate", "2M", "-bufsize", "4M", "-c:a", "aac",
+                            "-b:a", "96k", tmp], capture_output=True, timeout=900)
+        if p.returncode != 0:
+            raise ValueError(f"could not make an analysis copy of {video}: {p.stderr.decode()[-300:]}")
+        os.replace(tmp, dest)
+    return dest
+
+
 def _clean_schema(s: Any) -> Any:
     """A response_shape as a JSON schema both providers accept (no maxItems for OpenAI strict mode, and so on)."""
     if isinstance(s, dict):
@@ -71,8 +96,10 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
         parts: list[dict] = []
         if video is not None:
             data = Path(video).read_bytes()
-            if len(data) > 18_000_000:
-                raise ValueError(f"{video} is {len(data) // 1_000_000} MB; inline video is capped at 18 MB")
+            if len(data) > INLINE_VIDEO_CAP:
+                data = analysis_copy(str(video)).read_bytes()  # as Mixpeek reads a resampled copy, not the source
+            if len(data) > INLINE_VIDEO_CAP:
+                raise ValueError(f"{video} is {len(data) // 1_000_000} MB even as an analysis copy; inline video is capped at 18 MB")
             parts.append({"inline_data": {"mime_type": "video/mp4", "data": base64.b64encode(data).decode()}})
         for im in images or []:
             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(im).decode()}})

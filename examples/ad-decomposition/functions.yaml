@@ -1,0 +1,33 @@
+# LLM functions for minipeek resolve: a prompt, the keys it reads, and an output schema. A function whose output is a
+# list of {start, end, ...} writes those spans under spans_key; span_clips then turns each span into a piece with its
+# own clip, at the level named by pieces.
+llm_functions:
+  - name: read_beats
+    reads: [video]
+    spans_key: beat_spans
+    pieces: beat
+    prompt: >-
+      This is a short video ad. Split it into its persuasion beats, covering the whole ad in order with no overlap,
+      times in seconds from the start. Give each a function (Hook, Problem, Agitate, Solution, Benefit, Social proof,
+      Offer, Call to action, or another short name).
+    output_schema:
+      type: object
+      properties:
+        beats:
+          type: array
+          items: {type: object, properties: {start: {type: number}, end: {type: number}, function: {type: string}}, required: [start, end, function]}
+      required: [beats]
+  - name: read_sections
+    reads: [video]
+    spans_key: section_spans
+    pieces: section
+    prompt: >-
+      This is a short video ad. Split it into its sections, covering the whole ad in order with no overlap, times in
+      seconds from the start. Give each a role (Opening, Middle, Close, End card).
+    output_schema:
+      type: object
+      properties:
+        sections:
+          type: array
+          items: {type: object, properties: {start: {type: number}, end: {type: number}, role: {type: string}}, required: [start, end, role]}
+      required: [sections]
