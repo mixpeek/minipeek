@@ -532,6 +532,13 @@ class Cached:
         keys = [b"i" + hashlib.sha1(b).digest() for b in images]
         return self._get(keys, lambda idx: self.inner.image([images[i] for i in idx]))
 
+    def __getattr__(self, name):
+        """What the cache does not wrap (an audio embedder's audio()) is the inner embedder's own: without this, an
+        audio content query found no audio() and was refused as "neither a picture, a video or text"."""
+        if name == "inner":
+            raise AttributeError(name)
+        return getattr(self.inner, name)
+
 
 def match_vector(doc: dict, output: str, match_field: str | None = None):
     """The vector a flat taxonomy scores a document by: the one stored for `output`, else, as Mixpeek does, the
