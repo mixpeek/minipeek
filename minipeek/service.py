@@ -569,7 +569,11 @@ class Service:
             src = {"type": "bucket", "bucket_ids": [self._get(ns, "buckets", i)["bucket_id"] for i in ids]}
         else:
             ids = src.get("collection_ids") or [src.get("collection_id") or src.get("collection")]
+            join = src.get("join") or []
             src = {"type": "collection", "collection_ids": [self._get(ns, "collections", i)["collection_id"] for i in ids if i]}
+            if join:  # keys from sibling collections cut from the same parents (see _join_rows)
+                src["join"] = [{"collection_id": self._get(ns, "collections", j.get("collection_id") or j["collection"])["collection_id"],
+                                "fields": list(j.get("fields") or [])} for j in join]
         fe = dict(body.get("feature_extractor") or {"feature_extractor_name": "passthrough_extractor", "version": "v1"})
         if "feature_extractor_name" not in fe and fe.get("name"):  # Mixpeek's manifest export writes `name`
             fe["feature_extractor_name"] = fe.pop("name")
@@ -868,9 +872,19 @@ class Service:
                    and (not bt["collection_ids"] or c["collection_id"] in bt["collection_ids"])]
         tier, done = 0, set()
         frontier = [(c, rows, False) for c in targets]
+        reach = {c["collection_id"] for t in self.batch_tiers(ns, bt) for c in t}
+        waited: dict[str, int] = {}
         while frontier:
             nxt = []
             for coll, src_rows, from_coll in frontier:
+                join = (coll.get("source") or {}).get("join") or []
+                if join:
+                    pending = [j for j in join if j["collection_id"] in reach and j["collection_id"] not in done]
+                    if pending and waited.get(coll["collection_id"], 0) < len(reach):
+                        waited[coll["collection_id"]] = waited.get(coll["collection_id"], 0) + 1
+                        nxt.append((coll, src_rows, from_coll))  # a joined sibling has not run yet: wait a tier
+                        continue
+                    src_rows = self._join_rows(ns, join, src_rows)
                 try:
                     new_docs, failed = self._extract_into(ns, coll, src_rows, from_coll, bt["dedup_strategy"],
                                                           bt["batch_id"], enrichment)
@@ -921,6 +935,30 @@ class Service:
             cluster_triggers._unified(ns)
             bt["triggers_fired"] = triggers.on_batch(self, ns, bt)
         return bt
+
+    @staticmethod
+    def _join_rows(ns: Namespace, join: list[dict], rows: list[dict]) -> list[dict]:
+        """source.join: each source row takes the listed fields (every field, when none are listed) from the document
+        of each joined collection cut from the same parent, so a function can read keys two branches made. A row with no
+        match in a joined collection keeps what it has; its own fields are never overwritten."""
+        def parent(r):
+            return r.get("source_document_id") or r.get("source_object_id")
+
+        out = [dict(r) for r in rows]
+        for j in join:
+            by = {}
+            for d in ns.rows("collections", j["collection_id"]):
+                by.setdefault(parent(d), d)
+            for r in out:
+                m = by.get(parent(r))
+                if m is None:
+                    continue
+                keep = j["fields"] or [k for k in m if not k.startswith("_") and k not in (
+                    "document_id", "collection_id", "root_object_id", "source_object_id", "source_document_id")]
+                for k in keep:
+                    if k in m and r.get(k) in (None, "", [], {}):
+                        r[k] = m[k]
+        return out
 
     def _extract_into(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool,
                       dedup: str, batch_id: str | None = None,

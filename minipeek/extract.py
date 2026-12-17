@@ -601,7 +601,9 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
         path = str(media.local_path(video))
         info = media.video_info(path)
         lo, hi = window or (0.0, info["duration"])
-        if p.get("split_method") == "scene":
+        if p.get("split_windows_field"):
+            segs = _field_windows(row, p, lo, hi, idx)
+        elif p.get("split_method") == "scene":
             cuts = [c for c in media.scene_cuts_cached(path, float(p.get("scene_detection_threshold") or 0.3)) if lo < c < hi]
             bounds = [lo] + cuts + [hi]
             segs = [(a, b, None) for a, b in zip(bounds, bounds[1:]) if b - a > 0.05]
@@ -663,6 +665,12 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
             if wname:
                 d["window"] = wname
             seg = media.local_path(video) if whole and not from_collection else None
+            if whole and from_collection and row.get("video_segment_url"):
+                seg = row["video_segment_url"]  # a whole split of a piece is the piece's own clip
+            elem = FIELD_ELEMENTS.pop((id(row), round(a, 3), round(b, 3)), None) if p.get("split_windows_field") else None
+            if elem is not None:
+                d.update(elem)
+                seg = media.cut(path, a, b)  # every piece cut from a document's spans has its own clip, as Mixpeek's segments do
             if needs_clip and seg is None:  # a model reads the clip: cut it now, and only now
                 seg = media.cut(path, a, b)
             if seg is not None:
@@ -676,6 +684,8 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
             k += 1
             if speech:
                 d["transcription"] = said.get((path, a, b), "")
+                d["transcription_segments"] = [{"start": round(max(x["start"], a) - a, 3), "end": round(min(x["end"], b) - a, 3), "text": x["text"].strip()}
+                                               for x in tr[path] if a <= (x["start"] + x["end"]) / 2 < b and x["text"].strip()]
                 if temb is not None and d["transcription"]:
                     d.setdefault("_vectors", {})[TRANSCRIPTION_OUTPUT] = tvecs[d["transcription"]].tolist()
                     d["_internal"].setdefault("embedder", temb.name)
@@ -688,6 +698,41 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
             out.append(d)
         out_by_row[idx] = out
     return [d for i in range(len(rows)) for d in out_by_row.get(i, [])]
+
+
+FIELD_ELEMENTS: dict[tuple, dict] = {}
+MIN_WINDOW_S = 0.5
+
+
+def _field_windows(row: dict, p: dict, lo: float, hi: float, idx: int) -> list[tuple]:
+    """split_windows_field: the windows are the document's own list of {start, end, ...} at that field (a model's
+    beats, a transcript's segments), in seconds from the document's own start. Each becomes a segment cut from the
+    document's video; the element's other fields go onto it. A window under 0.5 s, or starting past the end, is skipped
+    and counted on the document's warnings, as the windows split does."""
+    items = get(row, p["split_windows_field"]) or []
+    if isinstance(items, str):
+        import json as _json
+
+        try:
+            items = _json.loads(items)
+        except ValueError:
+            items = []
+    out, skipped = [], 0
+    for el in items if isinstance(items, list) else []:
+        try:
+            a, b = lo + float(el["start"]), min(lo + float(el["end"]), hi)
+        except (KeyError, TypeError, ValueError):
+            skipped += 1
+            continue
+        if a >= hi or b - a < MIN_WINDOW_S:
+            skipped += 1
+            continue
+        name = el.get("name") if isinstance(el.get("name"), str) else None
+        FIELD_ELEMENTS[(id(row), round(a, 3), round(b, 3))] = {k: v for k, v in el.items() if k not in ("start", "end", "name")}
+        out.append((a, b, name))
+    if skipped:
+        row.setdefault("_window_skips", skipped)
+    return out
 
 
 OCR_FPS, OCR_MAX_FRAMES = 1.0, 60

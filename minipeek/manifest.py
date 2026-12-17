@@ -160,6 +160,8 @@ def _creation_order(m: dict) -> list[tuple[str, dict]]:
         if kind == "collection":
             src = x.get("source") or {}
             add(key, "bucket", src.get("bucket")) if src.get("type", "bucket") == "bucket" else add(key, "collection", src.get("collection"))
+            for j in src.get("join") or []:  # a joined sibling is made first
+                add(key, "collection", j.get("collection"))
         elif kind == "retriever":
             for c in x.get("collections") or []:
                 add(key, "collection", c)
@@ -358,7 +360,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
     def make_collection(c):
         src = c.get("source") or {}
         source = {"type": "bucket", "bucket_ids": [src["bucket"]]} if src.get("type", "bucket") == "bucket" else \
-            {"type": "collection", "collection_ids": [src["collection"]]}
+            {"type": "collection", "collection_ids": [src["collection"]], **({"join": src["join"]} if src.get("join") else {})}
         # taxonomy_applications attach in the pass below, once every taxonomy exists
         put("collections", c, svc.create_collection, {"collection_name": c["name"], "description": c.get("description"),
                                                       "source": source, "feature_extractor": c.get("feature_extractor"),

@@ -221,14 +221,15 @@ def distinct_frames(path: str, fps: float = 1.0, max_frames: int = 1000,
 
 
 def cut(path: str, start: float, end: float) -> Path:
-    """The [start, end) span of a video as its own file, kept in the cache."""
-    key = hashlib.sha256(f"{path}:{start:.3f}:{end:.3f}".encode()).hexdigest()[:24]
+    """The [start, end) span of a video as its own file, with its sound, kept in the cache (as Mixpeek's segment clips:
+    a piece's own clip is what Whisper and CLAP read next)."""
+    key = hashlib.sha256(f"{path}:{start:.3f}:{end:.3f}:av".encode()).hexdigest()[:24]
     dest = cache_dir() / f"seg_{key}.mp4"
     if not dest.exists():
         with tempfile.NamedTemporaryFile(suffix=".mp4", dir=cache_dir(), delete=False) as tmp:
             pass
         p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(path), "-t",
-                            f"{max(end - start, 0.05):.3f}", "-c:v", "libx264", "-preset", "veryfast", "-an",
+                            f"{max(end - start, 0.05):.3f}", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac",
                             tmp.name], capture_output=True, timeout=600)
         if p.returncode != 0:
             Path(tmp.name).unlink(missing_ok=True)
@@ -281,17 +282,39 @@ def transcript(path: str, model: str | None = None) -> list[dict]:
         if not probe(str(path)).get("streams") or not any(s.get("codec_type") == "audio" for s in probe(str(path))["streams"]):
             segs: list[dict] = []
         else:
-            with tempfile.TemporaryDirectory() as td:
-                p = subprocess.run([_tool("whisper"), str(path), "--model", model, "--output_format", "json", "--output_dir", td,
-                                    "--threads", os.environ.get("MINIPEEK_THREADS") or "4", "--fp16", "False", "--verbose", "False"],
-                                   capture_output=True, text=True, timeout=7200)
-                out = Path(td) / (Path(path).stem + ".json")
-                if p.returncode != 0 or not out.exists():
-                    raise ValueError(f"whisper could not transcribe {path}: {p.stderr.strip()[-300:]}")
-                segs = [{"start": round(s["start"], 3), "end": round(s["end"], 3), "text": s["text"].strip()}
-                        for s in json.loads(out.read_text()).get("segments", [])]
+            segs = _faster_whisper(str(path), model)
+            if segs is None:  # no faster-whisper: the whisper command
+                with tempfile.TemporaryDirectory() as td:
+                    p = subprocess.run([_tool("whisper"), str(path), "--model", model, "--output_format", "json", "--output_dir", td,
+                                        "--threads", os.environ.get("MINIPEEK_THREADS") or "4", "--fp16", "False", "--verbose", "False"],
+                                       capture_output=True, text=True, timeout=7200)
+                    out = Path(td) / (Path(path).stem + ".json")
+                    if p.returncode != 0 or not out.exists():
+                        raise ValueError(f"whisper could not transcribe {path}: {p.stderr.strip()[-300:]}")
+                    segs = [{"start": round(s["start"], 3), "end": round(s["end"], 3), "text": s["text"].strip()}
+                            for s in json.loads(out.read_text()).get("segments", [])]
         dest.write_text(json.dumps(segs))
     return json.loads(dest.read_text())
+
+
+def _faster_whisper(path: str, model: str) -> list[dict] | None:
+    """Transcribe with faster-whisper (CTranslate2) when it is installed: the same Whisper models by the same names
+    (MINIPEEK_WHISPER_MODEL), int8 on the CPU, several times faster than the whisper command. None when it is not
+    installed."""
+    try:
+        import faster_whisper  # noqa: F401
+    except ImportError:
+        return None
+    m = _fw_model(model)
+    segs, _ = m.transcribe(path, vad_filter=True, language=os.environ.get("MINIPEEK_WHISPER_LANGUAGE") or None)
+    return [{"start": round(s.start, 3), "end": round(s.end, 3), "text": s.text.strip()} for s in segs if s.text.strip()]
+
+
+@lru_cache(maxsize=2)
+def _fw_model(name: str):
+    from faster_whisper import WhisperModel
+
+    return WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=int(os.environ.get("MINIPEEK_THREADS") or 8))
 
 
 def words_between(segs: list[dict], a: float, b: float) -> str:
