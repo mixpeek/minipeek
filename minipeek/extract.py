@@ -6,6 +6,8 @@ Supported, with Mixpeek's names and parameters:
 - image_extractor@v1      image -> one document (a video: one per distinct frame, with its times), an image vector (google_siglip_base_v1)
 - multimodal_extractor@v1 video (or image, text) -> one document per segment. split_method time (time_split_interval,
                           default 10 s), scene (scene_detection_threshold), whole, or windows (split_windows).
+    Mixpeek's video embedding reads the whole segment; minipeek's stand-in embeds its middle frame, or with
+    embedding_frames N, the mean of up to N frames spread across the segment (one a second).
                           run_multimodal_embedding embeds each segment's middle frame; run_video_description with
                           description_prompt (and response_shape) asks a model about the segment.
 - passthrough_extractor@v1 one document per row, its fields only
@@ -658,6 +660,19 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
     keys = [(path, round((a + b) / 2, 3)) for _i, _r, _v, path, _inf, segs in planned for a, b, _ in segs]
     seen_keys = [x for x in keys if x in frames]
     vecs = dict(zip(seen_keys, emb.image([frames[x] for x in seen_keys]))) if emb and seen_keys else {}
+    pool_n = int(p.get("embedding_frames") or 1)
+    if emb and pool_n > 1:
+        import numpy as np
+  # the segment's vector pooled over frames across it, not its middle frame alone
+        for _i, _r, _v, path, _inf, segs in planned:
+            if not media.video_info(path)["width"]:
+                continue
+            for a, b, _ in segs:
+                n = max(1, min(pool_n, int(b - a) or 1))
+                ts = [a + (b - a) * (i + 0.5) / n for i in range(n)]
+                V = emb.image(media.frames_at(path, ts))
+                m = np.asarray(V, dtype=np.float32).mean(axis=0)
+                vecs[(path, round((a + b) / 2, 3))] = m / (np.linalg.norm(m) or 1.0)
     speech = bool(p.get("run_transcription") or p.get("run_transcription_embedding"))
     said: dict[tuple, str] = {}
     if speech:
