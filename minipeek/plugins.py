@@ -64,6 +64,7 @@ def plugin_dir() -> Path:
 
 def load(directory: str | Path | None = None) -> list[str]:
     """Load every plugin file in the directory; returns the names registered."""
+    _builtin_functions()
     d = Path(directory) if directory else plugin_dir()
     if not d.is_dir():
         return []
@@ -119,5 +120,12 @@ def declared() -> list[dict]:
             for k, v in sorted(REGISTRY.items()) if v.get("kind") == "huggingface"]
 
 
+def _builtin_functions() -> None:
+    """The extractors minipeek ships as plugins (llm_function), registered on first use."""
+    from . import llm_functions  # noqa: F401
+
+
 def resolve(name: str, version: str) -> dict | None:
+    if f"{name}@{version}" not in REGISTRY:
+        _builtin_functions()
     return REGISTRY.get(f"{name}@{version}")

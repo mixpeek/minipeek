@@ -195,7 +195,7 @@ def _whisper(name):
 
 
 @extractor("speech_lines", "v1", reads=["video|audio"], pieces="line",
-           writes={"video": "video", "text": "text", "span": "spans"}, description="Spoken lines with Whisper, a clip each")
+           writes={"video": "video", "text": "text", "transcription": "text", "span": "spans"}, description="Spoken lines with Whisper, a clip each")
 def speech_lines(row, params, ctx):
     root, a, b = _root(row)
     src = _clip(root, a, b) if (a, b) != (0.0, float(media.video_info(root)["duration"])) else root
@@ -206,7 +206,7 @@ def speech_lines(row, params, ctx):
         if not t:
             continue
         x, y = a + s.start, min(a + s.end, b)
-        lines.append({"line_index": i, "text": t, "start_time": round(x, 2), "end_time": round(y, 2), "source_video_url": root,
+        lines.append({"line_index": i, "text": t, "transcription": t, "start_time": round(x, 2), "end_time": round(y, 2), "source_video_url": root,
                       "video_segment_url": _clip(root, x, y), "words": [{"word": w.word.strip(), "start": round(a + w.start, 2), "end": round(a + w.end, 2)} for w in s.words or []]})
     return lines
 

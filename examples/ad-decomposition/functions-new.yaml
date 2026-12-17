@@ -1,0 +1,14 @@
+# One more LLM function, added to show what it makes reachable: resolve --offer with and without this file.
+llm_functions:
+  - name: offer_terms
+    reads: [ocr_text, transcription]
+    prompt: >-
+      This is what a short video ad shows on screen ("{ocr_text}") and says ("{transcription}"). Does it make an offer
+      (a discount, a free trial, a free gift)? If so, state it in a few words and give the discount in percent.
+    output_schema:
+      type: object
+      properties:
+        has_offer: {type: boolean}
+        offer: {type: string}
+        discount_percent: {type: number}
+      required: [has_offer]
