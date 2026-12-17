@@ -125,19 +125,12 @@ def scope_name(ns, cid: str) -> str:
 def _content_vec(ref: str, e) -> np.ndarray:
     """A content query as Mixpeek reads one: a URL, a path or a data URI is fetched and embedded as what it is (a
     picture, or a video's frame); anything else is embedded as text."""
-    import io
-
     if not isinstance(ref, str) or not (ref.startswith(("http://", "https://", "data:", "file://", "s3://"))
                                         or Path(ref).expanduser().exists()):
         return e.text([str(ref)], role="query")[0]
     path = media.local_path(ref)
-    try:
-        from PIL import Image
-
-        Image.open(io.BytesIO(path.read_bytes())).verify()
+    if media.is_picture(path):
         return e.image([path.read_bytes()])[0]
-    except Exception:
-        pass
     if hasattr(e, "audio"):  # an audio feature (audio_fingerprint_extractor): the clip's first segment
         return e.audio([str(path)])[0]
     if media.video_info(str(path)).get("width"):

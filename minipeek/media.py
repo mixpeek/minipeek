@@ -162,6 +162,64 @@ def frames_at(path: str, times: list[float], width: int = 512) -> list[bytes]:
     return [by[n] for n in idx]
 
 
+def is_picture(path: str | Path) -> bool:
+    """Whether a file is a still image, read by ffprobe, so the answer does not depend on Pillow being installed."""
+    try:
+        name = probe(str(path)).get("format", {}).get("format_name") or ""
+    except ValueError:
+        return False
+    return name == "image2" or name.endswith("_pipe")
+
+
+def is_video(path: str | Path) -> bool:
+    """Whether a file has moving pictures: a video stream that lasts."""
+    if is_picture(path):
+        return False
+    try:
+        info = video_info(str(path))
+    except (ValueError, OSError):
+        return False
+    return bool(info.get("width")) and info["duration"] > 0
+
+
+def _dhash(jpeg: bytes) -> int:
+    """Mixpeek's frame_dhash (engine/inference/frame_sampling.py): 64 bits, pixel brighter than its left neighbour."""
+    import io
+
+    try:
+        from PIL import Image
+    except ImportError as e:
+        raise ValueError("reading a video's distinct frames needs Pillow: pip install 'minipeek[models]'") from e
+    with Image.open(io.BytesIO(jpeg)) as im:
+        px = im.convert("L").resize((9, 8), Image.Resampling.LANCZOS).tobytes()
+    bits = 0
+    for r in range(8):
+        for c in range(8):
+            bits = bits << 1 | (px[r * 9 + c + 1] > px[r * 9 + c])
+    return bits
+
+
+def distinct_frames(path: str, fps: float = 1.0, max_frames: int = 1000,
+                    max_duration: float = 3600.0) -> list[tuple[float, float, bytes]]:
+    """A video as its visually distinct frames, (start, end, jpeg), by Mixpeek's image_extractor rules
+    (video_frame_expander.py): one sample a second, spread out when that would pass max_frames, and a sample dropped
+    when its hash is within 5 bits of one already kept. A frame ends where the next kept one starts."""
+    covered = min(duration(str(path)), max_duration)
+    rate = min(fps, max_frames / covered) if covered > 0 else fps
+    step = 1.0 / rate
+    times = [i * step for i in range(max(1, min(max_frames, int(covered * rate))))]
+    kept: list[tuple[float, bytes]] = []
+    seen: list[int] = []
+    for t, jpeg in zip(times, frames_at(str(path), times, 1024)):
+        h = _dhash(jpeg)
+        if any(bin(h ^ k).count("1") <= 5 for k in seen):
+            continue
+        seen.append(h)
+        kept.append((t, jpeg))
+    last = times[-1] + step
+    return [(t, kept[i + 1][0] if i + 1 < len(kept) else last, jpeg) for i, (t, jpeg) in enumerate(kept)]
+
+
 def cut(path: str, start: float, end: float) -> Path:
     """The [start, end) span of a video as its own file, kept in the cache."""
     key = hashlib.sha256(f"{path}:{start:.3f}:{end:.3f}".encode()).hexdigest()[:24]

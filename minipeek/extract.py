@@ -3,7 +3,7 @@
 Supported, with Mixpeek's names and parameters:
 
 - text_extractor@v1       text -> one document, a text vector (multilingual_e5_large_instruct_v1 by default)
-- image_extractor@v1      image -> one document, an image vector (google_siglip_base_v1)
+- image_extractor@v1      image -> one document (a video: one per distinct frame, with its times), an image vector (google_siglip_base_v1)
 - multimodal_extractor@v1 video (or image, text) -> one document per segment. split_method time (time_split_interval,
                           default 10 s), scene (scene_detection_threshold), whole, or windows (split_windows).
                           run_multimodal_embedding embeds each segment's middle frame; run_video_description with
@@ -232,6 +232,15 @@ def _is_pdf(ref: Any) -> bool:
         return False
 
 
+def _is_video(ref: Any) -> bool:
+    if not isinstance(ref, str) or not ref:
+        return False
+    try:
+        return media.is_video(media.local_path(ref))
+    except (OSError, ValueError):
+        return False
+
+
 def pdf_pages(ref: str, dpi: int = 100) -> list[tuple[int, bytes]]:
     """Each page of a PDF rendered to PNG with poppler's pdftoppm: [(page_number from 1, png bytes)]."""
     import subprocess
@@ -367,7 +376,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
     html = name == "text_extractor" and p.get("source_type") == "html"
     if emb is not None and name in ("text_extractor", "image_extractor") and not html:  # one batch, then cache hits
         vals = [v for v in (_input(r, fe, "text" if name == "text_extractor" else "image") for r in rows)
-                if v and not (name == "image_extractor" and _is_pdf(v))]  # a PDF's pages are embedded below
+                if v and not (name == "image_extractor" and (_is_pdf(v) or _is_video(v)))]  # pages, frames: below
         if vals and name == "text_extractor":
             emb.text([c for v in vals for c in split_text(str(v), p)])
         elif vals:
@@ -442,6 +451,18 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             if not pages:
                 d = _base(row, coll, from_collection)
                 _warn(d, "the PDF at the mapped input has no pages")
+                docs.append(d)
+        elif name == "image_extractor" and _is_video(_input(row, fe, "image")):
+            # A video as an image: one document per visually distinct frame, as Mixpeek's image_extractor reads one
+            ref = _input(row, fe, "image")
+            offset = float(row.get("start_time") or 0.0) if from_collection else 0.0
+            frames = media.distinct_frames(str(media.local_path(ref)))
+            for i, ((start, end, jpeg), v) in enumerate(zip(frames, emb.image([f for _, _, f in frames]))):
+                d = _base(row, coll, from_collection)
+                d.update({"chunk_index": i, "start_time": offset + start, "end_time": offset + end,
+                          "thumbnail_url": str(media.keep_bytes(jpeg, ".jpg"))})
+                d["_vectors"] = {out_name: v.tolist()}
+                d["_internal"]["embedder"] = emb.name
                 docs.append(d)
         elif name == "document_graph_extractor":
             ref = _input(row, fe, "pdf")
