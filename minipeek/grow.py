@@ -129,7 +129,7 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
     match = keys["match"]
     videos = ms.videos_from_folder(folder)
     sample = [v for v in videos if v.get(match) in keys["entries"]] or videos
-    trail = Path(f"{namespace}.grow.jsonl")
+    trail = (Path(out).parent if out else Path(".")) / f"{namespace}.grow.jsonl"
     trail.write_text("")
 
     def note(**r):
@@ -212,7 +212,8 @@ def _grow_search(svc, goal, base, steps, namespace, m, folder, keys, note, log) 
     from .cli import _seeded
 
     s = goal["search"]
-    queries = (yaml.safe_load(open(base / s["queries"])) or {}).get("queries") or []
+    qfile = base / s["queries"]
+    queries = (yaml.safe_load(open(qfile)) or {}).get("queries") or []
     ids = {e.get(s.get("match", "asset_id")): k for k, e in keys["entries"].items()}
     ids.update({k: k for k in keys["entries"]})
     recs = [r for r in registry.catalog() if not r.get("function") and (r.get("mixpeek_wiring") or {}).get("feature_uris")]
@@ -227,7 +228,7 @@ def _grow_search(svc, goal, base, steps, namespace, m, folder, keys, note, log) 
         return "image" if f.endswith((".jpg", ".png", ".jpeg")) else "audio" if f.endswith((".wav", ".mp3", ".m4a")) else "text"
 
     def value_of(q):
-        return str(base / q["input"]) if q.get("input") else q["text"]
+        return str(qfile.parent / q["input"]) if q.get("input") else q["text"]
 
     def score(chosen):
         tot = 0.0
