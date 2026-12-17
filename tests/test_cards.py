@@ -107,3 +107,18 @@ def test_a_manifest_declares_a_registry_function_under_extractors(registry, monk
     assert [(d["start_time"], d["end_time"]) for d in docs] == [(2.0, 4.0), (4.0, 5.0)]
     assert {"name": "shots", "version": "v1", "source": {"catalog": "shots-a"}} in plugins.declared()
     yaml.safe_dump(plugins.declared())
+
+
+def test_apply_seeds_a_manifest_from_a_folder_by_its_buckets_blob_type(tmp_path):
+    from minipeek.cli import _seeded
+
+    (tmp_path / "a.mp4").write_bytes(b"")
+    (tmp_path / "b.MOV").write_bytes(b"")
+    (tmp_path / "notes.txt").write_text("not a video")
+    m = yaml.safe_dump({"buckets": [{"name": "videos", "schema": {"properties": {"clip": {"type": "video"}, "asset_id": {"type": "string"}}}}]})
+    seed = yaml.safe_load(_seeded(m, str(tmp_path)))["seed"][0]
+    assert seed["bucket"] == "videos"
+    assert sorted(o["asset_id"] for o in seed["objects"]) == ["a", "b"]
+    assert all(set(o["blobs"]) == {"clip"} for o in seed["objects"])
+    with pytest.raises(SystemExit, match="no file"):
+        _seeded(yaml.safe_dump({"buckets": [{"name": "imgs", "schema": {"properties": {"img": {"type": "image"}}}}]}), str(tmp_path))

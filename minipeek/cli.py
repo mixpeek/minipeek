@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
 from . import __version__, plugins
 from .service import ApiError, Service
@@ -47,6 +48,30 @@ def _read_manifest(ref: str) -> str:
         from . import media
         return media.read_bytes(ref).decode("utf-8")
     return open(ref).read()
+
+
+MEDIA_TYPES = {"video": (".mp4", ".mov", ".webm", ".mkv", ".m4v"), "image": (".jpg", ".jpeg", ".png", ".webp"),
+               "audio": (".wav", ".mp3", ".m4a", ".flac", ".ogg")}
+
+
+def _seeded(text: str, folder: str) -> str:
+    """The manifest with its first bucket seeded from a folder: each media file whose type a blob property of that bucket
+    takes becomes an object, named by its file name (asset_id)."""
+    import yaml as _yaml
+
+    m = _yaml.safe_load(text) or {}
+    bucket = (m.get("buckets") or [{}])[0]
+    props = (bucket.get("schema") or {}).get("properties") or {}
+    blob = {t: k for k, v in props.items() for t in MEDIA_TYPES if (v or {}).get("type") == t}
+    objs = []
+    for p in sorted(Path(folder).expanduser().iterdir()):
+        kind = next((t for t, exts in MEDIA_TYPES.items() if p.suffix.lower() in exts), None)
+        if kind in blob:
+            objs.append({"blobs": {blob[kind]: str(p.resolve())}, "asset_id": p.stem})
+    if not objs:
+        raise SystemExit(f"no file in {folder} is a type bucket {bucket.get('name')!r} takes ({', '.join(blob) or 'none'})")
+    m["seed"] = [{"bucket": bucket["name"], "objects": objs}]
+    return _yaml.safe_dump(m, sort_keys=False)
 
 
 def main(argv=None) -> int:
@@ -158,6 +183,8 @@ def main(argv=None) -> int:
     s.add_argument("--port", type=int, default=8088)
     s = sub.add_parser("apply")
     s.add_argument("manifest")
+    s.add_argument("--seed-folder", metavar="DIR",
+                   help="seed the manifest's first bucket with every media file in DIR (each file's name is its asset_id)")
     s.add_argument("--param", action="append")
     s.add_argument("--mode", default="upsert", choices=["upsert", "create_missing", "create"])
     s.add_argument("--dry-run", action="store_true")
@@ -233,11 +260,11 @@ def main(argv=None) -> int:
     s.add_argument("--payload", help="embed: the bits to carry, e.g. 0101...")
     s.add_argument("--model-type", default="Q")
     s.add_argument("--encoding", default="BCH_SUPER")
-    s = sub.add_parser("resolve", help="plan a decomposition from target keys (e.g. 'beat>face', 'line@text') and write its manifest",
+    s = sub.add_parser("resolve", help="plan a decomposition from a spec, with functions found in the model registry, and write its manifest",
                        add_help=False)
     s.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
-    if a.cmd == "resolve":  # needs no store: reads the function catalog and writes a manifest
+    if a.cmd == "resolve":  # needs no store: asks the registry and writes a manifest
         from . import resolve
 
         resolve.main(a.rest)
@@ -307,7 +334,10 @@ def main(argv=None) -> int:
     svc = Service(Store(a.home))
     try:
         if a.cmd == "apply":
-            r = svc.apply_manifest(_read_manifest(a.manifest), mode=a.mode, dry_run=a.dry_run, params=_kv(a.param))
+            text = _read_manifest(a.manifest)
+            if a.seed_folder:
+                text = _seeded(text, a.seed_folder)
+            r = svc.apply_manifest(text, mode=a.mode, dry_run=a.dry_run, params=_kv(a.param))
             for x in r["resources"]:
                 print(f"{x['status']:>12}  {x['resource_type']:<11} {x['name']}" + (f"  ({x['error']})" if x.get("error") else ""))
             for b in r["seed_batches"]:
