@@ -499,13 +499,18 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             from . import audio as ax
 
             ref = _input(row, fe, "audio") or _input(row, fe, "video")
+            lo, hi = 0.0, None
+            if not ref:
+                span = _video_span(row, fe, from_collection)  # a piece with no clip: its span of the source video
+                if span is not None:
+                    ref, lo, hi = span
             if not ref:
                 d = _base(row, coll, from_collection)
                 _warn(d, "no audio at the mapped input")
                 docs.append(d)
                 continue
             src = "audio" if _input(row, fe, "audio") else "video"
-            for sgm in ax.segments(str(media.local_path(ref)), p, src):
+            for sgm in ax.segments(str(media.local_path(ref)), p, src, lo, hi):
                 d = _base(row, coll, from_collection)
                 d.update({k: v for k, v in sgm.items() if not k.startswith("_")})
                 d["audio_url"] = ref
@@ -516,9 +521,20 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             from . import faces as fx
 
             ref = _input(row, fe, "image")
+            span = None if ref else _video_span(row, fe, from_collection)
+            if span is not None:  # a video, or a piece's span of one: faces sampled over time, deduplicated (faces.py)
+                for f in fx.video_faces(*span, p):
+                    d = _base(row, coll, from_collection)
+                    d.update({k: v for k, v in f.items() if not k.startswith("_")})
+                    d["face_crop_url"] = str(media.keep_bytes(f["_crop"], ".jpg"))
+                    d["source_video_url"] = span[0]
+                    d["_vectors"] = {fx.OUTPUT: f["_vector"].tolist()}
+                    d["_internal"]["embedder"] = "insightface/antelopev2"
+                    docs.append(d)
+                continue
             if not ref:
                 d = _base(row, coll, from_collection)
-                _warn(d, "no image at the mapped input")
+                _warn(d, "no image or video at the mapped input")
                 docs.append(d)
                 continue
             for f in fx.faces(media.read_bytes(ref), p):
@@ -535,6 +551,19 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
 
         docs.extend(rows_to_docs(rows, fe, lambda r: _base(r, coll, from_collection)))
     return docs
+
+
+def _video_span(row: dict, fe: dict, from_collection: bool) -> tuple[str, float, float] | None:
+    """The video an extractor reads and the span of it: the mapped video input whole, or, for a piece of another
+    collection with no clip of its own, its span of its source video (as the multimodal split reads such a row)."""
+    ref = _input(row, fe, "video")
+    if ref and media.is_video(media.local_path(ref)):
+        path = str(media.local_path(ref))
+        return path, 0.0, float(media.video_info(path)["duration"])
+    if from_collection and row.get("source_video_url") and row.get("start_time") is not None:
+        path = str(media.local_path(row["source_video_url"]))
+        return path, float(row["start_time"]), float(row.get("end_time") or media.video_info(path)["duration"])
+    return None
 
 
 class PluginContext:

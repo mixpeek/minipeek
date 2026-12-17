@@ -86,3 +86,53 @@ class FaceEmbedder:
 
     def text(self, texts, role: str = "document"):
         raise FaceError("face_identity_extractor searches by a face image, not by text")
+
+
+def video_faces(path: str, start: float, end: float, params: dict | None = None) -> list[dict]:
+    """The distinct faces in a span of a video, as Mixpeek's face_identity_extractor reads a video: frames sampled at
+    video_sampling_fps (1.0), at most max_video_length seconds (60), every face found, and with video_deduplication
+    (on) a face whose embedding is at least video_deduplication_threshold (0.8) similar to one already kept is the same
+    face seen again. Each kept face is the best view of it: the largest box, its timestamp, and a crop with a margin
+    round the box (_crop), so a face index run on the crop finds the face again."""
+    from . import media
+
+    p = params or {}
+    fps = float(p.get("video_sampling_fps") or 1.0)
+    end = min(end, start + float(p.get("max_video_length") or 60))
+    n = max(1, int((end - start) * fps))
+    ts = [start + (i + 0.5) / fps for i in range(n) if start + (i + 0.5) / fps < end]
+    dedup = p.get("video_deduplication", True) is not False
+    thr = float(p.get("video_deduplication_threshold") or 0.8)
+    kept: list[dict] = []
+    for t, jpg in zip(ts, media.frames_at(path, ts, width=int(p.get("frame_width") or 960))):
+        for f in faces(jpg, {**p, "output_mode": "per_face"}):
+            same = next((k for k in kept if float(k["_vector"] @ f["_vector"]) >= thr), None) if dedup else None
+            area = f["bbox"]["width"] * f["bbox"]["height"]
+            if same is not None:
+                same["appearances"] += 1
+                same["last_timestamp"] = round(t, 3)
+                if area <= same["bbox"]["width"] * same["bbox"]["height"]:
+                    continue
+                f = {**f, "appearances": same["appearances"], "first_timestamp": same["first_timestamp"]}
+                kept[kept.index(same)] = f
+            else:
+                f = {**f, "appearances": 1, "first_timestamp": round(t, 3)}
+                kept.append(f)
+            f["timestamp"] = round(t, 3)
+            f["last_timestamp"] = round(t, 3)
+            f["_crop"] = _crop_with_margin(jpg, f["bbox"])
+    for i, f in enumerate(kept):
+        f["face_index"] = i
+        f["start_time"], f["end_time"] = f["first_timestamp"], min(end, f["last_timestamp"] + 1.0 / fps)
+    return kept
+
+
+def _crop_with_margin(jpg: bytes, bbox: dict, margin: float = 0.6) -> bytes:
+    from PIL import Image
+
+    im = Image.open(io.BytesIO(jpg)).convert("RGB")
+    mx, my = bbox["width"] * margin, bbox["height"] * margin
+    box = (max(0, int(bbox["x1"] - mx)), max(0, int(bbox["y1"] - my)), min(im.width, int(bbox["x2"] + mx)), min(im.height, int(bbox["y2"] + my)))
+    out = io.BytesIO()
+    im.crop(box).save(out, "JPEG", quality=90)
+    return out.getvalue()

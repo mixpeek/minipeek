@@ -56,10 +56,10 @@ def _clap(model: str):
     return ClapModel.from_pretrained(model).eval(), ClapProcessor.from_pretrained(model)
 
 
-def load(path: str, sr: int, max_sec: float | None = None) -> np.ndarray:
+def load(path: str, sr: int, max_sec: float | None = None, offset: float = 0.0) -> np.ndarray:
     import librosa
 
-    y, _ = librosa.load(path, sr=sr, mono=True, duration=max_sec)
+    y, _ = librosa.load(path, sr=sr, mono=True, duration=max_sec, offset=offset)
     return y
 
 
@@ -99,18 +99,21 @@ def chroma_cens(path: str) -> np.ndarray:
     return librosa.feature.chroma_cens(y=y, sr=sr, hop_length=2048)
 
 
-def segments(path: str, p: dict, source_type: str = "audio") -> list[dict]:
-    """The documents' fields for one audio file, each with its vector under _vector."""
+def segments(path: str, p: dict, source_type: str = "audio", start: float = 0.0, end: float | None = None) -> list[dict]:
+    """The documents' fields for one audio file, or its [start, end) span, each with its vector under _vector. Window
+    times are on the file's clock."""
     sr = int(p.get("sample_rate", 48000))
     seg, hop = float(p.get("segment_duration_sec", 5.0)), float(p.get("segment_hop_sec", 2.5))
     model = p.get("model") or DEFAULT_MODEL
-    y = load(path, sr, float(p.get("max_audio_length_sec", 120.0)) or None)
+    cap = float(p.get("max_audio_length_sec", 120.0)) or None
+    span = (end - start) if end is not None else None
+    y = load(path, sr, min(x for x in (cap, span) if x is not None) if (cap or span) else None, offset=start)
     total = len(y) / sr
     ws = windows(y, sr, seg, hop)
     E = clap_embed([w for _, w in ws], model, sr, p.get("normalize_embeddings", True) is not False)
     out = []
-    for i, ((start, w), v) in enumerate(zip(ws, E)):
-        out.append({"segment_index": i, "start_time_sec": start, "end_time_sec": start + len(w) / sr,
+    for i, ((t0, w), v) in enumerate(zip(ws, E)):
+        out.append({"segment_index": i, "start_time_sec": round(start + t0, 3), "end_time_sec": round(start + t0 + len(w) / sr, 3),
                     "duration_sec": len(w) / sr, "total_duration_sec": total, "sample_rate": sr,
                     "audio_source_type": source_type, "embedding_model": model, "_vector": v})
     if p.get("chromaprint"):
