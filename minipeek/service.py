@@ -1313,7 +1313,7 @@ class Service:
         are not request fields. A retriever with a planner block is routed first (minipeek/planner.py)."""
         r = self._get(ns, "retrievers", ret_ident)
         if not r.get("planner"):
-            return self._run(ns, r, body, mode, taxonomy_id)
+            return self._rollup(self._run(ns, r, body, mode, taxonomy_id), body)
         from . import planner as pl
 
         served, routing, pipes = pl.route(ns, r, body)
@@ -1336,6 +1336,28 @@ class Service:
             rel["shown"] = shown
             out["documents"] = out["results"] = [{**by_id[d], "_variant": v} for d, v in shown]
             out["pagination"] = {"total": len(out["documents"])}
+        return self._rollup(out, body)
+
+    @staticmethod
+    def _rollup(out: dict, body: dict) -> dict:
+        """settings.rollup: one result per ancestor, its best document, in rank order. "root" (or "object") rolls up
+        to the object every piece came from; a level's name to that level's document (each piece carries ancestors).
+        A document with no such ancestor is its own group only when it is at that level itself."""
+        level = ((body or {}).get("settings") or {}).get("rollup")
+        if not level:
+            return out
+        seen, kept = set(), []
+        for d in out.get("documents") or []:
+            if level in ("root", "object"):
+                key = d.get("root_object_id")
+            else:
+                key = (d.get("ancestors") or {}).get(level) or (d.get("document_id") if d.get("level") == level else None)
+            if key is None or key in seen:
+                continue
+            seen.add(key)
+            kept.append({**d, "rollup": {"level": level, "id": key}})
+        out = {**out, "documents": kept, "results": kept}
+        out["pagination"] = {**(out.get("pagination") or {}), "total": len(kept)}
         return out
 
     def execute_adhoc(self, ns: Namespace, body: dict) -> dict:

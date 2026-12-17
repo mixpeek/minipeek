@@ -54,6 +54,34 @@ MEDIA_TYPES = {"video": (".mp4", ".mov", ".webm", ".mkv", ".m4v"), "image": (".j
                "audio": (".wav", ".mp3", ".m4a", ".flac", ".ogg")}
 
 
+def tree_lines(ns) -> list[str]:
+    """Each collection under the one it reads (a bucket at the top), with its document count: the namespace's levels."""
+    colls = ns.list("collections")
+    by_id = {c["collection_id"]: c for c in colls}
+    kids: dict = {}
+    for c in colls:
+        src = c.get("source") or {}
+        parent = src.get("collection_id") or next((x["collection_id"] for x in colls if x["collection_name"] == src.get("collection")), None) \
+            if src.get("type") == "collection" else f"bucket:{src.get('bucket') or src.get('bucket_id') or '?'}"
+        kids.setdefault(parent, []).append(c)
+    out = []
+
+    def walk(pid, depth):
+        for c in sorted(kids.get(pid, []), key=lambda x: x["collection_name"]):
+            n = len(ns.rows("collections", c["collection_id"]))
+            fe = (c.get("feature_extractor") or {}).get("feature_extractor_name", "")
+            out.append(f"{'  ' * depth}{c['collection_name']}  {n} documents  ({fe})")
+            walk(c["collection_id"], depth + 1)
+
+    for root in sorted(k for k in kids if isinstance(k, str) and k.startswith("bucket:")):
+        out.append(root.removeprefix("bucket:"))
+        walk(root, 1)
+    orphans = [k for k in kids if not (isinstance(k, str) and k.startswith("bucket:")) and k not in by_id]
+    for k in orphans:
+        walk(k, 1)
+    return out
+
+
 def _seeded(text: str, folder: str) -> str:
     """The manifest with its first bucket seeded from a folder: each media file whose type a blob property of that bucket
     takes becomes an object, named by its file name (asset_id)."""
@@ -194,6 +222,10 @@ def main(argv=None) -> int:
     s.add_argument("query", nargs="?")
     s.add_argument("--input", action="append")
     s.add_argument("--limit", type=int, default=10)
+    s.add_argument("--rollup", metavar="LEVEL", help="one result per ancestor: root (the object), or a level's name")
+    s = sub.add_parser("tree", help="a namespace's levels as a tree: each collection under the one it reads, with its "
+                                    "document count and depth")
+    s.add_argument("namespace")
     s = sub.add_parser("ls")
     s.add_argument("namespace", nargs="?")
     s = sub.add_parser("export")
@@ -260,10 +292,38 @@ def main(argv=None) -> int:
     s.add_argument("--payload", help="embed: the bits to carry, e.g. 0101...")
     s.add_argument("--model-type", default="Q")
     s.add_argument("--encoding", default="BCH_SUPER")
+    s = sub.add_parser("decompose", help="spec + a folder of videos -> the functions measured and picked from the registry, "
+                                         "the manifest written, and the decomposition built")
+    s.add_argument("spec")
+    s.add_argument("folder")
+    s.add_argument("--namespace", default="decomp")
+    s.add_argument("-o", "--out", help="where to write the manifest (default <namespace>.manifest.yaml)")
+    s.add_argument("--no-measure", action="store_true", help="plan by the registry's ranking alone")
+    s = sub.add_parser("grow", help="goal + a folder of samples -> explore the model registry, measure every chain of "
+                                    "functions against the goal's keys, keep what improves, write the winning tree's manifest")
+    s.add_argument("goal")
+    s.add_argument("folder")
+    s.add_argument("--namespace", default="grown")
+    s.add_argument("-o", "--out")
+    s.add_argument("--max-depth", type=int, default=3)
+    s.add_argument("--tries", type=int, default=6, help="chains tried per want, best ranked first")
     s = sub.add_parser("resolve", help="plan a decomposition from a spec, with functions found in the model registry, and write its manifest",
                        add_help=False)
     s.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
+    if a.cmd == "grow":
+        from . import grow as gr
+
+        r = gr.grow(a.goal, a.folder, a.namespace, a.out, a.max_depth, a.tries, log=lambda m: print(m, flush=True))
+        for g in r["gaps"]:
+            print(f"gap: {g['want']}: {g['missing']}")
+        return 0
+    if a.cmd == "decompose":
+        from . import resolve
+
+        r = resolve.decompose(a.spec, a.folder, a.namespace, a.out, measure=not a.no_measure,
+                              log=lambda m: print(m, flush=True))
+        return 1 if r["unmet"] or r["errors"] else 0
     if a.cmd == "resolve":  # needs no store: asks the registry and writes a manifest
         from . import resolve
 
@@ -346,10 +406,15 @@ def main(argv=None) -> int:
             for w in r["warnings"]:
                 print("     warning ", w)
             return 0 if r["success"] else 1
+        if a.cmd == "tree":
+            for line in tree_lines(svc.ns(a.namespace)):
+                print(line)
+            return 0
         if a.cmd == "search":
             inputs = {"query": a.query} if a.query is not None else {}
             inputs.update(_kv(a.input))
-            r = svc.execute(svc.ns(a.namespace), a.retriever, {"inputs": inputs, "limit": a.limit})
+            r = svc.execute(svc.ns(a.namespace), a.retriever, {"inputs": inputs, "limit": a.limit,
+                                                                **({"settings": {"rollup": a.rollup}} if a.rollup else {})})
             for d in r["documents"]:
                 keep = {k: v for k, v in d.items() if k not in ("_internal", "_evidence") and not isinstance(v, (list, dict))}
                 print(json.dumps(keep, default=str)[:300])

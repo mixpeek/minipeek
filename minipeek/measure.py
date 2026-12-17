@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -120,8 +121,87 @@ def pieces_by(svc, namespace: str, collection: str, match: str) -> dict:
     return out
 
 
+def _overlap(a, b) -> float:
+    return max(0.0, min(a[1], b[1]) - max(a[0], b[0]))
+
+
+def _norm(x) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(x or "").lower()).strip()
+
+
+def score_presence(pred: dict, gold: dict, field: str | None, value) -> dict:
+    """Windows the key marks present or absent; a window is predicted present when a piece overlaps it (with field equal
+    to value, when one is named). F1 over every window."""
+    tp = fp = fn = 0
+    for k, wins in gold.items():
+        for w in wins:
+            span = (float(w["start"]), float(w["end"]))
+            hit = any(_overlap(span, (d["start_time"], d["end_time"])) > 0
+                      and (value is None or _norm(d.get(field)) == _norm(value) or _norm(value) in _norm(d.get(field)))
+                      for d in pred.get(k, []))
+            tp, fp, fn = tp + (hit and w["present"]), fp + (hit and not w["present"]), fn + (not hit and w["present"])
+    p, r = (tp / (tp + fp) if tp + fp else 0.0), (tp / (tp + fn) if tp + fn else 0.0)
+    return {"quality": round(2 * p * r / (p + r), 3) if p + r else 0.0, "precision": round(p, 3), "recall": round(r, 3),
+            "windows": sum(len(w) for w in gold.values())}
+
+
+def score_label(pred: dict, gold: dict, field: str, mapping: dict | None) -> dict:
+    """Items the key labels, each matched to the piece that overlaps it most (and, when both hold text, reads most like
+    it); the share whose field equals the key's label (after the key's map)."""
+    right = n = missed = 0
+    for k, items in gold.items():
+        for it in items:
+            span = (float(it["start"]), float(it["end"]))
+            cands = [d for d in pred.get(k, []) if _overlap(span, (d["start_time"], d["end_time"])) > 0]
+            if it.get("text"):
+                from difflib import SequenceMatcher
+                cands.sort(key=lambda d: -SequenceMatcher(None, _norm(it["text"]), _norm(d.get("text"))).ratio())
+            else:
+                cands.sort(key=lambda d: -_overlap(span, (d["start_time"], d["end_time"])))
+            n += 1
+            if not cands:
+                missed += 1
+                continue
+            want = (mapping or {}).get(it["label"], it["label"])
+            right += _norm(cands[0].get(field)) == _norm(want)
+    return {"quality": round(right / n, 3) if n else 0.0, "items": n, "unmatched": missed}
+
+
+def score_number(pred: dict, gold: dict, field: str, tolerance: float, count: bool = False) -> dict:
+    """A value per object: the pieces' field (or, with count, how many distinct values the field takes), within a
+    relative tolerance."""
+    right = n = 0
+    for k, want in gold.items():
+        docs = pred.get(k, [])
+        if count:
+            got = len({d.get(field) for d in docs if d.get(field) is not None})
+        else:
+            vals = [float(d[field]) for d in docs if isinstance(d.get(field), (int, float)) and d.get(field)]
+            got = max(vals) if vals else 0.0
+        n += 1
+        right += abs(got - float(want)) <= tolerance * max(abs(float(want)), 1e-9) if not count else got == int(want)
+    return {"quality": round(right / n, 3) if n else 0.0, "objects": n}
+
+
+def rows_by(svc, namespace: str, collection: str, match: str) -> dict:
+    ns = svc.ns(namespace)
+    c = next((c for c in ns.list("collections") if c["collection_name"] == collection), None)
+    out: dict = {}
+    for d in ns.rows("collections", c["collection_id"]) if c else []:
+        if d.get("start_time") is not None and d.get("end_time") is not None:
+            d = {**d, "start_time": float(d["start_time"]), "end_time": float(d["end_time"])}
+        out.setdefault(d.get(match), []).append(d)
+    return out
+
+
 def measure(fns, targets: list[str], videos: list[dict], keys: dict, start=("video",), log=print) -> dict:
-    """Weights for every function that can make a keyed target level: {name: {quality, usd_per_min, seconds_per_min, ...}}."""
+    """Weights for every candidate of every target: {name: {quality, usd_per_min, seconds_per_min, metric, ...}}.
+
+    A target is a level at any depth (clip>picture>face) or a key on one (stem.tempo_bpm). Its candidates are the
+    functions that can be its last step; each runs on the videos on its own (the planner gets the catalog with that
+    target's other candidates taken out) and is scored against the key the truth names for the level: cuts (spans),
+    presence (windows present or absent), label (labelled items), number or count (a value per video). A target with no
+    key is reported unmeasured, and its candidates keep the registry's order."""
     from .resolve import Planner, to_manifest
     from .service import Service
 
@@ -131,35 +211,63 @@ def measure(fns, targets: list[str], videos: list[dict], keys: dict, start=("vid
     minutes = sum(_duration(v) for v in vids) / 60.0 or 1.0
     weights: dict = {}
     for t in targets:
-        level = t.partition("@")[0].partition(".")[0].split(">")[-1]
-        spec = keys["targets"].get(level)
+        path, _, key = t.partition("@")[0].partition(".")
+        level = path.split(">")[-1]
+        # a key's candidates: functions that add it to the level, and functions that make the level already holding it
+        cands = [f for f in fns if key in f.writes and (f.kind == "adds" or f.level == level)] if key else candidates(fns, level)
+        spec = keys["targets"].get(f"{level}.{key}" if key else level) or (None if key else None)
         if not spec:
-            log(f"measure {t}: no key for {level}; its functions keep their given weights")
+            for fn in cands:
+                weights[fn.name] = {**weights.get(fn.name, {}), "metric": "unmeasured: no key for this level"}
+            log(f"measure {t}: unmeasured, no key ({len(cands)} candidates keep the registry's order)")
             continue
-        gold = {k: _spans(e.get(spec["spans"])) for k, e in keys["entries"].items() if e.get(spec["spans"])}
-        for fn in candidates(fns, level):
-            others = [f for f in fns if not (f.kind == "makes" and f.level == level and f is not fn)]
+        kind = spec.get("score", "cuts")
+        field = spec.get("field") or key
+        gold = {k: e[spec["truth"]] for k, e in keys["entries"].items() if e.get(spec["truth"]) not in (None, [], {})} \
+            if spec.get("truth") else {k: _spans(e.get(spec["spans"])) for k, e in keys["entries"].items() if e.get(spec["spans"])}
+        for fn in cands:
+            others = [f for f in fns if f is fn or f not in cands]
             P = Planner(others, start=start)
             P.expand()
-            steps, _, unmet = P.plan([level])
+            steps, _, unmet = P.plan([t.partition("@")[0]])
             if unmet or not steps:
-                log(f"measure {level} by {fn.name}: unreachable ({unmet[0][1] if unmet else 'no steps'})")
+                log(f"measure {t} by {fn.name}: unreachable ({unmet[0][1] if unmet else 'no steps'})")
                 continue
-            ns = f"measure-{level}-{fn.name}".replace("_", "-")
+            ns = re.sub(r"[^a-z0-9-]+", "-", f"measure-{t}-{fn.name}".lower())[:80]
             try:
                 secs, usd = run_chain(svc, to_manifest(steps, [], ns), vids, ns)
             except Exception as e:  # a candidate that fails is recorded, never fatal to the others
-                log(f"measure {level} by {fn.name}: failed: {type(e).__name__}: {str(e)[:200]}")
+                log(f"measure {t} by {fn.name}: failed: {type(e).__name__}: {str(e)[:200]}")
                 weights[fn.name] = {"quality": 0.0, "metric": "failed", "error": str(e)[:200]}
                 continue
-            pred = pieces_by(svc, ns, steps[-1].name, match)
-            s = cut_f1({k: pred.get(k, []) for k in gold}, gold, float(spec.get("tolerance_s", 1.0)))
-            weights[fn.name] = {"quality": s["f1"], "usd_per_min": round(usd / minutes, 5), "seconds_per_min": round(secs / minutes, 1),
-                                "metric": f"cut F1 within {spec.get('tolerance_s', 1.0)} s", **{k: v for k, v in s.items() if k != "f1"},
-                                "chain": [c.fn.name for c in steps]}
-            log(f"measure {level} by {fn.name}: F1 {s['f1']} ({s['cuts']} cuts vs {s['key_cuts']}), "
+            got = rows_by(svc, ns, steps[-1].name, match)
+            if kind == "cuts":
+                c = cut_f1({k: [(d["start_time"], d["end_time"]) for d in got.get(k, [])] for k in gold}, gold,
+                           float(spec.get("tolerance_s", 1.0)))
+                res, metric = {"quality": c.pop("f1"), **c}, f"cut F1 within {spec.get('tolerance_s', 1.0)} s"
+            elif kind == "presence":
+                res, metric = score_presence(got, gold, spec.get("field"), spec.get("value")), "presence F1 over windows"
+            elif kind == "label":
+                res, metric = score_label(got, gold, field, spec.get("map")), f"{field} accuracy"
+            elif kind in ("number", "count"):
+                res = score_number(got, gold, field, float(spec.get("tolerance", 0.05)), count=kind == "count")
+                metric = f"{field} {'count' if kind == 'count' else 'within ' + str(spec.get('tolerance', 0.05))} accuracy"
+            else:
+                raise ValueError(f"truth for {level}: unknown score {kind!r} (cuts, presence, label, number or count)")
+            weights[fn.name] = {**res, "usd_per_min": round(usd / minutes, 5), "seconds_per_min": round(secs / minutes, 1),
+                                "metric": metric, "chain": [c.fn.name for c in steps]}
+            log(f"measure {t} by {fn.name}: {metric} {res['quality']}, "
                 f"{weights[fn.name]['seconds_per_min']} s and ${weights[fn.name]['usd_per_min']} per minute")
     return weights
+
+
+VIDEO_SUFFIXES = (".mp4", ".mov", ".webm", ".mkv", ".m4v")
+
+
+def videos_from_folder(folder: str) -> list[dict]:
+    """Every video in a folder, named by its file name (asset_id), the way apply --seed-folder names them."""
+    return [{"path": str(p.resolve()), "asset_id": p.stem} for p in sorted(Path(folder).expanduser().iterdir())
+            if p.suffix.lower() in VIDEO_SUFFIXES]
 
 
 def videos_from(path: str) -> list[dict]:

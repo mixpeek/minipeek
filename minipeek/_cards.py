@@ -212,7 +212,7 @@ def minipeek_onnx_model(m: dict[str, Any]) -> bool:
 def model_local(m: dict[str, Any], table: dict[str, Any] | None) -> str:
     """Whether minipeek runs the model: yes, needs_key (a provider LLM through minipeek's llm.py) or no."""
     table = table or {}
-    if minipeek_onnx_model(m):
+    if m.get("function") or minipeek_onnx_model(m):  # a function record carries its own code (FUNCTION-CARDS.md)
         return "yes"
     for ex, ids in (table.get("extractor_models") or {}).items():
         if m["id"] in ids and (table.get("extractors") or {}).get(ex) == "yes":
@@ -423,6 +423,13 @@ def model_card(m: dict[str, Any], snippet: str | None = None, local: str = "no")
                        "commercial use allowed" if idn.get("commercial_use") else "non-commercial restricted license",
                        STATUS_WORDS.get(status, status), LOCAL_WORDS.get(local, ""),
                        "formats: " + " ".join(f.get("formats") or [])])
+    # a function record says what it reads and writes, so a search for what can fill a key finds it
+    fn = (m.get("function") or {}).get("contract") or {}
+    fn_reads = [r for x in fn.get("reads") or [] for r in x.split("|")]
+    fn_writes = [f"{k}:{v}" for k, v in (fn.get("writes") or {}).items()]
+    if fn:
+        task += " runs as a function reads " + " ".join(fn_reads) + " writes " + " ".join(
+            dict.fromkeys(w for kv in fn_writes for w in kv.split(":"))) + (" pieces" if fn.get("pieces") else "")
     items = (m.get("evidence") or {}).get("items") or []
     ev = [e for e in items if e.get("kind") != "minipeek_matrix"]
     evidence = "; ".join(f"{e.get('dataset')} {e.get('metric')} {e.get('score')}" for e in ev)[:2000]
@@ -445,7 +452,9 @@ def model_card(m: dict[str, Any], snippet: str | None = None, local: str = "no")
             "recommended": bool(rec.get("value")), "summary": (t.get("best_at") or "").split(". ")[0][:200],
             "name_text": names, "task_text": task, "use_text": use, "limits_text": limits, "evidence_text": evidence,
             "measured_text": measured, "params_text": "", "runs": len(runs), "wins": sum(bool(e.get("won")) for e in runs),
-            "losses": sum(not e.get("won") for e in runs), **local_runtime(m)}
+            "losses": sum(not e.get("won") for e in runs),
+            "function": bool(fn), "function_reads": fn_reads, "function_writes": fn_writes,
+            "function_pieces": bool(fn.get("pieces")), **local_runtime(m)}
 
 
 def params_text(schema: dict[str, Any] | None) -> str:

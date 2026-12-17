@@ -95,7 +95,7 @@ def test_the_runner_runs_the_records_code_with_its_parameters_and_caches_it(regi
 def test_a_manifest_declares_a_registry_function_under_extractors(registry, monkeypatch, tmp_path):
     from minipeek import manifest, plugins
 
-    video = tmp_path / "v.mp4"
+    video = tmp_path / "v.dat"  # not a video, so no clip is cut
     video.write_bytes(b"")
     monkeypatch.setattr(cards, "environment", lambda fn: sys.executable)
     out = manifest.declare_extractors([{"name": "shots", "version": "v1", "source": {"catalog": "shots-a"}},

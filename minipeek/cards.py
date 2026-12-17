@@ -161,8 +161,37 @@ def call(card_id: str, item: dict, params: dict | None = None, rec: dict | None 
     return out
 
 
+VIDEO_SUFFIXES = (".mp4", ".mov", ".webm", ".mkv", ".m4v")
+
+
+def clip(path: str, a: float, b: float) -> str:
+    """[a, b) of a video as its own file with its sound, cached by content."""
+    key = hashlib.sha256(f"{path}:{a:.3f}:{b:.3f}".encode()).hexdigest()[:24]
+    dest = _home() / "clips" / f"{key}.mp4"
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = str(dest) + ".part.mp4"
+        p = subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a:.3f}", "-i", path, "-t", f"{max(b - a, 0.05):.3f}",
+                            "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", tmp], capture_output=True, timeout=600)
+        if p.returncode != 0:
+            raise CardError(f"could not cut {a:.2f}-{b:.2f} s of {path}: {p.stderr.decode()[-200:]}")
+        os.replace(tmp, dest)
+    return str(dest)
+
+
+def still(path: str, t: float) -> str:
+    """The frame at t seconds, as a JPEG, cached."""
+    key = hashlib.sha256(f"{path}:{t:.3f}".encode()).hexdigest()[:24]
+    dest = _home() / "stills" / f"{key}.jpg"
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t:.3f}", "-i", path, "-frames:v", "1", "-vf", "scale=512:-2",
+                        str(dest)], capture_output=True, timeout=120)
+    return str(dest)
+
+
 # a piece's keys as minipeek's documents hold them: a picture is the document's thumbnail, a sound its audio file
-FIELD = {"image": "thumbnail_url", "audio": "audio_url"}
+FIELD = {"image": "thumbnail_url", "audio": "audio_url", "video": "video_segment_url"}
 
 
 def _span(row: dict, reads: list[str]) -> tuple[str, float | None, float | None, float]:
@@ -192,6 +221,10 @@ def register_card(name: str, version: str, card_id: str) -> dict:
         item = {"path": path, "start": a, "end": b}
         if row.get("audio_url"):
             item["audio"] = str(media.local_path(row["audio_url"]))
+        # the piece's own keys the function reads (a box, its text), beside its media
+        for k in {x for r in c["reads"] for x in r.split("|")} | {"text"}:
+            if k not in ("video", "audio", "image") and row.get(k) is not None:
+                item[k] = row[k]
         got = call(card_id, item, {k: v for k, v in (params or {}).items()}, rec)
         docs = []
         for i, piece in enumerate(got):
@@ -202,6 +235,12 @@ def register_card(name: str, version: str, card_id: str) -> dict:
                         "end_time": None if e is None else round(float(e) + offset, 3), "source_video_url": root})
             if c["pieces"]:
                 doc.setdefault("span_index", i)
+                # a piece of a video gets its own clip and picture, cut from the root on the root's clock, so the next
+                # level (and a person looking at it) reads just this piece
+                if doc.get("start_time") is not None and doc.get("end_time") is not None and "audio_url" not in doc \
+                        and str(root).lower().endswith(VIDEO_SUFFIXES):
+                    doc.setdefault("video_segment_url", clip(root, doc["start_time"], doc["end_time"]))
+                    doc.setdefault("thumbnail_url", still(root, (doc["start_time"] + doc["end_time"]) / 2))
             docs.append(doc)
         return docs
 

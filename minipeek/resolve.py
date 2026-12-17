@@ -3,6 +3,7 @@
     minipeek resolve SPEC.yaml [-o manifest.yaml]                       # plan by the registry's ranking
     minipeek resolve SPEC.yaml --measure VIDEOS.json [-o manifest.yaml]  # plan by what scores best on your videos
     minipeek resolve SPEC.yaml --offer                                  # every level and key the candidates reach
+    minipeek decompose SPEC.yaml FOLDER [--namespace NS] [-o manifest.yaml]  # all of it, then applied to the folder
 
 minipeek has no functions of its own. The spec names the levels you want, in your words, and what each must be:
 
@@ -35,7 +36,7 @@ from pathlib import Path
 
 import yaml
 
-# a piece made from a list of spans (span_clips): its own clip, picture and span
+# a piece made from a list of spans (split_windows_field): its own clip, picture and span
 CLIP = {"video": "video", "image": "image", "span": "spans"}
 # the field a key is read from on a piece; a key not listed is a field of its own name
 FIELD = {"video": "video_segment_url", "image": "thumbnail_url", "audio": "video_segment_url"}
@@ -56,7 +57,7 @@ class Fn:
     only_on: list | None = None
     vector: str | None = None
     query: str | None = None
-    source: str = "registry"       # registry | llm | plugin (span_clips, minipeek's own mechanism)
+    source: str = "registry"       # registry | llm | plugin (a structural split, no model)
     weight: dict = field(default_factory=dict)
     card: str | None = None        # the registry record that runs it (source registry)
     rank: int = 0                  # its place in the registry retriever's answer for its level
@@ -79,22 +80,33 @@ def llm_functions(doc: dict) -> list[Fn]:
                        **({"model": f["model"]} if f.get("model") else {})}, source="llm"))
         if f.get("pieces"):
             p = f["pieces"]
-            out.append(Fn(f"{p['level']}_clips", "makes", [p["from"], "video"], dict(CLIP), p["level"], "span_clips",
-                          params={"field": p["from"]}, source="plugin"))
+            # the spans become pieces with their own clips, each element's other fields on its piece: a structural
+            # split (multimodal_extractor's split_windows_field), no model
+            out.append(Fn(f"{p['level']}_clips", "makes", [p["from"], "video"], dict(CLIP), p["level"], "multimodal_extractor",
+                          {"video": "video"}, {"split_windows_field": p["from"], "run_multimodal_embedding": False},
+                          source="plugin"))
     return out
 
 
 def ask_function(level: str, ask: dict, llm: str | None) -> dict:
-    """An LLM function for a level the spec asks a question for: spans of the video, each with a value from its list."""
+    """An LLM function for a level the spec asks a question for. By default it reads the video and answers with spans,
+    each with a value from its list, which become the level's pieces. With reads: <a text key> and pieces: false it
+    reads that key on each piece of the level it adds to and answers one value from its list."""
     if not llm:
         raise ValueError(f"level {level} asks a question, and the spec names no llm (a registry record id)")
     field_ = ask.get("field", "label")
     values = list(ask.get("list") or [])
+    reads = ask.get("reads", "video")
+    choose = f" Answer with one of: {', '.join(values)}." if values else ""
+    value = {"type": "string", **({"enum": values} if values else {})}
+    if ask.get("pieces", True) is False:
+        prompt = ask["question"].strip() + choose + (f"\n\n{{{reads}}}" if reads != "video" else "")
+        return {"name": f"ask_{level}", "reads": [reads], "prompt": prompt, "model": llm,
+                "output_schema": {"type": "object", "properties": {field_: value}, "required": [field_]}}
     prompt = ask["question"].strip() + (f" Give each a {field_}, one of: {', '.join(values)}." if values else "")
-    item = {"start": {"type": "number"}, "end": {"type": "number"},
-            field_: {"type": "string", **({"enum": values} if values else {})}}
+    item = {"start": {"type": "number"}, "end": {"type": "number"}, field_: value}
     key = f"{level}_spans"
-    return {"name": f"ask_{level}", "reads": ["video"], "prompt": prompt, "model": llm,
+    return {"name": f"ask_{level}", "reads": [reads], "prompt": prompt, "model": llm,
             "output_schema": {"type": "object", "properties": {key: {"type": "array", "items": {
                 "type": "object", "properties": item, "required": ["start", "end", field_]}}}, "required": [key]},
             "pieces": {"from": key, "level": level}}
@@ -136,11 +148,14 @@ def spec_functions(spec: dict, weights: dict | None = None) -> tuple[list[Fn], l
                               params=dict(L.get("params") or {}), card=rec["id"], rank=rank))
         if L.get("ask"):
             fns += llm_functions({"llm_functions": [ask_function(level, L["ask"], llm)]})
-        if L.get("adds_to"):  # adds keys to another level: the target is that level holding the first key it adds
-            key = next(iter(found[0]["function"]["contract"]["writes"])) if found else level
+        if L.get("adds_to"):  # adds keys to another level: the target is that level holding the key it adds
+            key = (L.get("ask") or {}).get("field") if L.get("ask") else None
+            key = key or (next(iter(found[0]["function"]["contract"]["writes"])) if found else level)
             targets.append(f"{path(L['adds_to'])}.{key}")
         else:
             targets.append(path(level))
+        # keys the level must hold (keys: [speaker]): a target each, so the plan takes a chain whose pieces hold them
+        targets += [f"{path(level)}.{k}" for k in L.get("keys") or []]
     for fn in fns:
         fn.weight = (weights or {}).get(fn.name, {})
     return fns, targets
@@ -275,6 +290,92 @@ class Planner:
         return steps, indexes, unmet
 
 
+# what an index reads on a level's pieces, by the input type its extractor takes
+INDEX_FIELD = {"image": "thumbnail_url", "audio": "audio_url", "video": "video_segment_url"}
+QUERY_KINDS = {"text": "text", "image": "image", "audio": "audio"}
+
+
+def index_plan(spec: dict, steps, namespace: str) -> tuple[list, list]:
+    """Index collections and retrievers for every level the spec indexes (index: [registry record ids, or
+    {model, field}]), and one tree retriever per query kind that searches every indexed level and rolls up to the root.
+
+    Each record's own wiring says which extractor carries it and what feature URI it writes; the level's pieces say
+    which field it reads (a picture, a text key, a sound, a clip). A record that cannot read anything the level holds
+    is refused, by name."""
+    from . import registry
+
+    recs = {r["id"]: r for r in registry.catalog()}
+    by_level = {c.level[-1]: c for c in steps if c.fn.kind == "makes"}
+    colls, retrs, tree = [], [], {}
+    for level, L in (spec.get("levels") or {}).items():
+        for ix in L.get("index") or []:
+            ix = {"model": ix} if isinstance(ix, str) else dict(ix)
+            rec = recs.get(ix["model"])
+            if rec is None:
+                raise ValueError(f"level {level} indexes {ix['model']}, which the registry does not have")
+            c = by_level.get(level)
+            if c is None:
+                raise ValueError(f"level {level} has an index but no plan made the level")
+            keys = c.keys
+            mods = (rec.get("task") or {}).get("modalities_in") or []
+            field_, typ = ix.get("field"), None
+            for m in ("image", "audio", "video", "text"):
+                if field_ or m not in mods:
+                    continue
+                if m == "text":
+                    tk = [k for k, t in keys.items() if t == "text"]
+                    if tk:
+                        field_, typ = FIELD.get(tk[0], tk[0]), "text"
+                elif m in keys or (m == "image" and "video" in keys) or (m == "audio" and "audio" in keys):
+                    field_, typ = INDEX_FIELD[m], m
+            if not field_:
+                raise ValueError(f"{ix['model']} reads {mods}; level {level}'s pieces hold {sorted(keys)}")
+            typ = typ or ix.get("type") or "text"
+            wiring = (rec.get("mixpeek_wiring") or {})
+            ext = next((e["extractor"] for e in wiring.get("extractors") or []
+                        if not e["extractor"].startswith(("multimodal_extractor", "web_scraper", "document_graph"))), None)
+            if not ext:
+                raise ValueError(f"{ix['model']} has no extractor that indexes a {typ} on its own")
+            name, ver = ext.split("@")
+            uri = next(u for u in wiring.get("feature_uris") or [] if u.startswith(f"mixpeek://{ext}/"))
+            short = rec["id"].replace("-", "_")
+            cname = f"{c.name}__{short}"
+            fe = {"feature_extractor_name": name, "version": ver, "input_mappings": {typ if typ != "video" else "video": field_},
+                  "field_passthrough": [{"source_path": "asset_id"}]}
+            if name == "face_identity_extractor":
+                fe["parameters"] = {"output_mode": "per_image"}
+            if name == "audio_fingerprint_extractor":
+                fe["input_mappings"] = {"audio" if typ == "audio" else "video": field_}
+                fe["parameters"] = {"model": (rec.get("identity") or {}).get("hub_id"), "segment_duration_sec": 5, "segment_hop_sec": 2.5}
+            colls.append({"name": cname, "namespace": namespace, "description": f"{rec['id']} on {c.name}, one document per piece.",
+                          "source": {"type": "collection", "collection": c.name}, "feature_extractor": fe})
+            for q in [m for m in mods if m in QUERY_KINDS]:
+                if q == "text" and typ != "text" and "text" not in mods:
+                    continue
+                if q == "video":
+                    continue
+                retrs.append(_search(namespace, f"{cname}__{q}", [cname], [uri], q))
+                tree.setdefault(q, []).append((cname, uri))
+    for q, pairs in tree.items():
+        r = _search(namespace, f"tree__{q}", [c for c, _ in pairs], [u for _, u in pairs], q)
+        # every level's hits, fused, then the best per root: search them all and roll up to the object they came from;
+        # to roll up to another level instead, group on ancestors.<level> (minipeek search --rollup <level>)
+        r["stages"].append({"stage_name": "rollup", "stage_id": "group_by", "stage_type": "reduce",
+                            "parameters": {"group_by_field": "root_object_id", "max_per_group": 1, "output_mode": "first"}})
+        retrs.append(r)
+    return colls, retrs
+
+
+def _search(namespace: str, name: str, collections: list, uris: list, kind: str) -> dict:
+    mode = "text" if kind == "text" else "content"
+    return {"name": name, "namespace": namespace, "collections": collections,
+            "input_schema": {"query": {"type": kind, "required": True, "description": f"Search by {kind}."}},
+            "stages": [{"stage_name": "find", "stage_id": "feature_search", "stage_type": "filter",
+                        "parameters": {"searches": [{"feature_uri": u, "query": {"input_mode": mode, "value": "{{INPUT.query}}"},
+                                                     "top_k": 200} for u in uris],
+                                       **({"fusion": "rrf"} if len(uris) > 1 else {}), "final_top_k": 200}}]}
+
+
 def to_manifest(steps, indexes, namespace="decomp", bucket_fields=("asset_id",)) -> dict:
     colls = []
     declared: dict[str, dict] = {}
@@ -326,6 +427,58 @@ def to_manifest(steps, indexes, namespace="decomp", bucket_fields=("asset_id",))
             "collections": colls, "retrievers": retrievers}
 
 
+def tree_manifest(spec: dict, steps, indexes, namespace: str) -> dict:
+    """The whole tree as one manifest: every level the plan makes, the indexes the spec puts on any level, a retriever
+    per level and index, and one per query kind over every level rolled up to the root."""
+    m = to_manifest(steps, indexes, namespace)
+    colls, retrs = index_plan(spec, steps, namespace)
+    m["collections"] += colls
+    m["retrievers"] = (m.get("retrievers") or []) + retrs
+    return m
+
+
+def decompose(spec_path: str, folder: str, namespace: str = "decomp", out: str | None = None, measure: bool = True,
+              log=print) -> dict:
+    """The whole loop in one call: the folder's videos, every level's candidates from the registry, each measured
+    against the spec's truth where it has one, the plan, its manifest written, and the manifest applied to the folder.
+    -> {manifest, weights, picked, documents}."""
+    from . import manifest as mf
+    from . import measure as ms
+    from .cli import _seeded
+    from .service import Service
+
+    spec = yaml.safe_load(open(spec_path)) or {}
+    fns, targets = spec_functions(spec)
+    videos = ms.videos_from_folder(folder)
+    log(f"{len(videos)} videos in {folder}; {len(fns)} candidates for {len(targets)} levels")
+    weights = {}
+    if measure and spec.get("truth"):
+        weights = ms.measure(fns, targets, videos, ms.load_keys(spec["truth"], base=Path(spec_path).parent), log=log)
+        for fn in fns:
+            if fn.name in weights:
+                fn.weight = {**fn.weight, **weights[fn.name]}
+    P = Planner(fns)
+    P.expand()
+    steps, indexes, unmet = P.plan(targets)
+    for t, why in unmet:
+        log(f"unmet {t}: {why}")
+    picked = {c.name: c.fn.card or c.fn.name for c in steps}
+    for c in steps:
+        w = c.fn.weight
+        log(f"{c.name:36s} {c.fn.card or c.fn.name:28s}" + (f" scored {w['quality']} ({w.get('metric')})" if "metric" in w else ""))
+    text = yaml.safe_dump(tree_manifest(spec, steps, indexes, namespace), sort_keys=False, width=120)
+    path = Path(out or f"{namespace}.manifest.yaml")
+    path.write_text(text)
+    log(f"manifest: {path}")
+    svc = Service()
+    r = mf.apply(svc, _seeded(text, folder), params={"namespace": namespace})
+    ns = svc.ns(namespace)
+    docs = {c["collection_name"]: len(ns.rows("collections", c["collection_id"])) for c in ns.list("collections")}
+    log("documents: " + ", ".join(f"{k} {v}" for k, v in docs.items()))
+    errors = [b.get("errors") for b in (r.get("seed_batches") if isinstance(r, dict) else []) or [] if b.get("errors")]
+    return {"manifest": str(path), "weights": weights, "picked": picked, "documents": docs, "unmet": unmet, "errors": errors}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="minipeek resolve")
     ap.add_argument("spec", help="the decomposition spec: levels (need or ask), llm, and truth to measure against")
@@ -371,7 +524,7 @@ def main(argv=None):
         print(f"unmet {t}: {why}", file=sys.stderr)
     for c in steps:
         print(f"{c.name:34s} {c.fn.name:34s} from {c.source.name or 'videos'}", file=sys.stderr)
-    text = yaml.safe_dump(to_manifest(steps, indexes, a.namespace), sort_keys=False, width=120)
+    text = yaml.safe_dump(tree_manifest(spec, steps, indexes, a.namespace), sort_keys=False, width=120)
     if a.out:
         Path(a.out).write_text(text)
     else:

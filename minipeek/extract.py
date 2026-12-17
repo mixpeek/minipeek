@@ -108,9 +108,18 @@ def _base(row: dict, coll: dict, from_collection: bool) -> dict:
     d: dict[str, Any] = {"document_id": new_id("documents"), "collection_id": coll["collection_id"],
                          "root_object_id": root, "source_object_id": row.get("object_id") or row.get("source_object_id")}
     lineage = {"root_object_id": root, "source_object_id": d["source_object_id"]}
+    # every document knows its level (its collection) and every ancestor's document by level, so a hit at any depth
+    # rolls up to any ancestor with a group_by on ancestors.<level> (or root_object_id for the object it came from)
+    d["level"] = coll.get("collection_name")
     if from_collection:
         d["source_document_id"] = row.get("document_id")
         lineage.update({"source_document_id": row.get("document_id"), "source_collection_id": row.get("collection_id")})
+        anc = {**(row.get("ancestors") or {}), **({row["level"]: row.get("document_id")} if row.get("level") else {})}
+        if anc:
+            d["ancestors"] = anc
+        d["depth"] = len(anc) + 1
+    else:
+        d["depth"] = 1
     d["_internal"] = {"lineage": lineage, "created_at": time.time()}
     if row.get("edges"):  # a document carries its source's edges at its root, as Mixpeek's documents do
         d["edges"] = list(row["edges"])

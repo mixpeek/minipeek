@@ -1,0 +1,114 @@
+"""minipeek grow: a tree three levels deep comes out of the registry and the keys alone, every piece keeps its lineage
+and its own clip, and a search over every level rolls up to any ancestor."""
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+
+import pytest
+import yaml
+
+from minipeek import cards
+
+SHOTS = '''def run(item, params):
+    a, b = float(item["start"] or 0), float(item["end"] if item["end"] is not None else 2.0)
+    m = (a + b) / 2
+    return [{"start": a, "end": m}, {"start": m, "end": b}]
+'''
+HALVES = '''def run(item, params):
+    a, b = float(item["start"] or 0), float(item["end"] if item["end"] is not None else 2.0)
+    return [{"start": a, "end": b, "label": "mark"}]
+'''
+WHOLE = '''def run(item, params):
+    a, b = float(item["start"] or 0), float(item["end"] if item["end"] is not None else 2.0)
+    return [{"start": a, "end": b}]
+'''
+COLOUR = '''def run(item, params):
+    return [{"colour": "red" if float(item["start"] or 0) < 0.5 else "blue"}]
+'''
+
+
+def rec(id, reads, writes, pieces, best_at, source):
+    return {"id": id, "identity": {"display_name": id}, "task": {"category": "temporal_segmentation", "best_at": best_at},
+            "function": {"contract": {"reads": reads, "writes": writes, "pieces": pieces}, "requirements": [], "tools": [],
+                         "params": {}, "source": source, "sha256": hashlib.sha256(source.encode()).hexdigest()}}
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is not installed")
+    recs = [rec("halver", ["video"], {"span": "spans"}, True, "shot boundaries halves", SHOTS),
+            rec("whole", ["video"], {"span": "spans"}, True, "the whole span as one piece", WHOLE),
+            rec("marker", ["video"], {"label": "text", "span": "spans"}, True, "marks in a shot", HALVES),
+            rec("painter", ["label"], {"colour": "text"}, False, "the colour of a mark", COLOUR)]
+    (tmp_path / "models.json").write_text(json.dumps({"models": recs}))
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(tmp_path / "models.json"))
+    monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr("minipeek.registry.find", lambda q, **k: {"source": "registry", "items": []})
+    monkeypatch.setattr(cards, "environment", lambda fn: sys.executable)
+    videos = tmp_path / "videos"
+    videos.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=64x64:rate=10",
+                    "-pix_fmt", "yuv420p", str(videos / "v1.mp4")], check=True)
+    truth = {"videos": {"v1": {"shots": [[0, 1], [1, 2]],
+                               "mark_windows": [{"start": 0, "end": 1, "present": True}, {"start": 1, "end": 2, "present": True}],
+                               "colours": [{"start": 0, "end": 1, "label": "red"}, {"start": 1, "end": 2, "label": "blue"}]}}}
+    (tmp_path / "truth.yaml").write_text(yaml.safe_dump(truth))
+    goal = {"truth": {"file": "truth.yaml", "objects": "videos", "match": "asset_id"},
+            "wants": {"shots": {"truth": "shots", "score": "cuts", "tolerance_s": 0.2, "words": "shot boundaries"},
+                      "marks": {"truth": "mark_windows", "score": "presence", "field": "label", "words": "marks"},
+                      "colours": {"truth": "colours", "score": "label", "field": "colour", "words": "colour of a mark"}}}
+    (tmp_path / "goal.yaml").write_text(yaml.safe_dump(goal))
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_grow_finds_a_three_level_chain_measures_each_level_and_logs_every_try(world):
+    from minipeek.grow import grow
+    from minipeek.service import Service
+
+    r = grow(str(world / "goal.yaml"), str(world / "videos"), "t", log=lambda m: None)
+    assert r["kept"]["shots"]["chain"] == "halver" and r["kept"]["shots"]["score"]["quality"] == 1.0
+    assert r["kept"]["colours"]["chain"] == "halver > marker > painter"  # three levels, found, not specified
+    assert r["kept"]["colours"]["score"]["quality"] == 1.0
+    trail = [json.loads(x) for x in (world / "t.grow.jsonl").read_text().splitlines()]
+    assert any(t.get("want") == "shots" and t.get("chain") == "marker" and t["kept"] is False for t in trail)  # tried, scored, dropped
+    m = yaml.safe_load((world / "t.manifest.yaml").read_text())
+    assert {e["source"]["catalog"] for e in m["extractors"]} == {"halver", "marker", "painter"}
+
+    # the manifest alone re-creates every level in a fresh home, with lineage and own clips at every depth
+    import os
+    os.environ["MINIPEEK_HOME"] = str(world / "fresh")
+    from minipeek import manifest as mf
+    from minipeek.cli import _seeded, tree_lines
+
+    svc = Service()
+    mf.apply(svc, _seeded((world / "t.manifest.yaml").read_text(), str(world / "videos")), params={"namespace": "t"})
+    ns = svc.ns("t")
+    rows = {c["collection_name"]: ns.rows("collections", c["collection_id"]) for c in ns.list("collections")}
+    deep = rows["halver_marker"]
+    assert len(rows["halver"]) == 2 and len(deep) == 2
+    shot_ids = {d["document_id"] for d in rows["halver"]}
+    for d in deep:
+        assert d["depth"] == 2 and d["ancestors"]["halver"] in shot_ids and d["root_object_id"]
+        assert d["video_segment_url"] and d["start_time"] in (0.0, 1.0)
+    painted = next(v for k, v in rows.items() if k.endswith("painter"))
+    assert sorted(d["colour"] for d in painted) == ["blue", "red"]
+    assert all(d["ancestors"].get("halver_marker") for d in painted)
+    lines = tree_lines(ns)
+    assert any("halver_marker" in x and "2 documents" in x for x in lines)
+
+
+def test_rollup_keeps_one_result_per_ancestor():
+    from minipeek.service import Service
+
+    out = {"documents": [{"document_id": "a", "root_object_id": "r1", "ancestors": {"shot": "s1"}},
+                         {"document_id": "b", "root_object_id": "r1", "ancestors": {"shot": "s2"}},
+                         {"document_id": "c", "root_object_id": "r2", "ancestors": {"shot": "s3"}},
+                         {"document_id": "s4", "root_object_id": "r2", "level": "shot"}]}
+    by_root = Service._rollup(out, {"settings": {"rollup": "root"}})["documents"]
+    assert [d["document_id"] for d in by_root] == ["a", "c"]
+    by_shot = Service._rollup(out, {"settings": {"rollup": "shot"}})["documents"]
+    assert [d["rollup"]["id"] for d in by_shot] == ["s1", "s2", "s3", "s4"]
