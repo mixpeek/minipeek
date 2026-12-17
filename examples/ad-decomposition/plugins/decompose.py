@@ -103,7 +103,10 @@ def clip_faces(row, params, ctx):
                 continue
             v = f.normed_embedding
             m = next((s for s in seen if float(s["v"] @ v) >= 0.5), None)
-            crop = Image.fromarray(img[max(0, y1):y2, max(0, x1):x2])
+            # keep a margin round the face: a crop cut at the box has no context, and a face detector run on it
+            # again (an ArcFace index on these pieces) finds nothing
+            mx, my = int((x2 - x1) * 0.6), int((y2 - y1) * 0.6)
+            crop = Image.fromarray(img[max(0, y1 - my):min(img.shape[0], y2 + my), max(0, x1 - mx):min(img.shape[1], x2 + mx)])
             buf = io.BytesIO()
             crop.save(buf, "JPEG", quality=88)
             area = (x2 - x1) * (y2 - y1)
