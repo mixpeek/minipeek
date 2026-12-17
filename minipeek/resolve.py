@@ -2,6 +2,7 @@
 
     minipeek resolve FUNCTIONS.yaml --offer [--has video] [--has transcription]
     minipeek resolve FUNCTIONS.yaml --target 'beat>line' --target 'file.hook_type' [--weights W.json] [-o manifest.yaml]
+    minipeek resolve FUNCTIONS.yaml --target scene --target beat --measure VIDEOS.json --keys KEYS.yaml [-o manifest.yaml]
 
 A representation is a set of typed keys on a document: video, image, text keys (transcription, ocr_text), spans,
 labels. A function declares the keys it reads and the keys it writes; it applies wherever every key it reads is
@@ -21,6 +22,9 @@ each. --target picks from that offer: a level ("beat>line": the lines in each be
 ("file.hook_type", "scene.setting") or an index ("beat@clap"). The resolver then plans how to produce the picks: where
 several chains reach a pick, it takes the best by measured weights (the product of its steps' quality, then USD and
 seconds per minute of video), and steps shared by several picks run once. The plan is written as a manifest.
+
+--measure finds those weights itself (minipeek.measure): every function that can make a target the key covers runs
+on your videos on its own, and its pieces are scored against the key, so the plan picks by what scored best here.
 """
 from __future__ import annotations
 
@@ -305,9 +309,26 @@ def main(argv=None):
     ap.add_argument("--offer", "--reachable", dest="offer", action="store_true",
                     help="list every level and key reachable from the starting keys, with the best chain to each")
     ap.add_argument("--json", action="store_true", help="with --offer: print JSON")
+    ap.add_argument("--measure", metavar="VIDEOS_JSON",
+                    help="run every function that can make a keyed target on these videos and score it (minipeek.measure)")
+    ap.add_argument("--keys", help="with --measure: KEYS.yaml, where the truth for each target is")
+    ap.add_argument("--weights-out", help="with --measure: write the measured weights here")
     ap.add_argument("-o", "--out")
     a = ap.parse_args(argv)
-    P = Planner(load_functions(a.functions, json.load(open(a.weights)) if a.weights else {}), start=tuple(a.has or ["video"]))
+    fns = load_functions(a.functions, json.load(open(a.weights)) if a.weights else {})
+    if a.measure:
+        from . import measure as ms
+
+        if not a.keys:
+            ap.error("--measure needs --keys")
+        w = ms.measure(fns, a.target, ms.videos_from(a.measure), ms.load_keys(a.keys), start=tuple(a.has or ["video"]),
+                       log=lambda m: print(m, file=sys.stderr))
+        for fn in fns:
+            if fn.name in w:
+                fn.weight = {**fn.weight, **w[fn.name]}
+        if a.weights_out:
+            Path(a.weights_out).write_text(json.dumps(w, indent=1))
+    P = Planner(fns, start=tuple(a.has or ["video"]))
     P.expand()
     if a.offer:
         off = P.offer()
