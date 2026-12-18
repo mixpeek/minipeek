@@ -226,6 +226,8 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
     def search(name, w, root):
         """The best chain for a want with a key: rounds of tries, deeper only while deeper improves."""
         best, target = None, w.get("target")
+        gold = _gold(keys, w)
+        n_items = max(1, len(gold) if w.get("score") in ("number", "count") else sum(len(v) for v in gold.values()))
         met = lambda: best is not None and target is not None and best["score"]["quality"] >= float(target)
         for depth, cands in candidates(name, w, root):
             before = best["score"]["quality"] if best else None
@@ -263,7 +265,10 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
                     log(f"  {name}: {path}: failed: {type(e).__name__}: {str(e)[-200:]}")
                     note(want=name, chain=path, depth=len(c.level) - 1, failed=str(e)[-600:])
                     continue
-                better = best is None or res["quality"] > best["score"]["quality"]
+                # a chain longer than the kept one must win by more than one of the key's items: on a small key a
+                # single item is noise, and a longer chain costs more to run
+                margin = 1.0 / n_items if best is not None and len(below(c, root)) > len(below(best["state"], root)) else 0.0
+                better = best is None or res["quality"] > best["score"]["quality"] + margin + 1e-9
                 log(f"  {name}: {path}: {w.get('score', 'cuts')} {res['quality']}" + ("  kept" if better else "  dropped"))
                 note(want=name, chain=path, depth=len(c.level) - 1, score=res, seconds=round(secs, 1), kept=better)
                 if better:

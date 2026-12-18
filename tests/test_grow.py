@@ -52,9 +52,11 @@ def world(tmp_path, monkeypatch):
     videos.mkdir()
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=2:size=64x64:rate=10",
                     "-pix_fmt", "yuv420p", str(videos / "v1.mp4")], check=True)
-    truth = {"videos": {"v1": {"shots": [[0, 1], [1, 2]],
-                               "mark_windows": [{"start": 0, "end": 1, "present": True}, {"start": 1, "end": 2, "present": True}],
-                               "colours": [{"start": 0, "end": 1, "label": "red"}, {"start": 1, "end": 2, "label": "blue"}]}}}
+    shutil.copy(videos / "v1.mp4", videos / "v2.mp4")  # two videos: a key of four items, so one item is not the margin
+    one = {"shots": [[0, 1], [1, 2]],
+           "mark_windows": [{"start": 0, "end": 1, "present": True}, {"start": 1, "end": 2, "present": True}],
+           "colours": [{"start": 0, "end": 1, "label": "red"}, {"start": 1, "end": 2, "label": "blue"}]}
+    truth = {"videos": {"v1": one, "v2": one}}
     (tmp_path / "truth.yaml").write_text(yaml.safe_dump(truth))
     goal = {"truth": {"file": "truth.yaml", "objects": "videos", "match": "asset_id"},
             "wants": {"shots": {"truth": "shots", "score": "cuts", "tolerance_s": 0.2, "words": "shot boundaries"},
@@ -89,16 +91,16 @@ def test_grow_finds_a_three_level_chain_measures_each_level_and_logs_every_try(w
     ns = svc.ns("t")
     rows = {c["collection_name"]: ns.rows("collections", c["collection_id"]) for c in ns.list("collections")}
     deep = rows["halver_marker"]
-    assert len(rows["halver"]) == 2 and len(deep) == 2
+    assert len(rows["halver"]) == 4 and len(deep) == 4
     shot_ids = {d["document_id"] for d in rows["halver"]}
     for d in deep:
         assert d["depth"] == 2 and d["ancestors"]["halver"] in shot_ids and d["root_object_id"]
         assert d["video_segment_url"] and d["start_time"] in (0.0, 1.0)
     painted = next(v for k, v in rows.items() if k.endswith("painter"))
-    assert sorted(d["colour"] for d in painted) == ["blue", "red"]
+    assert sorted(d["colour"] for d in painted) == ["blue", "blue", "red", "red"]
     assert all(d["ancestors"].get("halver_marker") for d in painted)
     lines = tree_lines(ns)
-    assert any("halver_marker" in x and "2 documents" in x for x in lines)
+    assert any("halver_marker" in x and "4 documents" in x for x in lines)
 
 
 def test_rollup_keeps_one_result_per_ancestor():
