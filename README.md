@@ -289,6 +289,74 @@ that is there (frames under scenes, the text read from those frames, passages un
 different cut, or a change to the search. When no single change gains, it tries two at once before it stops. The
 experiment records the tree it picked (`tree_text`, `depth`), and Open in Designer draws it.
 
+## A language as a manifest
+
+`minipeek language` takes a description of what your things are and how each is taken apart, and writes the manifest
+that builds it. The spec is a typed tree of classes. It names no model and no function.
+
+```bash
+minipeek language film.spec.yaml --llm <record> --plan        # print the plan and stop
+minipeek language film.spec.yaml -o film.manifest.yaml        # write the manifest and film.manifest.plan.json
+minipeek language film.spec.yaml ./films --llm <record>       # the same, then applied to the folder's files
+```
+
+```yaml
+start: {class: film, has: {film/file: video}}
+tree:
+  class: film
+  name: Film
+  breakdowns:
+    - key: film/timed
+      required: true
+      slots:
+        - key: film/line
+          required: true
+          holds:                       # parts of this thing: a collection under its parent
+            class: part/line
+            many: true
+            breakdowns:
+              - key: part/span
+                required: true
+                slots:
+                  - {key: span/start, required: true, type: seconds}      # a value
+                  - {key: span/end, required: true, type: seconds}
+              - key: line/said
+                required: true
+                slots:
+                  - {key: line/words, required: true, type: text}
+                  - {key: line/mood, required: true, list: moods}         # a label from a closed list
+                  - {key: line/by, points: {class: person}}               # a thing of its own
+lists:
+  moods:
+    name: Mood
+    values:
+      - {id: mood/calm, label: Calm, says: Unhurried.}
+      - {id: mood/tense, label: Tense, says: On edge.}
+```
+
+How each part of the manifest is decided:
+
+- **Layers.** Every slot that `holds` parts or `points` at a thing becomes a collection whose source is its parent's
+  collection, to the tree's full depth. Each run prints the depth of every branch.
+- **Functions.** A layer is made by a function from the model registry: a record with a `function` block (the keys it
+  reads, the keys it writes, whether it makes pieces, its pinned requirements and its code). The manifest names it
+  under `extractors:` as `source: {catalog: <record id>}`, and applying the manifest fetches the code, installs its
+  requirements in an environment of its own and runs it. `MINIPEEK_REGISTRY_CATALOG` points at a local catalog file.
+- **Choosing.** A function must fit a place by type. Among functions of one kind, the measured evidence in their
+  records chooses (the same metric on the same dataset). A judge record (`--judge`, default `--llm`) then says whether
+  the function's pieces are the parts the spec describes; its answers are cached, so a second run asks nothing.
+- **The LLM record.** A required place no function makes is filled by the record `--llm` names, asked in the spec's
+  own words. The plan lists every such place. A required place nothing can fill is reported unmet with the reason.
+- **Taxonomies.** A closed list becomes a label collection, a lookup retriever and a taxonomy that joins each piece to
+  its nearest row by retrieval, in the run. Required lists are joined; `--optional-lists` joins the rest.
+- **Indexes.** Every layer gets one index per kind of thing its pieces hold (words, a picture, a sound, a face), each
+  the registry's best-ranked local record for that kind.
+- **Search.** `pieces_by_text`, `pieces_by_image` and `pieces_by_audio` search every layer at once and return pieces
+  with their layer, span, parent and root. `roots_by_*` return the roots ranked.
+
+`--given FILE.yaml` hands a place's function its parameters (labels to look for, say). The plan file records, for
+every place, what filled it, what chose it and why.
+
 ## The entry-point matrix
 
 `matrix/scenarios.yaml` lists the ways a person might start: products, mixed-modality rows (a mission's text,
@@ -428,6 +496,14 @@ def run(row, params, ctx):
 ```
 
 Its vectors are searchable as `mixpeek://caption_stats@v1/len_vec`, and a manifest names it like any extractor.
+
+Or name a function from the model registry. A record with a `function` block carries its contract, pinned
+requirements and code, and a manifest declares it once:
+
+```yaml
+extractors:
+  - {name: scene_cuts, version: v1, source: {catalog: <record id>}}
+```
 
 ## Models
 
