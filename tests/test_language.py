@@ -95,3 +95,27 @@ def test_among_functions_of_one_kind_measured_evidence_chooses(catalog, tmp_path
     assert line["feature_extractor"]["feature_extractor_name"] == "talk_b"
     r = next(r for r in report if r["key"] == "film/line" and r["state"] == "filled")
     assert r["chosen_by"] == "evidence" and r["evidence"][0]["kept"] == "talk-b" and r["fit_by_type"] == ["talk-a", "talk-b"]
+
+
+def test_a_list_declared_after_a_levels_description_is_joined_through_that_description(catalog, tmp_path, monkeypatch):
+    """A part whose words the LLM record writes, and a required list in a later breakdown: the list is joined through
+    those words, and reported. It was dropped with no line in the report."""
+    recs = catalog + [_fn("cuts", ["video"], {"span": "spans"}),
+                      {"id": "asker", "identity": {"api_name": "asker"}, "task": {"category": "llm"}}]
+    f = tmp_path / "more.json"
+    f.write_text(json.dumps({"models": recs}))
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
+    spec = {"start": {"class": "film", "has": {"film/file": "video"}}, "lists": SPEC["lists"],
+            "tree": {"class": "film", "name": "Film", "breakdowns": [{"key": "film/cut", "name": "Cut", "required": True, "slots": [
+                {"key": "film/shot", "name": "shot", "required": True, "holds": {"class": "part/shot", "name": "Shot", "many": True, "breakdowns": [
+                    {"key": "part/span", "required": True, "slots": [{"key": "span/start", "required": True, "type": "seconds"},
+                                                                       {"key": "span/end", "required": True, "type": "seconds"}]},
+                    {"key": "shot/notes", "required": True, "slots": [{"key": "shot/about", "name": "about", "required": True, "type": "text"}]},
+                    {"key": "shot/feel", "slots": [{"key": "shot/mood", "name": "mood", "required": True, "list": "moods"}]}]}}]}]}}
+    c = language.Composer(spec, "films", "asker")
+    c._judge = lambda q, schema: {"choice": "cuts", "reason": "its pieces are the shots", "fills": []}
+    m, report = c.compose()
+    mood = next(r for r in report if r["key"] == "shot/mood")
+    assert mood["state"] == "filled" and mood["collection"] == "film/cut/shot_about__text"
+    ix = next(x for x in m["collections"] if x["name"] == "film/cut/shot_about__text")
+    assert ix["taxonomy_applications"] == [{"taxonomy": "shot/mood", "execution_mode": "materialize"}]

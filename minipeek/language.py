@@ -358,7 +358,10 @@ class Composer:
             for s in bd["slots"]:
                 here = f"{at} › {s['key']}" if at else s["key"]
                 if s.get("list"):
-                    level.lists.append((s["key"], s["list"], bool(s.get("required")), here, kind))
+                    # once a level has been described, its labels read the describing level's words: a list declared
+                    # after that description goes there too, as the ones declared before it did
+                    holder = self._described.get(level.name, level)
+                    holder.lists.append((s["key"], s["list"], bool(s.get("required")), here, kind))
                     continue
                 if s.get("type"):
                     self._leaf(s, bd, level, here)
