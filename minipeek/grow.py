@@ -227,8 +227,17 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
         """The best chain for a want with a key: rounds of tries, deeper only while deeper improves."""
         best, target = None, w.get("target")
         met = lambda: best is not None and target is not None and best["score"]["quality"] >= float(target)
+        top = [i for i, _ in sorted(rank.get(name, {}).items(), key=lambda x: x[1])[:3]]
         for depth, cands in candidates(name, w, root):
             before = best["score"]["quality"] if best else None
+            if depth > 1:
+                # deeper builds on what was kept: chains that extend the best chain so far, or end in one of the
+                # functions the registry ranks first for this want (behind any prefix)
+                kept_steps = below(best["state"], root) if best else []
+                ext = lambda c: kept_steps and below(c, root)[:len(kept_steps)] == kept_steps  # noqa: E731
+                cands = [c for c in cands if ext(c) or (below(c, root) and below(c, root)[-1].fn.card in top)
+                         or any(not s.fn.card for s in below(c, root))]
+                cands.sort(key=lambda c: not ext(c))
             round_best = before
             for i, c in enumerate(cands):
                 if i and i % tries == 0:
