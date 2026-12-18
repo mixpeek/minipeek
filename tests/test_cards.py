@@ -140,3 +140,21 @@ def test_discover_ranks_a_function_record_the_listing_found_as_a_variant_and_mat
     assert [r["id"] for r in cards.discover("video", ["text", "spans"], True, "overlays")][0] == "lines-b"
     monkeypatch.setattr("minipeek.registry.find", lambda q, **k: {"source": "registry", "items": []})
     assert [r["id"] for r in cards.discover("video", ["spans"], True, "boundary")][0] == "shots-a"  # boundary ~ boundaries
+
+
+def test_a_piece_stays_inside_the_span_it_came_from(registry, monkeypatch, tmp_path):
+    """A function that stamps a frame's centre past a short span gives a piece clamped to that span; an empty span is
+    not read at all."""
+    from minipeek import plugins
+
+    calls = []
+    monkeypatch.setattr(cards, "call", lambda cid, item, params, rec: calls.append(item) or [{"start": 9.5, "end": 10.5}])
+    monkeypatch.setattr(cards, "clip", lambda *a: "c.mp4")
+    monkeypatch.setattr(cards, "still", lambda *a: "s.jpg")
+    spec = cards.register_card("shots_a", "v1", "shots-a")
+    (tmp_path / "v.mp4").write_bytes(b"")
+    row = {"source_video_url": str(tmp_path / "v.mp4"), "start_time": 9.0, "end_time": 9.3}
+    (d,) = spec["fn"](row, {}, None)
+    assert (d["start_time"], d["end_time"]) == (9.0, 9.3)
+    assert spec["fn"]({**row, "end_time": 9.0}, {}, None) == [] and len(calls) == 1
+    plugins.REGISTRY.pop("shots_a@v1", None)

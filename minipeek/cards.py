@@ -239,6 +239,8 @@ def register_card(name: str, version: str, card_id: str) -> dict:
 
     def run(row, params, ctx):
         path, a, b, offset = _span(row, c["reads"])
+        if a is not None and b is not None and b <= a:
+            return []  # an empty span holds nothing for a function to read
         root = row.get("source_video_url") or path
         item = {"path": path, "start": a, "end": b}
         if row.get("audio_url"):
@@ -253,6 +255,11 @@ def register_card(name: str, version: str, card_id: str) -> dict:
             doc = {FIELD.get(k, k): v for k, v in piece.items() if k not in ("start", "end")}
             s = piece.get("start", a if a is not None else 0.0)
             e = piece.get("end", b)
+            if c["pieces"] and a is not None and b is not None and s is not None and e is not None:
+                # a piece lies inside the span it came from (a function can stamp a frame's centre past a short span)
+                s, e = min(max(float(s), a), b), min(max(float(e), a), b)
+                if e <= s:  # found, but stamped past a span shorter than a frame: it covers that span
+                    s, e = a, b
             doc.update({"start_time": None if s is None else round(float(s) + offset, 3),
                         "end_time": None if e is None else round(float(e) + offset, 3), "source_video_url": root})
             if c["pieces"]:
