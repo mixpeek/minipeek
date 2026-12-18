@@ -190,6 +190,8 @@ def test_category_required_params_where_and_tune(world):
     chains = [t.get("chain", "") for t in tries if t.get("want") == "marks"]
     assert chains and not any("needy" in c for c in chains)  # needs labels the want does not give: never run
     assert not any(c.split(" (")[0].split(" > ")[-1] == "marker" for c in chains)  # marker is not a detector
+    every = [t.get("chain", "") for t in tries if t.get("chain")]
+    assert not any("gate > " in c for c in every)  # nothing is made inside a detection: it cannot hold pieces
     assert rep["first_marks"]["score"]["recall"] == 0.5  # only the first shot's marks
     assert not rep["gated"]["met"] and "a detection function" in rep["gated"]["unreachable"]["missing"]
     assert "gate" in rep["gated"]["unreachable"]["tried"]

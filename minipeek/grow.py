@@ -132,7 +132,7 @@ def _params(fn: Fn, w: dict) -> dict:
 
 
 def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None = None, max_depth: int | None = None,
-         tries: int = 6, log=print, search: bool = True) -> dict:
+         tries: int = 6, log=print, search: bool = True, max_tries: int | None = None) -> dict:
     from .service import Service
 
     goal = yaml.safe_load(open(goal_path)) or {}
@@ -188,6 +188,8 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
             return False  # an LLM question serves only the want it was asked for
         if needs(c, root, w):
             return False  # a function that needs a parameter the want does not give (a detector's labels)
+        if not holds_child(c, root):
+            return False  # pieces made inside a level that cannot hold them (faces inside a line of speech)
         cats = w.get("category")
         if cats and c.fn.kind == "makes":  # the pieces must come from a function that can hold what is wanted
             cats = [cats] if isinstance(cats, str) else list(cats)
@@ -197,6 +199,27 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
             holds = list(w.get("holds") or [])
             return all(h in c.keys for h in holds) and (c.fn.kind == "makes" or "span" not in holds)
         return _fits(c, w)
+
+    CONTAINERS = {"temporal_segmentation"}
+
+    def holds_child(c, root) -> bool:
+        """Every level a chain makes inside another must be one the parent can hold: the parent is a span of the video
+        (a registry temporal segmentation, or an LLM's split such as beats or sections), or the child reads a key only
+        that parent wrote (a caption read from a text span's box)."""
+        steps = planners_any.chain(c)
+        for i, x in enumerate(steps):
+            if x.fn.kind != "makes":
+                continue
+            parent = next((y for y in reversed(steps[:i]) if y.fn.kind == "makes"), None)
+            if parent is None:
+                continue
+            container = (parent.fn.card is None) or \
+                (cards.record(parent.fn.card).get("task") or {}).get("category") in CONTAINERS
+            own = {k for k in parent.fn.writes if k not in ("video", "image", "audio", "span", "text")}
+            reads = {a for r in x.fn.reads for a in r.split("|")}
+            if not container and not (own & reads):
+                return False
+        return True
 
     def needs(c, root, w) -> list:
         """Parameters a step's function requires that neither its record nor the want gives."""
@@ -267,6 +290,7 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
     def search(name, w, root):
         """The best chain for a want with a key: rounds of tries, deeper only while deeper improves."""
         best, target = None, w.get("target")
+        spent.setdefault(name, 0)
         gold = _gold(keys, w)
         n_items = max(1, len(gold) if w.get("score") in ("number", "count") else sum(len(v) for v in gold.values()))
         met = lambda: best is not None and target is not None and best["score"]["quality"] >= float(target)
@@ -294,12 +318,15 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
                 cands = sorted((c for c in cands if builds(c) is not None), key=lambda c: (builds(c), added(c)))
             round_best = before
             for i, c in enumerate(cands):
+                if max_tries is not None and spent[name] >= max_tries:
+                    break
                 if i and i % tries == 0:
                     now = best["score"]["quality"] if best else None
                     if met() or now == round_best:
                         break
                     round_best = now
                 c = scoped(c, root, w)
+                spent[name] = spent.get(name, 0) + 1
                 tried_fns.setdefault(name, set()).update(x.fn.card or x.fn.name for x in below(c, root))
                 path = label(c) + (f" (where {w['where']})" if w.get("where") else "")
                 try:
@@ -363,6 +390,7 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
 
     kids = {n: [k for k, v in wants.items() if v.get("within") == n] for n in wants}
     tried_fns: dict = {}
+    spent: dict = {}
 
     def quality(r) -> float:
         """A result's own score, or (for a want with no key) the mean of the wants within it."""
