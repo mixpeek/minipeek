@@ -861,11 +861,16 @@ class Service:
             raise ApiError(404, f"batch '{batch_id}' not found")
         return bt
 
-    def submit_batch(self, ns: Namespace, bucket_ident: str, batch_id: str) -> dict:
+    def submit_batch(self, ns: Namespace, bucket_ident: str, batch_id: str, resume: bool = False) -> dict:
+        """resume: the batch stopped part way (its process died). Each collection hands its children every document
+        it holds for the batch's rows, the ones an earlier attempt wrote included, so the levels below a finished
+        collection still run; with the batch's dedup each child skips what it already made."""
         bt = self._batch(ns, batch_id)
         bt.update({"status": "PROCESSING", "started_at": now(), "errors": [], "documents_written": {},
                    "task_id": bt.get("task_id") or str(uuid.uuid4())})  # the batch's task, distinct from the batch
         bt.pop("retriever_enrichment", None)
+        bt.pop("completed_at", None)
+        ns.save()  # on disk as PROCESSING while it runs: what a later apply reads to know the batch never finished
         enrichment: dict = {"collections_processed": 0, "total_processed": 0, "total_enriched": 0, "total_errors": 0,
                             "error_details": [], "skipped": {}}
         objs = {r["object_id"]: r for r in ns.rows("buckets", bt["bucket_id"])}
@@ -907,6 +912,10 @@ class Service:
                                             "document_ids": ids_, "count": len(ids_), "operation": "upsert",
                                             "batch_id": bt["batch_id"]})
                 done.add(coll["collection_id"])
+                if resume:
+                    key, src_key = ("source_document_id", "document_id") if from_coll else ("source_object_id", "object_id")
+                    mine = {r.get(src_key) for r in src_rows}
+                    new_docs = [d for d in ns.rows("collections", coll["collection_id"]) if d.get(key) in mine]
                 for child in ns.list("collections"):
                     if child["source"]["type"] == "collection" and coll["collection_id"] in child["source"].get("collection_ids", []) \
                             and (not bt["collection_ids"] or child["collection_id"] in bt["collection_ids"]):

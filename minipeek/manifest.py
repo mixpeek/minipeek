@@ -442,7 +442,16 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         ns = svc.ns(s.get("namespace") or default_ns)
         bk = ns.find("buckets", s["bucket"])
         if bk is not None and s.get("objects") and len(ns.rows("buckets", bk["bucket_id"])) >= len(s["objects"]):
-            # a seed an earlier apply ran: Mixpeek answers it exists and starts no second batch
+            # a seed an earlier apply ran: Mixpeek answers it exists and starts no second batch. A batch the process
+            # died in (it never finished) is picked up where it stopped, so a re-apply completes the run.
+            stopped = [x for x in ns.batches.values() if x["bucket_id"] == bk["bucket_id"] and x.get("status") in ("PROCESSING", "DRAFT")
+                       and not x.get("completed_at") and x.get("batch_name") == f"seed {s['bucket']}"]
+            if stopped:
+                bt = svc.submit_batch(ns, s["bucket"], stopped[-1]["batch_id"], resume=True)
+                seed_batches.append({"bucket": s["bucket"], "batch_id": bt["batch_id"], "status": bt["status"],
+                                     "documents_written": bt.get("documents_written"), "errors": bt.get("errors")})
+                res("seed", s["bucket"], None, "resumed", bt["batch_id"])
+                continue
             res("seed", s["bucket"], None, "exists")
             continue
         bodies = []
