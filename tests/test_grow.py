@@ -146,6 +146,8 @@ def test_a_want_within_another_is_met_by_nested_pieces_and_reported_with_its_dep
     meta = yaml.safe_load((world / "n.manifest.yaml").read_text())["metadata"]["wants"]
     assert meta["marks"] == {"collection": "halver_marker", "depth": 2, "within": "shots", "met": True, "score": 1.0}
     assert rep["parts"]["measured"] is False and rep["parts"]["met"]
+    run = json.loads((world / "n.run.json").read_text())
+    assert run["videos"] == 2 and run["max_depth"] is None and run["report"]["marks"]["met"]
     assert rep["colours"]["within"] == "parts" and rep["colours"]["chain"].startswith(rep["parts"]["chain"])
     assert rep["colours"]["depth"] >= rep["parts"]["depth"] + 1
 
@@ -177,6 +179,7 @@ def test_category_required_params_where_and_tune(world):
         "shots": goal["wants"]["shots"],
         "marks": {**goal["wants"]["marks"], "category": "detection", "tune": {"gain": [1.0]}},
         "first_marks": {**goal["wants"]["marks"], "within": "shots", "where": {"span_index": 0}},
+        "gated": {**goal["wants"]["marks"], "category": "detection", "target": 0.9},  # gate is off by default
     }
     (world / "g2.yaml").write_text(yaml.safe_dump(goal))
     r = grow(str(world / "g2.yaml"), str(world / "videos"), "g", log=lambda m: None)
@@ -188,6 +191,8 @@ def test_category_required_params_where_and_tune(world):
     assert chains and not any("needy" in c for c in chains)  # needs labels the want does not give: never run
     assert not any(c.split(" (")[0].split(" > ")[-1] == "marker" for c in chains)  # marker is not a detector
     assert rep["first_marks"]["score"]["recall"] == 0.5  # only the first shot's marks
+    assert not rep["gated"]["met"] and "a detection function" in rep["gated"]["unreachable"]["missing"]
+    assert "gate" in rep["gated"]["unreachable"]["tried"]
     m = yaml.safe_load((world / "g.manifest.yaml").read_text())
     scoped = [c for c in m["collections"] if c["source"].get("source_filters")]
     assert scoped and scoped[0]["source"]["source_filters"]["AND"][0] == {"field": "span_index", "operator": "eq", "value": 0}

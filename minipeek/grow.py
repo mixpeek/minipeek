@@ -300,6 +300,7 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
                         break
                     round_best = now
                 c = scoped(c, root, w)
+                tried_fns.setdefault(name, set()).update(x.fn.card or x.fn.name for x in below(c, root))
                 path = label(c) + (f" (where {w['where']})" if w.get("where") else "")
                 try:
                     res, secs = run(c, name, w)
@@ -361,6 +362,7 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
         return best
 
     kids = {n: [k for k, v in wants.items() if v.get("within") == n] for n in wants}
+    tried_fns: dict = {}
 
     def quality(r) -> float:
         """A result's own score, or (for a want with no key) the mean of the wants within it."""
@@ -420,6 +422,16 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
         report[name] = {"met": q is None or target is None or q >= float(target), "within": parent,
                         "depth": len(c.level) - 1, "chain": r["chain"], "score": r.get("score"),
                         "measured": q is not None, **({"target": target} if target is not None else {})}
+        if not report[name]["met"]:
+            # below target with every chain the loop could build: name what the registry would need
+            cats = w.get("category")
+            kind = f"a {cats if isinstance(cats, str) else ' or '.join(cats)} function" if cats else \
+                (f"a function that writes {w['field']}" if w.get("field") else "a function")
+            report[name]["unreachable"] = {
+                "missing": f"{kind} in the model registry that reaches {target} on {name} ({w.get('words', name)}); "
+                           f"the best chain scores {q}",
+                "tried": sorted(tried_fns.get(name, set()))}
+            log(f"  {name}: unreachable at {target}: {report[name]['unreachable']['missing']}")
         log(f"{name}: depth {len(c.level) - 1}: {r['chain']} " + (f"({q})" if q is not None else "(no key: unmeasured)")
             + (f" within {parent}" if parent else ""))
         for k in kids[name]:
@@ -450,6 +462,10 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
         found = _grow_search(svc, goal, base, steps, namespace, m, folder, keys, note, log)
     path_out = Path(out or f"{namespace}.manifest.yaml")
     path_out.write_text(yaml.safe_dump(m, sort_keys=False, width=120))
+    # the run itself: what it covered and how, and each want's outcome, beside the manifest
+    (path_out.parent / f"{namespace}.run.json").write_text(json.dumps({
+        "goal": str(goal_path), "videos": len(sample), "max_depth": max_depth, "tries": tries,
+        "registry_functions": sorted(f.card for f in fns if f.card), "report": report, "gaps": gaps}, indent=1, default=str))
     log(f"manifest: {path_out}  log: {trail}")
     return {"manifest": str(path_out), "kept": {k: {"chain": v["chain"], "score": v["score"]} for k, v in kept.items()},
             "report": report, "gaps": gaps, "search": found, "trail": str(trail)}
