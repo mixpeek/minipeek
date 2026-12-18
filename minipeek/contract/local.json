@@ -10,10 +10,7 @@
   "face": "insightface__arcface"
  },
  "labels": {
-  "text": "E5",
-  "text_small": "MiniLM",
-  "image": "SigLIP",
-  "multimodal_hosted": "Vertex"
+  "image": "SigLIP"
  },
  "providers": {
   "hosted": [

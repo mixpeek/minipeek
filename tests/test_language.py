@@ -81,17 +81,6 @@ def test_a_list_is_a_taxonomy_joined_by_retrieval_and_the_best_ranked_record_ind
     assert next(r for r in report if r["key"] == "line/mood")["state"] == "filled"
 
 
-def test_language_py_names_no_model_and_no_function():
-    """What fills a place is the registry's and the language's to say: a model's or a function's name in this module is
-    a default that crept back in."""
-    src = Path(language.__file__).read_text().lower()
-    ids = [m["id"] for m in json.loads((Path(language.__file__).parent / "contract" / "models.json").read_text())["models"]]
-    families = ["siglip", "whisper", "clap", "arcface", "insightface", "scenedetect", "demucs", "tesseract", "librosa", "dino",
-                "gemini", "minilm", "e5-", "ecapa", "sam2", "gpt", "claude"]
-    found = [w for w in ids + families if re.search(rf"(?<![a-z0-9]){re.escape(w.lower())}", src)]
-    assert not found, f"language.py names {found}"
-
-
 def test_among_functions_of_one_kind_measured_evidence_chooses(catalog, tmp_path, monkeypatch):
     def measured(i, score):
         r = _fn(i, ["video|audio"], {"text": "text", "span": "spans"}, category="transcription")

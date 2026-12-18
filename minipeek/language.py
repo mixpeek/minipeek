@@ -21,23 +21,30 @@ The spec is a language, not a pipeline. It says what things are and how each is 
 
 Everything that fills it comes from the model registry (MINIPEEK_REGISTRY_CATALOG, read locally):
 
-- **A place that holds many parts is a collection.** Its function is a registry record whose contract fits by type:
-  it reads what the parent's pieces hold, makes pieces, and writes what defines a part there (a span, a box, a file of
-  its own). Among the functions that fit, the one whose own description is closest to the language's words for the
-  place is taken, and only where the match is mutual: the place must also be among that function's closest places. A
-  place no function claims is cut by the LLM record, with a question written from the language's own words; a place
-  the LLM cannot cut is reported unmet.
-- **A single thing a piece holds or points at** (a clip's picture, a line's copy, a stem's sound) is the piece
-  itself where the piece already holds what the thing requires, so its breakdowns hang off the same collection.
-- **A required text nothing wrote** is asked of the LLM record per piece, in the language's words for that slot.
+- **A place that holds parts, or points at a thing, is a collection under its parent.** Its function is a registry
+  record whose contract fits by type: it reads what the parent's pieces hold, makes pieces, and writes what defines a
+  part there (a span, a box, a file of its own). Among functions of one kind, the measured evidence in their records
+  chooses (the same metric on the same dataset). The judge record (`--judge`) then says whether a function's pieces
+  are these parts; fitting by type is not enough. Its answers are kept in <home>/language-judgements.json, so a
+  second run asks nothing again.
+- **A single thing** (a clip's picture, a line's copy, a stem's sound) is made only by a function that reads the
+  piece's own extent. Where none does, a required thing is asked of the LLM record, and otherwise the piece is carried
+  over so its breakdowns hang off a collection of their own.
+- **A required place no function makes** is cut or written by the LLM record (`--llm`), with a question built from
+  the language's own words. A value with parts is never cut from media. A required place nothing can fill is
+  reported unmet, with the reason.
 - **A closed list is a taxonomy**: a collection of the list's own rows (each value's label and what the language says
-  it is), embedded with the model that indexes the level, and joined to the level by retrieval.
+  it is), embedded with the model that indexes the level, and joined to the level by retrieval. Required lists are
+  joined; `--optional-lists` joins the rest.
 - **An index** sits on every level, one per kind of thing its pieces hold (words, a picture, a sound, a face),
   each the registry's best-ranked record for that kind.
-- **Search** runs over every level at once: the matching pieces with their lineage, and the roots ranked.
+- **Search** runs over every level at once: the matching pieces with their level, span, parent and root, and the
+  roots ranked.
 
-Nothing here names a model, a function or a customer's word. The plan says, for every place, what filled it and why,
-or what is missing.
+Each run prints the depth of every branch and writes <out>.plan.json: for every place, what filled it, what chose it
+(evidence, the judge, the only fit) and why, or what is missing.
+
+Nothing here names a model or a function: every name comes from the spec, the registry or the command line.
 """
 from __future__ import annotations
 
@@ -128,12 +135,6 @@ class Composer:
                 out[kind] = {"id": r["id"], "extractor": ext, "uri": uri, "reads": mods, "hub": (r.get("identity") or {}).get("hub_id")}
         return out
 
-    @staticmethod
-    def _card_words(rec: dict) -> str:
-        t, idn = rec.get("task") or {}, rec.get("identity") or {}
-        return _words(idn.get("display_name"), (t.get("category") or "").replace("_", " "), t.get("best_at"),
-                      "writes " + ", ".join((rec["function"]["contract"].get("writes") or {}).keys()))
-
     # ------------------------------------------------------------------ what a place asks for
     def _need(self, node: dict) -> set:
         """What a part of this class must be to be one: the kinds its required slots ask for, through the single
@@ -160,9 +161,6 @@ class Composer:
             if shares >= 4:
                 need.add("box")
         return need
-
-    def _place_words(self, slot: dict, node: dict, bd: dict | None) -> str:
-        return _words(bd and bd.get("name"), bd and bd.get("says"), slot.get("name"), slot.get("says"), node.get("name"), node.get("says"))
 
     def _fits(self, rec: dict, level: Level, need: set, pieces: bool) -> bool:
         c = rec["function"]["contract"]
