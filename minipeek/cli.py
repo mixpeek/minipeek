@@ -305,8 +305,8 @@ def main(argv=None) -> int:
     s.add_argument("folder")
     s.add_argument("--namespace", default="grown")
     s.add_argument("-o", "--out")
-    s.add_argument("--max-depth", type=int, default=3)
-    s.add_argument("--tries", type=int, default=6, help="chains tried per want, best ranked first")
+    s.add_argument("--max-depth", type=int, default=None, help="levels below the file at most (default: no limit; the loop deepens while the goal needs it and stops when deeper does not improve)")
+    s.add_argument("--tries", type=int, default=6, help="chains tried per round for each want, simplest first; a want stops at its target or when a round does not improve")
     s = sub.add_parser("resolve", help="plan a decomposition from a spec, with functions found in the model registry, and write its manifest",
                        add_help=False)
     s.add_argument("rest", nargs=argparse.REMAINDER)

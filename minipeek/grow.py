@@ -1,6 +1,6 @@
 """Grow a decomposition from a goal: explore the model registry until the result meets the goal or stops improving.
 
-    minipeek grow GOAL.yaml FOLDER [--namespace NS] [-o manifest.yaml] [--max-depth 3] [--tries 6]
+    minipeek grow GOAL.yaml FOLDER [--namespace NS] [-o manifest.yaml] [--max-depth N] [--tries 6]
 
 Nothing names a level. The goal says what is wanted, each want with its key (the truth to score it against), and
 optionally the questions a search must answer:
@@ -9,20 +9,31 @@ optionally the questions a search must answer:
     truth: {file: truth.yaml, objects: videos, match: asset_id}
     wants:
       shots:   {truth: shots, score: cuts, tolerance_s: 0.5, words: shot boundaries}
-      people:  {truth: people_windows, score: presence, words: faces of people}
+      faces:   {within: shots, truth: people_windows, score: presence, target: 0.8, words: faces of people}
+      lines:   {holds: [text, span], words: spoken lines}        # no key: unmeasured, chosen by the wants within it
+      speakers: {within: lines, truth: voices, score: count, field: speaker, words: who is speaking}
       roles:   {truth: caption_roles, score: label, field: role, list: [Title, Callout], words: caption role}
     search: {queries: queries.yaml, match: ad_code, metric: ndcg10}
+
+within: <want> nests a want: its pieces must come from the level kept for that want (pieces below it for a want scored
+on spans, the same pieces or below for a value), so a flat chain cannot meet it. Depth has no limit by default.
 
 The loop:
   1. Every function the registry offers (records with a function block, found and ranked through its retriever by
      each want's words), and an LLM question for a want no registry function can write.
-  2. Every chain of them the registry's contracts allow, to any depth: a level's pieces are the next function's input.
-  3. For each want, the chains whose last level can hold it, best ranked first: each runs on the samples (results
-     are cached, so a shared step runs once) and is scored against the want's key. The best is kept; the rest dropped.
-  4. With a search goal, indexes from the registry are added to the kept levels one at a time, each kept only if the
+  2. For each want, from the file (or from the level kept for the want it is within), the chains the registry's
+     contracts allow one level deeper at a time: a level's pieces are the next function's input.
+  3. At each depth the chains whose last level can hold the want, simplest first (registry functions before an LLM,
+     fewer steps, then the retriever's rank): each runs on the samples (results are cached, so a shared step runs
+     once) and is scored against the want's key, in rounds of --tries. A want stops when it meets its target, when
+     a round or a whole depth does not improve it, or when nothing deeper is reachable. The best is kept.
+  4. A want with no key is unmeasured: each level that holds what it says is tried by how well the wants within it
+     score, and the best kept.
+  5. With a search goal, indexes from the registry are added to the kept levels one at a time, each kept only if the
      search scores better with it (every hit rolled up to the object it came from).
-  5. The manifest of the kept tree is written. A want nothing in the registry can reach is reported as a gap, naming
-     what is missing. Every try is logged (what, score, kept or dropped) in <namespace>.grow.jsonl.
+  6. The manifest of the kept tree is written. Each want is reported met or not, at what depth, by which chain, with
+     its score; a want nothing in the registry can reach is a gap, naming what is missing. Every try is logged
+     (what, depth, score, kept or dropped) in <namespace>.grow.jsonl.
 """
 from __future__ import annotations
 
@@ -118,7 +129,7 @@ def _params(fn: Fn, w: dict) -> dict:
     return {k: v for k, v in w["params"].items() if k in takes or k == "labels" and "labels" in rec["function"]["source"]}
 
 
-def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None = None, max_depth: int = 3,
+def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None = None, max_depth: int | None = None,
          tries: int = 6, log=print) -> dict:
     from .service import Service
 
@@ -140,55 +151,189 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
     fns += _asks(goal, fns)
     log(f"{len(videos)} videos; the registry offers {sum(1 for f in fns if f.card)} functions; "
         f"{sum(1 for f in fns if not f.card)} LLM questions for wants no function writes")
-    P = Planner(fns, max_depth=max_depth)
-    P.expand()
-    states = [c for c in P.best.values() if c.fn is not None]
-    log(f"{len(states)} levels and keyed states reachable, to depth {max_depth}")
-    svc = Service()
-    kept, gaps = {}, []
     for name, w in wants.items():
-        if w.get("score", "cuts") not in SCORERS:
+        if w.get("truth") and w.get("score", "cuts") not in SCORERS:
             raise ValueError(f"want {name}: score must be one of {SCORERS}")
-        gold = _gold(keys, w)
-        cands = [c for c in states if _fits(c, w)]
-        if not cands:
-            missing = w.get("field") or "pieces with spans"
-            gaps.append({"want": name, "missing": f"no registry function makes {missing} from what is reachable"})
-            log(f"gap {name}: no registry function makes {missing}")
-            note(want=name, gap=gaps[-1]["missing"])
-            continue
+        if w.get("within") and w["within"] not in wants:
+            raise ValueError(f"want {name} is within {w['within']}, which the goal does not want")
+    svc = Service()
+    planners: dict = {}
+
+    def planner(root, depth):
+        """Every chain the registry's contracts allow from root (the file, or a kept level), depth levels below it."""
+        k = (id(root), depth)
+        if k not in planners:
+            P = Planner(fns, max_depth=depth)
+            if root is not None:
+                P.root = root
+            P.expand()
+            planners[k] = P
+        return planners[k]
+
+    def below(c, root) -> list:
+        """The steps of c's chain that come after root's (root's own chain is already decided)."""
+        ch = planners_any.chain(c)
+        return ch[len(planners_any.chain(root)):] if root is not None else ch
+
+    from .resolve import Planner as _P
+    planners_any = _P([])
+
+    def fits(c, name, w, root) -> bool:
+        if c.fn is None or c is root and w.get("score", "cuts") in ("cuts", "presence"):
+            return False
+        mine = {f"ask_{name}", f"{name}_clips"}
+        if not all(s.fn.card or s.fn.name in mine for s in below(c, root)):
+            return False  # an LLM question serves only the want it was asked for
+        if not w.get("truth"):  # no key: the level must hold what the want says it holds
+            holds = list(w.get("holds") or [])
+            return all(h in c.keys for h in holds) and (c.fn.kind == "makes" or "span" not in holds)
+        return _fits(c, w)
+
+    def order(cands, name, root):
         r = rank.get(name, {})
-        cands.sort(key=lambda c: (r.get(c.fn.card or "", 10 ** 6) if c.fn.card else -1, len(P.chain(c)), P.cost(c)))
+        return sorted(cands, key=lambda c: (any(not s.fn.card for s in below(c, root)), len(below(c, root)),
+                                            sum(r.get(s.fn.card, len(r) + 1) for s in below(c, root) if s.fn.card),
+                                            planners_any.cost(c)))
+
+    def label(c):
+        return " > ".join(x.fn.card or x.fn.name for x in planners_any.chain(c))
+
+    def run(c, name, w):
+        steps = planners_any.chain(c)
+        for s in steps:
+            s.fn.params = {**s.fn.params, **_params(s.fn, w)}
+            s.name = s.name or ("_".join(s.level[1:]) if s.fn.kind == "makes"
+                                else "_".join(s.level[1:] or ("videos",)) + f"_{s.fn.extractor if s.fn.card else s.fn.name}")
+        ns = re.sub(r"[^a-z0-9-]+", "-", f"grow-{namespace}-{name}-{steps[-1].name}".lower())[:90]
+        secs, _ = ms.run_chain(svc, to_manifest(steps, [], ns), sample, ns)
+        return _score(svc, ns, steps[-1].name, w, _gold(keys, w), match), secs
+
+    def candidates(name, w, root):
+        """Deepen one level at a time from root: each depth's new fitting chains, until the plan stops growing."""
+        seen, depth, prev = set(), 1, -1
+        while True:
+            if max_depth is not None and depth > max_depth:
+                return
+            P = planner(root, depth)
+            states = [c for c in P.best.values() if c.fn is not None]
+            new = [c for c in states if fits(c, name, w, root) and label(c) not in seen]
+            seen |= {label(c) for c in new}
+            yield depth, order(new, name, root)
+            if len(states) == prev:
+                return  # nothing deeper is reachable
+            prev, depth = len(states), depth + 1
+
+    def search(name, w, root):
+        """The best chain for a want with a key: rounds of tries, deeper only while deeper improves."""
+        best, target = None, w.get("target")
+        met = lambda: best is not None and target is not None and best["score"]["quality"] >= float(target)
+        for depth, cands in candidates(name, w, root):
+            before = best["score"]["quality"] if best else None
+            round_best = before
+            for i, c in enumerate(cands):
+                if i and i % tries == 0:
+                    now = best["score"]["quality"] if best else None
+                    if met() or now == round_best:
+                        break
+                    round_best = now
+                path = label(c)
+                try:
+                    res, secs = run(c, name, w)
+                except Exception as e:  # a candidate that fails is logged and dropped, never fatal
+                    log(f"  {name}: {path}: failed: {type(e).__name__}: {str(e)[-200:]}")
+                    note(want=name, chain=path, depth=len(c.level) - 1, failed=str(e)[-600:])
+                    continue
+                better = best is None or res["quality"] > best["score"]["quality"]
+                log(f"  {name}: {path}: {w.get('score', 'cuts')} {res['quality']}" + ("  kept" if better else "  dropped"))
+                note(want=name, chain=path, depth=len(c.level) - 1, score=res, seconds=round(secs, 1), kept=better)
+                if better:
+                    best = {"state": c, "score": res, "chain": path}
+            if met():
+                break
+            if best is not None and cands and (before is not None and best["score"]["quality"] <= before):
+                log(f"  {name}: depth {depth} did not improve; stop")
+                break
+            if best is not None and not cands and before is not None:
+                break
+        return best
+
+    kids = {n: [k for k, v in wants.items() if v.get("within") == n] for n in wants}
+
+    def quality(r) -> float:
+        """A result's own score, or (for a want with no key) the mean of the wants within it."""
+        if r is None:
+            return 0.0
+        if r.get("score"):
+            return float(r["score"]["quality"])
+        sub = [quality(x) for x in r.get("children", {}).values()]
+        return sum(sub) / len(sub) if sub else 0.0
+
+    def solve(name, root):
+        w = wants[name]
+        if w.get("truth"):
+            best = search(name, w, root)
+            if best:
+                best["children"] = {k: solve(k, best["state"]) for k in kids[name]}
+            return best
+        # no key: each level that holds what the want says is tried by how well the wants within it do
+        options = []
+        for depth, cands in candidates(name, w, root):
+            options += cands
+            if options:
+                break
         best = None
-        for c in cands[:tries]:
-            steps = P.chain(c)
-            for s in steps:
-                s.fn.params = {**s.fn.params, **_params(s.fn, w)}
-            for k, s in enumerate(steps):
-                s.name = "_".join(s.level[1:]) if s.fn.kind == "makes" else "_".join(s.level[1:] or ("videos",)) + f"_{s.fn.extractor if s.fn.card else s.fn.name}"
-            ns = re.sub(r"[^a-z0-9-]+", "-", f"grow-{namespace}-{name}-{steps[-1].name}".lower())[:90]
-            path = " > ".join(x.fn.card or x.fn.name for x in steps)
-            try:
-                secs, usd = ms.run_chain(svc, to_manifest(steps, [], ns), sample, ns)
-                res = _score(svc, ns, steps[-1].name, w, gold, match)
-            except Exception as e:  # a candidate that fails is logged and dropped, never fatal
-                log(f"  {name}: {path}: failed: {type(e).__name__}: {str(e)[:160]}")
-                note(want=name, chain=path, failed=str(e)[:300])
-                continue
-            better = best is None or res["quality"] > best["score"]["quality"]
-            log(f"  {name}: {path}: {w.get('score', 'cuts')} {res['quality']}" + ("  kept" if better else "  dropped"))
-            note(want=name, chain=path, score=res, seconds=round(secs, 1), kept=better)
-            if better:
-                best = {"state": c, "steps": steps, "score": res, "chain": path}
-        if best:
-            kept[name] = best
-            log(f"{name}: {best['chain']} ({best['score']['quality']})")
+        for c in options[:tries]:
+            r = {"state": c, "score": None, "chain": label(c), "children": {k: solve(k, c) for k in kids[name]}}
+            q = quality(r)
+            log(f"  {name}: {r['chain']}: unmeasured; the wants within it score {q:.3f}")
+            note(want=name, chain=r["chain"], depth=len(c.level) - 1, unmeasured=True, within_score=round(q, 4))
+            if best is None or q > quality(best):
+                best = r
+        return best
+
+    results = {}
+    for name, w in wants.items():
+        if not w.get("within"):
+            results[name] = solve(name, None)
+
+    kept, gaps, report = {}, [], {}
+
+    def walk(name, r, parent):
+        w = wants[name]
+        if r is None:
+            where = f" within {parent}" if parent else ""
+            what = w.get("field") or ", ".join(w.get("holds") or []) or "pieces with spans"
+            gaps.append({"want": name, "missing": f"no registry function makes {what}{where} from what is reachable"})
+            log(f"gap {name}: {gaps[-1]['missing']}")
+            note(want=name, gap=gaps[-1]["missing"])
+            report[name] = {"met": False, "within": parent, "gap": gaps[-1]["missing"]}
+            for k in kids[name]:
+                walk(k, None, name)
+            return
+        kept[name] = r
+        c = r["state"]
+        target = w.get("target")
+        q = r["score"]["quality"] if r.get("score") else None
+        report[name] = {"met": q is None or target is None or q >= float(target), "within": parent,
+                        "depth": len(c.level) - 1, "chain": r["chain"], "score": r.get("score"),
+                        "measured": q is not None, **({"target": target} if target is not None else {})}
+        log(f"{name}: depth {len(c.level) - 1}: {r['chain']} " + (f"({q})" if q is not None else "(no key: unmeasured)")
+            + (f" within {parent}" if parent else ""))
+        for k in kids[name]:
+            walk(k, r["children"].get(k), name)
+
+    for name, r in results.items():
+        walk(name, r, None)
+    note(report=report)
     steps = []
     for b in kept.values():
-        for s in b["steps"]:
+        for s in planners_any.chain(b["state"]):
             if s not in steps:
                 steps.append(s)
-    steps.sort(key=lambda c: (len(c.level), len(P.chain(c))))
+    for s in steps:
+        s.name = s.name or ("_".join(s.level[1:]) if s.fn.kind == "makes"
+                            else "_".join(s.level[1:] or ("videos",)) + f"_{s.fn.extractor if s.fn.card else s.fn.name}")
+    steps.sort(key=lambda c: (len(c.level), len(planners_any.chain(c))))
     m = to_manifest(steps, [], namespace)
     search = None
     if goal.get("search"):
@@ -197,7 +342,7 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
     path_out.write_text(yaml.safe_dump(m, sort_keys=False, width=120))
     log(f"manifest: {path_out}  log: {trail}")
     return {"manifest": str(path_out), "kept": {k: {"chain": v["chain"], "score": v["score"]} for k, v in kept.items()},
-            "gaps": gaps, "search": search, "trail": str(trail)}
+            "report": report, "gaps": gaps, "search": search, "trail": str(trail)}
 
 
 def _ndcg(ranked: list, rel: set, k: int = 10) -> float:
@@ -223,12 +368,15 @@ def _grow_search(svc, goal, base, steps, namespace, m, folder, keys, note, log) 
     ns = svc.ns(ns_name)
     tried, rankings = [], {}
 
+    def file_of(q):
+        return next((q[k] for k in ("input", "image", "audio", "video") if q.get(k)), None)
+
     def kind_of(q):
-        f = str(q.get("input") or "")
+        f = str(file_of(q) or "")
         return "image" if f.endswith((".jpg", ".png", ".jpeg")) else "audio" if f.endswith((".wav", ".mp3", ".m4a")) else "text"
 
     def value_of(q):
-        return str(qfile.parent / q["input"]) if q.get("input") else q["text"]
+        return str(qfile.parent / file_of(q)) if file_of(q) else q["text"]
 
     def score(chosen):
         tot = 0.0

@@ -82,7 +82,9 @@ def llm_functions(doc: dict) -> list[Fn]:
             p = f["pieces"]
             # the spans become pieces with their own clips, each element's other fields on its piece: a structural
             # split (multimodal_extractor's split_windows_field), no model
-            out.append(Fn(f"{p['level']}_clips", "makes", [p["from"], "video"], dict(CLIP), p["level"], "multimodal_extractor",
+            item = ((props.get(p["from"]) or {}).get("items") or {}).get("properties") or {}
+            keep = {k: _type(v) for k, v in item.items() if k not in ("start", "end")}  # each span's values ride on its piece
+            out.append(Fn(f"{p['level']}_clips", "makes", [p["from"], "video"], {**keep, **CLIP}, p["level"], "multimodal_extractor",
                           {"video": "video"}, {"split_windows_field": p["from"], "run_multimodal_embedding": False},
                           source="plugin"))
     return out
@@ -213,7 +215,7 @@ class Planner:
         """The best collection for every state (a level and the keys it holds), relaxed until nothing improves. A
         level's pieces are one state; each set of keys added to them is another, so a function that reads two keys
         finds the chain that puts both on one document."""
-        self.best: dict[tuple, Coll] = {(("file",), frozenset(self.root.keys)): self.root}
+        self.best: dict[tuple, Coll] = {(self.root.level, frozenset(self.root.keys)): self.root}
         for _ in range(30):
             changed = False
             for src in list(self.best.values()):
@@ -221,7 +223,9 @@ class Planner:
                     if fn.kind == "index" or not _has(src.keys, fn.reads):
                         continue
                     if fn.kind == "makes":
-                        if fn.level in src.level or len(src.level) > self.max_depth:
+                        # max_depth counts levels below the root (None: no limit; a level never repeats on a path)
+                        if fn.level in src.level or (self.max_depth is not None
+                                                     and len(src.level) - len(self.root.level) >= self.max_depth):
                             continue
                         lvl, keys = src.level + (fn.level,), dict(fn.writes)
                         slot = (lvl, None)

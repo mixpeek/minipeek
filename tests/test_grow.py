@@ -112,3 +112,35 @@ def test_rollup_keeps_one_result_per_ancestor():
     assert [d["document_id"] for d in by_root] == ["a", "c"]
     by_shot = Service._rollup(out, {"settings": {"rollup": "shot"}})["documents"]
     assert [d["rollup"]["id"] for d in by_shot] == ["s1", "s2", "s3", "s4"]
+
+
+def test_an_asked_split_carries_its_values_to_its_pieces():
+    """A want scored on pieces with a field (cuts with role) can be met by an LLM question: its split level holds the field."""
+    from minipeek.resolve import ask_function, llm_functions
+
+    fns = llm_functions({"llm_functions": [ask_function("sections", {"question": "Where are the sections?",
+                                                                     "field": "role", "list": ["Hook", "CTA"]}, "m")]})
+    split = next(f for f in fns if f.kind == "makes")
+    assert split.name == "sections_clips" and split.writes["role"] == "text" and split.writes["span"] == "spans"
+
+
+def test_a_want_within_another_is_met_by_nested_pieces_and_reported_with_its_depth(world):
+    """marks alone are met flat (marker on the whole file scores 1.0); within: shots they must come from shot pieces.
+    A want with no key is unmeasured and chosen by how the wants within it score."""
+    from minipeek.grow import grow
+
+    goal = yaml.safe_load((world / "goal.yaml").read_text())
+    goal["wants"] = {
+        "shots": goal["wants"]["shots"],
+        "marks": {**goal["wants"]["marks"], "within": "shots"},
+        "parts": {"holds": ["span"], "words": "the whole span as one piece"},
+        "colours": {**goal["wants"]["colours"], "within": "parts"},
+    }
+    (world / "nested.yaml").write_text(yaml.safe_dump(goal))
+    r = grow(str(world / "nested.yaml"), str(world / "videos"), "n", log=lambda m: None)
+    rep = r["report"]
+    assert rep["marks"]["chain"] == "halver > marker" and rep["marks"]["depth"] == 2 and rep["marks"]["within"] == "shots"
+    assert rep["marks"]["met"] and rep["marks"]["score"]["quality"] == 1.0
+    assert rep["parts"]["measured"] is False and rep["parts"]["met"]
+    assert rep["colours"]["within"] == "parts" and rep["colours"]["chain"].startswith(rep["parts"]["chain"])
+    assert rep["colours"]["depth"] >= rep["parts"]["depth"] + 1

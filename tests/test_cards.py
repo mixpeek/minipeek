@@ -122,3 +122,13 @@ def test_apply_seeds_a_manifest_from_a_folder_by_its_buckets_blob_type(tmp_path)
     assert all(set(o["blobs"]) == {"clip"} for o in seed["objects"])
     with pytest.raises(SystemExit, match="no file"):
         _seeded(yaml.safe_dump({"buckets": [{"name": "imgs", "schema": {"properties": {"img": {"type": "image"}}}}]}), str(tmp_path))
+
+
+def test_a_function_with_no_requirements_gets_a_plain_environment(tmp_path, monkeypatch):
+    from minipeek import cards
+
+    monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path))
+    py = cards.environment({"requirements": [], "tools": []})
+    from pathlib import Path
+
+    assert Path(py).exists()

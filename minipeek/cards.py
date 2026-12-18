@@ -128,8 +128,8 @@ def environment(fn: dict) -> str:
         subprocess.run([sys.executable, "-m", "venv", str(d)], check=True)
         uv = shutil.which("uv")
         cmd = ([uv, "pip", "install", "--python", str(py), "-q"] if uv else [str(py), "-m", "pip", "install", "-q"]) + reqs
-        p = subprocess.run(cmd, capture_output=True, text=True)
-        if p.returncode != 0:
+        p = subprocess.run(cmd, capture_output=True, text=True) if reqs else None  # a function on the standard library
+        if p is not None and p.returncode != 0:
             raise CardError(f"installing {' '.join(reqs)} failed: {p.stderr.strip()[-400:]}")
         (d / ".ready").write_text(json.dumps(reqs))
     return str(py)
@@ -155,7 +155,7 @@ def call(card_id: str, item: dict, params: dict | None = None, rec: dict | None 
                                                                                   "params": args}),
                        capture_output=True, text=True, timeout=int(os.environ.get("MINIPEEK_FUNCTION_TIMEOUT", "3600")))
     if p.returncode != 0:
-        raise CardError(f"{card_id} failed: {p.stderr.strip()[-600:]}")
+        raise CardError(f"{card_id} failed: {p.stderr.strip()[-2000:]}")
     out = json.loads(p.stdout or "[]")
     done.write_text(json.dumps(out))
     return out
