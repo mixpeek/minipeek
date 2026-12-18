@@ -6,7 +6,7 @@
 
 Each (criteria, search, sample) judgment is asked once and kept in <cache>/judgments.sqlite. Up to 10 candidates go in
 one call. `max_calls` caps the spend; past it, unjudged results count as not relevant and the record says so.
-The model is whichever provider llm.py finds (GEMINI_API_KEY, OPENAI_API_KEY, or MINIPEEK_LLM).
+The model is whichever provider llm.py finds (a provider's key in the environment, or MINIPEEK_LLM).
 """
 
 from __future__ import annotations

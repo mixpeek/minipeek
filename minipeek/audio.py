@@ -1,19 +1,22 @@
-"""audio_fingerprint_extractor, as Mixpeek's (engine/extractors/audio_fingerprint_extractor/v1): CLAP embeds the audio
-in overlapping segments, one document per segment with segment_index, start_time_sec, end_time_sec, duration_sec,
+"""audio_fingerprint_extractor, as Mixpeek's (engine/extractors/audio_fingerprint_extractor/v1): an audio and text model
+embeds the audio in overlapping segments, one document per segment with segment_index, start_time_sec, end_time_sec, duration_sec,
 total_duration_sec, sample_rate, audio_source_type and embedding_model; the vector's index is named from the model
-(laion/clap-htsat-tiny -> laion__clap_htsat_tiny, Cloud's default).
+(<org>/<name> -> <org>__<name>; which model is Cloud's default is data: contract/local.json, audio).
 
 Parameters as Cloud's: segment_duration_sec (5.0), segment_hop_sec (2.5), sample_rate (48000),
 normalize_embeddings, max_audio_length_sec (120). Beyond Cloud's (docs/PARITY.md):
-    model            the CLAP repo (laion/clap-htsat-unfused, laion/larger_clap_music, ...)
-    chromaprint      true: fpcalc -raw over the whole track, on segment 0 as chromaprint [uint32]
-    chroma_cens      true: librosa CENS chroma (22050 Hz, hop 2048), on segment 0 as chroma_cens [12][T]
+    model            the model's repo (any of audio.known)
+    <fingerprint>    true: the fingerprint program over the whole track, on segment 0 as [uint32]
+    chroma_cens      true: CENS chroma (22050 Hz, hop 2048), on segment 0 as chroma_cens [12][T]
+The fingerprint parameter and field are named after the fingerprint program (audio.fingerprint).
 
 The audio_match stage scores candidates against a query clip per object, as a customer's evaluation did
-(12-10): clap = the best window-pair cosine, chromaprint = the best-offset bit agreement, chroma = the
+(12-10): the embedding method = the best window-pair cosine, the fingerprint method = the best-offset bit agreement, chroma = the
 best of 12 key shifts and time offsets of mean diagonal similarity.
 """
 from __future__ import annotations
+
+from . import defaults
 
 import subprocess
 from functools import lru_cache
@@ -21,20 +24,21 @@ from functools import lru_cache
 import numpy as np
 
 EXTRACTOR = "audio_fingerprint_extractor"
-DEFAULT_MODEL = "laion/clap-htsat-tiny"
+DEFAULT_MODEL = defaults.get("audio.default_model")
+METHODS = defaults.get("audio.methods")          # audio_match's method names, by what each is
+FINGERPRINT = defaults.get("audio.fingerprint")  # the fingerprint program, and the field and parameter named after it
 
 
 class AudioError(ValueError):
     pass
 
 
-KNOWN = ("laion/clap-htsat-tiny", "laion/clap-htsat-unfused", "laion/clap-htsat-fused", "laion/larger_clap_music",
-         "laion/larger_clap_general", "laion/larger_clap_music_and_speech")
+KNOWN = tuple(defaults.get("audio.known"))
 _BY_OUTPUT: dict[str, str] = {}
-# Where a model's weights load from here, when its own name is not a repo transformers can load. Mixpeek's default runs
-# the original HTSAT-tiny checkpoint through laion_clap; its transformers port is published as clap-htsat-unfused
-# (HTSAT-tiny, no feature fusion). The index keeps the model's own name.
-WEIGHTS = {"laion/clap-htsat-tiny": "laion/clap-htsat-unfused"}
+# Where a model's weights load from here, when its own name is not a repo transformers can load (Mixpeek's default
+# runs an original checkpoint through its own library; its transformers port is published under another name). The
+# index keeps the model's own name.
+WEIGHTS = dict(defaults.get("audio.weights"))
 
 
 def output_name(model: str | None) -> str:
@@ -45,20 +49,20 @@ def output_name(model: str | None) -> str:
 
 
 def model_for(output: str) -> str:
-    """The CLAP repo an index name came from (laion__larger_clap_music -> laion/larger_clap_music)."""
+    """The model repo an index name came from (<org>__<name> -> <org>/<name>)."""
     for m in KNOWN:
         output_name(m)
     return _BY_OUTPUT.get(output) or output.replace("__", "/", 1)
 
 
 @lru_cache(maxsize=4)
-def _clap(model: str):
+def _model(model: str):
     import torch
-    from transformers import ClapModel, ClapProcessor
+    from transformers import AutoModel, AutoProcessor
 
     torch.set_num_threads(4)
     repo = WEIGHTS.get(model, model)
-    return ClapModel.from_pretrained(repo).eval(), ClapProcessor.from_pretrained(repo)
+    return AutoModel.from_pretrained(repo).eval(), AutoProcessor.from_pretrained(repo)
 
 
 def load(path: str, sr: int, max_sec: float | None = None, offset: float = 0.0) -> np.ndarray:
@@ -74,10 +78,10 @@ def windows(y: np.ndarray, sr: int, seg: float, hop: float) -> list[tuple[float,
     return [(s / sr, y[s: s + L]) for s in starts] or [(0.0, y)]
 
 
-def clap_embed(segs: list[np.ndarray], model: str, sr: int = 48000, normalize: bool = True) -> np.ndarray:
+def embed_windows(segs: list[np.ndarray], model: str, sr: int = 48000, normalize: bool = True) -> np.ndarray:
     import torch
 
-    mdl, proc = _clap(model)
+    mdl, proc = _model(model)
     out = []
     for i in range(0, len(segs), 16):
         with torch.no_grad():
@@ -89,11 +93,11 @@ def clap_embed(segs: list[np.ndarray], model: str, sr: int = 48000, normalize: b
     return E / np.linalg.norm(E, axis=1, keepdims=True) if normalize else E
 
 
-def chromaprint(path: str) -> list[int]:
-    r = subprocess.run(["fpcalc", "-raw", "-length", "0", path], capture_output=True, text=True)
+def fingerprint(path: str) -> list[int]:
+    r = subprocess.run([FINGERPRINT["program"], *FINGERPRINT["args"], path], capture_output=True, text=True)
     line = next((x for x in r.stdout.splitlines() if x.startswith("FINGERPRINT=")), None)
     if line is None:
-        raise AudioError(f"fpcalc found no fingerprint: {r.stderr.strip()[:160]}")
+        raise AudioError(f"{FINGERPRINT['program']} found no fingerprint: {r.stderr.strip()[:160]}")
     return [int(x) for x in line[12:].split(",") if x]
 
 
@@ -115,14 +119,14 @@ def segments(path: str, p: dict, source_type: str = "audio", start: float = 0.0,
     y = load(path, sr, min(x for x in (cap, span) if x is not None) if (cap or span) else None, offset=start)
     total = len(y) / sr
     ws = windows(y, sr, seg, hop)
-    E = clap_embed([w for _, w in ws], model, sr, p.get("normalize_embeddings", True) is not False)
+    E = embed_windows([w for _, w in ws], model, sr, p.get("normalize_embeddings", True) is not False)
     out = []
     for i, ((t0, w), v) in enumerate(zip(ws, E)):
         out.append({"segment_index": i, "start_time_sec": round(start + t0, 3), "end_time_sec": round(start + t0 + len(w) / sr, 3),
                     "duration_sec": len(w) / sr, "total_duration_sec": total, "sample_rate": sr,
                     "audio_source_type": source_type, "embedding_model": model, "_vector": v})
-    if p.get("chromaprint"):
-        out[0]["chromaprint"] = chromaprint(path)
+    if p.get(FINGERPRINT["field"]):
+        out[0][FINGERPRINT["field"]] = fingerprint(path)
     if p.get("chroma_cens"):
         out[0]["chroma_cens"] = chroma_cens(path).tolist()
     return out
@@ -159,23 +163,23 @@ def chroma_score(q, c) -> float:
     return best
 
 
-def clap_score(q: np.ndarray, c: np.ndarray) -> float:
+def window_score(q: np.ndarray, c: np.ndarray) -> float:
     return float((np.asarray(q) @ np.asarray(c).T).max())
 
 
-class ClapEmbedder:
-    """The query side of feature_search: a clip's first segment as its CLAP vector, and the text tower for text."""
+class AudioTextEmbedder:
+    """The query side of feature_search: a clip's first segment as its vector, and the text tower for text."""
 
     def __init__(self, model: str):
         self.model, self.name = model, model
 
     def audio(self, paths: list[str]) -> np.ndarray:
-        return np.stack([clap_embed([windows(load(p, 48000), 48000, 5.0, 2.5)[0][1]], self.model)[0] for p in paths])
+        return np.stack([embed_windows([windows(load(p, 48000), 48000, 5.0, 2.5)[0][1]], self.model)[0] for p in paths])
 
     def text(self, texts, role: str = "document") -> np.ndarray:
         import torch
 
-        mdl, proc = _clap(self.model)
+        mdl, proc = _model(self.model)
         with torch.no_grad():
             e = mdl.get_text_features(**proc(text=list(texts), return_tensors="pt", padding=True))
         if not torch.is_tensor(e):

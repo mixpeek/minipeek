@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import defaults
+
 import base64
 import hashlib
 import json
@@ -222,7 +224,7 @@ def distinct_frames(path: str, fps: float = 1.0, max_frames: int = 1000,
 
 def cut(path: str, start: float, end: float) -> Path:
     """The [start, end) span of a video as its own file, with its sound, kept in the cache (as Mixpeek's segment clips:
-    a piece's own clip is what Whisper and CLAP read next)."""
+    a piece's own clip is what the speech and sound models read next)."""
     key = hashlib.sha256(f"{path}:{start:.3f}:{end:.3f}:av".encode()).hexdigest()[:24]
     dest = cache_dir() / f"seg_{key}.mp4"
     if not dest.exists():
@@ -270,11 +272,11 @@ def _tool(name: str) -> str:
 
 
 def transcript(path: str, model: str | None = None) -> list[dict]:
-    """Speech in a video or audio file as timed segments [{start, end, text}], from Whisper, once per file and model.
+    """Speech in a video or audio file as timed segments [{start, end, text}], from the speech model, once per file and model.
 
     The whole file is transcribed once and a segment's words are read from it by time, so cutting a file into many
     segments costs one transcription."""
-    model = model or os.environ.get("MINIPEEK_WHISPER_MODEL") or "base"
+    model = model or os.environ.get(defaults.get("speech.env_model")) or defaults.get("speech.default_model")
     st = Path(path).stat()
     key = hashlib.sha256(f"{Path(path).resolve()}:{st.st_size}:{st.st_mtime_ns}:{model}".encode()).hexdigest()[:24]
     dest = cache_dir() / f"transcript-{key}.json"
@@ -282,39 +284,37 @@ def transcript(path: str, model: str | None = None) -> list[dict]:
         if not probe(str(path)).get("streams") or not any(s.get("codec_type") == "audio" for s in probe(str(path))["streams"]):
             segs: list[dict] = []
         else:
-            segs = _faster_whisper(str(path), model)
-            if segs is None:  # no faster-whisper: the whisper command
+            segs = _speech_library(str(path), model)
+            if segs is None:  # the library is not installed: the speech program
                 with tempfile.TemporaryDirectory() as td:
-                    p = subprocess.run([_tool("whisper"), str(path), "--model", model, "--output_format", "json", "--output_dir", td,
+                    p = subprocess.run([_tool(defaults.get("speech.program")), str(path), "--model", model, "--output_format", "json", "--output_dir", td,
                                         "--threads", os.environ.get("MINIPEEK_THREADS") or "4", "--fp16", "False", "--verbose", "False"],
                                        capture_output=True, text=True, timeout=7200)
                     out = Path(td) / (Path(path).stem + ".json")
                     if p.returncode != 0 or not out.exists():
-                        raise ValueError(f"whisper could not transcribe {path}: {p.stderr.strip()[-300:]}")
+                        raise ValueError(f"{defaults.get('speech.program')} could not transcribe {path}: {p.stderr.strip()[-300:]}")
                     segs = [{"start": round(s["start"], 3), "end": round(s["end"], 3), "text": s["text"].strip()}
                             for s in json.loads(out.read_text()).get("segments", [])]
         dest.write_text(json.dumps(segs))
     return json.loads(dest.read_text())
 
 
-def _faster_whisper(path: str, model: str) -> list[dict] | None:
-    """Transcribe with faster-whisper (CTranslate2) when it is installed: the same Whisper models by the same names
-    (MINIPEEK_WHISPER_MODEL), int8 on the CPU, several times faster than the whisper command. None when it is not
+def _speech_library(path: str, model: str) -> list[dict] | None:
+    """Transcribe with the speech library the data names (contract/local.json, speech.library) when it is installed: the
+    same models by the same names, int8 on the CPU, several times faster than the speech program. None when it is not
     installed."""
     try:
-        import faster_whisper  # noqa: F401
+        defaults.lib("speech.library")
     except ImportError:
         return None
-    m = _fw_model(model)
-    segs, _ = m.transcribe(path, vad_filter=True, language=os.environ.get("MINIPEEK_WHISPER_LANGUAGE") or None)
+    m = _speech_model(model)
+    segs, _ = m.transcribe(path, vad_filter=True, language=os.environ.get(defaults.get("speech.env_language")) or None)
     return [{"start": round(s.start, 3), "end": round(s.end, 3), "text": s.text.strip()} for s in segs if s.text.strip()]
 
 
 @lru_cache(maxsize=2)
-def _fw_model(name: str):
-    from faster_whisper import WhisperModel
-
-    return WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=int(os.environ.get("MINIPEEK_THREADS") or 8))
+def _speech_model(name: str):
+    return defaults.lib("speech.library")(name, device="cpu", compute_type="int8", cpu_threads=int(os.environ.get("MINIPEEK_THREADS") or 8))
 
 
 def words_between(segs: list[dict], a: float, b: float) -> str:
@@ -323,12 +323,12 @@ def words_between(segs: list[dict], a: float, b: float) -> str:
 
 
 def ocr(image: bytes) -> str:
-    """Text in a picture, from Tesseract, once per image."""
+    """Text in a picture, from the OCR program, once per image."""
     key = hashlib.sha256(image).hexdigest()[:24]
-    dest = cache_dir() / f"ocr2-{key}.txt"  # ocr2: read in grey (Tesseract read nothing off a coloured frame's label)
+    dest = cache_dir() / f"ocr2-{key}.txt"  # ocr2: read in grey (the program read nothing off a coloured frame's label)
     if not dest.exists():
         with tempfile.NamedTemporaryFile(suffix=".png") as f:
-            try:  # Tesseract binarises a colour picture badly: dark text on a white label over yellow came back empty
+            try:  # the OCR program binarises a colour picture badly: dark text on a white label over yellow came back empty
                 import io
 
                 from PIL import Image
@@ -337,10 +337,10 @@ def ocr(image: bytes) -> str:
             except Exception:
                 f.write(image)
             f.flush()
-            p = subprocess.run([_tool("tesseract"), f.name, "-", "--psm", "3"], capture_output=True, text=True, timeout=120,
+            p = subprocess.run([_tool(defaults.get("ocr.program")), f.name, "-", *defaults.get("ocr.args")], capture_output=True, text=True, timeout=120,
                                env={**os.environ, "OMP_THREAD_LIMIT": "1"})
         if p.returncode != 0:
-            raise ValueError(f"tesseract failed: {p.stderr.strip()[:300]}")
+            raise ValueError(f"{defaults.get('ocr.program')} failed: {p.stderr.strip()[:300]}")
         dest.write_text(" ".join(p.stdout.split()))
     return dest.read_text()
 

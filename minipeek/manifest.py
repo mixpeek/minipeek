@@ -13,6 +13,8 @@ tuned here applies to Mixpeek unchanged.
 
 from __future__ import annotations
 
+from . import defaults
+
 import copy
 import re
 from typing import Any
@@ -29,7 +31,7 @@ SKIPPED_SECTIONS = ("alerts", "webhooks")
 IMAGE_TASKS = ("image-embedding", "image_embedding", "zero-shot-image-classification")
 
 
-IMAGE_MODEL_TYPES = ("clip", "siglip", "siglip2", "dinov2", "vit", "blip", "align")
+IMAGE_MODEL_TYPES = tuple(defaults.get("image_model_types"))  # Hub model types that have an image tower
 
 
 
@@ -108,7 +110,7 @@ def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
                                     hf.get("prompt"))
             out.append((name, "created", None))
             continue
-        if hf.get("task") in IMAGE_TASKS or _image_model(hf):  # a Hub image model (CLIP, SigLIP, SigLIP2): image vectors, text tower queries
+        if hf.get("task") in IMAGE_TASKS or _image_model(hf):  # a Hub image model with a text tower: image vectors, text tower queries
             key = f"{name}_{ver}_embedding"
             embed.MODELS[key] = ("hfimage", hf["repo"])
             if hf.get("revision"):

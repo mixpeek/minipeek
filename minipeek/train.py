@@ -10,7 +10,7 @@ The inputs are Mixpeek's own, so the same run moves to Mixpeek Cloud (research/t
 2. students, smallest first:
    - flag: the no-match cutoff on the retriever's top score, fitted on the teacher's none_fit calls
      (score_threshold.min_score);
-   - reranker: a MiniLM cross-encoder distilled from the teacher's grades (MSE on grade/3), exported to ONNX and named
+   - reranker: a small cross-encoder distilled from the teacher's grades (MSE on grade/3), exported to ONNX and named
      by the rerank stage's inference_name.
 3. gate: the retriever with the students is scored against the retriever without them on the human-labelled
    evaluation dataset only; the students are kept only when they win on the contract (a relevant top result, or
@@ -20,6 +20,8 @@ Nothing here bills unless the judge does (its provider and call cap are the judg
 reranker student only (pip install minipeek[train]).
 """
 from __future__ import annotations
+
+from . import defaults
 
 import copy
 import json
@@ -80,7 +82,7 @@ def fit_flag(rows: list[dict]) -> dict:
 
 
 def distil_reranker(rows: list[dict], out_dir: str | Path, field: str | None = None,
-                    base: str = "cross-encoder/ms-marco-MiniLM-L6-v2", epochs: int = 2, batch: int = 16,
+                    base: str = defaults.get("students.reranker_base"), epochs: int = 2, batch: int = 16,
                     lr: float = 2e-5, log=None) -> dict:
     """A cross-encoder trained on the teacher's grades (MSE to grade / 3 through a sigmoid), saved as ONNX with its
     tokenizer in out_dir, and registered so a rerank stage names it by inference_name = the folder's name. A plain
@@ -376,7 +378,7 @@ def student_target(teachers: dict[str, dict], qid: str, cid: str) -> float:
     return sum(votes) / len(votes) if votes else 0.0
 
 
-def torch_student(pairs: list[tuple[str, str, float]], base: str = "cross-encoder/ms-marco-MiniLM-L6-v2",
+def torch_student(pairs: list[tuple[str, str, float]], base: str = defaults.get("students.reranker_base"),
                   epochs: int = 2, batch: int = 16, lr: float = 2e-5):
     """A cross-encoder trained on (query, candidate text, target) with BCE on the logit; -> score(pairs) -> floats."""
     import random

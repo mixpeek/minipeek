@@ -4,7 +4,7 @@
     taxonomies:
       - name: ad_tone
         type: flat
-        match_on: mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1
+        match_on: mixpeek://text_extractor@v1/<the text vector's name>
         labels:
           - {label: offer, description: a discount or a deal on the price}
 
@@ -19,6 +19,8 @@ minipeek differs from Mixpeek in one place: which features embed text is read fr
 (TEXT_FEATURES) instead of Mixpeek's extractor registry.
 """
 from __future__ import annotations
+
+from . import defaults
 
 from typing import Any
 
@@ -158,7 +160,7 @@ def _resolve_match_on(entry: dict, targets: list[dict], where: str, errors: list
         return next(iter(candidates))
     found = f" The collections applying it write {', '.join(sorted(candidates))}." if candidates else ""
     errors.append(f"{where}: add match_on, the feature URI the classified collections write and the labels are "
-                  f"embedded into, e.g. match_on: mixpeek://multimodal_extractor@v2/gemini-embedding-2.{found}")
+                  f"embedded into, e.g. match_on: mixpeek://multimodal_extractor@v2/{defaults.get('outputs.multimodal_v2')}.{found}")
     return None
 
 

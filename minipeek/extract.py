@@ -2,8 +2,8 @@
 
 Supported, with Mixpeek's names and parameters:
 
-- text_extractor@v1       text -> one document, a text vector (multilingual_e5_large_instruct_v1 by default)
-- image_extractor@v1      image -> one document (a video: one per distinct frame, with its times), an image vector (google_siglip_base_v1)
+- text_extractor@v1       text -> one document, a text vector (the default text output: contract/local.json, outputs)
+- image_extractor@v1      image -> one document (a video: one per distinct frame, with its times), an image vector (the default image output)
 - multimodal_extractor@v1 video (or image, text) -> one document per segment. split_method time (time_split_interval,
                           default 10 s), scene (scene_detection_threshold), whole, or windows (split_windows).
     Mixpeek's video embedding reads the whole segment; minipeek's stand-in embeds its middle frame, or with
@@ -21,6 +21,8 @@ skipped quietly.
 
 from __future__ import annotations
 
+from . import defaults
+
 import io
 
 import os
@@ -34,13 +36,13 @@ from .filters import get
 from .store import Namespace, new_id
 
 DEFAULT_OUTPUT = {
-    "text_extractor": "multilingual_e5_large_instruct_v1",
-    "image_extractor": "google_siglip_base_v1",
-    "multimodal_extractor": "vertex_multimodal_embedding",
-    "document_graph_extractor": "intfloat__multilingual_e5_large_instruct",  # Mixpeek's vector index name
+    "text_extractor": defaults.get("outputs.text"),
+    "image_extractor": defaults.get("outputs.image"),
+    "multimodal_extractor": defaults.get("outputs.multimodal"),
+    "document_graph_extractor": defaults.get("outputs.document_graph"),  # Mixpeek's vector index name
 }
-# Mixpeek's multimodal_extractor v2 embeds with gemini-embedding-2 and names its vector that; SigLIP stands in here
-DEFAULT_OUTPUT_BY_VERSION = {("multimodal_extractor", "v2"): "gemini-embedding-2"}
+# Mixpeek's multimodal_extractor v2 embeds with a hosted model and names its vector after it; a local model stands in here
+DEFAULT_OUTPUT_BY_VERSION = {("multimodal_extractor", "v2"): defaults.get("outputs.multimodal_v2")}
 
 
 def default_output(name: str, version: str = "v1") -> str | None:
@@ -58,7 +60,7 @@ def default_output(name: str, version: str = "v1") -> str | None:
     return DEFAULT_OUTPUT.get(name)
 
 
-TRANSCRIPTION_OUTPUT = "multilingual_e5_large_instruct_v1"  # Mixpeek's multimodal_extractor_v1_transcription_embedding
+TRANSCRIPTION_OUTPUT = defaults.get("outputs.text")  # Mixpeek's multimodal_extractor_v1_transcription_embedding
 SPLIT_BY = ("none", "characters", "words", "sentences", "paragraphs", "pages")
 SUPPORTED = ("text_extractor", "image_extractor", "multimodal_extractor", "passthrough_extractor", "face_identity_extractor",
              "document_graph_extractor",
@@ -93,7 +95,7 @@ def feature_uris(fe: dict) -> list[str]:
         from .faces import OUTPUT
 
         return [f"mixpeek://{name}@{ver}/{OUTPUT}"]
-    if name == "multimodal_extractor":  # the visual vector, and the spoken words' E5 vector when asked for
+    if name == "multimodal_extractor":  # the visual vector, and the spoken words' text vector when asked for
         out = [] if p.get("run_multimodal_embedding") is False else [p.get("model") or p.get("embedding_model") or default_output(name, ver)]
         if p.get("run_transcription_embedding"):
             out.append(TRANSCRIPTION_OUTPUT)
@@ -498,7 +500,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                 d["image_url"] = ref
                 d["_vectors"] = {out_name: emb.image([media.read_bytes(ref)])[0].tolist()}
                 d["_internal"]["embedder"] = emb.name
-                if isinstance(p.get("watermark"), dict):  # watermark.py: decode a TrustMark at extraction
+                if isinstance(p.get("watermark"), dict):  # watermark.py: decode a watermark at extraction
                     from . import watermark as wm
 
                     w = p["watermark"]
@@ -510,7 +512,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             else:
                 _warn(d, "no image at the mapped input")
             docs.append(d)
-        elif name == "audio_fingerprint_extractor":  # one document per CLAP segment, as Mixpeek's (audio.py)
+        elif name == "audio_fingerprint_extractor":  # one document per audio segment, as Mixpeek's (audio.py)
             from . import audio as ax
 
             ref = _input(row, fe, "audio") or _input(row, fe, "video")
@@ -544,7 +546,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                     d["face_crop_url"] = str(media.keep_bytes(f["_crop"], ".jpg"))
                     d["source_video_url"] = span[0]
                     d["_vectors"] = {fx.OUTPUT: f["_vector"].tolist()}
-                    d["_internal"]["embedder"] = "insightface/antelopev2"
+                    d["_internal"]["embedder"] = defaults.get("faces.embedder_name")
                     docs.append(d)
                 continue
             if not ref:
@@ -557,7 +559,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                 d.update({k: v for k, v in f.items() if not k.startswith("_")})
                 d["image_url"] = ref
                 d["_vectors"] = {fx.OUTPUT: f["_vector"].tolist()}
-                d["_internal"]["embedder"] = "insightface/antelopev2"
+                d["_internal"]["embedder"] = defaults.get("faces.embedder_name")
                 docs.append(d)
     if name == "multimodal_extractor":
         docs.extend(_multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb))
@@ -601,8 +603,11 @@ def _python_plugin(plug, fe, coll, rows, from_collection) -> list[dict]:
         from concurrent.futures import ThreadPoolExecutor
 
         n = max(1, int(os.environ.get("MINIPEEK_FUNCTION_WORKERS") or _workers()))
+        # the first row runs alone: a function's first call builds its environment and fetches its weights, and two
+        # processes doing that at once race on the same files
+        first = plug["fn"](rows[0], params, ctx)
         with ThreadPoolExecutor(n) as pool:
-            outs = list(pool.map(lambda r: plug["fn"](r, params, ctx), rows))
+            outs = [first] + list(pool.map(lambda r: plug["fn"](r, params, ctx), rows[1:]))
     else:
         outs = None
     for k, row in enumerate(rows):
@@ -699,7 +704,7 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
     speech = bool(p.get("run_transcription") or p.get("run_transcription_embedding"))
     said: dict[tuple, str] = {}
     if speech:
-        with ThreadPoolExecutor(min(2, _workers())) as pool:  # Whisper is heavy: two files at a time at most
+        with ThreadPoolExecutor(min(2, _workers())) as pool:  # transcription is heavy: two files at a time at most
             tr = dict(zip({x[3] for x in planned}, pool.map(media.transcript, list({x[3] for x in planned}))))
         said = {(path, a, b): media.words_between(tr[path], a, b) for _i, _r, _v, path, _inf, segs in planned for a, b, _ in segs}
     temb = embed.embedder(TRANSCRIPTION_OUTPUT) if p.get("run_transcription_embedding") else None
@@ -807,7 +812,7 @@ OCR_FPS, OCR_MAX_FRAMES = 1.0, 60
 
 def _ocr_span(path: str, a: float, b: float, d: dict) -> str:
     """The text on screen across a span, as Mixpeek's OCR reads the segment and not one frame: one frame a second (at
-    most 60, spread over the span), each read by Tesseract, lines kept once each in the order they first appear."""
+    most 60, spread over the span), each read by the OCR program, lines kept once each in the order they first appear."""
     n = max(1, min(OCR_MAX_FRAMES, int((b - a) * OCR_FPS)))
     ts = [a + (b - a) * (i + 0.5) / n for i in range(n)]
     seen, lines, failed = set(), [], 0

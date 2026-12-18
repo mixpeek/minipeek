@@ -21,6 +21,8 @@ No key is ever printed or returned: every message from Mixpeek is scrubbed of `m
 
 from __future__ import annotations
 
+from . import defaults
+
 import json
 import os
 import re
@@ -32,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 DONE, ERROR, REFUSED, WAITING, NEEDS_KEY = 0, 1, 2, 3, 4  # exit codes
-E5 = "multilingual_e5_large_instruct_v1"
+TEXT_DEFAULT = defaults.get("outputs.text")  # the one text vector Mixpeek's batch path writes
 _KEY = re.compile(r"mxp_sk_[A-Za-z0-9_\-]+")
 
 
@@ -167,12 +169,12 @@ def gaps(manifest: dict, documents: bool) -> list[dict]:
         name, params = fe.get("feature_extractor_name"), fe.get("parameters") or {}
         where = f"collection {c.get('name')}"
         model = params.get("embedding_model")
-        if name == "text_extractor" and model and model != E5:
+        if name == "text_extractor" and model and model != TEXT_DEFAULT:
             m = models.get(model) or {}
             if m.get("cloud_batch_extract") is False and not documents:
-                add(where, f"Mixpeek's batch path embeds text with E5 only, so a collection on {model} is created "
+                add(where, f"Mixpeek's batch path embeds text with {TEXT_DEFAULT} only, so a collection on {model} is created "
                     "and never filled: its batch fails", f"push with --documents (your {model} vectors are carried), "
-                    f"or set embedding_model: {E5}")
+                    f"or set embedding_model: {TEXT_DEFAULT}")
         if name == "image_extractor" and (params.get("regions") or params.get("watermark")):
             add(where, "Mixpeek's image_extractor has no overlapping regions or watermark decode",
                 "drop parameters.regions and parameters.watermark, or use tile_grid for regions", blocking=False)
@@ -193,11 +195,11 @@ def gaps(manifest: dict, documents: bool) -> list[dict]:
                 if mode == "text" and m.get("cloud_realtime_query") is False:
                     add(where, f"a text query needs {out_name} at query time, and Mixpeek does not serve it in real "
                         "time: the retriever answers with no results and status degraded",
-                        f"search a layer on {E5} instead, or query with input_mode vector (a vector you embed) "
+                        f"search a layer on {TEXT_DEFAULT} instead, or query with input_mode vector (a vector you embed) "
                         "or document")
             if st.get("stage_id") == "llm_filter" and (p.get("provider") == "mlx" or p.get("batch")):
                 add(where, "Mixpeek's llm_filter judges each document with a hosted provider: no mlx, no batch mode",
-                    "set provider to a hosted one (gemini, openai, anthropic) and drop batch", blocking=False)
+                    f"set provider to a hosted one ({', '.join(defaults.get('providers.hosted'))}) and drop batch", blocking=False)
             if st.get("stage_id") == "llm_enrich" and (p.get("scope") == "all" or p.get("persist")):
                 add(where, "Mixpeek's llm_enrich has no scope: all or persist yet", "drop scope and persist")
             if st.get("stage_id") == "subscribed_listing":

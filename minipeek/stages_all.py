@@ -13,6 +13,8 @@ reads p["x"] or p.get("x") with no default of its own (tests/test_catalog.py hol
 
 from __future__ import annotations
 
+from . import defaults
+
 import copy
 import difflib
 import functools
@@ -111,10 +113,9 @@ def attribute_filter(docs, p, ctx):
     cond = p.get("conditions")
     if p.get("natural_language"):
         hints = p.get("field_hints") or {}
+        ask = defaults.prompt("stages.attribute_filter", hints=f" ({json.dumps(hints)})" if hints else "", request=str(p["natural_language"]))
         raw, parsed = model_call(
-            "Turn this request into a filter over documents. Answer JSON {\"conditions\": {\"AND\": [{\"field\", \"operator\", "
-            "\"value\"}]}} using only these fields" + (f" ({json.dumps(hints)})" if hints else "") + ". If it names no "
-            "condition, answer {\"conditions\": {}}.\n\nRequest: " + str(p["natural_language"]), p,
+            ask, p,
             schema={"type": "object", "properties": {"conditions": {"type": "object"}}})
         cond = (parsed or {}).get("conditions") or None
         ctx.meta["natural_language_resolved"] = cond
@@ -426,8 +427,8 @@ def llm_filter(docs, p, ctx):
 
             ref = d.get("video_segment_url") or d.get("source_video_url")
             video = media.local_path(ref) if ref else None
-        raw, parsed = model_call(f"{render(p.get('criteria') or '', ctx.inputs)}\n\nDoes this document meet the criteria? "
-                                 "Answer JSON {\"keep\": bool, \"reason\": str, \"probability\": number}.", p,
+        ask = defaults.prompt("stages.llm_filter", criteria=render(p.get("criteria") or "", ctx.inputs))
+        raw, parsed = model_call(ask, p,
                                  schema={"type": "object", "properties": {"keep": {"type": "boolean"}, "reason": {"type": "string"},
                                                                           "probability": {"type": "number"}}, "required": ["keep"]},
                                  text=doc_json(d), video=video)
@@ -452,8 +453,9 @@ def query_expand(docs, p, ctx):
     n = int(p.get("num_expansions") or 3)
     queries = [q0] if p.get("include_original", True) else []
     try:
-        raw, parsed = model_call((p.get("expansion_prompt") or "Write {n} alternative search queries for: {query}").replace("{n}", str(n)).replace("{query}", str(q0))
-                                 + "\nAnswer JSON {\"queries\": [string]}.", p, schema={"type": "object", "properties": {"queries": {"type": "array", "items": {"type": "string"}}}})
+        ask = ((p.get("expansion_prompt") or defaults.get("prompts.stages.query_expand")).replace("{n}", str(n)).replace("{query}", str(q0))
+               + defaults.get("prompts.stages.query_expand_answer"))
+        raw, parsed = model_call(ask, p, schema={"type": "object", "properties": {"queries": {"type": "array", "items": {"type": "string"}}}})
         queries += [q for q in (parsed or {}).get("queries", [])[:n] if q]
     except StageError as e:
         ctx.warnings.append(f"query_expand: ran the original query only ({e})")
@@ -483,9 +485,9 @@ def agent_search(docs, p, ctx):
     seen: dict[str, dict] = {}
     history = []
     for it in range(int(p.get("max_iterations") or 5)):
-        raw, parsed = model_call((p.get("system_prompt") or "You search a document collection.") +
-                                 f"\nUser request: {query}\nSearches so far and their top results: {json.dumps(history)[:6000]}\n"
-                                 "Answer JSON {\"queries\": [string], \"finish\": bool}.", p,
+        ask = defaults.prompt("stages.agentic_search", system=p.get("system_prompt") or defaults.get("prompts.stages.agentic_search_system"),
+                              query=query, history=json.dumps(history)[:6000])
+        raw, parsed = model_call(ask, p,
                                  schema={"type": "object", "properties": {"queries": {"type": "array", "items": {"type": "string"}}, "finish": {"type": "boolean"}}})
         qs = (parsed or {}).get("queries") or ([query] if it == 0 else [])
         for q in qs:
@@ -629,6 +631,7 @@ def mmr(docs, p, ctx):
     return out
 
 
+RERANK = defaults.get("rerank")  # the cross-encoder the rerank stage runs when a stage names none
 _CE: dict[str, Any] = {}
 
 
@@ -653,9 +656,10 @@ def rerank(docs, p, ctx):
         ctx.warnings.append(f"rerank: {len(head) - len(kept)} candidate(s) with no '{field}' left the results")
     head = kept
     texts = [own(d)[: int(p.get("max_document_chars") or 2000)] for d in head]
-    name = (p.get("inference_name") or "BAAI__bge_reranker_v2_m3").replace("__", "/").replace("_v2_m3", "-v2-m3")
+    name = p.get("inference_name") or RERANK["inference_name"]
+    name = RERANK["repo"] if name == RERANK["inference_name"] else name.replace("__", "/")
     scores = None
-    iname = p.get("model") or p.get("inference_name") or "BAAI__bge_reranker_v2_m3"
+    iname = p.get("model") or p.get("inference_name") or RERANK["inference_name"]
     from . import models_registry  # F1: `model` names an uploaded score model (id or name:version); inference_name aliases
 
     up = models_registry.resolve(ctx.ns, iname)
@@ -668,8 +672,8 @@ def rerank(docs, p, ctx):
     elif p.get("decision_model") or p.get("relevance_criteria"):
         scores = []
         for t in texts:
-            _, parsed = model_call(f"Rate 0 to 1 how well this answers: {q}. {p.get('relevance_criteria') or ''} Answer JSON {{\"score\": number}}.",
-                                   {**p, "model_name": p.get("decision_model")}, schema={"type": "object", "properties": {"score": {"type": "number"}}}, text=t)
+            ask = defaults.prompt("stages.rerank", query=q, criteria=p.get("relevance_criteria") or "")
+            _, parsed = model_call(ask, {**p, "model_name": p.get("decision_model")}, schema={"type": "object", "properties": {"score": {"type": "number"}}}, text=t)
             scores.append(float((parsed or {}).get("score") or 0.0))
     else:
         try:
@@ -681,7 +685,7 @@ def rerank(docs, p, ctx):
                 from sentence_transformers import CrossEncoder
 
                 if name not in _CE:
-                    _CE[name] = CrossEncoder(name if "/" in name else "BAAI/bge-reranker-v2-m3")
+                    _CE[name] = CrossEncoder(name if "/" in name else RERANK["repo"])
                 scores = [float(x) for x in _CE[name].predict([(q, t) for t in texts], batch_size=int(p.get("batch_size") or 32))]
         except Exception:  # no cross-encoder, or one that won't load: say so and rank by word overlap
             qt = set(re.findall(r"\w+", q.lower()))
@@ -1424,8 +1428,8 @@ def agentic_enrich(docs, p, ctx):
             if v is not None:
                 scored = sorted(((float(np.asarray(next(iter((x.get("_vectors") or {}).values()), v)) @ v), x) for x in rows if x.get("_vectors")), key=lambda z: -z[0])[:3]
                 ex += [doc_json(x, 500) for _, x in scored]
-        raw, parsed = model_call(p["system_prompt"] + (f"\nTools' results: {json.dumps({**extra, 'examples': ex})[:6000]}" if extra or ex else ""),
-                                 p, schema=p.get("output_schema"), text=doc_json(d))
+        ask = p["system_prompt"] + (defaults.prompt("stages.agentic_enrich_tools", results=json.dumps({**extra, "examples": ex})[:6000]) if extra or ex else "")
+        raw, parsed = model_call(ask, p, schema=p.get("output_schema"), text=doc_json(d))
         r = dict(d)
         put(r, p.get("output_field") or "classification", parsed if parsed is not None else raw)
         out.append(r)
@@ -1460,8 +1464,9 @@ def classify(docs, p, ctx):
         if plug and plug["kind"] == "python":
             res = plug["fn"](d, p, None)
         else:
-            _, parsed = model_call(f"{p.get('instruction') or 'Classify this document.'} Labels: {json.dumps(labels)}. Answer JSON "
-                                   "{\"labels\": [{\"label\": str, \"confidence\": number}]}.", {**p, "model_name": p.get("decision_model")},
+            ask = defaults.prompt("stages.classify", instruction=p.get("instruction") or defaults.get("prompts.stages.classify_instruction"),
+                                  labels=json.dumps(labels))
+            _, parsed = model_call(ask, {**p, "model_name": p.get("decision_model")},
                                    schema={"type": "object", "properties": {"labels": {"type": "array", "items": {"type": "object"}}}},
                                    text=text_of(d, p.get("document_field"))[: int(p.get("max_document_chars") or 5000)])
             res = (parsed or {}).get("labels") or []
@@ -1537,7 +1542,7 @@ def cross_compare(docs, p, ctx):
                     if i is not None and s >= float(tier.get("threshold") or 0.85):
                         best = (s, i, "fuzzy")
                 elif ty == "vector":
-                    uri = embed.parse_uri(tier.get("feature_uri") or "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1")[2]
+                    uri = embed.parse_uri(tier.get("feature_uri") or f"mixpeek://text_extractor@v1/{defaults.get('outputs.text')}")[2]
                     e = embed.embedder(uri)
                     R = e.text(ref_texts, role="document") if ref_texts else np.zeros((0, 1))
                     if len(R):
@@ -1726,47 +1731,48 @@ def subscribed_listing(docs, p, ctx):
 
 def audio_match(docs, p, ctx):
     """Scores each candidate's whole recording against a query clip, one document per recording (its segment 0),
-    best first, as a customer's audio evaluation scored (12-10; audio.py). method: clap (the best
-    window-pair cosine over the recording's audio_fingerprint_extractor segments, the query cut the same way:
-    segment_duration_sec and segment_hop_sec, model), chromaprint (fpcalc of the query against the stored chromaprint,
-    best offset) or chroma (CENS, 12 key shifts). query is a URL, path or data URI, templated."""
+    best first, as a customer's audio evaluation scored (12-10; audio.py). method, by the names audio.METHODS gives:
+    the embedding method (the best window-pair cosine over the recording's audio_fingerprint_extractor segments, the
+    query cut the same way: segment_duration_sec and segment_hop_sec, model), the fingerprint method (the fingerprint
+    program's reading of the query against the stored one, best offset) or chroma (CENS, 12 key shifts). query is a URL, path or data URI, templated."""
     from . import audio, media
 
     ref = render(p.get("query"), ctx.inputs)
     if not ref:
         raise StageError("audio_match needs query: the audio clip to match")
     path = str(media.local_path(ref))
-    method = p.get("method") or "clap"
+    EMB, FP = audio.METHODS["embedding"], audio.METHODS["fingerprint"]
+    method = p.get("method") or EMB
     by: dict = {}
     for d in ctx.ns.all_documents():
         if d.get("root_object_id") in {x.get("root_object_id") for x in docs}:
             by.setdefault(d["root_object_id"], []).append(d)
-    if method == "clap":
+    if method == EMB:
         model = p.get("model") or audio.DEFAULT_MODEL
         out = audio.output_name(model)
         y = audio.load(path, 48000)
-        Q = audio.clap_embed([w for _, w in audio.windows(y, 48000, float(p.get("segment_duration_sec", 10.0)),
+        Q = audio.embed_windows([w for _, w in audio.windows(y, 48000, float(p.get("segment_duration_sec", 10.0)),
                                                         float(p.get("segment_hop_sec", 5.0)))], model)
-    elif method == "chromaprint":
-        q = audio.chromaprint(path)
+    elif method == FP:
+        q = audio.fingerprint(path)
     elif method == "chroma":
         q = audio.chroma_cens(path)
     else:
-        raise StageError("audio_match method is clap, chromaprint or chroma")
+        raise StageError(f"audio_match method is {EMB}, {FP} or chroma")
     scored = []
     for root, segs in by.items():
         segs = sorted(segs, key=lambda x: x.get("segment_index", 0))
-        if method == "clap":
+        if method == EMB:
             vs = [x["_vectors"][out] for x in segs if (x.get("_vectors") or {}).get(out)]
             if not vs:
                 continue
-            sc = audio.clap_score(Q, np.asarray(vs, dtype=np.float32))
+            sc = audio.window_score(Q, np.asarray(vs, dtype=np.float32))
         else:
-            field = "chromaprint" if method == "chromaprint" else "chroma_cens"
+            field = audio.FINGERPRINT["field"] if method == FP else "chroma_cens"
             stored = next((x[field] for x in segs if x.get(field) is not None), None)
             if stored is None:
                 continue
-            sc = audio.fp_score(q, stored) if method == "chromaprint" else audio.chroma_score(q, stored)
+            sc = audio.fp_score(q, stored) if method == FP else audio.chroma_score(q, stored)
         r = dict(segs[0])
         r["score"] = sc
         put(r, f"scores.audio_match_{method}", sc)

@@ -51,8 +51,8 @@ def incompatible_vectors(groups: dict[str, list[dict]]) -> list[str]:
     """Local vectors Mixpeek cannot take as they are, one line each, read from the documents alone.
 
     A stand-in embedder (contract/embeddings.json, cloud_compatible false) writes vectors in another model's space,
-    and the hash embedder writes HASH_DIM-dimension vectors no Mixpeek index holds: SigLIP's 768 dimensions in place
-    of Vertex's 1408 made push --documents fail on the first image collection after the manifest half had applied.
+    and the hash embedder writes HASH_DIM-dimension vectors no Mixpeek index holds: a stand-in's 768 dimensions in place
+    of the hosted model's 1408 made push --documents fail on the first image collection after the manifest half had applied.
     """
     contract = _embeddings()
     outputs = contract.get("outputs") or {}

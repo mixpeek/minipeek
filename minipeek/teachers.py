@@ -5,12 +5,13 @@ Each teacher sees a query and its top candidates (title, description and the fir
 "relevant"}, the training spec's teacher.jsonl format), so a run resumes and its labels can be read back by flag_run.
 
 A teacher is named "<provider>:<model>":
-- claude-cli:claude-opus-5-5   the local `claude -p` (no tools), as the training spec runs Opus
-- gemini:gemini-4-neon         the Generative Language API (GEMINI_API_KEY)
-- anthropic:<model>            the Anthropic API (ANTHROPIC_API_KEY)
+- <a local command line>:<model>   a model's own command line, run with no tools (contract/local.json, teachers.cli)
+- <a provider>:<model>             a hosted provider, through llm.py (its key in the environment)
 Every call is a model call that may bill; the caller caps how many queries it sends.
 """
 from __future__ import annotations
+
+from . import defaults
 
 import json
 import re
@@ -18,12 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Iterable
 
-RUBRIC = """You label training data for a retrieval system. A user has the QUERY below. A candidate is RELEVANT when it
-meets this standard: {criteria}
-If no candidate is relevant, say so: returning nothing is better than a wrong result.
-
-Answer with JSON only, no prose: {{"best": "<candidate id or null>", "relevant": ["<candidate id>", ...]}}
-"best" is the one candidate the user would most want, or null if none is relevant."""
+RUBRIC = defaults.get("prompts.teachers.rubric")  # filled with str.format(criteria=...)
 
 SCHEMA = {"type": "object", "properties": {"best": {"type": "string", "nullable": True},
                                            "relevant": {"type": "array", "items": {"type": "string"}}},
@@ -43,9 +39,8 @@ def prompt(criteria: str, query: str, candidates: list[tuple[str, str]], query_l
     return "\n".join(lines)
 
 
-def _claude_cli(p: str, model: str) -> dict:
-    r = subprocess.run(["claude", "-p", "--model", model, "--no-session-persistence", "--output-format", "text",
-                        "--disallowedTools", "Bash,Edit,Write,Read,WebFetch,WebSearch,Agent"],
+def _cli(p: str, model: str) -> dict:
+    r = subprocess.run([a.format(model=model) for a in defaults.get("teachers.cli.argv")],
                        input=p, capture_output=True, text=True, timeout=300)
     m = re.search(r"\{.*\}", r.stdout, re.S)
     if not m:
@@ -55,8 +50,8 @@ def _claude_cli(p: str, model: str) -> dict:
 
 def asker(teacher: str) -> Callable[[str], dict]:
     provider, _, model = teacher.partition(":")
-    if provider == "claude-cli":
-        return lambda p: _claude_cli(p, model or "claude-opus-5-5")
+    if provider == defaults.get("teachers.cli.name"):
+        return lambda p: _cli(p, model or defaults.get("teachers.cli.default_model"))
 
     def ask(p: str) -> dict:
         from . import llm

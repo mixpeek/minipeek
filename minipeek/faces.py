@@ -1,22 +1,24 @@
-"""face_identity_extractor, as Mixpeek's (engine/extractors/face_identity_extractor/v1): SCRFD finds the faces, ArcFace
-r100 embeds each one (512-d, L2-normalized), one document per face with face_index, bbox {x1, y1, x2, y2, width,
+"""face_identity_extractor, as Mixpeek's (engine/extractors/face_identity_extractor/v1): a detector finds the faces, a
+recognition model embeds each one (512-d, L2-normalized), one document per face with face_index, bbox {x1, y1, x2, y2, width,
 height}, detection_score and landmarks {left_eye, right_eye, nose, left_mouth, right_mouth}; the vector is
-mixpeek://face_identity_extractor@v1/insightface__arcface.
+mixpeek://face_identity_extractor@v1/<the face vector's name>.
 
-Runs insightface's antelopev2 pack (SCRFD-10G detection, glintr100 recognition) at det_size 640, the settings a
+Which face library and which of its model packs run is data (contract/local.json, faces). It runs at det_size 640, the settings a
 customer's evaluation measured (12-10). Parameters as Cloud's: detection_threshold (0.5),
 min_face_size (20 px), max_faces_per_image, output_mode per_face (or per_image: the largest face only).
-detection_model names Cloud's SCRFD sizes; minipeek runs scrfd_10g for every one (docs/PARITY.md).
+detection_model names Cloud's detector sizes; minipeek runs its one pack for every one (docs/PARITY.md).
 A query image is embedded by its largest face, so feature_search with an image input finds that person.
 """
 from __future__ import annotations
+
+from . import defaults
 
 import io
 from functools import lru_cache
 
 import numpy as np
 
-OUTPUT = "insightface__arcface"
+OUTPUT = defaults.get("outputs.face")
 EXTRACTOR = "face_identity_extractor"
 LANDMARKS = ("left_eye", "right_eye", "nose", "left_mouth", "right_mouth")
 
@@ -28,10 +30,10 @@ class FaceError(ValueError):
 @lru_cache(maxsize=4)
 def _app(det_thresh: float = 0.5, det_size: int = 640):
     try:
-        from insightface.app import FaceAnalysis
+        FaceAnalysis = defaults.lib("faces.library")
     except ImportError:  # pragma: no cover - an optional extra
-        raise FaceError("face_identity_extractor needs insightface (pip install insightface onnxruntime)") from None
-    app = FaceAnalysis(name="antelopev2", allowed_modules=["detection", "recognition"],
+        raise FaceError(f"face_identity_extractor needs its face library (pip install {defaults.get('faces.pip')})") from None
+    app = FaceAnalysis(name=defaults.get("faces.pack"), allowed_modules=["detection", "recognition"],
                        providers=["CPUExecutionProvider"])
     app.prepare(ctx_id=-1, det_thresh=det_thresh, det_size=(det_size, det_size))
     return app
@@ -71,9 +73,9 @@ def faces(data: bytes, params: dict | None = None) -> list[dict]:
 
 
 class FaceEmbedder:
-    """The query side: an image's largest face as its ArcFace vector."""
+    """The query side: an image's largest face as its identity vector."""
 
-    name = "insightface/antelopev2"
+    name = defaults.get("faces.embedder_name")
 
     def image(self, images: list[bytes]) -> np.ndarray:
         rows = []

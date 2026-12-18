@@ -5,7 +5,7 @@
 Nothing names a level. The goal says what is wanted, each want with its key (the truth to score it against), and
 optionally the questions a search must answer:
 
-    llm: gemini-3-5-flash-lite            # a registry record, used only where no registry function can make a want
+    llm: <a registry record's id>        # a registry record, used only where no registry function can make a want
     truth: {file: truth.yaml, objects: videos, match: asset_id}
     wants:
       shots:   {truth: shots, score: cuts, tolerance_s: 0.5, words: shot boundaries}

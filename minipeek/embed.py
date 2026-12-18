@@ -4,11 +4,10 @@ The open models Mixpeek serves run here unchanged (`pip install minipeek[models]
 onnxruntime, with no torch, natively on Apple Silicon and on x86. With torch and sentence-transformers installed
 instead, MINIPEEK_EMBEDDINGS=torch runs them through those:
 
-    multilingual_e5_large_instruct_v1  intfloat/multilingual-e5-large-instruct   text, 1024
-    all_minilm_l6_v2_v1                sentence-transformers/all-MiniLM-L6-v2     text, 384
-    google_siglip_base_v1              google/siglip-base-patch16-224             text and image, 768
-    vertex_multimodal_embedding        a stand-in: SigLIP base (Vertex is a hosted model; scores differ)
-    gemini-embedding-2                 a stand-in: SigLIP base (multimodal_extractor v2's hosted model; scores differ)
+    Which output is which model's weights is data: contract/models.json (Mixpeek's model catalog) and contract/local.json
+    (embed.onnx, embed.torch). An output Mixpeek embeds with a hosted model has a local stand-in there, and scores differ.
+    How a family of model is encoded (role prefixes, fixed-length padding, how its text is normalized) is data too
+    (embed.families), matched on the model's own name.
 
 MINIPEEK_EMBEDDINGS=hash (or no model libraries) uses a deterministic hashing embedder instead: fast and dependency
 free, good for wiring tests, useless for judging quality. Every document records which embedder made its vectors
@@ -27,28 +26,30 @@ from functools import lru_cache
 
 import numpy as np
 
-ONNX = {  # output -> (repo, model file(s), tokenizer file, max tokens)
-    "multilingual_e5_large_instruct_v1": ("intfloat/multilingual-e5-large-instruct", ("onnx/model.onnx", "onnx/model.onnx_data"),
-                                          "onnx/tokenizer.json", 512),
-    "all_minilm_l6_v2_v1": ("sentence-transformers/all-MiniLM-L6-v2", ("onnx/model.onnx",), "tokenizer.json", 256),
-    "google_siglip_base_v1": ("Xenova/siglip-base-patch16-224", ("onnx/text_model.onnx", "onnx/vision_model.onnx"),
-                              "tokenizer.json", 64),
-}
-ONNX["vertex_multimodal_embedding"] = ONNX["google_siglip_base_v1"]
-ONNX["gemini-embedding-2"] = ONNX["google_siglip_base_v1"]
-# Mixpeek's document_graph_extractor names its e5 vector by the model's Hub id
-ONNX["intfloat__multilingual_e5_large_instruct"] = ONNX["multilingual_e5_large_instruct_v1"]
-MODELS = {
-    "multilingual_e5_large_instruct_v1": ("st", "intfloat/multilingual-e5-large-instruct"),
-    "all_minilm_l6_v2_v1": ("st", "sentence-transformers/all-MiniLM-L6-v2"),
-    "google_siglip_base_v1": ("siglip", "google/siglip-base-patch16-224"),
-    "vertex_multimodal_embedding": ("siglip", "google/siglip-base-patch16-224"),
-    "gemini-embedding-2": ("siglip", "google/siglip-base-patch16-224"),
-    "intfloat__multilingual_e5_large_instruct": ("st", "intfloat/multilingual-e5-large-instruct"),
-}
-# Mixpeek prefixes e5 text by role: queries "query: ",
-# indexed documents "passage: ". A vector made without the prefix doesn't line up with one made with it.
-E5_PREFIX = {"query": "query: ", "document": "passage: "}
+from . import defaults
+
+def _table(key: str) -> dict:
+    """A table of contract/local.json's embed section, with each alias pointing at the row it stands for."""
+    rows = dict(defaults.get(f"embed.{key}") or {})
+    for alias, of in (defaults.get("embed.stand_ins") or {}).items():
+        if of in rows:
+            rows[alias] = rows[of]
+    return rows
+
+
+# output -> (repo, model file(s), tokenizer file, max tokens)
+ONNX = {k: (v["repo"], tuple(v["files"]), v["tokenizer"], v["max_tokens"]) for k, v in _table("onnx").items()}
+# output -> (how it loads with torch: "st" a sentence-transformers model, "two_tower" an image and text model; its repo)
+MODELS = {k: (v["loader"], v["repo"]) for k, v in _table("torch").items()}
+
+
+def traits(name: str) -> dict:
+    """How a family of model is encoded, matched on a model's own name (its repo, or its config's model_type): role
+    prefixes Mixpeek puts on its text (a vector made without them doesn't line up with one made with them), a fixed
+    padded length, how its tokenizer normalizes text, whether it has an image tower."""
+    low = (name or "").lower()
+    return next((f for f in defaults.get("embed.families") or [] if f["match"] in low), {})
+
 
 # The local models come from Mixpeek's model catalog (contract/models.json, generated there from
 # server/shared/inference/catalog/generated/models.json; Mixpeek's CI fails when this copy drifts). Each record names
@@ -174,15 +175,16 @@ class STEmbedder:
         self.name, self.model = model, SentenceTransformer(model)
 
     def text(self, texts: list[str], role: str = "document") -> np.ndarray:
-        if "e5" in self.name:
-            texts = [E5_PREFIX.get(role, "passage: ") + t for t in texts]
+        pre = traits(self.name).get("prefix")
+        if pre:
+            texts = [pre.get(role, pre["document"]) + t for t in texts]
         return _unit(np.asarray(self.model.encode(list(texts), normalize_embeddings=True)))
 
     def image(self, images: list[bytes]) -> np.ndarray:
         raise ValueError(f"{self.name} embeds text only")
 
 
-class SiglipEmbedder:
+class TwoTowerEmbedder:
     def __init__(self, model: str):
         from transformers import AutoModel, AutoProcessor
 
@@ -191,9 +193,9 @@ class SiglipEmbedder:
     def text(self, texts: list[str], role: str = "document") -> np.ndarray:
         import torch
 
-        # SigLIP and SigLIP2 were trained on text padded to 64 tokens; CLIP pads to its batch
-        siglip = getattr(self.model.config, "model_type", "").startswith("siglip")
-        kw = {"padding": "max_length", "max_length": 64} if siglip else {"padding": True}
+        # some families were trained on text padded to a fixed length; the rest pad to their batch
+        fixed = traits(getattr(self.model.config, "model_type", "")).get("pad_to")
+        kw = {"padding": "max_length", "max_length": fixed} if fixed else {"padding": True}
         with torch.no_grad():
             x = self.proc(text=list(texts), return_tensors="pt", truncation=True, **kw)
             return _unit(self.model.get_text_features(**x).numpy())
@@ -255,23 +257,25 @@ class OnnxEmbedder:
         self.repo, files, tok, self.max_len = ONNX[output]
         self.output = output
         self.name = f"{self.repo} (onnx)"
-        self.siglip = "siglip" in self.repo
+        self.traits = traits(self.repo)
+        self.two_tower = bool(self.traits.get("image"))
         self.files = [_hub(self.repo, f) for f in files]
         spec = json.loads(open(_hub(self.repo, tok), encoding="utf-8").read())
-        if self.siglip and spec.get("model", {}).get("type") == "Unigram":
-            spec["model"]["byte_fallback"] = True  # as SigLIP's SentencePiece model does for characters outside its vocab
+        if self.traits.get("byte_fallback") and spec.get("model", {}).get("type") == "Unigram":
+            spec["model"]["byte_fallback"] = True  # as the family's own tokenizer does for characters outside its vocab
         self.tok = Tokenizer.from_str(json.dumps(spec))
-        if self.siglip:  # SigLIP was trained on text padded to 64 tokens
-            self.tok.enable_padding(length=self.max_len, pad_id=self.tok.token_to_id("</s>") or 1, pad_token="</s>")
+        if self.traits.get("pad_to"):  # trained on text padded to a fixed length
+            pad = self.traits.get("pad_token") or "</s>"
+            self.tok.enable_padding(length=self.max_len, pad_id=self.tok.token_to_id(pad) or 1, pad_token=pad)
         else:
             self.tok.enable_padding(pad_id=self.tok.token_to_id("<pad>") or self.tok.token_to_id("[PAD]") or 0)
         self.tok.enable_truncation(self.max_len)
 
     def text(self, texts: list[str], role: str = "document", batch: int = 32) -> np.ndarray:
-        pre = PREFIX.get(self.output) or (E5_PREFIX if "e5" in self.repo else None)
+        pre = PREFIX.get(self.output) or self.traits.get("prefix")
         if pre:
             texts = [pre.get(role, pre.get("document", "")) + t for t in texts]
-        if self.siglip:  # what SiglipTokenizer does before tokenizing: lowercase, no punctuation, single spaces
+        if self.traits.get("normalize_text") == "lower_nopunct":  # what the family's tokenizer does first: lowercase, no punctuation, single spaces
             import string
 
             texts = [re.sub(r"\s+", " ", t.lower().translate(str.maketrans("", "", string.punctuation))).strip() for t in texts]
@@ -293,9 +297,9 @@ class OnnxEmbedder:
             res = dict(zip([o.name for o in sess.get_outputs()], sess.run(None, feed)))
             if "sentence_embedding" in res:
                 v = res["sentence_embedding"]
-            elif "pooler_output" in res and self.siglip:
+            elif "pooler_output" in res and self.two_tower:
                 v = res["pooler_output"]
-            elif POOLING.get(self.output) == "cls":  # the first token's state, as BGE's sentence-transformers config pools
+            elif POOLING.get(self.output) == "cls":  # the first token's state, as some families' sentence-transformers config pools
                 v = res["last_hidden_state"][:, 0]
             else:  # mean of the token states under the mask, as sentence-transformers pools
                 h, m = res["last_hidden_state"], mask[..., None].astype(np.float32)
@@ -309,7 +313,7 @@ class OnnxEmbedder:
         return res
 
     def image(self, images: list[bytes], batch: int = 16) -> np.ndarray:
-        if not self.siglip:
+        if not self.two_tower:
             raise ValueError(f"{self.repo} embeds text only")
         from PIL import Image
 
@@ -325,10 +329,8 @@ class OnnxEmbedder:
         return _unit(np.concatenate(out))
 
 
-RERANKERS = {  # inference_name -> (repo, model files, tokenizer, max tokens)
-    "BAAI__bge_reranker_v2_m3": ("onnx-community/bge-reranker-v2-m3-ONNX", ("onnx/model.onnx", "onnx/model.onnx_data"),
-                                 "tokenizer.json", 512),
-}
+# inference_name -> (repo, model files, tokenizer, max tokens)
+RERANKERS = {k: (v["repo"], tuple(v["files"]), v["tokenizer"], v["max_tokens"]) for k, v in (defaults.get("embed.rerankers") or {}).items()}
 _load_catalog()
 
 
@@ -376,7 +378,7 @@ def reranker(name: str) -> OnnxReranker:
 
 # Rerankers a manifest declares (an `extractors:` entry with source.huggingface and task: score): any Hub cross-encoder,
 # run with sentence-transformers. `prompt` formats each pair before scoring, for instruction-aware rerankers such as
-# Qwen3-Reranker: templates with {query}, {document} and {instruction}; the rerank stage's relevance_criteria fills
+# the instruct ones: templates with {query}, {document} and {instruction}; the rerank stage's relevance_criteria fills
 # {instruction}. Keyed by the inference name the rerank stage sends, <name>_<version>.
 HF_RERANKERS: dict[str, dict] = {}
 DEFAULT_INSTRUCTION = "Given a web search query, retrieve relevant passages that answer the query"
@@ -577,13 +579,18 @@ def embedder(output: str):
     return Cached(_embedder(output))
 
 
+def _is_audio_output(output: str) -> bool:
+    m = defaults.get("audio.output_match") or {}
+    return bool(m) and output.startswith(m.get("prefix", "")) and m.get("contains", "") in output
+
+
 def _embedder(output: str):
     output = output.rsplit("/", 1)[-1]
-    if output.startswith("laion__") and "clap" in output:  # audio_fingerprint_extractor's CLAP vector
-        from .audio import ClapEmbedder, model_for
+    if _is_audio_output(output):  # audio_fingerprint_extractor's vector
+        from .audio import AudioTextEmbedder, model_for
 
-        return ClapEmbedder(model_for(output))
-    if output == "insightface__arcface":  # face_identity_extractor's vector: a query image's largest face
+        return AudioTextEmbedder(model_for(output))
+    if output == defaults.get("outputs.face"):  # face_identity_extractor's vector: a query image's largest face
         from .faces import FaceEmbedder
 
         return FaceEmbedder()
@@ -593,9 +600,9 @@ def _embedder(output: str):
     try:
         if kind != "hfimage" and (mode() == "onnx" or (mode() == "auto" and _onnx_ok())):
             return OnnxEmbedder(output)
-        if kind == "hfimage":  # a declared Hub image model (CLIP, SigLIP, SigLIP2): its own image and text towers
-            return SiglipEmbedder(model)
-        return STEmbedder(model) if kind == "st" else SiglipEmbedder(model)
+        if kind == "hfimage":  # a declared Hub image model: its own image and text towers
+            return TwoTowerEmbedder(model)
+        return STEmbedder(model) if kind == "st" else TwoTowerEmbedder(model)
     except Exception as e:  # a missing or broken model install (an old torch, a NumPy mismatch) must not stop a run
         if mode() == "auto":
             import warnings
@@ -607,7 +614,7 @@ def _embedder(output: str):
 
 
 def parse_uri(uri: str) -> tuple[str, str, str]:
-    """mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1 -> (text_extractor, v1, multilingual_...).
+    """mixpeek://text_extractor@v1/<output> -> (text_extractor, v1, <output>).
 
     The short form mixpeek://text_extractor@v1 names the extractor's own output, as Mixpeek resolves it to whatever
     model the collection embeds with; here that is the extractor's default output."""

@@ -1,12 +1,19 @@
 """Model calls for descriptions and structured output (an extractor's description_prompt and response_shape, the
 llm_enrich stage), through a provider's public API.
 
-    MINIPEEK_LLM=gemini   GEMINI_API_KEY    sends the video span itself (inline, up to ~18 MB)
-    MINIPEEK_LLM=openai   OPENAI_API_KEY    sends up to 8 frames of the span
+Which providers there are, the environment key each reads, its endpoint, the model it runs when none is named and the
+wire protocol it speaks are data (contract/local.json, llm.providers). This module holds one request shape per
+protocol and names no provider:
+
+    generate_content    one request with the video itself inline (up to ~18 MB), images and text
+    chat_completions    a chat message with text and up to 8 frames of the span
+    messages            a message of images and text; a schema is asked for in words
+
+    MINIPEEK_LLM          the provider to use (unset: the first in llm.order whose key is present)
     MINIPEEK_LLM_MODEL    overrides the model the manifest names (Mixpeek's model names may not exist publicly)
 
-Unset, minipeek uses whichever key is present, Gemini first. With neither, a call raises LLMUnavailable and the
-extractor writes the reason into the document's _internal.warnings: the fields are missing, never invented.
+With no provider's key, a call raises LLMUnavailable and the extractor writes the reason into the document's
+_internal.warnings: the fields are missing, never invented.
 """
 
 from __future__ import annotations
@@ -19,20 +26,30 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from . import defaults
+
 
 class LLMUnavailable(RuntimeError):
     pass
+
+
+def _providers() -> dict:
+    return defaults.get("llm.providers") or {}
+
+
+def _key(spec: dict, given: str | None = None) -> str | None:
+    return given or next((os.environ[k] for k in spec.get("keys") or [] if os.environ.get(k)), None)
+
+
+def _keys_wanted() -> str:
+    return " or ".join(k for n in defaults.get("llm.order") or [] for k in (_providers()[n].get("keys") or [])[:1])
 
 
 def provider() -> str | None:
     p = os.environ.get("MINIPEEK_LLM")
     if p:
         return p.lower()
-    if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
-        return "gemini"
-    if os.environ.get("OPENAI_API_KEY"):
-        return "openai"
-    return None
+    return next((n for n in defaults.get("llm.order") or [] if _key(_providers()[n])), None)
 
 
 def _post(url: str, body: dict, headers: dict) -> dict:
@@ -49,7 +66,7 @@ INLINE_VIDEO_CAP = 18_000_000
 
 def analysis_copy(video: str) -> Path:
     """A smaller copy of a video for a model to read: 720 px on its long side, 2 Mbit/s, sound kept. Cached by content.
-    Gemini takes inline video up to about 20 MB; a phone-sized 1080x1920 ad is often more."""
+    A provider that takes the video inline takes up to about 20 MB; a phone-sized 1080x1920 ad is often more."""
     import hashlib
     import os
     import subprocess
@@ -70,7 +87,7 @@ def analysis_copy(video: str) -> Path:
 
 
 def _clean_schema(s: Any) -> Any:
-    """A response_shape as a JSON schema both providers accept (no maxItems for OpenAI strict mode, and so on)."""
+    """A response_shape as a JSON schema both providers accept (no maxItems for a strict mode, and so on)."""
     if isinstance(s, dict):
         return {k: _clean_schema(v) for k, v in s.items() if k not in ("maxItems", "minItems", "default", "examples")}
     if isinstance(s, list):
@@ -82,17 +99,30 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
              schema: dict | None = None, model: str | None = None, temperature: float = 0.0, provider_name: str | None = None,
              api_key: str | None = None, max_tokens: int | None = None, image_detail: str | None = None) -> tuple[str, Any]:
     """(raw text, parsed JSON or None) for a prompt over one video, a few images or a text. provider_name and api_key
-    are a stage's own (Mixpeek's BYOK fields): `google` means Gemini."""
-    p = {"google": "gemini"}.get(provider_name or "", provider_name) or provider()
-    if p == "anthropic":
-        return _anthropic(prompt, text=text, images=images, schema=schema, model=model, temperature=temperature,
-                          api_key=api_key, max_tokens=max_tokens)
+    are a stage's own (Mixpeek's BYOK fields); a provider answers to its aliases too."""
+    specs = _providers()
+    alias = {a: n for n, sp in specs.items() for a in sp.get("aliases") or []}
+    p = alias.get(provider_name or "", provider_name) or provider()
     if p is None:
-        raise LLMUnavailable("no model provider: set GEMINI_API_KEY or OPENAI_API_KEY (or MINIPEEK_LLM)")
-    model = os.environ.get("MINIPEEK_LLM_MODEL") or model
-    if p == "gemini":
-        model = model if model and model.startswith("gemini") else "gemini-2.5-flash"
-        key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        raise LLMUnavailable(f"no model provider: set {_keys_wanted()} (or MINIPEEK_LLM)")
+    spec = specs.get(p)
+    if spec is None:
+        raise LLMUnavailable(f"unknown MINIPEEK_LLM {p!r}; use {' or '.join(defaults.get('llm.order') or [])}")
+    key = _key(spec, api_key)
+    if spec.get("needs_key") and not key:
+        raise LLMUnavailable(f"provider {p} needs {(spec.get('keys') or ['a key'])[0]} (or the stage's api_key)")
+    if not spec.get("ignores_override"):
+        model = os.environ.get("MINIPEEK_LLM_MODEL") or model
+    # a model named for another provider is not this one's: run this provider's own
+    mine = spec.get("model_prefix")
+    others = [sp["model_prefix"] for n, sp in specs.items() if n != p and sp.get("model_prefix")]
+    if not model or (spec.get("only_own_models") and mine and not model.startswith(mine)) or any(model.startswith(o) for o in others
+                                                                                             if not spec.get("takes_any_model")):
+        model = spec["default_model"]
+    ask = prompt + (("\n\n" + text) if text else "")
+    proto = spec["protocol"]
+    usage = (0, 0)
+    if proto == "generate_content":
         parts: list[dict] = []
         if video is not None:
             data = Path(video).read_bytes()
@@ -103,25 +133,21 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
             parts.append({"inline_data": {"mime_type": "video/mp4", "data": base64.b64encode(data).decode()}})
         for im in images or []:
             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(im).decode()}})
-        parts.append({"text": prompt + (("\n\n" + text) if text else "")})
+        parts.append({"text": ask})
         cfg: dict[str, Any] = {"temperature": temperature, **({"maxOutputTokens": max_tokens} if max_tokens else {})}
         if schema:
             cfg.update({"response_mime_type": "application/json", "response_schema": _clean_schema(schema)})
-        r = _post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
-                  {"contents": [{"role": "user", "parts": parts}], "generationConfig": cfg}, {})
+        r = _post(spec["url"].format(model=model, key=key), {"contents": [{"role": "user", "parts": parts}], "generationConfig": cfg}, {})
         out = "".join(x.get("text", "") for x in r["candidates"][0]["content"]["parts"])
         u = r.get("usageMetadata") or {}
-        from . import profile
-
-        profile.llm_usage(model, int(u.get("promptTokenCount") or 0), int(u.get("candidatesTokenCount") or 0))
-    elif p == "openai":
-        model = model if model and not model.startswith("gemini") else "gpt-4o-mini"
+        usage = (int(u.get("promptTokenCount") or 0), int(u.get("candidatesTokenCount") or 0))
+    elif proto == "chat_completions":
         if video is not None and not images:
             from . import media
 
             d = media.duration(str(video))
             images = [media.frame_at(str(video), d * (i + 0.5) / 8) for i in range(8)]
-        content: list[dict] = [{"type": "text", "text": prompt + (("\n\n" + text) if text else "")}]
+        content: list[dict] = [{"type": "text", "text": ask}]
         for im in images or []:
             content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(im).decode(),
                                                                **({"detail": image_detail} if image_detail else {})}})
@@ -129,14 +155,30 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
                                 **({"max_tokens": max_tokens} if max_tokens else {})}
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": _clean_schema(schema)}}
-        r = _post("https://api.openai.com/v1/chat/completions", body, {"Authorization": "Bearer " + (api_key or os.environ.get("OPENAI_API_KEY", ""))})
+        r = _post(spec["url"], body, _headers(spec, key or ""))
         out = r["choices"][0]["message"]["content"]
         u = r.get("usage") or {}
+        usage = (int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
+    elif proto == "messages":
+        content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(im).decode()}}
+                   for im in images or []]
+        content.append({"type": "text", "text": ask + (("\n\n" + defaults.get("llm.schema_in_words") + "\n" + json.dumps(schema)) if schema else "")})
+        r = _post(spec["url"], {"model": model, "max_tokens": max_tokens or 2048, "temperature": temperature,
+                                "messages": [{"role": "user", "content": content}]}, _headers(spec, key or ""))
+        out = "".join(b.get("text", "") for b in r.get("content", []))
+        if schema:  # the answer is asked for in words, so it may come wrapped in prose
+            out_json = out[out.find("{"): out.rfind("}") + 1]
+            try:
+                return out, json.loads(out_json)
+            except json.JSONDecodeError:
+                return out, None
+        return out, None
+    else:
+        raise LLMUnavailable(f"provider {p} speaks {proto!r}, which this build does not")
+    if spec.get("metered", True):
         from . import profile
 
-        profile.llm_usage(model, int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
-    else:
-        raise LLMUnavailable(f"unknown MINIPEEK_LLM {p!r}; use gemini or openai")
+        profile.llm_usage(model, *usage)
     parsed = None
     if schema:
         try:
@@ -146,26 +188,12 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
     return out, parsed
 
 
-def _anthropic(prompt, *, text=None, images=None, schema=None, model=None, temperature=0.0, api_key=None, max_tokens=None):
-    key = api_key or os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        raise LLMUnavailable("provider anthropic needs ANTHROPIC_API_KEY (or the stage's api_key)")
-    content: list[dict] = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(im).decode()}}
-                           for im in images or []]
-    ask = prompt + (("\n\n" + text) if text else "") + (("\n\nAnswer with JSON matching this schema only:\n" + json.dumps(schema)) if schema else "")
-    content.append({"type": "text", "text": ask})
-    r = _post("https://api.anthropic.com/v1/messages", {"model": model or "claude-haiku-5-5", "max_tokens": max_tokens or 2048,
-                                                         "temperature": temperature, "messages": [{"role": "user", "content": content}]},
-              {"x-api-key": key, "anthropic-version": "2023-06-01"})
-    out = "".join(b.get("text", "") for b in r.get("content", []))
-    parsed = None
-    if schema:
-        s = out[out.find("{"): out.rfind("}") + 1]
-        try:
-            parsed = json.loads(s)
-        except json.JSONDecodeError:
-            parsed = None
-    return out, parsed
+def _headers(spec: dict, key: str) -> dict:
+    h = dict(spec.get("headers") or {})
+    name, value = spec.get("auth_header") or (None, None)
+    if name:
+        h[name] = value.format(key=key)
+    return h
 
 
 # ---- local models through MLX (Apple silicon): provider "mlx" -------------------------------------------------------
@@ -175,7 +203,7 @@ _MLX: dict = {}
 
 def mlx_chat(model: str, system: str, user: str, *, max_tokens: int = 256, temperature: float = 0.0) -> str:
     """One chat turn on a local MLX model (mlx_lm), greedy at temperature 0, as a customer's verifier ran it
-    (12-10: Qwen3-4B-Instruct-2507-4bit, max_tokens 60)."""
+    (12-10: a 4-bit instruct model, max_tokens 60)."""
     try:
         from mlx_lm import generate, load
         from mlx_lm.sample_utils import make_sampler

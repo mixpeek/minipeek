@@ -20,6 +20,8 @@ The store lives in MINIPEEK_HOME (default ~/.minipeek).
 
 from __future__ import annotations
 
+from . import defaults
+
 import argparse
 import json
 import os
@@ -286,7 +288,7 @@ def main(argv=None) -> int:
     s.add_argument("--port", type=int, default=5433)
     s.add_argument("--rebuild", action="store_true", help="rebuild the mvs-postgres image from mvs-format main")
     s.add_argument("--parquet", metavar="DIR", help="write each collection and bucket of NAMESPACE as DIR/<table>.parquet")
-    s = sub.add_parser("watermark", help="embed or decode an invisible TrustMark watermark in an image")
+    s = sub.add_parser("watermark", help="embed or decode an invisible watermark in an image")
     s.add_argument("action", choices=("embed", "decode"))
     s.add_argument("image")
     s.add_argument("--out", help="embed: where to write the marked PNG")
@@ -378,7 +380,7 @@ def main(argv=None) -> int:
   UI        {url}/
   API       {url}/v1   (point a Mixpeek client here: base_url="{url}")
   OpenAPI   {url}/openapi.json   docs {url}/docs
-  MCP       claude mcp add minipeek -- minipeek --home {store.root} mcp
+  MCP       {defaults.get('mcp_clients.add_command')} --home {store.root} mcp
 """, flush=True)
         uvicorn.run(create_app(store), host=a.host, port=a.port, log_level="warning", timeout_graceful_shutdown=3,
                     timeout_keep_alive=int(os.environ.get("MINIPEEK_KEEP_ALIVE_S", "75")))

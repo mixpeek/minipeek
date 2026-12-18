@@ -231,9 +231,9 @@ def test_a_finalist_mixpeek_cannot_build_is_skipped_and_named(monkeypatch):
 
 def test_a_split_layer_counts_its_passages_for_the_budget():
     objs = {"texts": [{"source": "a", "text": "One. Two. Three. Four."}, {"source": "b", "text": "Five."}]}
-    whole = ex._layer("t", "texts", "text_extractor", {"text": "text"}, ex.E5)
-    split = ex._layer("s", "texts", "text_extractor", {"text": "text"}, ex.E5, params={"split_by": "sentences", "chunk_size": 1})
-    pic = ex._layer("i", "images", "image_extractor", {"image": "image"}, ex.SIGLIP)
+    whole = ex._layer("t", "texts", "text_extractor", {"text": "text"}, ex.TEXT_URI)
+    split = ex._layer("s", "texts", "text_extractor", {"text": "text"}, ex.TEXT_URI, params={"split_by": "sentences", "chunk_size": 1})
+    pic = ex._layer("i", "images", "image_extractor", {"image": "image"}, ex.IMAGE_URI)
     assert ex._embed_units([whole], objs) == 2 and ex._embed_units([split], objs) == 5 and ex._embed_units([pic], objs) == 0
 
 

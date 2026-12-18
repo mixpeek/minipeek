@@ -1,6 +1,6 @@
 """A local MCP server over stdio, so an agent can build and test a namespace: `minipeek mcp`.
 
-    claude mcp add minipeek -- minipeek mcp
+    <your client's add command> minipeek -- minipeek mcp
     # or in any MCP client config: {"command": "minipeek", "args": ["mcp"], "env": {"MINIPEEK_HOME": "..."}}
 
 JSON-RPC 2.0, one message per line, standard library only. The tools call the same service as the HTTP API.

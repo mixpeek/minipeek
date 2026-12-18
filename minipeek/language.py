@@ -50,7 +50,7 @@ from pathlib import Path
 
 import yaml
 
-from . import registry
+from . import defaults, registry
 
 # what a function's contract calls the things a piece is made of, and where a piece keeps each
 PIECE_FIELDS = {"video": "video_segment_url", "image": "thumbnail_url", "audio": "audio_url", "text": "text"}
@@ -247,15 +247,8 @@ class Composer:
             how["evidence"] = [e for e in how["evidence"] if len(left) == 1 and e["kept"] == left[0]["id"]]
             how["chosen_by"] = "evidence" if how["evidence"] else "only fit" if len(left) == 1 else None
             return (left, how, "the only function left") if len(left) == 1 else ([], how, "several functions fit by type and no judge record was named")
-        q = ("A video is being taken apart into the parts a language describes. Decide which function, if any, makes the parts "
-             "described here.\n\n" + self._place_text(slot, node, bd, level) + "\n\nFunctions that fit by type:\n"
-             + "\n".join(self._candidate_text(r) for r in left)
-             + "\n\nChoose a function only if the pieces it makes ARE these parts: the same things, cut the same way, every kind "
-               "of them. A function whose pieces are something else found inside or beside these parts is not a match, and neither "
-               "is one that makes only one of several kinds the parts can be (one that is told what to look for makes every kind "
-               "it is given). Fitting by type is not enough: with one function "
-               "listed, still answer none unless its pieces are these parts. If the parts are a judgement about meaning, role or "
-               "structure that none of these functions makes, answer none.")
+        q = defaults.prompt("language.pick", place=self._place_text(slot, node, bd, level),
+                            functions="\n".join(self._candidate_text(r) for r in left))
         ans = self._judge(q, {"type": "object", "required": ["choice", "reason"], "properties": {
             "choice": {"type": "string", "enum": [r["id"] for r in left] + ["none"]}, "reason": {"type": "string"}}})
         recs = [r for r in left if r["id"] == ans.get("choice")]
@@ -302,10 +295,8 @@ class Composer:
         part = node.get("name") or slot.get("name") or "part"
         lists = [self.spec["lists"][s["list"]] for b in node.get("breakdowns") or [] for s in b["slots"] if s.get("required") and s.get("list")]
         kinds = "; ".join(f"{L['name']}: " + ", ".join(v["label"] for v in L["values"]) for L in lists[:2])
-        prompt = (f"Split this video into its parts for: {what}. Each part is a {part}"
-                  + (f" ({node['says']})" if node.get("says") else "") + ". Cover the whole video in order with no overlap, times in "
-                  "seconds from the start. For each part, write one sentence saying what happens in it and what it is for."
-                  + (f" The kinds a part can be: {kinds}." if kinds else ""))
+        prompt = defaults.prompt("language.cut", what=what, part=part, says=f" ({node['says']})" if node.get("says") else "",
+                                 kinds=defaults.prompt("language.cut_kinds", kinds=kinds) if kinds else "")
         fld = f"{_slug(name)}_spans"
         schema = {"type": "object", "required": [fld], "properties": {fld: {"type": "array", "items": {
             "type": "object", "required": ["start", "end", "text"],
@@ -406,13 +397,11 @@ class Composer:
         adds = [r for r in self.fns if self._fits(r, level, set(), False)]
         fills = {}
         if adds and self.judge and pending:
-            q = ("Pieces of a video have values to fill. Decide which function output, if any, is each value.\n\n"
-                 f"The pieces: {level.name} ({level.how}; each holds {', '.join(sorted(level.keys))})\n"
-                 f"Breakdown: {bd.get('name') or bd['key']}" + (f" ({bd['says']})" if bd.get("says") else "") + "\nValues:\n"
-                 + "\n".join(f"- {s['key']}: {s.get('name') or ''} ({s.get('type')})" + (f" {s['says']}" if s.get("says") else "") for s, _ in pending)
-                 + "\n\nFunctions that can read these pieces:\n"
-                 + "\n".join(self._candidate_text(r).replace("each piece it makes holds", "it adds") for r in adds)
-                 + "\n\nGive a value a function output only if that output IS the value. Leave out every value no output is.")
+            q = defaults.prompt(
+                "language.values", pieces=f"{level.name} ({level.how}; each holds {', '.join(sorted(level.keys))})",
+                breakdown=f"{bd.get('name') or bd['key']}" + (f" ({bd['says']})" if bd.get("says") else ""),
+                values="\n".join(f"- {s['key']}: {s.get('name') or ''} ({s.get('type')})" + (f" {s['says']}" if s.get("says") else "") for s, _ in pending),
+                functions="\n".join(self._candidate_text(r).replace("each piece it makes holds", "it adds") for r in adds))
             ans = self._judge(q, {"type": "object", "required": ["fills"], "properties": {"fills": {"type": "array", "items": {
                 "type": "object", "required": ["value", "function", "output"],
                 "properties": {"value": {"type": "string"}, "function": {"type": "string"}, "output": {"type": "string"}}}}}})
@@ -446,8 +435,8 @@ class Composer:
     def _describe(self, s: dict, bd: dict, level: Level, here: str):
         """A required text nothing wrote: asked of the LLM per piece, in the language's words."""
         fld = _slug(s["key"])
-        prompt = (f"This is one {level.name.rsplit('/', 1)[-1]} of a video. Write its {s.get('name') or s['key']}"
-                  + (f" ({s['says']})" if s.get("says") else "") + f", for: {_words(bd.get('name'), bd.get('says'))}. One or two plain sentences.")
+        prompt = defaults.prompt("language.describe", piece=level.name.rsplit("/", 1)[-1], name=s.get("name") or s["key"],
+                                 says=f" ({s['says']})" if s.get("says") else "", breakdown=_words(bd.get("name"), bd.get("says")))
         name = f"{level.name}/{fld}"
         fe = {"feature_extractor_name": "llm_function", "version": "v1",
               "field_passthrough": [{"source_path": k} for k in self.carry + ["source_video_url", "start_time", "end_time", PIECE_FIELDS["video"], PIECE_FIELDS["image"]]],
@@ -470,9 +459,10 @@ class Composer:
         if not asks:
             return None
         props = {_slug(x["key"]): {"type": "string", "description": _words(x.get("name"), x.get("says"), "for " + (b.get("name") or b["key"]))} for x, b in asks}
-        prompt = (f"This is {'one ' + parent.name.rsplit('/', 1)[-1] + ' of ' if parent.depth > 1 else ''}a video. Give its {slot.get('name') or slot['key']}: "
-                  f"the {node.get('name') or node['class']}" + (f" ({node['says']})" if node.get("says") else "") + f", for {_words(bd.get('name'), bd.get('says'))}. "
-                  "Use the video's own words where it has them. " + " ".join(f"{k}: {v['description']}." for k, v in props.items()))
+        prompt = defaults.prompt(
+            "language.thing", of=defaults.prompt("language.thing_of", piece=parent.name.rsplit("/", 1)[-1]) if parent.depth > 1 else "",
+            slot=slot.get("name") or slot["key"], thing=node.get("name") or node["class"], says=f" ({node['says']})" if node.get("says") else "",
+            breakdown=_words(bd.get("name"), bd.get("says")), fields=" ".join(f"{k}: {v['description']}." for k, v in props.items()))
         fe = {"feature_extractor_name": "llm_function", "version": "v1",
               "field_passthrough": [{"source_path": k} for k in self.carry + ["source_video_url", "start_time", "end_time", PIECE_FIELDS["video"], PIECE_FIELDS["image"]]],
               "parameters": {"model": self._llm_name(), "prompt": prompt, "reads": ["video"],

@@ -4,16 +4,18 @@ When samples carry no words and no examples come with them, something has to say
 key does it best (judge.Judge.write_queries). Without one, this module reads each file three ways, each independent of
 the others:
 
-- what a frame shows: SigLIP scores the frame against a fixed list of everyday things, and the two that set this frame
+- what a frame shows: the default image model scores the frame against a fixed list of everyday things, and the two that set this frame
   apart from the rest of the samples become the search ("a boxing ring, a crowd");
-- what is written in it: Tesseract reads the frame, and real words become the search (a title card);
-- what is said: Whisper's transcript, a run of words from the middle of the file.
+- what is written in it: the OCR program reads the frame, and real words become the search (a title card);
+- what is said: the speech model's transcript, a run of words from the middle of the file.
 
 Each search expects the file it came from. Frames are read at different times from the ones a decomposition is most
 likely to sample, so a search does not simply find its own frame again.
 """
 
 from __future__ import annotations
+
+from . import defaults
 
 import random
 import re
@@ -90,7 +92,7 @@ def local_queries(objs: dict, n: int = 24, seed: int = 0) -> list[dict]:
         if kind in ("videos", "audios") and o.get("file"):
             try:
                 segs = media.transcript(o["file"])
-            except Exception:  # whisper missing or failing: the other two readings still run
+            except Exception:  # the speech model missing or failing: the other two readings still run
                 segs = []
             words = " ".join(s["text"] for s in segs).split()
             if len(words) >= 12:
@@ -107,7 +109,7 @@ def local_queries(objs: dict, n: int = 24, seed: int = 0) -> list[dict]:
             out.append({"query": " ".join(w[:8]), "expect": [o["source"]], "family": "text"})
     # what a frame shows, against the rest of the samples
     if looks:
-        emb = embedder("google_siglip_base_v1")
+        emb = embedder(defaults.get("outputs.image"))
         img = np.asarray(emb.image([fr for _k, _o, fr in looks]))
         txt = np.asarray(emb.text([f"a photo of {c.removeprefix('a ').removeprefix('an ')}" if not c.startswith(("a photo", "text"))
                                    else c for c in CONCEPTS], role="query"))

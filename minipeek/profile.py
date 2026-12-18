@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from . import defaults
+
 import resource
 import sys
 import threading
@@ -16,8 +18,7 @@ from contextlib import contextmanager
 PHASES: dict[str, float] = {}
 COUNTS: dict[str, float] = {}
 # USD per million tokens (input, output), for the models llm.py defaults to; a model not listed costs nothing here
-PRICES = {"gpt-4o-mini": (0.15, 0.60), "gemini-2.5-flash": (0.30, 2.50), "gemini-2.5-flash-lite": (0.10, 0.40),
-          "claude-haiku": (1.0, 5.0)}
+PRICES = {k: tuple(v) for k, v in defaults.get("prices_usd_per_million_tokens").items()}
 
 
 @contextmanager

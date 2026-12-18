@@ -171,7 +171,7 @@ def load_mvs(svc, d: str | Path, name: str, manifest_text: str | None = None, na
                                                      "taxonomy_applications": [], "metadata": {"loaded_from": str(d)},
                                                      "enabled": True, "vector_indexes": []})
         # vector names: Mixpeek names an index after its extractor (text_extractor_v1_embedding), minipeek after the
-        # model output (multilingual_e5_large_instruct_v1); docs/PARITY.md known divergences. Until the shared core
+        # model output (the default text vector's name); docs/PARITY.md known divergences. Until the shared core
         # names them alike, a loaded vector takes the collection's index name when that is unambiguous: one index
         # each side, or the one index of the same length
         idx = [v["name"] for v in (ns.find("collections", cname) or {}).get("vector_indexes") or []]

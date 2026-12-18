@@ -34,9 +34,10 @@ from typing import Any
 
 import yaml
 
+from . import defaults
 from . import yamlio
 
-from . import events, media, profile
+from . import events, llm, media, profile
 from .evaluate import _agg, evaluate, heldout_ids, score_query, tune
 
 TEXT_EXT = {".txt", ".md"}
@@ -46,10 +47,14 @@ ROW_EXT = {".jsonl", ".json", ".csv"}
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac"}
 PDF_EXT = {".pdf"}
 MEDIA_EXT = IMAGE_EXT | VIDEO_EXT | AUDIO_EXT
-E5 = "mixpeek://text_extractor@v1/multilingual_e5_large_instruct_v1"
-MINILM = "mixpeek://text_extractor@v1/all_minilm_l6_v2_v1"
-SIGLIP = "mixpeek://image_extractor@v1/google_siglip_base_v1"
-MM = "mixpeek://multimodal_extractor@v1/vertex_multimodal_embedding"
+# The candidates a run tries with no registry to ask, and the short names its results carry for them: data
+# (contract/local.json: outputs, explore), so this module names no model.
+_X = defaults.get("explore")
+T0, T1 = _X["text_default"], _X["text_small"]      # the two built-in text candidates' keys in a run's config
+TEXT_URI = f"mixpeek://text_extractor@v1/{defaults.get('outputs.text')}"
+TEXT_SMALL_URI = f"mixpeek://text_extractor@v1/{defaults.get('outputs.text_small')}"
+IMAGE_URI = f"mixpeek://image_extractor@v1/{defaults.get('outputs.image')}"
+MULTIMODAL_URI = f"mixpeek://multimodal_extractor@v1/{defaults.get('outputs.multimodal')}"
 EXAMPLE_FILES = {"examples.json", "queries.json", "labels.json", "examples.jsonl", "queries.jsonl"}
 TEXT_FIELDS = ("text", "body", "content", "description", "caption", "summary", "title", "name", "label")
 
@@ -282,11 +287,11 @@ TEXT_SPLITS = {"sentences3": {"split_by": "sentences", "chunk_size": 3, "chunk_o
                "pages": {"split_by": "pages", "chunk_size": 1},
                "words200": {"split_by": "words", "chunk_size": 200, "chunk_overlap": 40}}
 FRAMES = {"split_method": "time", "time_split_interval": 2}
-TE5 = "mixpeek://multimodal_extractor@v1/multilingual_e5_large_instruct_v1"
+TRANSCRIPT_URI = f"mixpeek://multimodal_extractor@v1/{defaults.get('outputs.text')}"
 
 
 def baseline_config(objs) -> dict:
-    return {"text_model": "e5", "text_split": None, "text_whole": True, "captions": False, "video": ("whole",),
+    return {"text_model": T0, "text_split": None, "text_whole": True, "captions": False, "video": ("whole",),
             "frames": False, "ocr": False, "speech": False, "audio": "30s",
             "fusion": "rrf", "hybrid": False, "rerank": False}
 
@@ -301,17 +306,17 @@ def short_name(goal: str) -> str:
     return slug("-".join(words[:4]) or goal)
 
 
-# The text models a run may try. e5 and MiniLM are the offline fallback; explore adds the registry's candidates for the
+# The text models a run may try. The two built-in ones are the offline fallback; explore adds the registry's candidates for the
 # run's text tiers (registry.candidates: a fit, an ONNX export with its encoding, and how Mixpeek selects it), keyed by
 # catalog id. Each: uri, tag (names its tiers), fe and version (the extractor), model (the text_extractor parameter, or
 # None), declared (a manifest extractor with source.huggingface: {repo, revision}), items_per_s (measured locally).
 TEXT_MODELS: dict[str, dict] = {
-    "e5": {"uri": E5, "tag": "e5", "label": "e5", "fe": "text_extractor", "model": None, "declared": None,
-           "id": "multilingual-e5-large-instruct", "items_per_s": None},
-    "minilm": {"uri": MINILM, "tag": "minilm", "label": "MiniLM", "fe": "text_extractor", "model": "all_minilm_l6_v2_v1",
-               "declared": None, "id": "all-minilm-l6-v2", "items_per_s": None},
+    T0: {"uri": TEXT_URI, "tag": T0, "label": _X["labels"][T0], "fe": "text_extractor", "model": None, "declared": None,
+         "id": defaults.get("registry_subjects.text").split(":", 1)[1], "items_per_s": None},
+    T1: {"uri": TEXT_SMALL_URI, "tag": T1, "label": _X["labels"][T1], "fe": "text_extractor", "model": defaults.get("outputs.text_small"),
+         "declared": None, "id": defaults.get("registry_subjects.text_small").split(":", 1)[1], "items_per_s": None},
 }
-BUILTIN_TEXT = ("e5", "minilm")
+BUILTIN_TEXT = (T0, T1)
 
 
 def use_registry_text_models(cands: list[dict]) -> list[str]:
@@ -355,7 +360,7 @@ def use_registry_text_models(cands: list[dict]) -> list[str]:
 
 
 def _tm(cfg: dict) -> dict:
-    return TEXT_MODELS.get(cfg["text_model"]) or TEXT_MODELS["e5"]
+    return TEXT_MODELS.get(cfg["text_model"]) or TEXT_MODELS[T0]
 
 
 def _text_layer(cfg, name, bucket, inputs, params=None, parent=None, label=""):
@@ -373,7 +378,7 @@ def _c(cfg: dict) -> dict:
 def config_key(cfg: dict) -> str:
     cfg = _c(cfg)
     parts = []
-    if cfg["text_model"] != "e5":
+    if cfg["text_model"] != T0:
         parts.append(_tm(cfg)["tag"] if cfg["text_model"] not in BUILTIN_TEXT else cfg["text_model"])
     if cfg["text_split"]:
         parts.append(("" if cfg["text_whole"] else "only-") + cfg["text_split"])
@@ -410,7 +415,7 @@ def describe(cfg: dict, objs) -> str:
         else:
             bits.append(f"text with {m}")
     if "images" in objs:
-        bits.append("images with SigLIP" + (" plus their own words" if cfg["captions"] else "")
+        bits.append(f"images with {defaults.get('labels.image')}" + (" plus their own words" if cfg["captions"] else "")
                     + (" plus the text in them (OCR)" if cfg["ocr"] else ""))
     if "videos" in objs:
         bits.append("videos as " + " and ".join({"whole": "whole videos", "scenes": "scenes"}.get(v, v + " segments") for v in cfg["video"])
@@ -424,7 +429,7 @@ def describe(cfg: dict, objs) -> str:
     if cfg.get("hybrid"):
         out += "; plus BM25 keyword search over the text"
     if cfg.get("rerank"):
-        out += "; top results reranked by a cross-encoder (bge-reranker-v2-m3)"
+        out += f"; top results reranked by a cross-encoder ({defaults.get('rerank.label')})"
     return out
 
 
@@ -439,13 +444,13 @@ def layers_for(cfg: dict, objs) -> list[dict]:
             out.append(_text_layer(cfg, f"text_{tag}_{cfg['text_split']}", "texts", {"text": "text"},
                                    TEXT_SPLITS[cfg["text_split"]], label=cfg["text_split"]))
     if "images" in objs:
-        out.append(_layer("image_siglip", "images", "image_extractor", {"image": "image"}, SIGLIP, label="image"))
+        out.append(_layer(_X["image_layer"], "images", "image_extractor", {"image": "image"}, IMAGE_URI, label="image"))
         if cfg["captions"]:
-            out.append(_text_layer(cfg, "image_words" + (("" if cfg["text_model"] == "e5" else "_" + _tm(cfg)["tag"])), "images", {"text": "description"}, label="its words"))
+            out.append(_text_layer(cfg, "image_words" + (("" if cfg["text_model"] == T0 else "_" + _tm(cfg)["tag"])), "images", {"text": "description"}, label="its words"))
         if cfg["ocr"]:
             out.append(_layer("image_ocr", "images", "multimodal_extractor", {"image": "image"}, [],
                               {"run_multimodal_embedding": False, "run_ocr": True}, label="OCR"))
-            out.append(_text_layer(cfg, "image_ocr_text" + (("" if cfg["text_model"] == "e5" else "_" + _tm(cfg)["tag"])), "images", {"text": "ocr_text"}, parent="image_ocr",
+            out.append(_text_layer(cfg, "image_ocr_text" + (("" if cfg["text_model"] == T0 else "_" + _tm(cfg)["tag"])), "images", {"text": "ocr_text"}, parent="image_ocr",
                                    label="OCR text"))
     if "videos" in objs:
         speech = {"run_transcription": True, "run_transcription_embedding": True} if cfg["speech"] else {}
@@ -458,20 +463,20 @@ def layers_for(cfg: dict, objs) -> list[dict]:
         top = cut_name(cfg["video"][0])
         for v in cfg["video"]:
             ocr_here = cfg["ocr"] and not cfg["frames"] and cut_name(v) == top
-            out.append(_layer(cut_name(v), "videos", "multimodal_extractor", {"video": "video"}, [MM] + ([TE5] if speech else []),
+            out.append(_layer(cut_name(v), "videos", "multimodal_extractor", {"video": "video"}, [MULTIMODAL_URI] + ([TRANSCRIPT_URI] if speech else []),
                               {**SPLITS[v], "run_multimodal_embedding": True, **speech, **({"run_ocr": True} if ocr_here else {})},
                               label=v))
         if cfg["frames"]:
-            out.append(_layer(f"{top}_frames" + ("_read" if cfg["ocr"] else ""), "videos", "multimodal_extractor", {"video": "video"}, MM,
+            out.append(_layer(f"{top}_frames" + ("_read" if cfg["ocr"] else ""), "videos", "multimodal_extractor", {"video": "video"}, MULTIMODAL_URI,
                               {**FRAMES, "run_multimodal_embedding": True, **({"run_ocr": True} if cfg["ocr"] else {})},
                               parent=top, label="2 s frames"))
         if cfg["ocr"]:
             read = f"{top}_frames_read" if cfg["frames"] else top
-            out.append(_text_layer(cfg, f"{read}_ocr" + (("" if cfg["text_model"] == "e5" else "_" + _tm(cfg)["tag"])), "videos", {"text": "ocr_text"}, parent=read, label="OCR text"))
+            out.append(_text_layer(cfg, f"{read}_ocr" + (("" if cfg["text_model"] == T0 else "_" + _tm(cfg)["tag"])), "videos", {"text": "ocr_text"}, parent=read, label="OCR text"))
         if cfg["captions"]:
-            out.append(_text_layer(cfg, "video_words" + (("" if cfg["text_model"] == "e5" else "_" + _tm(cfg)["tag"])), "videos", {"text": "description"}, label="its words"))
+            out.append(_text_layer(cfg, "video_words" + (("" if cfg["text_model"] == T0 else "_" + _tm(cfg)["tag"])), "videos", {"text": "description"}, label="its words"))
     if "audios" in objs:
-        out.append(_layer(f"audio_{cfg['audio']}", "audios", "multimodal_extractor", {"video": "audio"}, TE5,
+        out.append(_layer(f"audio_{cfg['audio']}", "audios", "multimodal_extractor", {"video": "audio"}, TRANSCRIPT_URI,
                           {**SPLITS[cfg["audio"]], "run_multimodal_embedding": False, "run_transcription": True,
                            "run_transcription_embedding": True}, label=cfg["audio"] + " speech"))
     return out
@@ -523,7 +528,7 @@ def _long_text(objs) -> bool:
 
 
 def _tool(name: str) -> bool:
-    """A tier that needs a local tool (tesseract for OCR, whisper for speech) is tried only where the tool is installed."""
+    """A tier that needs a local tool (the OCR program, the speech program) is tried only where the tool is installed."""
     import shutil
 
     return shutil.which(name) is not None
@@ -557,7 +562,7 @@ def neighbors(cfg: dict, objs) -> list[dict]:
                 out.append({**cfg, "text_whole": not cfg["text_whole"]})
     if has_words:
         out.append({**cfg, "captions": not cfg["captions"]})
-    if ("images" in objs or "videos" in objs) and (cfg["ocr"] or _tool("tesseract")):
+    if ("images" in objs or "videos" in objs) and (cfg["ocr"] or _tool(defaults.get("ocr.program"))):
         out.append({**cfg, "ocr": not cfg["ocr"]})
     if "videos" in objs:
         cur = tuple(cfg["video"])
@@ -570,7 +575,7 @@ def neighbors(cfg: dict, objs) -> list[dict]:
             for v in cur:
                 out.append({**cfg, "video": tuple(x for x in cur if x != v)})
         out.append({**cfg, "frames": not cfg["frames"]})
-        if _has_audio(objs["videos"]) and (cfg["speech"] or _tool("whisper")):
+        if _has_audio(objs["videos"]) and (cfg["speech"] or _tool(defaults.get("speech.program"))):
             out.append({**cfg, "speech": not cfg["speech"]})
     if "audios" in objs:
         for a in AUDIO_CUTS:
@@ -632,7 +637,7 @@ def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: 
                                                         "top_k": 50}] if variant.get("hybrid") else []),
                                        "fusion": variant.get("fusion", "rrf"), "final_top_k": 50}},
                        *([{"stage_name": "rerank", "stage_id": "rerank", "stage_type": "sort",
-                           "parameters": {"inference_name": "BAAI__bge_reranker_v2_m3", "query": "{{INPUT.query}}",
+                           "parameters": {"inference_name": defaults.get("rerank.inference_name"), "query": "{{INPUT.query}}",
                                           "document_field": variant.get("text_field") or "text", "max_candidates": max(10, 3 * k),
                                           "score_field": "score"}}] if variant.get("rerank") else []),
                        {"stage_name": "each_sample_once", "stage_id": "group_by", "stage_type": "reduce",
@@ -905,7 +910,7 @@ def _evidence(best: dict, base: dict, held: set, ds: dict, metric: str, k: int, 
             "note": note}
 
 
-AUDIT_RERANKER = "BAAI__bge_reranker_v2_m3"
+AUDIT_RERANKER = defaults.get("rerank.inference_name")
 RERANK_FINALISTS = 2  # in a round, at most this many candidates are reranked; the rest are ranked by their candidates' recall
 
 
@@ -935,8 +940,8 @@ def audit_labels(queries: list[dict], texts: dict[str, str], embed=None, score=N
 
         if mode() == "hash":
             return {"checked": 0, "suspect": [], "why": "no cross-encoder with hash embeddings"}
-        e5 = embedder("multilingual_e5_large_instruct_v1")
-        embed = embed or (lambda xs, role: np.asarray(e5.text(xs, role=role)))
+        text_emb = embedder(defaults.get("outputs.text"))
+        embed = embed or (lambda xs, role: np.asarray(text_emb.text(xs, role=role)))
         score = score or reranker(AUDIT_RERANKER).score
     qs = [q for q in queries if any(r in pool for r in q["relevant_documents"])]
     want_all = sorted({r for q in qs for r in q["relevant_documents"] if r in pool})
@@ -1101,7 +1106,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                 examples = [{"query": q, "expect": []} for q in judge.write_queries(12)]
                 ex_source = "written by the judge from the goal and the samples"
         except Exception as ex:  # say so, and fall back to the examples or the self-check
-            crit["judge_error"] = f"{type(ex).__name__}: {str(ex)[:200]} (set GEMINI_API_KEY or OPENAI_API_KEY to judge by criteria)"
+            crit["judge_error"] = f"{type(ex).__name__}: {str(ex)[:200]} (set {llm._keys_wanted()} to judge by criteria)"
             judge = None
     if wordless and not examples and judge is None:
         # no words, no examples and no model: read each file here (what a frame shows, what is written on it, what is
@@ -1131,7 +1136,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         self_check = False
     if not ds["queries"]:
         raise ValueError("no queries to score with: these samples carry no words of their own, so give examples (a search "
-                         "and the files it should find), or set OPENAI_API_KEY or GEMINI_API_KEY so a model can write searches "
+                         f"and the files it should find), or set {llm._keys_wanted()} so a model can write searches "
                          "and judge the results" + (f" ({crit['judge_error']})" if crit.get("judge_error") else ""))
     by_src = {o["source"]: (o.get("description") or o.get("text") or o.get("title") or "") for v in objs.values() for o in v}
     all_objs = objs  # the climb samples a large corpus first, so the label audit reads what round 0 embeds
@@ -1281,8 +1286,8 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
             # started: its cost is estimated from round 0's own rate (a cold cache on a small machine is slow)
             units = _embed_units([l for l in variant["layers"] if l["name"] not in built], objs)
             per = emb_rate[0]
-            base_r, this_r = TEXT_MODELS["e5"].get("items_per_s"), _tm(cfg).get("items_per_s")
-            if cfg["text_model"] != "e5" and base_r and this_r:  # the catalog's measured local rates, as a ratio
+            base_r, this_r = TEXT_MODELS[T0].get("items_per_s"), _tm(cfg).get("items_per_s")
+            if cfg["text_model"] != T0 and base_r and this_r:  # the catalog's measured local rates, as a ratio
                 per = emb_rate[0] * base_r / this_r
             need, left = units * per, climb_left()
             what = (f"{units} texts to embed at {per:.2f} s each, round 0's rate"

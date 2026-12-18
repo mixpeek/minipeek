@@ -28,7 +28,7 @@ def _wav(path, seed, sec=20, sr=22050):
 
 
 def test_segments_chromaprint_and_match(home, tmp_path, monkeypatch):
-    monkeypatch.setattr(audio, "clap_embed", lambda segs, model, sr=48000, normalize=True:
+    monkeypatch.setattr(audio, "embed_windows", lambda segs, model, sr=48000, normalize=True:
                         np.tile(np.eye(1, 512, dtype=np.float32), (len(segs), 1)))
     a, b = tmp_path / "a.wav", tmp_path / "b.wav"
     ya, sr = _wav(a, 1)

@@ -7,7 +7,7 @@
 
 minipeek has no functions of its own. The spec names the levels you want, in your words, and what each must be:
 
-    llm: gemini-3-5-flash-lite            # a registry record, for the levels you ask a question for
+    llm: <a registry record's id>        # a registry record, for the levels you ask a question for
     levels:
       scene:   {need: {reads: video, writes: [spans], pieces: true}, words: shot boundaries}
       stem:    {need: {reads: video, writes: audio, pieces: true}, words: separate voice and music}

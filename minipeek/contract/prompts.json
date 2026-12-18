@@ -1,0 +1,27 @@
+{
+ "about": "The words minipeek hands a model where a manifest or a caller gives none. Data, read by minipeek/defaults.py (prompt): the package's code writes no prompt. {blanks} are filled by the code that asks.",
+ "stages": {
+  "attribute_filter": "Turn this request into a filter over documents. Answer JSON {{\"conditions\": {{\"AND\": [{{\"field\", \"operator\", \"value\"}}]}}}} using only these fields{hints}. If it names no condition, answer {{\"conditions\": {{}}}}.\n\nRequest: {request}",
+  "llm_filter": "{criteria}\n\nDoes this document meet the criteria? Answer JSON {{\"keep\": bool, \"reason\": str, \"probability\": number}}.",
+  "query_expand": "Write {n} alternative search queries for: {query}",
+  "query_expand_answer": "\nAnswer JSON {\"queries\": [string]}.",
+  "agentic_search_system": "You search a document collection.",
+  "agentic_search": "{system}\nUser request: {query}\nSearches so far and their top results: {history}\nAnswer JSON {{\"queries\": [string], \"finish\": bool}}.",
+  "agentic_enrich_tools": "\nTools' results: {results}",
+  "classify_instruction": "Classify this document.",
+  "classify": "{instruction} Labels: {labels}. Answer JSON {{\"labels\": [{{\"label\": str, \"confidence\": number}}]}}.",
+  "rerank": "Rate 0 to 1 how well this answers: {query}. {criteria} Answer JSON {{\"score\": number}}."
+ },
+ "language": {
+  "pick": "A video is being taken apart into the parts a language describes. Decide which function, if any, makes the parts described here.\n\n{place}\n\nFunctions that fit by type:\n{functions}\n\nChoose a function only if the pieces it makes ARE these parts: the same things, cut the same way, every kind of them. A function whose pieces are something else found inside or beside these parts is not a match, and neither is one that makes only one of several kinds the parts can be (one that is told what to look for makes every kind it is given). Fitting by type is not enough: with one function listed, still answer none unless its pieces are these parts. If the parts are a judgement about meaning, role or structure that none of these functions makes, answer none.",
+  "values": "Pieces of a video have values to fill. Decide which function output, if any, is each value.\n\nThe pieces: {pieces}\nBreakdown: {breakdown}\nValues:\n{values}\n\nFunctions that can read these pieces:\n{functions}\n\nGive a value a function output only if that output IS the value. Leave out every value no output is.",
+  "cut": "Split this video into its parts for: {what}. Each part is a {part}{says}. Cover the whole video in order with no overlap, times in seconds from the start. For each part, write one sentence saying what happens in it and what it is for.{kinds}",
+  "cut_kinds": " The kinds a part can be: {kinds}.",
+  "describe": "This is one {piece} of a video. Write its {name}{says}, for: {breakdown}. One or two plain sentences.",
+  "thing": "This is {of}a video. Give its {slot}: the {thing}{says}, for {breakdown}. Use the video's own words where it has them. {fields}",
+  "thing_of": "one {piece} of "
+ },
+ "teachers": {
+  "rubric": "You label training data for a retrieval system. A user has the QUERY below. A candidate is RELEVANT when it\nmeets this standard: {criteria}\nIf no candidate is relevant, say so: returning nothing is better than a wrong result.\n\nAnswer with JSON only, no prose: {{\"best\": \"<candidate id or null>\", \"relevant\": [\"<candidate id>\", ...]}}\n\"best\" is the one candidate the user would most want, or null if none is relevant."
+ }
+}

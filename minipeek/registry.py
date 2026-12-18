@@ -15,6 +15,8 @@ listing; MIXPEEK_REGISTRY_API another API. Offline, or on any error, find() answ
 (contract/models.json) with no ranking."""
 from __future__ import annotations
 
+from . import defaults
+
 import json
 import os
 import urllib.request
@@ -202,16 +204,22 @@ def find(query: str, kind: str | None = None, modality: str | None = None, local
                 "error": f"{type(ex).__name__}: {str(ex)[:200]}"}
 
 
+# The registry subject behind each thing a built-in extractor runs, and the word explore's names carry for it: data
+# (contract/local.json, registry_subjects and registry_marks), so a lookup names what the registry names.
+SUBJECT = defaults.get("registry_subjects")
+MARK = defaults.get("registry_marks")
+
+
 def used_by(winner: str, tree: str) -> list[str]:
     """The registry subjects ("model:<id>", "stage:<id>") a decomposition used, from explore's names for its parts."""
     out = set()
     if "rerank" in winner:
-        out |= {"stage:rerank", "model:bge-reranker-v2-m3"}  # the stage runs that model
+        out |= {"stage:rerank", SUBJECT["rerank"]}  # the stage runs that model
     out.add("stage:feature_search")  # every decomposition searches
     if any(x in tree for x in ("text", "ocr", "words", "said", "audio")):
-        out.add("model:all-minilm-l6-v2" if "minilm" in winner else "model:multilingual-e5-large-instruct")
-    if any(x in tree for x in ("siglip", "video_")):
-        out.add("model:siglip-base-patch16-224")
+        out.add(SUBJECT["text_small"] if MARK["text_small"] in winner else SUBJECT["text"])
+    if any(x in tree for x in (MARK["image"], "video_")):
+        out.add(SUBJECT["image"])
     return sorted(out)
 
 
@@ -228,10 +236,10 @@ def lookup_query(goal: str, kinds, kind: str = "model") -> str:
 def picked(tree: list[dict] | None, winner: str = "") -> list[str]:
     """The registry subjects a winning decomposition ran, read from its tree (explore's rec["tree"]): the model behind
     each tier's extractor, and the stages its retriever used. Video tiers name Mixpeek's model alongside the one
-    minipeek runs in its place (siglip for Vertex multimodal), since either is a right answer to look up."""
+    minipeek runs in its place (a local image model for the hosted multimodal one), since either is a right answer to look up."""
     out = {"stage:feature_search"}
     if "rerank" in (winner or ""):
-        out |= {"stage:rerank", "model:bge-reranker-v2-m3"}
+        out |= {"stage:rerank", SUBJECT["rerank"]}
 
     def walk(n):
         for c in n.get("children") or []:
@@ -242,20 +250,20 @@ def picked(tree: list[dict] | None, winner: str = "") -> list[str]:
             if plug and plug.get("kind") == "huggingface" and plug.get("catalog_id"):
                 out.add(f"model:{plug['catalog_id']}")  # a model the registry offered, declared from the Hub
             elif ex == "text_extractor" and embed.CATALOG_IDS.get(p.get("embedding_model") or "") not in (
-                    None, "multilingual-e5-large-instruct", "all-minilm-l6-v2"):
+                    None, SUBJECT["text"].split(":", 1)[1], SUBJECT["text_small"].split(":", 1)[1]):
                 out.add(f"model:{embed.CATALOG_IDS[p['embedding_model']]}")
             elif ex == "text_extractor":
-                mini = "minilm" in json.dumps(p) or "minilm" in (winner or "")
-                out.add("model:all-minilm-l6-v2" if mini else "model:multilingual-e5-large-instruct")
+                mini = MARK["text_small"] in json.dumps(p) or MARK["text_small"] in (winner or "")
+                out.add(SUBJECT["text_small"] if mini else SUBJECT["text"])
             elif ex == "image_extractor":
-                out.add("model:siglip-base-patch16-224")
+                out.add(SUBJECT["image"])
             elif ex == "multimodal_extractor":
                 if p.get("run_multimodal_embedding", True):
-                    out.update({"model:multimodalembedding", "model:siglip-base-patch16-224"})
+                    out.update({SUBJECT["multimodal_hosted"], SUBJECT["image"]})
                 if p.get("run_transcription"):
-                    out.add("model:whisper-large-v3-turbo")
+                    out.add(SUBJECT["speech"])
                 if p.get("run_transcription_embedding") or p.get("run_ocr"):
-                    out.add("model:multilingual-e5-large-instruct")
+                    out.add(SUBJECT["text"])
             walk(c)
     for root in tree or []:
         walk(root)
