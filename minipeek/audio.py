@@ -31,6 +31,10 @@ class AudioError(ValueError):
 KNOWN = ("laion/clap-htsat-tiny", "laion/clap-htsat-unfused", "laion/clap-htsat-fused", "laion/larger_clap_music",
          "laion/larger_clap_general", "laion/larger_clap_music_and_speech")
 _BY_OUTPUT: dict[str, str] = {}
+# Where a model's weights load from here, when its own name is not a repo transformers can load. Mixpeek's default runs
+# the original HTSAT-tiny checkpoint through laion_clap; its transformers port is published as clap-htsat-unfused
+# (HTSAT-tiny, no feature fusion). The index keeps the model's own name.
+WEIGHTS = {"laion/clap-htsat-tiny": "laion/clap-htsat-unfused"}
 
 
 def output_name(model: str | None) -> str:
@@ -53,7 +57,8 @@ def _clap(model: str):
     from transformers import ClapModel, ClapProcessor
 
     torch.set_num_threads(4)
-    return ClapModel.from_pretrained(model).eval(), ClapProcessor.from_pretrained(model)
+    repo = WEIGHTS.get(model, model)
+    return ClapModel.from_pretrained(repo).eval(), ClapProcessor.from_pretrained(repo)
 
 
 def load(path: str, sr: int, max_sec: float | None = None, offset: float = 0.0) -> np.ndarray:

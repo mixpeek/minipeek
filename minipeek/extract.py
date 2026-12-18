@@ -503,6 +503,10 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
 
                     w = p["watermark"]
                     d["watermark"] = wm.decode(media.read_bytes(ref), w.get("model_type", "Q"), w.get("encoding", "BCH_SUPER"))
+            elif _input(row, fe, "text"):
+                # words in the picture index's own space (its text side): a label row a picture can be joined to
+                d["_vectors"] = {out_name: emb.text([str(_input(row, fe, "text"))], role="query")[0].tolist()}
+                d["_internal"]["embedder"] = emb.name
             else:
                 _warn(d, "no image at the mapped input")
             docs.append(d)

@@ -1,0 +1,92 @@
+"""minipeek language: a typed tree of classes becomes one manifest, with every function, index and list from outside.
+
+The registry here is a made-up one, so nothing in the test (or in language.py) depends on a real model."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+from minipeek import language
+
+SPEC = {
+    "start": {"class": "film", "has": {"film/file": "video"}},
+    "tree": {"class": "film", "name": "Film", "breakdowns": [{"key": "film/timed", "name": "Timed", "required": True, "slots": [
+        {"key": "film/line", "name": "line", "required": True, "holds": {
+            "class": "part/line", "name": "Line", "many": True, "breakdowns": [
+                {"key": "part/span", "name": "Start and end", "required": True, "slots": [
+                    {"key": "span/start", "required": True, "type": "seconds"}, {"key": "span/end", "required": True, "type": "seconds"}]},
+                {"key": "line/said", "name": "Said", "required": True, "slots": [
+                    {"key": "line/words", "name": "words", "required": True, "type": "text"},
+                    {"key": "line/mood", "name": "mood", "required": True, "list": "moods"},
+                    {"key": "line/by", "name": "speaker", "points": {"class": "person", "name": "Person", "match_only": "who someone is"}}]}]}},
+        {"key": "film/region", "name": "region", "required": True, "holds": {
+            "class": "part/region", "name": "Region", "many": True, "breakdowns": [
+                {"key": "part/box", "name": "Place", "required": True, "slots": [
+                    {"key": f"box/{k}", "required": True, "type": "share"} for k in ("left", "top", "width", "height")]}]}}]}]},
+    "lists": {"moods": {"name": "Mood", "values": [{"id": "mood/calm", "label": "Calm", "says": "Unhurried."},
+                                                   {"id": "mood/tense", "label": "Tense", "says": "On edge."}]}},
+}
+
+
+def _fn(i, reads, writes, pieces=True, category="x"):
+    return {"id": i, "task": {"category": category, "best_at": i}, "identity": {"display_name": i},
+            "function": {"contract": {"reads": reads, "writes": writes, "pieces": pieces}}}
+
+
+def _index(i, mods, extractor, category="embedding", rank=1.0):
+    return {"id": i, "rank_score": rank, "task": {"category": category, "modalities_in": mods},
+            "card": {"fits": [], "local": "yes"}, "identity": {"hub_id": f"hub/{i}"},
+            "mixpeek_wiring": {"extractors": [{"extractor": extractor}], "feature_uris": [f"mixpeek://{extractor}/{i}"]}}
+
+
+@pytest.fixture
+def catalog(tmp_path, monkeypatch):
+    recs = [_fn("talk-lines", ["video|audio"], {"text": "text", "span": "spans"}),
+            _index("words-a", ["text"], "text_extractor@v1", rank=5), _index("words-b", ["text"], "text_extractor@v1", rank=1),
+            _index("pictures-a", ["image", "text"], "image_extractor@v1")]
+    f = tmp_path / "models.json"
+    f.write_text(json.dumps({"models": recs}))
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
+    monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
+    return recs
+
+
+def test_a_place_is_filled_by_the_function_that_fits_and_reported_unmet_where_none_does(catalog):
+    c = language.Composer(yaml.safe_load(yaml.safe_dump(SPEC)), "films")
+    m, report = c.compose()
+    names = {x["name"] for x in m["collections"]}
+    assert "film/timed" not in names and "film/line" in names  # two places hold many parts, so each is named by its slot
+    line = next(x for x in m["collections"] if x["name"] == "film/line")
+    assert line["feature_extractor"]["feature_extractor_name"] == "talk_lines"
+    assert m["extractors"] == [{"name": "talk_lines", "namespace": "films", "version": "v1", "source": {"catalog": "talk-lines"}}]
+    region = next(r for r in report if r["key"] == "film/region")
+    assert region["state"] == "unmet" and "box" in region["why"]  # nothing writes a box, and nothing stands in for it
+    assert next(r for r in report if r["key"] == "line/by")["state"] == "left"  # a record of its own, not required here
+
+
+def test_a_list_is_a_taxonomy_joined_by_retrieval_and_the_best_ranked_record_indexes_each_kind(catalog):
+    m, report = language.Composer(yaml.safe_load(yaml.safe_dump(SPEC)), "films").compose()
+    ix = next(x for x in m["collections"] if x["name"] == "film/line__text")
+    assert ix["feature_extractor"]["feature_extractor_name"] == "text_extractor"
+    assert ix["taxonomy_applications"] == [{"taxonomy": "line/mood", "execution_mode": "materialize"}]
+    tax = m["taxonomies"][0]
+    assert tax["config"]["retriever"] == "line-mood-lookup" and tax["config"]["source_collection"]["collection"] == "line-mood-labels"
+    lookup = next(r for r in m["retrievers"] if r["name"] == "line-mood-lookup")
+    assert lookup["stages"][0]["parameters"]["searches"][0]["feature_uri"] == "mixpeek://text_extractor@v1/words-a"  # rank 5 over rank 1
+    rows = next(s for s in m["seed"] if s["bucket"] == "line-mood-labels")["objects"]
+    assert [r["label"] for r in rows] == ["Calm", "Tense"] and rows[0]["texts"]["content"] == "Calm. Unhurried."
+    assert {r["name"] for r in m["retrievers"]} >= {"pieces_by_text", "roots_by_text"}
+    assert next(r for r in report if r["key"] == "line/mood")["state"] == "filled"
+
+
+def test_language_py_names_no_model_and_no_function():
+    """What fills a place is the registry's and the language's to say: a model's or a function's name in this module is
+    a default that crept back in."""
+    src = Path(language.__file__).read_text().lower()
+    ids = [m["id"] for m in json.loads((Path(language.__file__).parent / "contract" / "models.json").read_text())["models"]]
+    families = ["siglip", "whisper", "clap", "arcface", "insightface", "scenedetect", "demucs", "tesseract", "librosa", "dino",
+                "gemini", "minilm", "e5-", "ecapa", "sam2", "gpt", "claude"]
+    found = [w for w in ids + families if re.search(rf"(?<![a-z0-9]){re.escape(w.lower())}", src)]
+    assert not found, f"language.py names {found}"

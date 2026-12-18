@@ -313,7 +313,14 @@ def main(argv=None) -> int:
     s = sub.add_parser("resolve", help="plan a decomposition from a spec, with functions found in the model registry, and write its manifest",
                        add_help=False)
     s.add_argument("rest", nargs=argparse.REMAINDER)
+    s = sub.add_parser("language", help="a language (a typed tree of classes) -> every place filled by a registry function, a "
+                                        "taxonomy or the LLM record, written as one manifest; with a folder, applied to it",
+                       add_help=False)
+    s.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
+    if a.cmd == "language":
+        from . import language as lg
+        return lg.main(a.rest)
     if a.cmd == "grow":
         from . import grow as gr
 

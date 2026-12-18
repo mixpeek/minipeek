@@ -1,0 +1,622 @@
+"""A language as a manifest: a typed tree of classes in, one manifest out.
+
+    minipeek language SPEC.yaml [-o manifest.yaml] [--namespace NS] [--llm RECORD] [--given GIVEN.yaml] [--plan]
+    minipeek language SPEC.yaml FOLDER ...        # the same, then applied to the folder's files
+
+The spec is a language, not a pipeline. It says what things are and how each is taken apart, and names no function:
+
+    start: {class: <class>, has: {<key>: video}}
+    tree:                                  # a place: one class, reached through one slot
+      class: <class>
+      name: ...            says: ...
+      breakdowns:
+        - key: <breakdown>     required: true
+          slots:
+            - {key: <slot>, required: true, type: seconds|text|share|video|audio|image|number|...}   # a value
+            - {key: <slot>, list: <list>}                                                           # a label from a closed list
+            - {key: <slot>, holds:  {class: ..., many: true, breakdowns: [...]}}    # parts of this thing
+            - {key: <slot>, points: {class: ..., breakdowns: [...]}}                # a thing of its own
+            - {key: <slot>, value:  {class: ..., breakdowns: [...]}}                # a value with parts
+    lists: {<list>: {name, values: [{id, label, says}]}}
+
+Everything that fills it comes from the model registry (MINIPEEK_REGISTRY_CATALOG, read locally):
+
+- **A place that holds many parts is a collection.** Its function is a registry record whose contract fits by type:
+  it reads what the parent's pieces hold, makes pieces, and writes what defines a part there (a span, a box, a file of
+  its own). Among the functions that fit, the one whose own description is closest to the language's words for the
+  place is taken, and only where the match is mutual: the place must also be among that function's closest places. A
+  place no function claims is cut by the LLM record, with a question written from the language's own words; a place
+  the LLM cannot cut is reported unmet.
+- **A single thing a piece holds or points at** (a clip's picture, a line's copy, a stem's sound) is the piece
+  itself where the piece already holds what the thing requires, so its breakdowns hang off the same collection.
+- **A required text nothing wrote** is asked of the LLM record per piece, in the language's words for that slot.
+- **A closed list is a taxonomy**: a collection of the list's own rows (each value's label and what the language says
+  it is), embedded with the model that indexes the level, and joined to the level by retrieval.
+- **An index** sits on every level, one per kind of thing its pieces hold (words, a picture, a sound, a face),
+  each the registry's best-ranked record for that kind.
+- **Search** runs over every level at once: the matching pieces with their lineage, and the roots ranked.
+
+Nothing here names a model, a function or a customer's word. The plan says, for every place, what filled it and why,
+or what is missing.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from . import registry
+
+# what a function's contract calls the things a piece is made of, and where a piece keeps each
+PIECE_FIELDS = {"video": "video_segment_url", "image": "thumbnail_url", "audio": "audio_url", "text": "text"}
+# a part's extent: what makes it a part, as against what is said about it
+EXTENT = ("span", "box", "audio", "image")
+# the kinds of query a search takes, and the kinds of piece each reads
+QUERY_READS = {"text": ("text", "image", "audio"), "image": ("image",), "audio": ("audio",)}
+MUTUAL = 2  # a function takes a place only when the place's slot is among this many of the function's closest
+
+
+@dataclass
+class Level:
+    """A collection of pieces: where it reads from, what its pieces hold, and what filled it."""
+    name: str
+    source: dict
+    keys: dict                      # type -> field on the piece
+    fn: dict | None = None          # the feature_extractor block
+    how: str = ""                   # what filled it, in words
+    category: str = ""
+    depth: int = 0
+    fields: dict = field(default_factory=dict)   # the language's slot key -> the field that holds it
+    lists: list = field(default_factory=list)    # (slot key, list name) labelled on this level
+    made_by: str | None = None
+
+
+def _words(*parts) -> str:
+    return " ".join(p for p in parts if p)
+
+
+def _slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
+
+
+class Composer:
+    def __init__(self, spec: dict, namespace: str = "decomposition", llm: str | None = None, given: dict | None = None,
+                 bucket: str = "objects", carry: tuple = ("asset_id",), judge: str | None = None):
+        self.spec, self.ns, self.bucket, self.carry = spec, namespace, bucket, list(carry)
+        self.given = {**(spec.get("given") or {}), **(given or {})}   # what a place's function is told to look for
+        self.catalog = registry.catalog()
+        self.fns = [r for r in self.catalog if r.get("function")]
+        self.llm = next((r for r in self.catalog if r.get("id") == llm), None) if llm else None
+        if llm and not self.llm:
+            raise SystemExit(f"--llm {llm}: the registry has no such record")
+        # the record that judges which function makes a place's parts: a few short questions, so it can be a stronger one
+        self.judge = next((r for r in self.catalog if r.get("id") == judge), None) if judge else self.llm
+        if judge and not self.judge:
+            raise SystemExit(f"--judge {judge}: the registry has no such record")
+        self.levels: list[Level] = []
+        self.extra: list[dict] = []     # collections that are not levels (an LLM's spans before they are split)
+        self.cards: dict = {}           # extractor name -> registry id
+        self.report: list[dict] = []
+        self.indexers = self._indexers()
+
+    # ------------------------------------------------------------------ the registry, read by kind
+    def _indexers(self) -> dict:
+        """The registry's best-ranked record that indexes each kind of thing on its own: {kind: {id, extractor, uri, reads}}."""
+        out: dict = {}
+        for r in sorted(self.catalog, key=lambda r: -(r.get("rank_score") or 0)):
+            t, w = r.get("task") or {}, r.get("mixpeek_wiring") or {}
+            ext = next((e["extractor"] for e in w.get("extractors") or []
+                        if not e["extractor"].startswith(("multimodal_extractor", "web_scraper", "document_graph"))), None)
+            uri = next((u for u in w.get("feature_uris") or [] if ext and u.startswith(f"mixpeek://{ext}/")), None)
+            if not uri or t.get("category") not in ("embedding", "face"):
+                continue
+            mods = t.get("modalities_in") or []
+            kind = "face" if t["category"] == "face" else next((m for m in ("image", "audio", "text") if m in mods), None)
+            if registry.runtime(r).get("local") != "yes":  # every index runs here
+                continue
+            if kind and kind not in out:
+                out[kind] = {"id": r["id"], "extractor": ext, "uri": uri, "reads": mods, "hub": (r.get("identity") or {}).get("hub_id")}
+        return out
+
+    @staticmethod
+    def _card_words(rec: dict) -> str:
+        t, idn = rec.get("task") or {}, rec.get("identity") or {}
+        return _words(idn.get("display_name"), (t.get("category") or "").replace("_", " "), t.get("best_at"),
+                      "writes " + ", ".join((rec["function"]["contract"].get("writes") or {}).keys()))
+
+    # ------------------------------------------------------------------ what a place asks for
+    def _need(self, node: dict) -> set:
+        """What a part of this class must be to be one: the kinds its required slots ask for, through the single
+        things it must hold or point at."""
+        need: set = set()
+        for b in node.get("breakdowns") or []:
+            if not b.get("required"):
+                continue
+            shares = 0
+            for s in b["slots"]:
+                if not s.get("required"):
+                    continue
+                t = s.get("type")
+                if t == "seconds" and s["key"].rsplit("/", 1)[-1] in ("start", "end"):
+                    need.add("span")
+                elif t == "share":
+                    shares += 1
+                elif t in ("video", "audio", "image", "text"):
+                    need.add(t)
+                for how in ("holds", "points", "value"):
+                    k = s.get(how)
+                    if isinstance(k, dict) and not k.get("many") and not k.get("match_only") and not k.get("same_as"):
+                        need |= self._need(k)
+            if shares >= 4:
+                need.add("box")
+        return need
+
+    def _place_words(self, slot: dict, node: dict, bd: dict | None) -> str:
+        return _words(bd and bd.get("name"), bd and bd.get("says"), slot.get("name"), slot.get("says"), node.get("name"), node.get("says"))
+
+    def _fits(self, rec: dict, level: Level, need: set, pieces: bool) -> bool:
+        c = rec["function"]["contract"]
+        if bool(c.get("pieces")) != pieces:
+            return False
+        if not all(any(k in level.keys for k in r.split("|")) for r in c.get("reads") or []):
+            return False
+        wrote = set((c.get("writes") or {}).values()) | set((c.get("writes") or {}).keys())
+        wrote = {"span" if w == "spans" else w for w in wrote}
+        return {n for n in need if n in EXTENT} <= wrote
+
+    def _judge(self, question: str, schema: dict) -> dict:
+        """One question to the LLM record, answered as JSON and kept in the home, so a plan is the same when made again."""
+        import hashlib
+        import os
+
+        from . import llm
+        home = Path(os.environ.get("MINIPEEK_HOME") or Path.home() / ".minipeek")
+        f = home / "language-judgements.json"
+        memo = json.loads(f.read_text()) if f.exists() else {}
+        model = (self.judge.get("identity") or {}).get("api_name") or self.judge["id"]
+        k = hashlib.sha256((model + question + json.dumps(schema, sort_keys=True)).encode()).hexdigest()[:24]
+        if k not in memo:
+            _, out = llm.generate(question, schema=schema, model=model, temperature=0.0)
+            memo[k] = out or {}
+            home.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(memo, indent=1))
+        return memo[k]
+
+    def _candidate_text(self, r: dict) -> str:
+        t, c = r.get("task") or {}, r["function"]["contract"]
+        return (f"- id: {r['id']}\n  kind: {(t.get('category') or '').replace('_', ' ')}\n  what it does: {t.get('best_at')}\n"
+                f"  each piece it makes holds: {', '.join((c.get('writes') or {}).keys())}")
+
+    def _place_text(self, slot: dict, node: dict, bd: dict, level: Level) -> str:
+        req = [f"{b.get('name') or b['key']}" + (f" ({b['says']})" if b.get("says") else "") + ": "
+               + ", ".join(f"{s.get('name') or s['key']} ({s.get('type') or ('one of a list' if s.get('list') else 'a ' + str((s.get('holds') or s.get('points') or s.get('value') or {}).get('name', 'thing')) if not isinstance(s.get('holds') or s.get('points') or s.get('value'), list) else 'a thing')})"
+                           for s in b["slots"])
+               for b in node.get("breakdowns") or [] if b.get("required")]
+        return (f"Breakdown: {bd.get('name') or bd['key']}" + (f" ({bd['says']})" if bd.get("says") else "") + "\n"
+                f"Each part: {node.get('name') or node['class']}" + (f" ({node['says']})" if node.get("says") else "") + "\n"
+                f"Slot: {slot.get('name') or slot['key']}" + (f" ({slot['says']})" if slot.get("says") else "") + "\n"
+                f"What a part is made of:\n  " + ("\n  ".join(req) or "nothing more") + "\n"
+                f"The parts are made from: {level.name} ({level.how or 'the given file'}; each holds {', '.join(sorted(level.keys))})")
+
+    def _pick(self, slot: dict, node: dict, bd: dict, level: Level, need: set):
+        """The registry function for a place that holds many parts: the ones that fit by type, then the LLM record judges
+        which of them makes exactly these parts, or that none does."""
+        fit = [r for r in self.fns if self._fits(r, level, need, True)]
+        tried = [r["id"] for r in fit]
+        if not fit:
+            return [], tried, "no registry function fits by type"
+        if not self.judge:
+            return ([fit[0]], tried, "the only function that fits by type") if len(fit) == 1 else ([], tried, "several functions fit by type and no LLM record was named to judge")
+        q = ("A video is being taken apart into the parts a language describes. Decide which function, if any, makes the parts "
+             "described here.\n\n" + self._place_text(slot, node, bd, level) + "\n\nFunctions that fit by type:\n"
+             + "\n".join(self._candidate_text(r) for r in fit)
+             + "\n\nChoose a function only if the pieces it makes ARE these parts: the same things, cut the same way, every kind "
+               "of them. A function whose pieces are something else found inside or beside these parts is not a match, and neither "
+               "is one that makes only one of several kinds the parts can be. Fitting by type is not enough: with one function "
+               "listed, still answer none unless its pieces are these parts. If the parts are a judgement about meaning, role or "
+               "structure that none of these functions makes, answer none.")
+        ans = self._judge(q, {"type": "object", "required": ["choice", "reason"], "properties": {
+            "choice": {"type": "string", "enum": [r["id"] for r in fit] + ["none"]}, "reason": {"type": "string"}}})
+        recs = [r for r in fit if r["id"] == ans.get("choice")]
+        return recs, tried, ans.get("reason") or ""
+
+    # ------------------------------------------------------------------ making levels
+    def _card_fe(self, rec: dict, params: dict | None = None) -> dict:
+        name = _slug(rec["id"])
+        self.cards[name] = rec["id"]
+        fe = {"feature_extractor_name": name, "version": "v1", "field_passthrough": [{"source_path": k} for k in self.carry]}
+        if params:
+            fe["parameters"] = dict(params)
+        return fe
+
+    def _level_from_card(self, name: str, parent: Level, rec: dict, params: dict | None) -> Level:
+        c = rec["function"]["contract"]
+        keys = {}
+        for k, t in (c.get("writes") or {}).items():
+            t = "span" if t == "spans" else t
+            keys[t if t in ("span", "text", "audio", "image") and k in ("span", "text", "audio", "image") else k] = PIECE_FIELDS.get(k, k)
+        if "audio" in keys:
+            keys["audio"] = PIECE_FIELDS["video"]  # minipeek keeps a piece's own file, sound or picture, in one field
+        elif any("video" in r.split("|") for r in c.get("reads") or []) and "video" in parent.keys:
+            keys["video"] = PIECE_FIELDS["video"]  # a piece cut from a video has its own clip
+            keys.setdefault("image", PIECE_FIELDS["image"])
+        lv = Level(name, {"type": "collection", "collection": parent.name} if parent.fn or parent.depth else parent.source,
+                   keys, self._card_fe(rec, params), f"registry function {rec['id']}", (rec.get("task") or {}).get("category") or "",
+                   parent.depth + 1, made_by=rec["id"])
+        self.levels.append(lv)
+        return lv
+
+    def _llm_name(self) -> str:
+        return (self.llm.get("identity") or {}).get("api_name") or self.llm["id"]
+
+    def _level_from_llm(self, name: str, parent: Level, slot: dict, node: dict, bd: dict) -> Level | None:
+        if not self.llm or "video" not in parent.keys:
+            return None
+        what = _words(bd.get("name"), f"({bd['says']})" if bd.get("says") else "")
+        part = node.get("name") or slot.get("name") or "part"
+        lists = [self.spec["lists"][s["list"]] for b in node.get("breakdowns") or [] for s in b["slots"] if s.get("required") and s.get("list")]
+        kinds = "; ".join(f"{L['name']}: " + ", ".join(v["label"] for v in L["values"]) for L in lists[:2])
+        prompt = (f"Split this video into its parts for: {what}. Each part is a {part}"
+                  + (f" ({node['says']})" if node.get("says") else "") + ". Cover the whole video in order with no overlap, times in "
+                  "seconds from the start. For each part, write one sentence saying what happens in it and what it is for."
+                  + (f" The kinds a part can be: {kinds}." if kinds else ""))
+        fld = f"{_slug(name)}_spans"
+        schema = {"type": "object", "required": [fld], "properties": {fld: {"type": "array", "items": {
+            "type": "object", "required": ["start", "end", "text"],
+            "properties": {"start": {"type": "number"}, "end": {"type": "number"}, "text": {"type": "string"}}}}}}
+        src = {"type": "collection", "collection": parent.name} if parent.fn or parent.depth else parent.source
+        self.extra.append({"name": f"{name}/spans", "namespace": self.ns, "source": src,
+                           "description": f"The LLM's cut of each {parent.name} piece into {part} spans, before they become pieces.",
+                           "feature_extractor": {"feature_extractor_name": "llm_function", "version": "v1",
+                                                 "field_passthrough": [{"source_path": k} for k in self.carry],
+                                                 "parameters": {"model": self._llm_name(), "prompt": prompt, "reads": ["video"], "output_schema": schema}}})
+        fe = {"feature_extractor_name": "multimodal_extractor", "version": "v1", "input_mappings": {"video": PIECE_FIELDS["video"]},
+              "field_passthrough": [{"source_path": k} for k in self.carry],
+              "parameters": {"run_multimodal_embedding": False, "split_windows_field": fld}}
+        lv = Level(name, {"type": "collection", "collection": f"{name}/spans"},
+                   {"span": "span", "video": PIECE_FIELDS["video"], "image": PIECE_FIELDS["image"], "text": "text"}, fe,
+                   f"LLM {self.llm['id']}, asked in the language's words (no registry function makes these parts)", "llm", parent.depth + 1)
+        self.levels.append(lv)
+        return lv
+
+    def _note(self, at: str, key: str, state: str, by: str = "", why: str = "", **more):
+        if any(r["at"] == at and r["key"] == key and r["state"] == state for r in self.report):
+            return
+        self.report.append({"at": at, "key": key, "state": state, **({"by": by} if by else {}), **({"why": why} if why else {}), **more})
+
+    # ------------------------------------------------------------------ the walk
+    def _name(self, parent: Level, bd: dict, slot: dict) -> str:
+        many = [s for s in bd["slots"] if any(isinstance(s.get(h), dict) and s[h].get("many") for h in ("holds", "points", "value"))]
+        own = bd["key"] if len(many) == 1 else slot["key"]
+        return own if not parent.depth else f"{parent.name}/{own}"
+
+    def visit(self, node: dict, level: Level, at: str, kind: str | None = None):
+        for bd in node.get("breakdowns") or []:
+            self._pending = []
+            for s in bd["slots"]:
+                here = f"{at} › {s['key']}"
+                if s.get("list"):
+                    level.lists.append((s["key"], s["list"], bool(s.get("required")), here, kind))
+                    continue
+                if s.get("type"):
+                    self._leaf(s, bd, level, here)
+            pending, self._pending = self._pending, []
+            self._adds(bd, level, pending)
+            for s in bd["slots"]:
+                here = f"{at} › {s['key']}"
+                for how in ("holds", "points", "value"):
+                    for k in ([s[how]] if isinstance(s.get(how), dict) else s.get(how) or []):
+                        self._place(s, k, bd, level, here, how, kind)
+
+    def _leaf(self, s: dict, bd: dict, level: Level, here: str):
+        t, tail = s["type"], s["key"].rsplit("/", 1)[-1]
+        if t == "seconds" and tail in ("start", "end") and "span" in level.keys:
+            level.fields[s["key"]] = f"{tail}_time"
+            return self._note(here, s["key"], "filled", level.how)
+        if t in ("video", "audio", "image") and t in level.keys:
+            level.fields[s["key"]] = level.keys[t]
+            return self._note(here, s["key"], "filled", level.how)
+        if t == "share" and "box" in level.keys:
+            level.fields[s["key"]] = f"box.{tail}"
+            return self._note(here, s["key"], "filled", level.how)
+        if t == "text" and s.get("required"):
+            if "text" in level.keys and "text" not in level.fields.values():
+                level.fields[s["key"]] = level.keys["text"]
+                return self._note(here, s["key"], "filled", level.how)
+            if self.llm and level.depth and "video" in level.keys and "text" not in level.keys:
+                return self._describe(s, bd, level, here)
+        self._pending.append((s, here))
+
+    def _adds(self, bd: dict, level: Level, pending: list):
+        """Values of one breakdown that nothing wrote yet: the functions that add values to these pieces, and the LLM
+        record's judgement of which output of which function is each value, if any."""
+        adds = [r for r in self.fns if self._fits(r, level, set(), False)]
+        fills = {}
+        if adds and self.judge and pending:
+            q = ("Pieces of a video have values to fill. Decide which function output, if any, is each value.\n\n"
+                 f"The pieces: {level.name} ({level.how}; each holds {', '.join(sorted(level.keys))})\n"
+                 f"Breakdown: {bd.get('name') or bd['key']}" + (f" ({bd['says']})" if bd.get("says") else "") + "\nValues:\n"
+                 + "\n".join(f"- {s['key']}: {s.get('name') or ''} ({s.get('type')})" + (f" {s['says']}" if s.get("says") else "") for s, _ in pending)
+                 + "\n\nFunctions that can read these pieces:\n"
+                 + "\n".join(self._candidate_text(r).replace("each piece it makes holds", "it adds") for r in adds)
+                 + "\n\nGive a value a function output only if that output IS the value. Leave out every value no output is.")
+            ans = self._judge(q, {"type": "object", "required": ["fills"], "properties": {"fills": {"type": "array", "items": {
+                "type": "object", "required": ["value", "function", "output"],
+                "properties": {"value": {"type": "string"}, "function": {"type": "string"}, "output": {"type": "string"}}}}}})
+            by_id = {r["id"]: r for r in adds}
+            for f in ans.get("fills") or []:
+                r = by_id.get(f.get("function"))
+                if r and f.get("output") in (r["function"]["contract"].get("writes") or {}):
+                    fills[f["value"]] = (r, f["output"])
+        for s, here in pending:
+            if s["key"] in fills:
+                r, out = fills[s["key"]]
+                lv = self._adds_level(level, r)
+                lv.fields[s["key"]] = out
+                self._note(here, s["key"], "filled", f"registry function {r['id']}", field=out)
+            elif s.get("required"):
+                self._note(here, s["key"], "unmet", why=f"no registry function writes {s.get('name') or s['key']} ({s['type']}) from what "
+                                                        f"{level.name} pieces hold ({', '.join(sorted(level.keys))})")
+
+    def _adds_level(self, level: Level, rec: dict) -> Level:
+        name = f"{level.name}/{_slug(rec['id'])}"
+        for lv in self.levels:
+            if lv.name == name:
+                return lv
+        fe = self._card_fe(rec)
+        fe["field_passthrough"] += [{"source_path": p} for p in ("source_video_url", "start_time", "end_time", PIECE_FIELDS["video"])]
+        lv = Level(name, {"type": "collection", "collection": level.name}, dict(level.keys), fe, f"registry function {rec['id']}",
+                   (rec.get("task") or {}).get("category") or "", level.depth + 1, made_by=rec["id"])
+        self.levels.append(lv)
+        return lv
+
+    def _describe(self, s: dict, bd: dict, level: Level, here: str):
+        """A required text nothing wrote: asked of the LLM per piece, in the language's words."""
+        fld = _slug(s["key"])
+        prompt = (f"This is one {level.name.rsplit('/', 1)[-1]} of a video. Write its {s.get('name') or s['key']}"
+                  + (f" ({s['says']})" if s.get("says") else "") + f", for: {_words(bd.get('name'), bd.get('says'))}. One or two plain sentences.")
+        name = f"{level.name}/{fld}"
+        fe = {"feature_extractor_name": "llm_function", "version": "v1",
+              "field_passthrough": [{"source_path": k} for k in self.carry + ["source_video_url", "start_time", "end_time", PIECE_FIELDS["video"], PIECE_FIELDS["image"]]],
+              "parameters": {"model": self._llm_name(), "prompt": prompt, "reads": ["video"],
+                             "output_schema": {"type": "object", "required": [fld], "properties": {fld: {"type": "string"}}}}}
+        lv = Level(name, {"type": "collection", "collection": level.name}, {**level.keys, "text": fld}, fe,
+                   f"LLM {self.llm['id']}, asked for {s['key']} in the language's words", "llm", level.depth + 1)
+        lv.fields[s["key"]] = fld
+        lv.lists, level.lists = level.lists, []   # labels read this level's words once it has them
+        self.levels.append(lv)
+        self._described[level.name] = lv
+        self._note(here, s["key"], "filled", lv.how)
+
+    def _place(self, slot: dict, node: dict, bd: dict, level: Level, here: str, how: str, kind: str | None = None):
+        cls = node["class"]
+        if node.get("same_as") or node.get("again"):
+            return
+        if not node.get("many"):
+            if node.get("match_only"):
+                return self._note(here, slot["key"], "unmet" if slot.get("required") else "left",
+                                  why=f"{cls} is matched to a record of its own ({node['match_only']}); no records were given")
+            # a single thing this piece holds or points at: the piece itself, where it holds what the thing requires
+            missing = {n for n in self._need(node) if n in EXTENT or n in ("video", "text")} - set(level.keys)
+            if missing and how == "points":
+                self._note(here, slot["key"], "unmet", why=f"a {cls} needs {', '.join(sorted(missing))}, which {level.name} pieces do not hold")
+                return
+            self._note(here, slot["key"], "same piece", level.how or "given", why=f"the {level.name} piece is its own {node.get('name') or cls}")
+            # what the thing is says what its labels are read from: a picture's from the picture, a copy's from its words
+            need = self._need(node)
+            of = "text" if "text" in need else "image" if {"video", "image"} & need else "audio" if "audio" in need else kind
+            return self.visit(node, level, here, of)
+        need = self._need(node)
+        name = self._name(level, bd, slot)
+        if how != "holds" and not node.get("match_only") and "span" not in need:
+            # several values or things with no place in time: nothing cuts them out of a piece
+            return self._note(here, slot["key"], "unmet" if slot.get("required") else "left",
+                              why=f"several {node.get('name') or cls} per {level.name} piece, with no span of their own; no function lists them")
+        recs, tried, why = self._pick(slot, node, bd, level, need)
+        params = self.given.get(slot["key"])
+        if recs:
+            made = []
+            for rec in recs:   # several functions where the parts are of several kinds: a collection for each
+                cname = name if len(recs) == 1 else f"{name}/{_slug(rec['id'])}"
+                made.append(self._level_from_card(cname, level, rec, params))
+                self._note(here, slot["key"], "filled", made[-1].how, collection=cname, fit_by_type=tried, why=why)
+            if not node.get("match_only"):
+                for lv in made:
+                    self.visit(node, lv, here)
+            return
+        elif node.get("match_only"):
+            return self._note(here, slot["key"], "unmet", fit_by_type=tried, why=f"no registry function makes these: {why}")
+        else:
+            lv = self._level_from_llm(name, level, slot, node, bd) if "span" in need and not ({n for n in need if n in EXTENT} - {"span"}) else None
+            if lv is None:
+                return self._note(here, slot["key"], "unmet", fit_by_type=tried,
+                                  why=f"no registry function makes these ({why}), and an LLM cannot make parts that need "
+                                      f"{', '.join(sorted(need)) or 'no span'} from {level.name} pieces ({', '.join(sorted(level.keys))})")
+            self._note(here, slot["key"], "filled", lv.how, collection=name, fit_by_type=tried, why=why)
+        if not node.get("match_only"):
+            self.visit(node, lv, here)
+
+    # ------------------------------------------------------------------ the manifest
+    def compose(self) -> tuple[dict, list]:
+        self._described: dict = {}
+        start = self.spec["start"]
+        kind = next(iter(start["has"].values()))
+        root = Level(self.bucket, {"type": "bucket", "bucket": self.bucket}, {kind: kind}, None, "given", "", 0)
+        self.root = root
+        self.visit(self.spec["tree"], root, start["class"])
+        return self._manifest(), self.report
+
+    def _index(self, lv: Level) -> list[tuple]:
+        """The indexes on a level: (kind, index collection, uri), one per kind of thing its pieces hold."""
+        out = []
+        faces = lv.category == "face"
+        for kind in ("text", "image", "audio", "face"):
+            ix = self.indexers.get(kind)
+            if not ix or lv.category == "llm" and kind != "text" and lv.name in {x.source.get("collection") for x in self.levels}:
+                continue
+            name, ver = ix["extractor"].split("@")
+            fe = {"feature_extractor_name": name, "version": ver, "field_passthrough": self._carry(lv)}
+            if kind == "face":
+                if not faces:
+                    continue
+                fe["input_mappings"], fe["parameters"] = {"image": PIECE_FIELDS["image"]}, {"output_mode": "per_image"}
+            elif kind == "text":
+                if "text" not in lv.keys:
+                    continue
+                fe["input_mappings"] = {"text": lv.keys["text"]}
+            elif kind == "image":
+                if "image" not in lv.keys or faces:
+                    continue
+                fe["input_mappings"] = {"image": PIECE_FIELDS["image"]}
+            elif kind == "audio":
+                if not ({"audio", "video"} & set(lv.keys)) or faces or lv.category in ("ocr", "detection"):
+                    continue
+                fe["input_mappings"] = {"video": PIECE_FIELDS["video"]}
+                # the index's own name says which weights it is: the same ones search embeds a query with
+                fe["parameters"] = {"model": ix["uri"].rsplit("/", 1)[1].replace("__", "/", 1).replace("_", "-"),
+                                    "segment_duration_sec": 5, "segment_hop_sec": 2.5}
+            out.append((kind, f"{lv.name}__{kind}", fe, ix))
+        return out
+
+    def _carry(self, lv: Level) -> list:
+        fp = [{"source_path": k} for k in self.carry]
+        for key, fld in lv.fields.items():
+            if fld not in ("start_time", "end_time") and not fld.startswith(("box.",)) and fld not in PIECE_FIELDS.values():
+                fp.append({"source_path": fld, "target_path": key})
+        return fp
+
+    def _manifest(self) -> dict:
+        ns = self.ns
+        m = {"version": "1.0", "metadata": {"name": ns, "description": "Built by minipeek from a language and the model registry."},
+             "namespaces": [{"name": ns, "payload_indexes": [{"field_name": k, "type": "keyword"} for k in self.carry]}],
+             "buckets": [{"name": self.bucket, "namespace": ns, "schema": {"properties": {
+                 **{k: {"type": "string"} for k in self.carry}, next(iter(self.root.keys)): {"type": next(iter(self.root.keys)), "required": True}}}}],
+             "extractors": [], "collections": [], "retrievers": [], "taxonomies": [], "seed": []}
+        m["collections"] += self.extra
+        searches: dict = {}
+        for lv in self.levels:
+            m["collections"].append({"name": lv.name, "namespace": ns, "description": f"{lv.name}: {lv.how}.", "source": lv.source,
+                                     "feature_extractor": lv.fn})
+        for lv in self.levels:
+            if lv.name in self._described:   # its words live on the level that describes it
+                idx = [x for x in self._index(lv) if x[0] != "text"]
+            else:
+                idx = self._index(lv)
+            for kind, cname, fe, ix in idx:
+                c = {"name": cname, "namespace": ns, "description": f"{ix['id']} on {lv.name}, one document per piece.",
+                     "source": {"type": "collection", "collection": lv.name}, "feature_extractor": fe}
+                m["collections"].append(c)
+                for q, reads in QUERY_READS.items():
+                    if (kind if kind != "face" else "image") in reads and q in (ix["reads"] if kind != "face" else ["image"]):
+                        searches.setdefault(q, []).append((cname, ix["uri"]))
+            # a list is joined through what its thing is (a picture's labels through the picture, a copy's through its
+            # words), by an index that reads both that and the list's own words; else through the level's words
+            by_kind = {k: (cname, ix) for k, cname, _, ix in idx if k == "text" or (k == "image" and "text" in ix["reads"])}
+            for slot_key, lst, required, here, of in lv.lists:
+                k = of if of in by_kind else None if of in ("image", "audio", "text") else next(iter(by_kind), None)
+                if k is None:
+                    if lv.name not in self._described:
+                        self._note(here, slot_key, "unmet" if required else "left",
+                                   why=f"no index on {lv.name} reads both the {lst} list's words and the "
+                                       f"{ {'image': 'picture', 'audio': 'sound', 'text': 'words'}.get(of, 'pieces') } it labels")
+                    continue
+                cname, ix = by_kind[k]
+                tname = self._taxonomy(m, slot_key, lst, cname, ix)
+                c = next(x for x in m["collections"] if x["name"] == cname)
+                apps = c.setdefault("taxonomy_applications", [])
+                if not any(a["taxonomy"] == tname for a in apps):  # a slot two breakdowns share is joined once
+                    apps.append({"taxonomy": tname, "execution_mode": "materialize"})
+                self._note(here, slot_key, "filled", f"taxonomy: {lst} joined by retrieval ({ix['id']})", collection=cname)
+        m["extractors"] = [{"name": n, "namespace": ns, "version": "v1", "source": {"catalog": i}} for n, i in self.cards.items()]
+        for q, pairs in sorted(searches.items()):
+            find = {"stage_name": "find", "stage_id": "feature_search", "stage_type": "filter",
+                    "parameters": {"searches": [{"feature_uri": u, "query": {"input_mode": "text" if q == "text" else "content", "value": "{{INPUT.q}}"},
+                                                 "top_k": 200} for u in dict.fromkeys(u for _, u in pairs)], "fusion": "rrf", "final_top_k": 200}}
+            base = {"namespace": ns, "collections": [c for c, _ in pairs], "input_schema": {"q": {"type": q, "required": True}}}
+            m["retrievers"].append({**base, "name": f"pieces_by_{q}", "stages": [find],
+                                    "description": f"Every level's pieces that match a {q} query, each with its lineage."})
+            m["retrievers"].append({**base, "name": f"roots_by_{q}", "description": f"The given objects ranked by their best matching piece, for a {q} query.",
+                                    "stages": [find, {"stage_name": "rollup", "stage_id": "group_by", "stage_type": "reduce",
+                                                      "parameters": {"group_by_field": "root_object_id", "max_per_group": 1, "output_mode": "first"}}]})
+        return m
+
+    def _taxonomy(self, m: dict, slot_key: str, lst: str, target: str, ix: dict) -> str:
+        """The taxonomy that joins a level to a list through one index; made once per (slot, index)."""
+        tname = slot_key if ix is self.indexers.get("text") else f"{slot_key}@{_slug(ix['id'])}"
+        if any(t["name"] == tname for t in m["taxonomies"]):
+            return tname
+        L, slug, ns = self.spec["lists"][lst], _slug(tname).replace("_", "-"), self.ns
+        name, ver = ix["extractor"].split("@")
+        m["buckets"].append({"name": f"{slug}-labels", "namespace": ns, "description": f"The {lst} list: one row per value, in the language's words.",
+                             "schema": {"properties": {"content": {"type": "text"}, "label": {"type": "string"}, "term": {"type": "string"}}}})
+        m["collections"].append({"name": f"{slug}-labels", "namespace": ns, "description": f"The {lst} rows, embedded with {ix['id']}.",
+                                 "source": {"type": "bucket", "bucket": f"{slug}-labels"},
+                                 "feature_extractor": {"feature_extractor_name": name, "version": ver, "input_mappings": {"text": "content"},
+                                                       "field_passthrough": [{"source_path": "label"}, {"source_path": "term"}]}})
+        m["retrievers"].append({"name": f"{slug}-lookup", "namespace": ns, "description": f"The {lst} row closest to a piece.",
+                                "collections": [f"{slug}-labels"], "input_schema": {"query_embedding": {"type": "array", "required": True}},
+                                "stages": [{"stage_name": "match", "stage_type": "filter", "stage_id": "feature_search",
+                                            "parameters": {"searches": [{"feature_uri": ix["uri"], "top_k": 1,
+                                                                         "query": {"input_mode": "vector", "value": "{{INPUT.query_embedding}}"}}], "final_top_k": 1}}]})
+        m["taxonomies"].append({"name": tname, "namespace": ns, "description": f"{L.get('name') or lst}: each piece joined by retrieval to the closest row of its list.",
+                                "config": {"taxonomy_type": "flat", "retriever": f"{slug}-lookup",
+                                           "input_mappings": [{"input_key": "query_embedding", "source_type": "vector", "path": "embedding"}],
+                                           "source_collection": {"collection": f"{slug}-labels", "enrichment_fields": [
+                                               {"field_path": "label", "target_field": slot_key, "merge_mode": "replace"},
+                                               {"field_path": "term", "target_field": f"{slug}-id", "merge_mode": "replace"}]}}})
+        m["seed"].append({"bucket": f"{slug}-labels", "max_objects": len(L["values"]),
+                          "objects": [{"texts": {"content": _words(v["label"] + ".", v.get("says"))}, "label": v["label"], "term": v["id"]} for v in L["values"]]})
+        return tname
+
+
+def plan_text(c: Composer, report: list) -> str:
+    out = [f"{len(c.levels)} levels, deepest {max((lv.depth for lv in c.levels), default=0)}; indexes from: "
+           + ", ".join(f"{k}: {v['id']}" for k, v in c.indexers.items())]
+    for lv in c.levels:
+        out.append(f"{'  ' * lv.depth}{lv.name}   <- {lv.how}")
+    n = {s: sum(r["state"] == s for r in report) for s in ("filled", "same piece", "unmet", "left")}
+    out.append(f"\n{n['filled']} filled, {n['same piece']} on the same piece, {n['unmet']} required and unmet, {n['left']} optional and left")
+    for r in report:
+        if r["state"] == "unmet":
+            out.append(f"  unmet  {r['at']}: {r['why']}")
+    return "\n".join(out)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="minipeek language", description=__doc__.split("\n\n")[0])
+    ap.add_argument("spec")
+    ap.add_argument("folder", nargs="?")
+    ap.add_argument("-o", "--out")
+    ap.add_argument("--namespace", default="decomposition")
+    ap.add_argument("--llm", help="the registry record asked where no function claims a place")
+    ap.add_argument("--judge", help="the registry record that judges which function makes a place's parts (default: --llm)")
+    ap.add_argument("--given", help="YAML of {slot key: parameters} a place's function is given (labels to look for, say)")
+    ap.add_argument("--bucket", default="objects")
+    ap.add_argument("--carry", default="asset_id", help="fields of the given objects every piece keeps, comma-separated")
+    ap.add_argument("--plan", action="store_true", help="print the plan and stop")
+    a = ap.parse_args(argv)
+    spec = yaml.safe_load(Path(a.spec).read_text())
+    given = yaml.safe_load(Path(a.given).read_text()) if a.given else {}
+    c = Composer(spec, a.namespace, a.llm, given, a.bucket, tuple(x for x in a.carry.split(",") if x), a.judge)
+    manifest, report = c.compose()
+    print(plan_text(c, report))
+    if a.plan:
+        return 0
+    out = Path(a.out or f"{a.namespace}.manifest.yaml")
+    out.write_text(yaml.safe_dump(manifest, sort_keys=False, width=140, allow_unicode=True))
+    out.with_suffix(".plan.json").write_text(json.dumps({"levels": [{"name": lv.name, "depth": lv.depth, "how": lv.how, "fields": lv.fields}
+                                                                    for lv in c.levels], "report": report}, indent=1))
+    print(f"\nwrote {out} ({len(manifest['collections'])} collections, {len(manifest['taxonomies'])} taxonomies, {len(manifest['retrievers'])} retrievers)")
+    if a.folder:
+        from .cli import main as cli
+        return cli(["apply", str(out), "--seed-folder", a.folder])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
