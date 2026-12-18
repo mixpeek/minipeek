@@ -132,7 +132,7 @@ def _params(fn: Fn, w: dict) -> dict:
 
 
 def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None = None, max_depth: int | None = None,
-         tries: int = 6, log=print) -> dict:
+         tries: int = 6, log=print, search: bool = True) -> dict:
     from .service import Service
 
     goal = yaml.safe_load(open(goal_path)) or {}
@@ -445,14 +445,14 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
     m["metadata"]["wants"] = {k: {"collection": r["state"].name, "depth": report[k]["depth"], "within": report[k]["within"],
                                   "met": report[k]["met"], **({"score": r["score"]["quality"]} if r.get("score") else {})}
                               for k, r in kept.items()}
-    search = None
-    if goal.get("search"):
-        search = _grow_search(svc, goal, base, steps, namespace, m, folder, keys, note, log)
+    found = None
+    if search and goal.get("search"):
+        found = _grow_search(svc, goal, base, steps, namespace, m, folder, keys, note, log)
     path_out = Path(out or f"{namespace}.manifest.yaml")
     path_out.write_text(yaml.safe_dump(m, sort_keys=False, width=120))
     log(f"manifest: {path_out}  log: {trail}")
     return {"manifest": str(path_out), "kept": {k: {"chain": v["chain"], "score": v["score"]} for k, v in kept.items()},
-            "report": report, "gaps": gaps, "search": search, "trail": str(trail)}
+            "report": report, "gaps": gaps, "search": found, "trail": str(trail)}
 
 
 def _ndcg(ranked: list, rel: set, k: int = 10) -> float:
