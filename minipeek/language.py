@@ -244,7 +244,8 @@ class Composer:
             return [], how, "no registry function fits by type"
         left, how["evidence"] = self._by_evidence(fit)
         if not self.judge:
-            how["chosen_by"] = "evidence" if how["evidence"] and len(left) == 1 else "only fit" if len(left) == 1 else None
+            how["evidence"] = [e for e in how["evidence"] if len(left) == 1 and e["kept"] == left[0]["id"]]
+            how["chosen_by"] = "evidence" if how["evidence"] else "only fit" if len(left) == 1 else None
             return (left, how, "the only function left") if len(left) == 1 else ([], how, "several functions fit by type and no judge record was named")
         q = ("A video is being taken apart into the parts a language describes. Decide which function, if any, makes the parts "
              "described here.\n\n" + self._place_text(slot, node, bd, level) + "\n\nFunctions that fit by type:\n"
@@ -260,8 +261,9 @@ class Composer:
         recs = [r for r in left if r["id"] == ans.get("choice")]
         # the judge says whether a function makes these parts at all; where evidence already left one of its kind, the
         # choice between rivals was the evidence's
-        beat = any(e["kept"] == recs[0]["id"] for e in how["evidence"]) if recs else False
-        how["chosen_by"] = "evidence" if beat and len({(r.get("task") or {}).get("category") for r in left}) == 1 else "judge"
+        # choice between rivals was the evidence's. Only the evidence about the chosen function is kept on the place.
+        how["evidence"] = [e for e in how["evidence"] if recs and e["kept"] == recs[0]["id"]]
+        how["chosen_by"] = "evidence" if how["evidence"] else "judge"
         return recs, how, ans.get("reason") or ""
 
     # ------------------------------------------------------------------ making levels
@@ -507,6 +509,10 @@ class Composer:
             # where a function that reads only the media cuts it into many
             recs = [r for r in recs if r["id"] != level.made_by
                     and any(k in ("span", "box") for x in r["function"]["contract"].get("reads") or [] for k in x.split("|"))]
+            if not recs:
+                # nothing that turns one piece into one thing was chosen, so no function's evidence decided this place
+                chose["evidence"], chose["chosen_by"] = [], "judge"
+                why = why if not chose["eligible"] else "no function that reads the piece's own extent makes one such thing: " + why
             name = self._name(level, bd, slot, single=True, ld=ld)
             missing = {n for n in need if n in EXTENT or n in ("video", "text")} - set(level.keys)
             if recs:
