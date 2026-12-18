@@ -141,6 +141,8 @@ def test_a_want_within_another_is_met_by_nested_pieces_and_reported_with_its_dep
     rep = r["report"]
     assert rep["marks"]["chain"] == "halver > marker" and rep["marks"]["depth"] == 2 and rep["marks"]["within"] == "shots"
     assert rep["marks"]["met"] and rep["marks"]["score"]["quality"] == 1.0
+    meta = yaml.safe_load((world / "n.manifest.yaml").read_text())["metadata"]["wants"]
+    assert meta["marks"] == {"collection": "halver_marker", "depth": 2, "within": "shots", "met": True, "score": 1.0}
     assert rep["parts"]["measured"] is False and rep["parts"]["met"]
     assert rep["colours"]["within"] == "parts" and rep["colours"]["chain"].startswith(rep["parts"]["chain"])
     assert rep["colours"]["depth"] >= rep["parts"]["depth"] + 1

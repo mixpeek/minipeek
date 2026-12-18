@@ -347,6 +347,10 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
                             else "_".join(s.level[1:] or ("videos",)) + f"_{s.fn.extractor if s.fn.card else s.fn.name}")
     steps.sort(key=lambda c: (len(c.level), len(planners_any.chain(c))))
     m = to_manifest(steps, [], namespace)
+    # which collection carries each want, at what depth and within what: the tree, readable without the trail
+    m["metadata"]["wants"] = {k: {"collection": r["state"].name, "depth": report[k]["depth"], "within": report[k]["within"],
+                                  "met": report[k]["met"], **({"score": r["score"]["quality"]} if r.get("score") else {})}
+                              for k, r in kept.items()}
     search = None
     if goal.get("search"):
         search = _grow_search(svc, goal, base, steps, namespace, m, folder, keys, note, log)
