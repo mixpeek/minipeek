@@ -591,8 +591,18 @@ class PluginContext:
 def _python_plugin(plug, fe, coll, rows, from_collection) -> list[dict]:
     docs = []
     ctx = PluginContext(coll)
-    for row in rows:
-        produced = plug["fn"](row, fe.get("parameters") or {}, ctx)
+    params = fe.get("parameters") or {}
+    if plug.get("card") and len(rows) > 1:
+        # a registry function runs each row in its own process: rows run side by side, results kept in row order
+        from concurrent.futures import ThreadPoolExecutor
+
+        n = max(1, int(os.environ.get("MINIPEEK_FUNCTION_WORKERS") or _workers()))
+        with ThreadPoolExecutor(n) as pool:
+            outs = list(pool.map(lambda r: plug["fn"](r, params, ctx), rows))
+    else:
+        outs = None
+    for k, row in enumerate(rows):
+        produced = outs[k] if outs is not None else plug["fn"](row, params, ctx)
         if isinstance(produced, dict):
             produced = [produced]
         for i, item in enumerate(produced or []):

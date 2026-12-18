@@ -28,6 +28,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from . import media, registry
@@ -126,8 +127,16 @@ def discover(reads: str | None = None, writes: str | list | None = None, pieces:
     return [by_id[i] for i in order if fits(by_id[i]["function"]["contract"], reads, writes, pieces)]
 
 
+_ENV_LOCK = threading.Lock()
+
+
 def environment(fn: dict) -> str:
     """The python of an environment holding fn's requirements, made once per set of requirements."""
+    with _ENV_LOCK:  # rows run side by side; one of them builds the environment
+        return _environment(fn)
+
+
+def _environment(fn: dict) -> str:
     missing = [t for t in fn.get("tools") or [] if not shutil.which(t)]
     if missing:
         raise CardError(f"needs {', '.join(missing)} on PATH")
