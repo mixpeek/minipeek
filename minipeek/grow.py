@@ -227,17 +227,28 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
         """The best chain for a want with a key: rounds of tries, deeper only while deeper improves."""
         best, target = None, w.get("target")
         met = lambda: best is not None and target is not None and best["score"]["quality"] >= float(target)
-        top = [i for i, _ in sorted(rank.get(name, {}).items(), key=lambda x: x[1])[:3]]
         for depth, cands in candidates(name, w, root):
             before = best["score"]["quality"] if best else None
-            if depth > 1:
-                # deeper builds on what was kept: chains that extend the best chain so far, or end in one of the
-                # functions the registry ranks first for this want (behind any prefix)
-                kept_steps = below(best["state"], root) if best else []
-                ext = lambda c: kept_steps and below(c, root)[:len(kept_steps)] == kept_steps  # noqa: E731
-                cands = [c for c in cands if ext(c) or (below(c, root) and below(c, root)[-1].fn.card in top)
-                         or any(not s.fn.card for s in below(c, root))]
-                cands.sort(key=lambda c: not ext(c))
+            if depth > 1 and best is not None:
+                # deeper builds on what was kept: chains that extend the best chain so far, or put new levels above
+                # it, the extensions first, then by the registry's rank for this want of what they add (a want with
+                # nothing kept yet tries everything the next depth allows)
+                kept_steps = [x.fn.name for x in below(best["state"], root)]
+                r = rank.get(name, {})
+
+                def builds(c):
+                    names = [x.fn.name for x in below(c, root)]
+                    if names[:len(kept_steps)] == kept_steps:
+                        return 0
+                    return 1 if kept_steps and names[-len(kept_steps):] == kept_steps else None
+
+                def added(c):
+                    names = [x.fn.name for x in below(c, root)]
+                    extra = names[len(kept_steps):] if builds(c) == 0 else names[:-len(kept_steps)]
+                    return sum(r.get(next((x.fn.card for x in below(c, root) if x.fn.name == n), ""), len(r) + 1)
+                               for n in extra)
+
+                cands = sorted((c for c in cands if builds(c) is not None), key=lambda c: (builds(c), added(c)))
             round_best = before
             for i, c in enumerate(cands):
                 if i and i % tries == 0:
