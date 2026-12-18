@@ -37,6 +37,8 @@ The loop:
 """
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import json
 import math
 import re
@@ -184,10 +186,28 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
         mine = {f"ask_{name}", f"{name}_clips"}
         if not all(s.fn.card or s.fn.name in mine for s in below(c, root)):
             return False  # an LLM question serves only the want it was asked for
+        if needs(c, root, w):
+            return False  # a function that needs a parameter the want does not give (a detector's labels)
+        cats = w.get("category")
+        if cats and c.fn.kind == "makes":  # the pieces must come from a function that can hold what is wanted
+            cats = [cats] if isinstance(cats, str) else list(cats)
+            if not c.fn.card or (cards.record(c.fn.card).get("task") or {}).get("category") not in cats:
+                return False
         if not w.get("truth"):  # no key: the level must hold what the want says it holds
             holds = list(w.get("holds") or [])
             return all(h in c.keys for h in holds) and (c.fn.kind == "makes" or "span" not in holds)
         return _fits(c, w)
+
+    def needs(c, root, w) -> list:
+        """Parameters a step's function requires that neither its record nor the want gives."""
+        out = []
+        for x in below(c, root):
+            if not x.fn.card:
+                continue
+            fn = cards.record(x.fn.card)["function"]
+            have = set(fn.get("params") or {}) | set(w.get("params") or {}) | set(x.fn.params or {})
+            out += [k for k in re.findall(r"params\.(\w+) is required", fn["source"]) if k not in have]
+        return out
 
     def order(cands, name, root):
         r = rank.get(name, {})
@@ -198,13 +218,34 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
     def label(c):
         return " > ".join(x.fn.card or x.fn.name for x in planners_any.chain(c))
 
+    def scoped(c, root, w):
+        """For a want with where: the chain below root copied, its first level reading only the parent's pieces that
+        meet the filter (source_filters), each copy named for the filter so it never stands in for the unscoped one."""
+        if not w.get("where") or root is None:
+            return c
+        tag = "_".join(f"{k}_{v}" for k, v in w["where"].items())
+        tag = re.sub(r"[^a-z0-9]+", "_", tag.lower()).strip("_")
+        cond = [{"field": k, "operator": "eq", "value": v} for k, v in w["where"].items()]
+        src, out = root, None
+        for i, x in enumerate(below(c, root)):
+            out = dataclasses.replace(x, source=src, where=({"AND": cond} if i == 0 else None))
+            out.name = (x.name or default_name(x)) + f"_in_{tag}"
+            src = out
+        return out
+
+    def default_name(s):
+        return ("_".join(s.level[1:]) if s.fn.kind == "makes"
+                else "_".join(s.level[1:] or ("videos",)) + f"_{s.fn.extractor if s.fn.card else s.fn.name}")
+
     def run(c, name, w):
         steps = planners_any.chain(c)
         for s in steps:
             s.fn.params = {**s.fn.params, **_params(s.fn, w)}
             s.name = s.name or ("_".join(s.level[1:]) if s.fn.kind == "makes"
                                 else "_".join(s.level[1:] or ("videos",)) + f"_{s.fn.extractor if s.fn.card else s.fn.name}")
-        ns = re.sub(r"[^a-z0-9-]+", "-", f"grow-{namespace}-{name}-{steps[-1].name}".lower())[:90]
+        # a namespace per distinct manifest: the same levels with other parameters (a tuned step) never reuse one
+        sig = hashlib.sha256(json.dumps(to_manifest(steps, [], "x"), sort_keys=True, default=str).encode()).hexdigest()[:8]
+        ns = re.sub(r"[^a-z0-9-]+", "-", f"grow-{namespace}-{name}-{steps[-1].name}".lower())[:80] + f"-{sig}"
         secs, _ = ms.run_chain(svc, to_manifest(steps, [], ns), sample, ns)
         return _score(svc, ns, steps[-1].name, w, _gold(keys, w), match), secs
 
@@ -258,7 +299,8 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
                     if met() or now == round_best:
                         break
                     round_best = now
-                path = label(c)
+                c = scoped(c, root, w)
+                path = label(c) + (f" (where {w['where']})" if w.get("where") else "")
                 try:
                     res, secs = run(c, name, w)
                 except Exception as e:  # a candidate that fails is logged and dropped, never fatal
@@ -283,6 +325,39 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
                 break
             if best is not None and not cands and before is not None:
                 break
+        if best is not None and w.get("tune") and not met():
+            best = tune(best, name, w, root, n_items)
+        return best
+
+    def tune(best, name, w, root, n_items):
+        """The want's tune grid ({param: [values]}) on the step that makes its pieces (the last registry function of
+        the kept chain), one parameter at a time, each value kept when it scores better."""
+        steps = below(best["state"], root)
+        k = max((i for i, x in enumerate(steps) if x.fn.card), default=None)
+        if k is None:
+            return best
+        for param, values in (w.get("tune") or {}).items():
+            for v in values:
+                x = steps[k]
+                fn2 = dataclasses.replace(x.fn, params={**x.fn.params, param: v})
+                src, out = x.source, None
+                for j, y in enumerate(steps[k:]):
+                    out = dataclasses.replace(y, source=src, fn=fn2 if j == 0 else y.fn)
+                    out.name = (y.name or default_name(y))
+                    src = out
+                path = best["chain"] + f" ({x.fn.card} {param}={v})"
+                try:
+                    res, secs = run(out, name, w)
+                except Exception as e:
+                    log(f"  {name}: {path}: failed: {type(e).__name__}: {str(e)[-200:]}")
+                    note(want=name, chain=path, tune={param: v}, failed=str(e)[-600:])
+                    continue
+                better = res["quality"] > best["score"]["quality"] + 1e-9
+                log(f"  {name}: {path}: {w.get('score', 'cuts')} {res['quality']}" + ("  kept" if better else "  dropped"))
+                note(want=name, chain=path, tune={param: v}, score=res, seconds=round(secs, 1), kept=better)
+                if better:
+                    best = {"state": out, "score": res, "chain": path}
+                    steps = below(out, root)
         return best
 
     kids = {n: [k for k, v in wants.items() if v.get("within") == n] for n in wants}
@@ -358,9 +433,12 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
         for s in planners_any.chain(b["state"]):
             if s not in steps:
                 steps.append(s)
+    taken: dict = {}
     for s in steps:
-        s.name = s.name or ("_".join(s.level[1:]) if s.fn.kind == "makes"
-                            else "_".join(s.level[1:] or ("videos",)) + f"_{s.fn.extractor if s.fn.card else s.fn.name}")
+        s.name = s.name or default_name(s)
+        if s.name in taken and taken[s.name] is not s:  # the same level with other parameters: its own collection
+            s.name = f"{s.name}_{sum(1 for n in taken if n.startswith(s.name)) + 1}"
+        taken[s.name] = s
     steps.sort(key=lambda c: (len(c.level), len(planners_any.chain(c))))
     m = to_manifest(steps, [], namespace)
     # which collection carries each want, at what depth and within what: the tree, readable without the trail

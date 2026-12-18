@@ -136,7 +136,10 @@ def score_presence(pred: dict, gold: dict, field: str | None, value) -> dict:
     for k, wins in gold.items():
         for w in wins:
             span = (float(w["start"]), float(w["end"]))
+            # a piece counts only when it holds what is wanted: the field (when one is named), with the value (when
+            # one is named); a piece of some other kind is a non-detection
             hit = any(_overlap(span, (d["start_time"], d["end_time"])) > 0
+                      and (field is None or d.get(field) not in (None, "", []))
                       and (value is None or _norm(d.get(field)) == _norm(value) or _norm(value) in _norm(d.get(field)))
                       for d in pred.get(k, []))
             tp, fp, fn = tp + (hit and w["present"]), fp + (hit and not w["present"]), fn + (not hit and w["present"])

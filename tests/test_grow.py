@@ -148,3 +148,46 @@ def test_a_want_within_another_is_met_by_nested_pieces_and_reported_with_its_dep
     assert rep["parts"]["measured"] is False and rep["parts"]["met"]
     assert rep["colours"]["within"] == "parts" and rep["colours"]["chain"].startswith(rep["parts"]["chain"])
     assert rep["colours"]["depth"] >= rep["parts"]["depth"] + 1
+
+
+GATE = '''def run(item, params):
+    a, b = float(item["start"] or 0), float(item["end"] if item["end"] is not None else 2.0)
+    return [{"start": a, "end": b, "label": "mark"}] if float(params.get("gain", 0)) > 0.5 else []
+'''
+NEEDY = '''def run(item, params):
+    if not params.get("labels"):
+        raise ValueError("params.labels is required: what to look for")
+    return []
+'''
+
+
+def test_category_required_params_where_and_tune(world):
+    """Only functions of the want's category make its pieces; a function needing a parameter the want does not give is
+    not tried; where reads only the parent's matching pieces (source_filters in the manifest); tune finds a value."""
+    from minipeek.grow import grow
+
+    reg = json.loads((world / "models.json").read_text())
+    reg["models"] += [rec("gate", ["video"], {"label": "text", "span": "spans"}, True, "marks gated", GATE),
+                      rec("needy", ["video"], {"label": "text", "span": "spans"}, True, "marks needy", NEEDY)]
+    reg["models"][-2]["task"]["category"] = "detection"
+    reg["models"][-1]["task"]["category"] = "detection"
+    (world / "models.json").write_text(json.dumps(reg))
+    goal = yaml.safe_load((world / "goal.yaml").read_text())
+    goal["wants"] = {
+        "shots": goal["wants"]["shots"],
+        "marks": {**goal["wants"]["marks"], "category": "detection", "tune": {"gain": [1.0]}},
+        "first_marks": {**goal["wants"]["marks"], "within": "shots", "where": {"span_index": 0}},
+    }
+    (world / "g2.yaml").write_text(yaml.safe_dump(goal))
+    r = grow(str(world / "g2.yaml"), str(world / "videos"), "g", log=lambda m: None)
+    rep = r["report"]
+    assert rep["marks"]["chain"].startswith("gate") and "gain=1.0" in rep["marks"]["chain"]  # marker is not detection
+    assert rep["marks"]["score"]["quality"] == 1.0
+    tries = [json.loads(x) for x in (world / "g.grow.jsonl").read_text().splitlines()]
+    chains = [t.get("chain", "") for t in tries if t.get("want") == "marks"]
+    assert chains and not any("needy" in c for c in chains)  # needs labels the want does not give: never run
+    assert not any(c.split(" (")[0].split(" > ")[-1] == "marker" for c in chains)  # marker is not a detector
+    assert rep["first_marks"]["score"]["recall"] == 0.5  # only the first shot's marks
+    m = yaml.safe_load((world / "g.manifest.yaml").read_text())
+    scoped = [c for c in m["collections"] if c["source"].get("source_filters")]
+    assert scoped and scoped[0]["source"]["source_filters"]["AND"][0] == {"field": "span_index", "operator": "eq", "value": 0}

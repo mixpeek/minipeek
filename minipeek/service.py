@@ -570,7 +570,10 @@ class Service:
         else:
             ids = src.get("collection_ids") or [src.get("collection_id") or src.get("collection")]
             join = src.get("join") or []
+            sf = src.get("source_filters") or src.get("filters")
             src = {"type": "collection", "collection_ids": [self._get(ns, "collections", i)["collection_id"] for i in ids if i]}
+            if sf:  # only the source documents that meet the filter are processed (a hook beat's text, not every beat's)
+                src["source_filters"] = sf
             if join:  # keys from sibling collections cut from the same parents (see _join_rows)
                 src["join"] = [{"collection_id": self._get(ns, "collections", j.get("collection_id") or j["collection"])["collection_id"],
                                 "fields": list(j.get("fields") or [])} for j in join]
@@ -907,7 +910,8 @@ class Service:
                 for child in ns.list("collections"):
                     if child["source"]["type"] == "collection" and coll["collection_id"] in child["source"].get("collection_ids", []) \
                             and (not bt["collection_ids"] or child["collection_id"] in bt["collection_ids"]):
-                        nxt.append((child, new_docs, True))
+                        sf = child["source"].get("source_filters")
+                        nxt.append((child, [d for d in new_docs if matches(d, sf)] if sf else new_docs, True))
             frontier, tier = nxt, tier + 1
         bt["tiers"] = tier
         if bt.get("status") == "CANCELED":  # canceled while it ran: the cancel stands

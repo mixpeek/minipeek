@@ -171,6 +171,7 @@ class Coll:
     fn: Fn | None
     source: "Coll | None"
     keys: dict
+    where: dict | None = None      # only the source's pieces that meet this filter are read (source_filters)
 
 
 def _has(keys, reads) -> bool:
@@ -407,7 +408,8 @@ def to_manifest(steps, indexes, namespace="decomp", bucket_fields=("asset_id",))
         what = {"makes": "Pieces", "adds": "Keys added"}[c.fn.kind]
         colls.append({"name": c.name, "namespace": namespace,
                       "description": f"{what} at {' > '.join(c.level[1:]) or 'the video'}, by {c.fn.name}.",
-                      "source": {"type": "bucket", "bucket": "videos"} if src_bucket else {"type": "collection", "collection": c.source.name},
+                      "source": {"type": "bucket", "bucket": "videos"} if src_bucket else
+                      {"type": "collection", "collection": c.source.name, **({"source_filters": c.where} if c.where else {})},
                       "feature_extractor": fe(c.fn, c, src_bucket)})
     retrievers = []
     for c, fn in indexes:
