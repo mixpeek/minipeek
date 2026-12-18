@@ -98,7 +98,8 @@ def _seeded(text: str, folder: str) -> str:
             objs.append({"blobs": {blob[kind]: str(p.resolve())}, "asset_id": p.stem})
     if not objs:
         raise SystemExit(f"no file in {folder} is a type bucket {bucket.get('name')!r} takes ({', '.join(blob) or 'none'})")
-    m["seed"] = [{"bucket": bucket["name"], "objects": objs}]
+    # after the manifest's own seeds (a taxonomy's label rows), so its labels exist before the folder's files are labelled
+    m["seed"] = list(m.get("seed") or []) + [{"bucket": bucket["name"], "objects": objs}]
     return _yaml.safe_dump(m, sort_keys=False)
 
 

@@ -158,3 +158,15 @@ def test_a_piece_stays_inside_the_span_it_came_from(registry, monkeypatch, tmp_p
     assert (d["start_time"], d["end_time"]) == (9.0, 9.3)
     assert spec["fn"]({**row, "end_time": 9.0}, {}, None) == [] and len(calls) == 1
     plugins.REGISTRY.pop("shots_a@v1", None)
+
+
+def test_seeding_from_a_folder_keeps_the_manifests_own_seeds_first(tmp_path):
+    """A taxonomy's label rows are a seed in the manifest; the folder's files come after them, so they are labelled."""
+    from minipeek.cli import _seeded
+
+    (tmp_path / "a.mp4").write_bytes(b"")
+    m = yaml.safe_dump({"buckets": [{"name": "videos", "schema": {"properties": {"clip": {"type": "video"}}}},
+                                    {"name": "tone-labels", "schema": {"properties": {"content": {"type": "text"}}}}],
+                        "seed": [{"bucket": "tone-labels", "objects": [{"texts": {"content": "offer"}}]}]})
+    seeds = yaml.safe_load(_seeded(m, str(tmp_path)))["seed"]
+    assert [s["bucket"] for s in seeds] == ["tone-labels", "videos"]
