@@ -44,7 +44,7 @@ def extractor(name: str, version: str = "v1", vectors: dict[str, int] | None = N
               reads: list[str] | None = None, writes: dict[str, str] | None = None, pieces: str | None = None):
     """Register a function as the extractor `name@version`.
 
-    reads, writes and pieces are optional typed declarations the decomposition resolver (resolve.py) reads:
+    reads, writes and pieces are optional typed declarations of what the function takes and makes:
     reads lists the keys it needs on its input (types such as video, image, audio, text, spans, or a field name;
     "video|image" means either), writes maps each key it writes to its type, and pieces names the level its
     documents form when it writes several per input (scene, face, beat). They change nothing at run time."""

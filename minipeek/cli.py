@@ -1,6 +1,7 @@
 """minipeek's command line.
 
     minipeek                            # API + UI on http://127.0.0.1:8088, and the MCP command to add
+    minipeek language SPEC.yaml [FOLDER]          # a typed tree of classes -> one manifest, filled from the model registry
     minipeek explore "find X" ./samples [--example "query => file"]   # the best decomposition, measured
     minipeek eval NS RETRIEVER labels.json        # F1, F2, NDCG@10, per family
     minipeek tune NS RETRIEVER labels.json --save-as better   # search variants, confirm on held-out
@@ -20,15 +21,13 @@ The store lives in MINIPEEK_HOME (default ~/.minipeek).
 
 from __future__ import annotations
 
-from . import defaults
-
 import argparse
 import json
 import os
 import sys
 from pathlib import Path
 
-from . import __version__, plugins
+from . import __version__, defaults, plugins
 from .service import ApiError, Service
 from .store import Store
 
@@ -106,6 +105,11 @@ def _seeded(text: str, folder: str) -> str:
 
 
 def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["language"]:  # its own parser, so `minipeek language --help` prints its options
+        from . import language as lg
+
+        return lg.main(argv[1:])
     ap = argparse.ArgumentParser(prog="minipeek", description="A local, single-process Mixpeek.")
     ap.add_argument("--home", help="store directory (MINIPEEK_HOME, default ~/.minipeek)")
     ap.add_argument("--version", action="version", version=__version__)
@@ -295,53 +299,11 @@ def main(argv=None) -> int:
     s.add_argument("--payload", help="embed: the bits to carry, e.g. 0101...")
     s.add_argument("--model-type", default="Q")
     s.add_argument("--encoding", default="BCH_SUPER")
-    s = sub.add_parser("decompose", help="spec + a folder of videos -> the functions measured and picked from the registry, "
-                                         "the manifest written, and the decomposition built")
-    s.add_argument("spec")
-    s.add_argument("folder")
-    s.add_argument("--namespace", default="decomp")
-    s.add_argument("-o", "--out", help="where to write the manifest (default <namespace>.manifest.yaml)")
-    s.add_argument("--no-measure", action="store_true", help="plan by the registry's ranking alone")
-    s = sub.add_parser("grow", help="goal + a folder of samples -> explore the model registry, measure every chain of "
-                                    "functions against the goal's keys, keep what improves, write the winning tree's manifest")
-    s.add_argument("goal")
-    s.add_argument("folder")
-    s.add_argument("--namespace", default="grown")
-    s.add_argument("-o", "--out")
-    s.add_argument("--max-depth", type=int, default=None, help="levels below the file at most (default: no limit; the loop deepens while the goal needs it and stops when deeper does not improve)")
-    s.add_argument("--tries", type=int, default=6, help="chains tried per round for each want, simplest first; a want stops at its target or when a round does not improve")
-    s.add_argument("--max-tries", type=int, default=None, help="chains tried per want at most, best ranked first (default: no limit)")
-    s.add_argument("--no-search", action="store_true", help="grow the tree only; leave the goal's search indexes to a separate test")
-    s = sub.add_parser("resolve", help="plan a decomposition from a spec, with functions found in the model registry, and write its manifest",
-                       add_help=False)
-    s.add_argument("rest", nargs=argparse.REMAINDER)
     s = sub.add_parser("language", help="a language (a typed tree of classes) -> every place filled by a registry function, a "
                                         "taxonomy or the LLM record, written as one manifest; with a folder, applied to it",
                        add_help=False)
     s.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
-    if a.cmd == "language":
-        from . import language as lg
-        return lg.main(a.rest)
-    if a.cmd == "grow":
-        from . import grow as gr
-
-        r = gr.grow(a.goal, a.folder, a.namespace, a.out, a.max_depth, a.tries, log=lambda m: print(m, flush=True),
-                    search=not a.no_search, max_tries=a.max_tries)
-        for g in r["gaps"]:
-            print(f"gap: {g['want']}: {g['missing']}")
-        return 0
-    if a.cmd == "decompose":
-        from . import resolve
-
-        r = resolve.decompose(a.spec, a.folder, a.namespace, a.out, measure=not a.no_measure,
-                              log=lambda m: print(m, flush=True))
-        return 1 if r["unmet"] or r["errors"] else 0
-    if a.cmd == "resolve":  # needs no store: asks the registry and writes a manifest
-        from . import resolve
-
-        resolve.main(a.rest)
-        return 0
     if a.cmd == "watermark":  # needs no store
         from pathlib import Path
 

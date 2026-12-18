@@ -1,4 +1,4 @@
-"""minipeek.cards and resolve's spec: functions come from the registry, with nothing built in."""
+"""minipeek.cards: functions come from the registry, with nothing built in."""
 import hashlib
 import json
 import sys
@@ -7,7 +7,6 @@ import pytest
 import yaml
 
 from minipeek import cards
-from minipeek.resolve import Planner, spec_functions, to_manifest
 
 SHOTS = '''def run(item, params):
     a, b = item["start"] or 0.0, item["end"] or 9.0
@@ -48,32 +47,6 @@ def test_discover_matches_the_contract_and_ranks_by_the_levels_words(registry):
     assert [r["id"] for r in cards.discover("video", ["text", "spans"], True, "on-screen text OCR")] == ["ocr-c", "lines-b"]
     assert [r["id"] for r in cards.discover("audio", "number", False)] == ["tempo-d"]
     assert cards.discover("image", ["boxes"], True) == []
-
-
-def test_a_level_nothing_in_the_registry_fits_is_unmet_with_no_fallback(registry):
-    fns, targets = spec_functions({"levels": {"mask": {"need": {"reads": "image", "writes": ["boxes"], "pieces": True}}}})
-    assert fns == []
-    P = Planner(fns)
-    P.expand()
-    assert [t for t, _ in P.plan(targets)[2]] == ["mask"]
-
-
-def test_the_manifest_names_each_function_by_its_registry_record(registry):
-    spec = {"levels": {"scene": {"need": {"reads": "video", "writes": ["spans"], "pieces": True}},
-                       "line": {"need": {"reads": "video", "writes": ["text", "spans"], "pieces": True}, "words": "speech"}}}
-    fns, targets = spec_functions(spec)
-    P = Planner(fns)
-    P.expand()
-    steps, indexes, unmet = P.plan(targets)
-    m = to_manifest(steps, indexes, "t")
-    assert not unmet
-    assert {(e["name"], e["source"]["catalog"]) for e in m["extractors"]} == {("scene_shots_a", "shots-a"), ("line_lines_b", "lines-b")}
-    assert {c["feature_extractor"]["feature_extractor_name"] for c in m["collections"]} == {"scene_shots_a", "line_lines_b"}
-
-
-def test_a_question_needs_an_llm_named_in_the_spec(registry):
-    with pytest.raises(ValueError, match="names no llm"):
-        spec_functions({"levels": {"beat": {"ask": {"question": "Split it into beats."}}}})
 
 
 def test_the_runner_refuses_code_that_does_not_match_its_hash(registry, tmp_path):
