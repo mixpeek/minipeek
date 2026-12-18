@@ -86,7 +86,7 @@ def _slug(s: str) -> str:
 
 class Composer:
     def __init__(self, spec: dict, namespace: str = "decomposition", llm: str | None = None, given: dict | None = None,
-                 bucket: str = "objects", carry: tuple = ("asset_id",), judge: str | None = None):
+                 bucket: str = "objects", carry: tuple = ("asset_id",), judge: str | None = None, optional_lists: bool = False):
         self.spec, self.ns, self.bucket, self.carry = spec, namespace, bucket, list(carry)
         self.given = {**(spec.get("given") or {}), **(given or {})}   # what a place's function is told to look for
         self.catalog = registry.catalog()
@@ -98,6 +98,7 @@ class Composer:
         self.judge = next((r for r in self.catalog if r.get("id") == judge), None) if judge else self.llm
         if judge and not self.judge:
             raise SystemExit(f"--judge {judge}: the registry has no such record")
+        self.optional_lists = optional_lists
         self.levels: list[Level] = []
         self.extra: list[dict] = []     # collections that are not levels (an LLM's spans before they are split)
         self.cards: dict = {}           # extractor name -> registry id
@@ -484,7 +485,8 @@ class Composer:
         return out
 
     def _carry(self, lv: Level) -> list:
-        fp = [{"source_path": k} for k in self.carry]
+        # a piece's place (its span, its own clip and picture) rides on every index of it, so a search can ask where and when
+        fp = [{"source_path": k} for k in self.carry + ["start_time", "end_time", PIECE_FIELDS["video"], PIECE_FIELDS["image"], "box"]]
         for key, fld in lv.fields.items():
             if fld not in ("start_time", "end_time") and not fld.startswith(("box.",)) and fld not in PIECE_FIELDS.values():
                 fp.append({"source_path": fld, "target_path": key})
@@ -518,6 +520,10 @@ class Composer:
             # words), by an index that reads both that and the list's own words; else through the level's words
             by_kind = {k: (cname, ix) for k, cname, _, ix in idx if k == "text" or (k == "image" and "text" in ix["reads"])}
             for slot_key, lst, required, here, of in lv.lists:
+                if not required and not self.optional_lists:
+                    # a join always gives the nearest row, so a value the language leaves optional is not forced on a piece
+                    self._note(here, slot_key, "left", why=f"{lst} is optional here; --optional-lists joins it too")
+                    continue
                 k = of if of in by_kind else None if of in ("image", "audio", "text") else next(iter(by_kind), None)
                 if k is None:
                     if lv.name not in self._described:
@@ -598,11 +604,12 @@ def main(argv=None):
     ap.add_argument("--given", help="YAML of {slot key: parameters} a place's function is given (labels to look for, say)")
     ap.add_argument("--bucket", default="objects")
     ap.add_argument("--carry", default="asset_id", help="fields of the given objects every piece keeps, comma-separated")
+    ap.add_argument("--optional-lists", action="store_true", help="join the lists the language leaves optional too (every piece gets its nearest row)")
     ap.add_argument("--plan", action="store_true", help="print the plan and stop")
     a = ap.parse_args(argv)
     spec = yaml.safe_load(Path(a.spec).read_text())
     given = yaml.safe_load(Path(a.given).read_text()) if a.given else {}
-    c = Composer(spec, a.namespace, a.llm, given, a.bucket, tuple(x for x in a.carry.split(",") if x), a.judge)
+    c = Composer(spec, a.namespace, a.llm, given, a.bucket, tuple(x for x in a.carry.split(",") if x), a.judge, a.optional_lists)
     manifest, report = c.compose()
     print(plan_text(c, report))
     if a.plan:

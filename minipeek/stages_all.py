@@ -187,7 +187,14 @@ def feature_search(docs, p, ctx):
         out = embed.parse_uri(fu)[2] if str(fu).startswith("mixpeek://") else str(fu)
         from .stages import _query_vec
 
-        qv = _query_vec(q, out, ctx)
+        try:
+            qv = _query_vec(q, out, ctx)
+        except ValueError as e:
+            # one index that cannot read this query (a picture with no face, for a face index) sits this search out
+            # where others can answer; alone, it is the caller's error
+            if len(p.get("searches") or []) == 1:
+                raise
+            continue
         if qv is None:
             continue
         pool = pool_all
