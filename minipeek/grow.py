@@ -248,6 +248,9 @@ def grow(goal_path: str, folder: str, namespace: str = "grown", out: str | None 
                 note(want=name, chain=path, depth=len(c.level) - 1, score=res, seconds=round(secs, 1), kept=better)
                 if better:
                     best = {"state": c, "score": res, "chain": path}
+                if met():
+                    log(f"  {name}: target {target} met")
+                    break
             if met():
                 break
             if best is not None and cands and (before is not None and best["score"]["quality"] <= before):

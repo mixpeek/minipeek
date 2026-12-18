@@ -132,3 +132,11 @@ def test_a_function_with_no_requirements_gets_a_plain_environment(tmp_path, monk
     from pathlib import Path
 
     assert Path(py).exists()
+
+
+def test_discover_ranks_a_function_record_the_listing_found_as_a_variant_and_matches_word_stems(registry, monkeypatch):
+    hit = {"kind": "model", "subject_id": "lines-fast", "variants": "lines-b"}  # a sibling with no function block
+    monkeypatch.setattr("minipeek.registry.find", lambda q, **k: {"source": "registry", "items": [hit]})
+    assert [r["id"] for r in cards.discover("video", ["text", "spans"], True, "overlays")][0] == "lines-b"
+    monkeypatch.setattr("minipeek.registry.find", lambda q, **k: {"source": "registry", "items": []})
+    assert [r["id"] for r in cards.discover("video", ["spans"], True, "boundary")][0] == "shots-a"  # boundary ~ boundaries

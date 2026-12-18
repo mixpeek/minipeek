@@ -88,13 +88,19 @@ def fits(contract: dict, reads: str | None = None, writes: str | list | None = N
     return pieces is None or bool(contract.get("pieces")) == pieces
 
 
+def _stem(w: str) -> str:
+    return w[:5]
+
+
 def _overlap(query: str, rec: dict) -> int:
-    """How many of the query's words a record's own description holds (name, task, what it is best at)."""
+    """How many of the query's words (by stem: faces finds face) a record's own description holds (name, task, what it
+    is best at, its search text)."""
     t, idn = rec.get("task") or {}, rec.get("identity") or {}
     text = " ".join([rec.get("id", ""), idn.get("display_name") or "", t.get("category") or "", t.get("best_at") or "",
-                     " ".join(t.get("modalities_out") or [])]).lower().replace("_", " ").replace("-", " ")
+                     " ".join(t.get("modalities_out") or []), rec.get("search_text") or ""]).lower()
+    have = {_stem(w) for w in text.replace("_", " ").replace("-", " ").replace(",", " ").replace(".", " ").split()}
     words = {w for w in query.lower().replace("-", " ").split() if len(w) > 3}
-    return sum(w in text for w in words)
+    return sum(_stem(w) in have for w in words)
 
 
 def discover(reads: str | None = None, writes: str | list | None = None, pieces: bool | None = None, words: str = "") -> list[dict]:
@@ -105,7 +111,14 @@ def discover(reads: str | None = None, writes: str | list | None = None, pieces:
                                  "pieces" if pieces else "", words] if x)
     by_id = {r["id"]: r for r in functions()}
     found = registry.find(query)
-    ranked = [x.get("subject_id") for x in found.get("items") or [] if x.get("kind") == "model"]
+    ranked = []
+    for x in found.get("items") or []:
+        if x.get("kind") != "model":
+            continue
+        # a hit that is a variant of a function record ranks that record (the listing found its family)
+        for i in [x.get("subject_id")] + [v.strip() for v in str(x.get("variants") or "").split(",") if v.strip()]:
+            if i not in ranked:
+                ranked.append(i)
     # a record the listing has not indexed yet (published since its last sync) is ranked here by the same words
     # against its own description, after every record the listing ranked
     rest = sorted((i for i in by_id if i not in ranked), key=lambda i: -_overlap(query, by_id[i]))
