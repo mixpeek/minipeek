@@ -165,8 +165,11 @@ def call(card_id: str, item: dict, params: dict | None = None, rec: dict | None 
     if not src.exists():
         src.parent.mkdir(parents=True, exist_ok=True)
         src.write_text(fn["source"])
+    # the key is everything the function is handed. A stem's sound, a piece's picture or a box is an input too: two
+    # stems of one file over the same span are different calls. An item with only a file and a span keeps the key it had.
+    more = {k: v for k, v in item.items() if k not in ("path", "start", "end", "out_dir") and v is not None}
     key = hashlib.sha256(json.dumps([card_id, fn["sha256"], item.get("path"), item.get("start"), item.get("end"),
-                                     params], sort_keys=True, default=str).encode()).hexdigest()[:24]
+                                     params] + ([more] if more else []), sort_keys=True, default=str).encode()).hexdigest()[:24]
     out_dir = _home() / "out" / key
     done = out_dir / "result.json"
     if done.exists():  # the same function on the same span with the same parameters: read it back

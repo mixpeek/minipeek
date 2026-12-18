@@ -65,6 +65,16 @@ def test_the_runner_runs_the_records_code_with_its_parameters_and_caches_it(regi
     assert cards.call("shots-a", {"path": "v.mp4", "start": 0.0, "end": 7.0}, {"every": 3}) == got
 
 
+def test_the_cache_keeps_apart_two_calls_that_differ_in_any_input(registry, monkeypatch, tmp_path):
+    """Two stems of one file over the same span are two calls: the second must not be answered with the first's result."""
+    src = "def run(item, params):\n    return [{'heard': item['audio']}]\n"
+    rec = record("hear-e", ["audio"], {"heard": "text"}, False, "listening", source=src)
+    monkeypatch.setattr(cards, "environment", lambda fn: sys.executable)
+    span = {"path": "v.mp4", "start": 0.0, "end": 7.0}
+    assert cards.call("hear-e", {**span, "audio": "voice.wav"}, {}, rec) == [{"heard": "voice.wav"}]
+    assert cards.call("hear-e", {**span, "audio": "music.wav"}, {}, rec) == [{"heard": "music.wav"}]
+
+
 def test_a_manifest_declares_a_registry_function_under_extractors(registry, monkeypatch, tmp_path):
     from minipeek import manifest, plugins
 
