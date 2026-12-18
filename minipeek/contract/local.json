@@ -116,7 +116,8 @@
   },
   "pip": "insightface onnxruntime",
   "pack": "antelopev2",
-  "embedder_name": "insightface/antelopev2"
+  "embedder_name": "insightface/antelopev2",
+  "models_dir": "~/.insightface/models"
  },
  "speech": {
   "library": {

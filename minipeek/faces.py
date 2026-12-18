@@ -33,10 +33,32 @@ def _app(det_thresh: float = 0.5, det_size: int = 640):
         FaceAnalysis = defaults.lib("faces.library")
     except ImportError:  # pragma: no cover - an optional extra
         raise FaceError(f"face_identity_extractor needs its face library (pip install {defaults.get('faces.pip')})") from None
-    app = FaceAnalysis(name=defaults.get("faces.pack"), allowed_modules=["detection", "recognition"],
-                       providers=["CPUExecutionProvider"])
+    kw = {"name": defaults.get("faces.pack"), "allowed_modules": ["detection", "recognition"], "providers": ["CPUExecutionProvider"]}
+    try:
+        app = FaceAnalysis(**kw)
+    except AssertionError:  # the pack's archive unpacked into a folder of its own name, so the library found no model
+        if not _flatten(kw["name"]):
+            raise
+        app = FaceAnalysis(**kw)
     app.prepare(ctx_id=-1, det_thresh=det_thresh, det_size=(det_size, det_size))
     return app
+
+
+def _flatten(pack: str) -> bool:
+    """Move a pack's models up out of a folder named after the pack inside its own folder. True when it moved any."""
+    import os
+    import shutil
+
+    top = os.path.join(os.path.expanduser(defaults.get("faces.models_dir")), pack)
+    inner = os.path.join(top, pack)
+    if not os.path.isdir(inner):
+        return False
+    moved = 0
+    for f in os.listdir(inner):
+        if not os.path.exists(os.path.join(top, f)):
+            shutil.move(os.path.join(inner, f), os.path.join(top, f))
+            moved += 1
+    return moved > 0
 
 
 def _bgr(data: bytes) -> np.ndarray:
