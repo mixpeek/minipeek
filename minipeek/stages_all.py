@@ -204,7 +204,7 @@ def feature_search(docs, p, ctx):
             pool = [d for d in pool if d.get("collection_id") in ids]
         if s.get("filters"):
             pool = [d for d in pool if matches(d, s["filters"])]
-        cached = _matrix(ctx, out) if (ctx.first and pool is pool_all and not p.get("collection_identifiers")) else None
+        cached = _matrix(ctx, out) if (ctx.first and not ctx.where and pool is pool_all and not p.get("collection_identifiers")) else None
         if cached is not None:
             cand, m = cached
         else:

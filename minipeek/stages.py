@@ -68,10 +68,41 @@ def render(value: Any, inputs: dict) -> Any:
     return value
 
 
+def stage_filter(tree: Any, inputs: dict, dropped: list[str]) -> dict | None:
+    """A stage's pre_filters with this call's inputs filled in, or None when nothing is left to filter on. A bare
+    condition and a list are read as AND. A condition whose input was not passed is dropped and its input named in
+    `dropped`, as Mixpeek drops and discloses it."""
+    if isinstance(tree, str):
+        out = render(tree, inputs)
+        if out is None:
+            dropped.append(tree)
+        return stage_filter(out, {}, dropped) if isinstance(out, (dict, list)) else None
+    if isinstance(tree, list):
+        tree = {"AND": tree}
+    if not isinstance(tree, dict) or not tree:
+        return None
+    if "field" in tree:
+        out = render(tree, inputs)
+        if tree.get("value") is not None and out.get("value") is None:
+            dropped.append(str(tree["value"]))
+            return None
+        return out
+    out = {}
+    for k, v in tree.items():
+        if k not in ("AND", "OR", "NOT"):
+            out[k] = render(v, inputs)
+            continue
+        kept = [x for x in (stage_filter(c, inputs, dropped) for c in (v if isinstance(v, list) else [v])) if x]
+        if kept:
+            out[k] = kept
+    return out if set(out) - {"case_sensitive"} else None
+
+
 class Ctx:
     def __init__(self, ns, retriever: dict, inputs: dict, collection_ids: list[str]):
         self.ns, self.retriever, self.inputs, self.collection_ids = ns, retriever, inputs, collection_ids
         self.first = True
+        self.where: dict | None = None  # the running stage's pre_filters: what pool() leaves out
         self.warnings: list[str] = []
         self.meta: dict = {}
         self.svc = None
@@ -84,7 +115,7 @@ class Ctx:
                                        if (c.get("source") or {}).get("type") not in ("system", "cluster")]
         for cid in ids:
             out.extend(scope_rows(self.ns, cid))
-        return out
+        return [d for d in out if matches(d, self.where)] if self.where else out
 
     def collection_id(self, ident: str) -> str:
         return scope_id(self.ns, ident)

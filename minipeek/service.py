@@ -21,7 +21,7 @@ from . import platform_events
 from . import catalog, embed, events, extract
 from . import execute_report as report
 from .filters import get, matches
-from .stages import STAGES, Ctx, StageError, render
+from .stages import STAGES, Ctx, StageError, render, stage_filter
 from .store import SYSTEM, Conflict, Namespace, NotFound, Store, new_id
 
 BLOB_TYPES = {"video", "image", "audio", "pdf", "document", "file", "gif"}
@@ -1425,6 +1425,15 @@ class Service:
                                         "and has no default, so the stage would filter nothing. Pass the input, give it a "
                                         "default in input_schema, or skip the stage with run_if when it is absent.")
             n_in = len(docs)
+            ctx.where = None
+            if s.get("pre_filters") and catalog.stage_type(s["stage_id"]) == "filter":
+                # as Mixpeek: a filter stage sees only the documents its pre_filters keep, before it searches
+                dropped: list[str] = []
+                ctx.where = stage_filter(s["pre_filters"], inputs, dropped)
+                ctx.warnings.extend(f"stage '{s.get('stage_name')}': a pre_filters condition on {d.strip('{} ')} was "
+                                    "dropped, because that input was not passed and has no default" for d in dropped)
+                if ctx.where and not ctx.first:
+                    docs = [d for d in docs if matches(d, ctx.where)]
             # a first stage reads the collection: the documents it processed are the ones it read from the store
             read_store = ctx.first and s.get("stage_type") == "filter"
             n_read = len(ctx.pool()) if read_store else n_in
@@ -1450,6 +1459,7 @@ class Service:
             except StageError as e:
                 raise ApiError(422, f"stage {s.get('stage_name')}: {e}") from None
             ctx.first = False
+            ctx.where = None
             # the counts Mixpeek's filter and sort stages report in their metadata, beside a stage's own
             meta = {**({"documents_processed": n_read, "documents_matched": len(docs)} if s.get("stage_type") == "filter"
                        else {}),

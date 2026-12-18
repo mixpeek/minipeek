@@ -32,6 +32,17 @@ def _template(v) -> bool:
     return isinstance(v, str) and "{{" in v
 
 
+@lru_cache(maxsize=1)
+def _types() -> dict[str, str]:
+    cat = json.loads((Path(__file__).parent / "contract" / "stage_catalog.json").read_text())
+    return {s["stage_id"]: s.get("stage_type") or s.get("category") for s in cat["stages"]}
+
+
+def stage_type(stage_id: str) -> str | None:
+    """filter, sort, reduce, apply or enrich, from Mixpeek's catalog: a manifest may leave stage_type out."""
+    return _types().get(stage_id)
+
+
 def resolve(stage_id: str, params: dict | None) -> dict:
     """The parameters a stage runs with: Mixpeek's defaults, then the caller's."""
     sp = specs().get(stage_id)
