@@ -90,3 +90,19 @@ def test_language_py_names_no_model_and_no_function():
                 "gemini", "minilm", "e5-", "ecapa", "sam2", "gpt", "claude"]
     found = [w for w in ids + families if re.search(rf"(?<![a-z0-9]){re.escape(w.lower())}", src)]
     assert not found, f"language.py names {found}"
+
+
+def test_among_functions_of_one_kind_measured_evidence_chooses(catalog, tmp_path, monkeypatch):
+    def measured(i, score):
+        r = _fn(i, ["video|audio"], {"text": "text", "span": "spans"}, category="transcription")
+        r["evidence"] = {"items": [{"metric": "word error rate, inverted", "dataset": "the same clips", "score": score}]}
+        return r
+    f = tmp_path / "two.json"
+    f.write_text(json.dumps({"models": [measured("talk-a", 0.71), measured("talk-b", 0.93)] + catalog[1:]}))
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
+    c = language.Composer(yaml.safe_load(yaml.safe_dump(SPEC)), "films")
+    m, report = c.compose()
+    line = next(x for x in m["collections"] if x["name"] == "film/line")
+    assert line["feature_extractor"]["feature_extractor_name"] == "talk_b"
+    r = next(r for r in report if r["key"] == "film/line" and r["state"] == "filled")
+    assert r["chosen_by"] == "evidence" and r["evidence"][0]["kept"] == "talk-b" and r["fit_by_type"] == ["talk-a", "talk-b"]

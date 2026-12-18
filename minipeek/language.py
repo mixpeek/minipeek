@@ -209,18 +209,46 @@ class Composer:
                 f"The parts are made from: {level.name} ({level.how or 'the given file'}; each holds {', '.join(sorted(level.keys))})"
                 + (f"\nA function used here is given: {json.dumps(self.given[slot['key']])}" if self.given.get(slot["key"]) else ""))
 
+    @staticmethod
+    def _by_evidence(fit: list) -> tuple[list, list]:
+        """Functions of one kind that were measured on the same thing: the best-scoring one stays, by the evidence in
+        their registry records. Returns (who is left, what the evidence said)."""
+        said, out = [], list(fit)
+        kinds: dict = {}
+        for r in fit:
+            kinds.setdefault((r.get("task") or {}).get("category"), []).append(r)
+        for kind, rs in kinds.items():
+            if len(rs) < 2:
+                continue
+            scores: dict = {}
+            for r in rs:
+                for it in (r.get("evidence") or {}).get("items") or []:
+                    scores.setdefault((it.get("metric"), it.get("dataset")), {})[r["id"]] = it.get("score")
+            shared = next(((k, v) for k, v in scores.items() if len(v) >= 2), None)
+            if shared is None:
+                continue
+            (metric, dataset), v = shared
+            best = max(v, key=lambda i: v[i])
+            out = [r for r in out if r["id"] == best or r["id"] not in v]
+            said.append({"kind": kind, "metric": metric, "dataset": dataset, "scores": v, "kept": best})
+        return out, said
+
     def _pick(self, slot: dict, node: dict, bd: dict, level: Level, need: set):
-        """The registry function for a place that holds many parts: the ones that fit by type, then the LLM record judges
-        which of them makes exactly these parts, or that none does."""
+        """The registry function for a place: the ones that fit by type; among functions of one kind, the one their
+        measured evidence ranks first; and where no evidence separates what is left, the judge record's call on which
+        makes exactly these parts, or that none does, with its reason. Returns (functions, how: {eligible, chosen_by,
+        evidence}, why)."""
         fit = [r for r in self.fns if self._fits(r, level, need, True)]
-        tried = [r["id"] for r in fit]
+        how = {"eligible": [r["id"] for r in fit], "chosen_by": None, "evidence": []}
         if not fit:
-            return [], tried, "no registry function fits by type"
+            return [], how, "no registry function fits by type"
+        left, how["evidence"] = self._by_evidence(fit)
         if not self.judge:
-            return ([fit[0]], tried, "the only function that fits by type") if len(fit) == 1 else ([], tried, "several functions fit by type and no LLM record was named to judge")
+            how["chosen_by"] = "evidence" if how["evidence"] and len(left) == 1 else "only fit" if len(left) == 1 else None
+            return (left, how, "the only function left") if len(left) == 1 else ([], how, "several functions fit by type and no judge record was named")
         q = ("A video is being taken apart into the parts a language describes. Decide which function, if any, makes the parts "
              "described here.\n\n" + self._place_text(slot, node, bd, level) + "\n\nFunctions that fit by type:\n"
-             + "\n".join(self._candidate_text(r) for r in fit)
+             + "\n".join(self._candidate_text(r) for r in left)
              + "\n\nChoose a function only if the pieces it makes ARE these parts: the same things, cut the same way, every kind "
                "of them. A function whose pieces are something else found inside or beside these parts is not a match, and neither "
                "is one that makes only one of several kinds the parts can be (one that is told what to look for makes every kind "
@@ -228,9 +256,13 @@ class Composer:
                "listed, still answer none unless its pieces are these parts. If the parts are a judgement about meaning, role or "
                "structure that none of these functions makes, answer none.")
         ans = self._judge(q, {"type": "object", "required": ["choice", "reason"], "properties": {
-            "choice": {"type": "string", "enum": [r["id"] for r in fit] + ["none"]}, "reason": {"type": "string"}}})
-        recs = [r for r in fit if r["id"] == ans.get("choice")]
-        return recs, tried, ans.get("reason") or ""
+            "choice": {"type": "string", "enum": [r["id"] for r in left] + ["none"]}, "reason": {"type": "string"}}})
+        recs = [r for r in left if r["id"] == ans.get("choice")]
+        # the judge says whether a function makes these parts at all; where evidence already left one of its kind, the
+        # choice between rivals was the evidence's
+        beat = any(e["kept"] == recs[0]["id"] for e in how["evidence"]) if recs else False
+        how["chosen_by"] = "evidence" if beat and len({(r.get("task") or {}).get("category") for r in left}) == 1 else "judge"
+        return recs, how, ans.get("reason") or ""
 
     # ------------------------------------------------------------------ making levels
     def _card_fe(self, rec: dict, params: dict | None = None) -> dict:
@@ -465,7 +497,8 @@ class Composer:
             # several values, each with parts: said about a piece, never cut out of its media by a function
             return self._note(here, slot["key"], "unmet" if req else "left", **place,
                               why=f"several {node.get('name') or cls} values per {level.name} piece; a value is not a piece, and no function lists them")
-        recs, tried, why = self._pick(slot, node, bd, level, need)
+        recs, chose, why = self._pick(slot, node, bd, level, need)
+        tried = chose["eligible"]
         params = self.given.get(slot["key"])
         if not node.get("many"):
             # one thing: made by the function that makes such a thing (never the one that made this piece, which run on
@@ -497,7 +530,7 @@ class Composer:
                                   why=f"a {node.get('name') or cls} needs {', '.join(sorted(missing))}, which a {level.name} piece does not hold, and no "
                                       "registry function makes it")
             self._put(lv, node, here, ld)
-            self._note(here, slot["key"], "filled", lv.how, collection=lv.name, fit_by_type=tried, why=why, **place)
+            self._note(here, slot["key"], "filled", lv.how, collection=lv.name, fit_by_type=tried, why=why, chosen_by=chose["chosen_by"], evidence=chose["evidence"], **place)
             return self.visit(node, lv, here, of, ld)
         name = self._name(level, bd, slot, ld=ld)
         if recs:
@@ -505,7 +538,7 @@ class Composer:
             for rec in recs:   # several functions where the parts are of several kinds: a collection for each
                 cname = name if len(recs) == 1 else f"{name}/{_slug(rec['id'])}"
                 made.append(self._put(self._level_from_card(cname, level, rec, params), node, here, ld))
-                self._note(here, slot["key"], "filled", made[-1].how, collection=cname, fit_by_type=tried, why=why, **place)
+                self._note(here, slot["key"], "filled", made[-1].how, collection=cname, fit_by_type=tried, why=why, chosen_by=chose["chosen_by"], evidence=chose["evidence"], **place)
             if not node.get("match_only"):
                 for lv in made:
                     self.visit(node, lv, here, of, ld)
@@ -522,7 +555,7 @@ class Composer:
                               why=f"no registry function makes these ({why}), and an LLM cannot make parts that need "
                                   f"{', '.join(sorted(beyond)) or 'a video to read'} from {level.name} pieces ({', '.join(sorted(level.keys))})")
         self._put(lv, node, here, ld)
-        self._note(here, slot["key"], "filled", lv.how, collection=name, fit_by_type=tried, why=why, **place)
+        self._note(here, slot["key"], "filled", lv.how, collection=name, fit_by_type=tried, why=why, chosen_by=chose["chosen_by"], evidence=chose["evidence"], **place)
         self.visit(node, lv, here, of, ld)
 
     # ------------------------------------------------------------------ the manifest
