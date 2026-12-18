@@ -292,6 +292,7 @@ class Composer:
 
     # ------------------------------------------------------------------ the walk
     def _name(self, parent: Level, bd: dict, slot: dict) -> str:
+        # a breakdown that holds one kind of part is named by its key; where it holds several, by the slot
         many = [s for s in bd["slots"] if any(isinstance(s.get(h), dict) and s[h].get("many") for h in ("holds", "points", "value"))]
         own = bd["key"] if len(many) == 1 else slot["key"]
         return own if not parent.depth else f"{parent.name}/{own}"
@@ -407,10 +408,31 @@ class Composer:
             if missing and how == "points":
                 self._note(here, slot["key"], "unmet", why=f"a {cls} needs {', '.join(sorted(missing))}, which {level.name} pieces do not hold")
                 return
-            self._note(here, slot["key"], "same piece", level.how or "given", why=f"the {level.name} piece is its own {node.get('name') or cls}")
             # what the thing is says what its labels are read from: a picture's from the picture, a copy's from its words
             need = self._need(node)
             of = "text" if "text" in need else "image" if {"video", "image"} & need else "audio" if "audio" in need else kind
+            if how == "points" and level.depth:
+                # a thing of its own is a level of its own, one per piece that points at it: made by the function that
+                # makes such a thing where one does, else the piece carried over as that thing
+                name = f"{level.name}/{slot['key']}"
+                if any(lv.name == name for lv in self.levels):  # a slot that points at one of several classes: named by each
+                    name = f"{name}/{cls}"
+                recs, tried, why = self._pick(slot, node, bd, level, need)
+                # the function that made the piece has already made it: run again on its own piece it adds nothing
+                recs = [r for r in recs if r["id"] != level.made_by]
+                if not recs and not slot.get("required"):
+                    # an optional thing is there only where something makes it: a piece is not assumed to show one
+                    return self._note(here, slot["key"], "left", why=f"optional, and no registry function makes a {node.get('name') or cls} from a {level.name} piece")
+                if recs:
+                    lv = self._level_from_card(name, level, recs[0], self.given.get(slot["key"]))
+                else:
+                    lv = Level(name, {"type": "collection", "collection": level.name}, dict(level.keys),
+                               {"feature_extractor_name": "passthrough_extractor", "version": "v1"},
+                               f"each {level.name} piece, as the {node.get('name') or cls} it points at", level.category, level.depth + 1)
+                    self.levels.append(lv)
+                self._note(here, slot["key"], "filled", lv.how, collection=name, fit_by_type=tried, why=why)
+                return self.visit(node, lv, here, of)
+            self._note(here, slot["key"], "same piece", level.how or "given", why=f"the {level.name} piece is its own {node.get('name') or cls}")
             return self.visit(node, level, here, of)
         need = self._need(node)
         name = self._name(level, bd, slot)
