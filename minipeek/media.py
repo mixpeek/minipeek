@@ -113,8 +113,9 @@ def video_info(path: str) -> dict:
 
 
 #: mjpeg is full-range; ffmpeg 7+ refuses to encode it from limited-range yuv420p ("Non full-range YUV is
-#: non-standard"), which is what most mp4s decode to.
-MJPEG = ["-pix_fmt", "yuvj420p", "-c:v", "mjpeg"]
+#: non-standard"), which is what most mp4s decode to. The quality is fixed: left to itself ffmpeg holds a stream of
+#: JPEGs to a bitrate, so every frame after the first was coarser than the same frame read alone.
+MJPEG = ["-pix_fmt", "yuvj420p", "-c:v", "mjpeg", "-q:v", "3"]
 
 
 def frame_at(path: str, t: float, width: int = 512) -> bytes:

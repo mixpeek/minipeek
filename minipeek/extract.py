@@ -712,6 +712,13 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
     if temb is not None:
         spoken = [t for t in said.values() if t]
         tvecs = dict(zip(spoken, temb.text(spoken))) if spoken else {}
+    screen: dict[str, dict] = {}
+    if p.get("run_ocr"):
+        spans: dict[str, list[tuple[float, float]]] = {}
+        for _i, _r, _v, path, info, segs in planned:
+            if info["width"]:
+                spans.setdefault(path, []).extend((a, b) for a, b, _ in segs)
+        screen = {path: _ocr_spans(path, ss) for path, ss in spans.items()}
     needs_clip = bool(p.get("run_video_description") or p.get("response_shape"))
     whole = p.get("split_method", "time") == "whole"
     k = 0
@@ -763,8 +770,10 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
                     d["_internal"].setdefault("embedder", temb.name)
             if key in frames:  # as Mixpeek writes it: a chained image tier maps image: thumbnail_url
                 d["thumbnail_url"] = str(media.keep_bytes(frames[key], ".jpg"))
-            if p.get("run_ocr") and media.video_info(path)["width"]:
-                d["ocr_text"] = _ocr_span(path, a, b, d)
+            if p.get("run_ocr") and info["width"]:
+                d["ocr_text"], failed, read = screen[path][(a, b)]
+                if failed:
+                    _warn(d, f"OCR could not read {failed} of {read} frames")
             if needs_clip:
                 _describe(d, p, video=seg)
             out.append(d)
@@ -810,26 +819,46 @@ def _field_windows(row: dict, p: dict, lo: float, hi: float, idx: int) -> list[t
 OCR_FPS, OCR_MAX_FRAMES = 1.0, 60
 
 
-def _ocr_span(path: str, a: float, b: float, d: dict) -> str:
-    """The text on screen across a span, as Mixpeek's OCR reads the segment and not one frame: one frame a second (at
-    most 60, spread over the span), each read by the OCR program, lines kept once each in the order they first appear."""
+OCR_READ_AT_ONCE = 1000  # frames held in memory for one read of a video
+
+
+def _ocr_times(a: float, b: float) -> list[float]:
+    """One frame a second across a span, at most OCR_MAX_FRAMES, spread over it."""
     n = max(1, min(OCR_MAX_FRAMES, int((b - a) * OCR_FPS)))
-    ts = [a + (b - a) * (i + 0.5) / n for i in range(n)]
-    seen, lines, failed = set(), [], 0
-    for jpg in media.frames_at(path, ts, width=1024):
+    return [a + (b - a) * (i + 0.5) / n for i in range(n)]
+
+
+def _ocr_spans(path: str, spans: list[tuple[float, float]]) -> dict[tuple[float, float], tuple[str, int, int]]:
+    """The text on screen across each span of one video, as Mixpeek's OCR reads the segment and not one frame: lines
+    kept once each in the order they first appear. Each answer is (text, frames OCR could not read, frames read).
+
+    Every span's frames come from one read of the video. A read per span decodes the file from its start each time,
+    so a 90 s video in 1 s pieces was decoded 90 times."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def read(jpg):
         try:
-            text = media.ocr(jpg)
+            return media.ocr(jpg)
         except ValueError:
-            failed += 1
-            continue
-        for line in text.splitlines():
-            norm = " ".join(line.split()).lower()
-            if len(norm) >= 2 and norm not in seen:
-                seen.add(norm)
-                lines.append(" ".join(line.split()))
-    if failed:
-        _warn(d, f"OCR could not read {failed} of {n} frames")
-    return "\n".join(lines)
+            return None
+
+    times = sorted({t for a, b in spans for t in _ocr_times(a, b)})
+    texts: dict[float, str | None] = {}
+    with ThreadPoolExecutor(_workers()) as pool:
+        for i in range(0, len(times), OCR_READ_AT_ONCE):
+            ts = times[i:i + OCR_READ_AT_ONCE]
+            texts.update(zip(ts, pool.map(read, media.frames_at(path, ts, width=1024))))
+    out = {}
+    for a, b in spans:
+        got = [texts[t] for t in _ocr_times(a, b)]
+        lines: dict[str, str] = {}
+        for text in got:
+            for line in (text or "").splitlines():
+                clean = " ".join(line.split())
+                if len(clean) >= 2:
+                    lines.setdefault(clean.lower(), clean)
+        out[(a, b)] = ("\n".join(lines.values()), got.count(None), len(got))
+    return out
 
 
 def _multimodal_still(row, coll, fe, p, from_collection, out_name, emb) -> list[dict]:
