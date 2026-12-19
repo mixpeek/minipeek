@@ -242,3 +242,33 @@ def test_json_transform_compiles_a_template_once():
         assert out[0]["n"] == n + 1
     info = stages_all._template.cache_info()
     assert (info.misses, info.hits) == (1, 2)
+
+
+def test_an_index_that_cannot_read_the_query_sits_out_and_says_so_but_a_model_that_failed_stops_the_search(monkeypatch):
+    """A face index given a picture with no face sits the search out, and the result names it. A model that could not
+    load is not that case: dropping its index would change the ranking with nothing to show for it. It raised a plain
+    ValueError (a library's version check), which used to be swallowed the same way."""
+    from minipeek import stages
+    from minipeek.faces import FaceError
+
+    real = stages._query_vec
+    two = [{"feature_uri": "mixpeek://x@v1/v", "query": {"input_mode": "vector", "value": [1.0, 0.0]}},
+           {"feature_uri": "mixpeek://faces@v1/f", "query": {"input_mode": "vector", "value": [1.0, 0.0]}}]
+
+    def no_face(q, out, ctx):
+        if out == "f":
+            raise FaceError("no face found in the query image")
+        return real(q, out, ctx)
+
+    monkeypatch.setattr(stages, "_query_vec", no_face)
+    out, ctx = run("feature_search", {"searches": two})
+    assert ids(out) and any("faces@v1/f sat this query out: no face found" in w for w in ctx.warnings)
+
+    def cannot_load(q, out, ctx):
+        if out == "f":
+            raise ValueError("Due to a serious vulnerability issue in `torch.load` ... upgrade torch to at least v2.6")
+        return real(q, out, ctx)
+
+    monkeypatch.setattr(stages, "_query_vec", cannot_load)
+    with pytest.raises(StageError, match="faces@v1/f: the query could not be embedded, so this search did not run"):
+        run("feature_search", {"searches": two})

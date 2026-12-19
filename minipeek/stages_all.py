@@ -188,15 +188,25 @@ def feature_search(docs, p, ctx):
         fu = s["feature_uri"]
         out = embed.parse_uri(fu)[2] if str(fu).startswith("mixpeek://") else str(fu)
         from .stages import _query_vec
+        from .audio import AudioError
+        from .faces import FaceError
+
+        _SITS_OUT = (StageError, AudioError, FaceError)
 
         try:
             qv = _query_vec(q, out, ctx)
-        except ValueError as e:
+        except _SITS_OUT as e:
             # one index that cannot read this query (a picture with no face, for a face index) sits this search out
-            # where others can answer; alone, it is the caller's error
+            # where others can answer, and the result says so; alone, it is the caller's error. Only minipeek's own
+            # refusals count: a model that failed to load raises something else, and that stops the search, because
+            # dropping its index would change the ranking with nothing to show for it
             if len(p.get("searches") or []) == 1:
                 raise
+            ctx.warnings.append(f"feature_search: {s['feature_uri']} sat this query out: {e}")
             continue
+        except Exception as e:
+            raise StageError(f"{s['feature_uri']}: the query could not be embedded, so this search did not run: "
+                             f"{type(e).__name__}: {e}") from e
         if qv is None:
             continue
         pool = pool_all

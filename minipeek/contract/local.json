@@ -214,7 +214,7 @@
    "contains": "clap"
   },
   "revisions": {
-   "laion/clap-htsat-unfused": "8fa0f1c6d0433df6e97c127f64b2a1d6c0dcda8a"
+   "laion/clap-htsat-unfused": "79b58ed25fc00386262a2bea4b19fd21dc4310a0"
   }
  },
  "rerank": {
