@@ -15,12 +15,14 @@ from __future__ import annotations
 
 from . import defaults
 
+import base64
 import copy
 import difflib
 import functools
 import hashlib
 import json
 import math
+import mimetypes
 import os
 import random
 import re
@@ -33,6 +35,7 @@ import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -1185,11 +1188,31 @@ def document_enrich(docs, p, ctx):
             else:
                 from .evaluate import _run
 
-                res = _run(ctx.svc, ctx.ns, p["retriever_config"], inputs)["documents"]
+                res = _run(ctx.svc, ctx.ns, _inline_retriever(p, d, ctx), inputs)["documents"][:1]  # Mixpeek keeps the top match
             out.append(_merge(d, res, p))
         return out
     p = {**p, "target_collection_id": p.get("target_collection_id") if "{{" not in str(p.get("target_collection_id")) else ctx.collection_ids[0]}
     return core([d for d in docs], p, ctx) if (p.get("strategy") or "enrich") == "enrich" else _join_strategy(docs, p, ctx)
+
+
+def _inline_retriever(p, d, ctx):
+    """retriever_config for one document, as Mixpeek builds it (enrich/document/adhoc.py): stages in the API shape or
+    flat, {{DOC.x}} filled in at the top level of a stage's parameters and nowhere deeper, over target_collection_id."""
+    cfg = p["retriever_config"]
+
+    def fill(v):
+        if not isinstance(v, str):
+            return v
+        whole = re.fullmatch(r"\s*\{\{\s*DOC\.([\w.]+)\s*\}\}\s*", v)
+        return get(d, whole.group(1)) if whole else re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), v)
+
+    stages = []
+    for s in cfg.get("stages") or []:
+        c = s.get("config") or s
+        stages.append({"stage_id": c["stage_id"], "parameters": {k: fill(v) for k, v in (c.get("parameters") or {}).items()}})
+    target = p.get("target_collection_id")
+    over = [ctx.collection_id(target)] if target else cfg.get("collection_identifiers") or ctx.collection_ids
+    return {"stages": stages, "collection_identifiers": over}
 
 
 def _merge(d, res, p):
@@ -1533,7 +1556,55 @@ def taxonomy_enrich(docs, p, ctx):
                             r[name] = top[name]
             out.append(r)
         return out
-    return [dict(d) for d in docs]
+    # Nodes held in a collection: each document runs the taxonomy's own retriever, as materialising it does
+    # (service.apply_taxonomy), and the best match's fields are written. A document with nothing to match on is named.
+    from .service import _vector_at
+
+    cfg = t.get("config") or {}
+    ret = cfg.get("retriever_id") or cfg.get("retriever")
+    if not ret:
+        raise StageError(f"taxonomy_enrich: taxonomy {p.get('taxonomy_id')} has no labels and no retriever to match with")
+    top_k, floor = int(p.get("top_k") or 3), float(p.get("min_score") or 0.0)
+    tid = t["taxonomy_id"]
+    base = "_taxonomy_" + (re.sub(r"[^a-z0-9]+", "_", tid.removeprefix("tax_").lower()).strip("_") or "taxonomy") + "_"
+    fields = p.get("fields") or (cfg.get("source_collection") or {}).get("enrichment_fields") or []
+    label = lambda x: x.get("label") or x.get("name") or x.get("title") or x.get("cluster_label")  # noqa: E731
+    unmatched = []
+    for d in docs:
+        r = copy.deepcopy(d)
+        out.append(r)
+        if not when_ok(d, p.get("when")):
+            continue
+        inputs = {}
+        for m in cfg.get("input_mappings") or []:
+            st = m.get("source_type", "payload")
+            inputs[m["input_key"]] = (m.get("override") if st == "literal" else
+                                      _vector_at(d, m.get("path")) if st == "vector" else get(d, m.get("path")))
+        if any(v is None or (isinstance(v, (str, list)) and not v) for v in inputs.values()):
+            unmatched.append(d.get("document_id"))
+            continue
+        inputs = {k: np.asarray(v).tolist() if isinstance(v, np.ndarray) else v for k, v in inputs.items()}
+        res = ctx.svc.execute(ctx.ns, ret, {"inputs": inputs, "limit": top_k}, mode="taxonomy", taxonomy_id=tid)["documents"]
+        res = [x for x in res if float(x.get("score") or 0.0) >= floor][:top_k]
+        if not res:
+            continue
+        for f in fields:
+            f = {"field_path": f} if isinstance(f, str) else f
+            name = f.get("target_field") or f["field_path"]
+            if (f.get("merge_mode") or "replace") == "append":
+                have = r.get(name)
+                vals = list(have) if isinstance(have, list) else [] if have is None else [have]
+                for x in res:
+                    v = get(x, f["field_path"])
+                    vals.extend(v if isinstance(v, list) else [] if v is None else [v])
+                r[name] = vals
+            elif get(res[0], f["field_path"]) is not None:
+                r[name] = get(res[0], f["field_path"])
+        r.update({f"{base}id": res[0].get("document_id"), f"{base}label": label(res[0]), f"{base}score": res[0].get("score")})
+    if unmatched:
+        ctx.warnings.append(f"taxonomy_enrich: {len(unmatched)} document(s) had nothing to match {p.get('taxonomy_id')} on "
+                            f"and were not checked; first: {unmatched[0]}")
+    return out
 
 
 def cross_compare(docs, p, ctx):
@@ -1618,6 +1689,71 @@ def _skipped_on_error(ctx, stage_id: str, skipped: list) -> None:
     if warning not in ctx.warnings:
         ctx.warnings.append(warning)
 
+def _fill(value: Any, d: dict, inputs: dict) -> Any:
+    """{{DOC.x}} and {{INPUT.x}} filled at any depth, as Mixpeek's TemplateEvaluator does for a request. A string that is
+    only {{DOC.x}} becomes the field's value with its type; anything beyond a plain path (a filter, ~) is a template."""
+    if isinstance(value, dict):
+        return {k: _fill(v, d, inputs) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_fill(v, d, inputs) for v in value]
+    if not isinstance(value, str) or "{{" not in value:
+        return value
+    m = re.fullmatch(r"\s*\{\{\s*DOC\.([\w.]+)\s*\}\}\s*", value)
+    if m:
+        return get(d, m.group(1))
+    v = render(value, inputs)
+    if isinstance(v, str):
+        v = re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), v)
+    return _template(v).render(DOC=d, INPUT=inputs) if isinstance(v, str) and re.search(r"\{\{.*\b(DOC|INPUT)\b", v) else v
+
+
+def _inline_media(value: Any) -> Any:
+    """Mixpeek sends a presigned link where a document holds a picture or a video; minipeek holds a file no outside
+    service can fetch, so the file goes in the request as a data: URI. Any other path is sent as the text it is."""
+    from . import media
+
+    if isinstance(value, dict):
+        return {k: _inline_media(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_inline_media(v) for v in value]
+    if not isinstance(value, str) or len(value) > 1024 or not value.startswith(("/", "file://")):
+        return value
+    f = Path(value.removeprefix("file://"))
+    if not f.is_file() or not (media.is_picture(f) or media.is_video(f)):
+        return value
+    head = f.read_bytes()[:12]
+    mime = ("image/png" if head.startswith(b"\x89PNG") else "image/jpeg" if head.startswith(b"\xff\xd8") else
+            "image/webp" if head[8:12] == b"WEBP" else mimetypes.guess_type(f.name)[0] or "video/mp4")
+    return f"data:{mime};base64," + base64.b64encode(f.read_bytes()).decode()
+
+
+def _auth(auth: dict, url: str, hdr: dict) -> str:
+    """The credential on the request, by auth.type, as Mixpeek's stage adds it. The secret is the environment variable
+    secret_ref names; a missing one stops the call, which would otherwise go out without a key."""
+    kind = auth.get("type") or "none"
+    if kind == "none":
+        return url
+    secret = os.environ.get(auth.get("secret_ref") or "")
+    if not secret:
+        raise RuntimeError(f"auth.secret_ref {auth.get('secret_ref')!r} is not set: export it in minipeek's environment")
+    if kind == "bearer":
+        hdr["Authorization"] = f"Bearer {secret}"
+    elif kind == "basic":
+        hdr["Authorization"] = "Basic " + base64.b64encode(secret.encode()).decode()
+    elif kind == "custom_header":
+        if not auth.get("key"):
+            raise RuntimeError("auth.key is required for custom_header")
+        hdr[auth["key"]] = secret
+    elif kind == "api_key":
+        if (auth.get("location") or "header") == "header":
+            hdr[auth.get("key") or "X-API-Key"] = secret
+        else:
+            return f"{url}{'&' if '?' in url else '?'}{auth.get('key') or 'X-API-Key'}={secret}"
+    else:
+        raise RuntimeError(f"auth.type {kind!r} is not one of none, bearer, basic, api_key, custom_header")
+    return url
+
+
 def api_call(docs, p, ctx):
     out, skipped = [], []
     allowed = set(p.get("allowed_domains") or [])
@@ -1628,17 +1764,15 @@ def api_call(docs, p, ctx):
             continue
         # as Mixpeek's TemplateEvaluator renders it: the value as it is, not URL-encoded (a Hugging Face repo id keeps
         # its slash, which the Hub refuses as %2F)
-        sub = lambda s: re.sub(r"\{\{\s*DOC\.([\w.]+)\s*\}\}", lambda m: str(get(d, m.group(1), "")), render(s, ctx.inputs)) if isinstance(s, str) else s  # noqa: E731
-        url = sub(p["url"])
+        url = str(_fill(p["url"], d, ctx.inputs))
         host = urllib.parse.urlparse(url).hostname or ""
         if allowed and not any(host == a or host.endswith("." + a) for a in allowed):
             raise StageError(f"api_call: {host} is not in allowed_domains")
         try:
-            auth = p.get("auth") or {}
-            hdr = {k: sub(v) for k, v in (p.get("headers") or {}).items()}
-            if auth.get("type") == "bearer" and auth.get("secret_ref"):
-                hdr["Authorization"] = "Bearer " + os.environ.get(auth["secret_ref"], "")
-            _, raw = _http(url, p.get("method") or "GET", hdr, p.get("body"), float(p.get("timeout") or 10))
+            hdr = {k: str(_fill(v, d, ctx.inputs)) for k, v in (p.get("headers") or {}).items()}
+            method = p.get("method") or "GET"
+            body = _inline_media(_fill(p.get("body"), d, ctx.inputs)) if method.upper() in ("POST", "PUT", "PATCH") else None
+            _, raw = _http(_auth(p.get("auth") or {}, url, hdr), method, hdr, body, float(p.get("timeout") or 10))
             if len(raw) > int(p.get("max_response_size") or 10485760):
                 raise RuntimeError("response over max_response_size")
             try:  # as Mixpeek's api_call: the response is JSON, or the call fails (a text page is web_scrape's)
@@ -1651,6 +1785,9 @@ def api_call(docs, p, ctx):
         except Exception as e:
             if (p.get("on_error") or "skip") == "raise":
                 raise StageError(f"api_call: {e}") from None
+            if p.get("on_error") == "remove":
+                ctx.warnings.append(f"api_call: {d.get('document_id')} was removed: {str(e)[:300]}")
+                continue
             r.setdefault("_internal", {}).setdefault("warnings", []).append(f"api_call: {e}")
             skipped.append((d.get("document_id"), url, e))
         out.append(r)

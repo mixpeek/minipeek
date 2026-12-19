@@ -564,7 +564,9 @@ class Service:
 
     def create_collection(self, ns: Namespace, body: dict) -> dict:
         src = dict(body.get("source") or {})
-        if src.get("type", "bucket") == "bucket":
+        if src.get("type") == "none":  # filled by document writes (a manifest may not make one: manifest.py)
+            src = {"type": "none"}
+        elif src.get("type", "bucket") == "bucket":
             ids = src.get("bucket_ids") or ([src["bucket"]] if src.get("bucket") else [])
             src = {"type": "bucket", "bucket_ids": [self._get(ns, "buckets", i)["bucket_id"] for i in ids]}
         else:
@@ -1323,7 +1325,16 @@ class Service:
     def execute(self, ns: Namespace, ret_ident: str, body: dict, *, mode: str | None = None,
                 taxonomy_id: str | None = None) -> dict:
         """mode and taxonomy_id are recorded on the execution row (a taxonomy's matching runs as mode taxonomy); they
-        are not request fields. A retriever with a planner block is routed first (minipeek/planner.py)."""
+        are not request fields. A retriever with a planner block is routed first (minipeek/planner.py).
+        target_collection_id writes the results into that collection (_write_out)."""
+        target = body.get("target_collection_id")
+        if target:  # refused before the retriever runs, so a call that cannot be recorded makes no outside call
+            if body.get("stream"):
+                raise ApiError(422, "target_collection_id is not available with stream=true")
+            target = self._get(ns, "collections", target)["collection_id"]
+            out = self.execute(ns, ret_ident, {k: v for k, v in body.items() if k != "target_collection_id"},
+                               mode=mode, taxonomy_id=taxonomy_id)
+            return {**out, "written_to": self._write_out(ns, self._get(ns, "retrievers", ret_ident), out, target)}
         r = self._get(ns, "retrievers", ret_ident)
         if not r.get("planner"):
             return self._rollup(self._run(ns, r, body, mode, taxonomy_id), body)
@@ -1372,6 +1383,34 @@ class Service:
         out = {**out, "documents": kept, "results": kept}
         out["pagination"] = {**(out.get("pagination") or {}), "total": len(kept)}
         return out
+
+    def _write_out(self, ns: Namespace, r: dict, out: dict, target: str) -> dict:
+        """The results as documents of `target`, as Mixpeek's push shape writes them (api/retrievers/write_out.py): the
+        result's own fields, the source document's stored vectors, and the execution in the lineage. The id derives
+        from the source document and the target, so the same source written again updates its document in place."""
+        import hashlib
+
+        envelope = {"document_id", "collection_id", "internal_id", "namespace_id", "score", "scores", "created_at", "updated_at",
+                    "vectors", "document_blobs", "vector_hydration_incomplete", "searchable_at", "feature_uri"}
+        usable = [d for d in out["documents"] if d.get("document_id")]
+        sources = r.get("collection_ids") or []
+        stored = {x["document_id"]: x for cid in sources if ns.find("collections", cid) for x in ns.rows("collections", cid)}
+        docs = {}
+        for d in usable:
+            src, sid = stored.get(d["document_id"]) or {}, d["document_id"]
+            cid = d.get("collection_id") or (sources[0] if len(sources) == 1 else None)
+            doc_id = "doc_" + hashlib.sha256(f"{target}:{sid}".encode()).hexdigest()[:24]
+            docs.setdefault(doc_id, {
+                **{k: v for k, v in d.items() if k not in envelope and not k.startswith("_")}, "document_id": doc_id,
+                **({"_vectors": src["_vectors"]} if src.get("_vectors") else {}),
+                "_internal": {"lineage": {"source_type": "collection", "source_collection_id": cid, "source_document_id": sid,
+                                          "path": f"{cid}/{target}",
+                                          "chain": [{"collection_id": cid, "feature_extractor_id": "_retriever_execution_v1",
+                                                     "document_id": sid, "execution_id": out["execution_id"],
+                                                     "retriever_id": r["retriever_id"], "score": d.get("score")}]}}})
+        if docs:
+            self.upsert_documents(ns, target, list(docs.values()))
+        return {"collection_id": target, "documents_written": len(docs), "documents_skipped": len(out["documents"]) - len(usable)}
 
     def execute_adhoc(self, ns: Namespace, body: dict) -> dict:
         """POST /v1/retrievers/execute: stages, collections and inputs given in the call, nothing saved (Mixpeek's ad hoc

@@ -388,7 +388,13 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
 
     def make_collection(c):
         src = c.get("source") or {}
+        if src.get("type") == "none" and not ns_of(c).find("collections", c["name"]):  # Mixpeek's refusal, word for word
+            res("collection", c["name"], ns_of(c).name, "failed",
+                error=f"collection '{c['name']}': source.type 'none' cannot create a collection. Use type bucket or type "
+                      "collection; 'none' only detaches an existing collection on update.")
+            return
         source = {"type": "bucket", "bucket_ids": [src["bucket"]]} if src.get("type", "bucket") == "bucket" else \
+            {"type": "none"} if src["type"] == "none" else \
             {"type": "collection", "collection_ids": [src["collection"]], **({"join": src["join"]} if src.get("join") else {}),
              **({"source_filters": src["source_filters"]} if src.get("source_filters") else {})}
         # taxonomy_applications attach in the pass below, once every taxonomy exists
@@ -702,7 +708,7 @@ def _translate_update(kind, rec, ns, svc) -> dict:
         src = out["source"]
         if src["type"] == "bucket":
             out["source"] = {"type": "bucket", "bucket_ids": [ns.get("buckets", i)["bucket_id"] for i in src["bucket_ids"]]}
-        else:
+        elif src["type"] != "none":
             out["source"] = {"type": "collection", "collection_ids": [ns.get("collections", i)["collection_id"] for i in src["collection_ids"]],
                              **({"source_filters": src["source_filters"]} if src.get("source_filters") else {})}
     return out
@@ -844,6 +850,7 @@ def export(svc, ns, seed: bool = True, manifest_name: str | None = None) -> str:
             continue
         src = c["source"]
         source = {"type": "bucket", "bucket": name("buckets", src["bucket_ids"][0])} if src["type"] == "bucket" else \
+            {"type": "none"} if src["type"] == "none" else \
             {"type": "collection", "collection": name("collections", src["collection_ids"][0]),
              **({"source_filters": src["source_filters"]} if src.get("source_filters") else {})}
         spec = {"name": c["collection_name"], "namespace": P, **({"description": c["description"]} if c.get("description") else {}),

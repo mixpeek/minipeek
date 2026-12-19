@@ -881,7 +881,7 @@ def _multimodal_still(row, coll, fe, p, from_collection, out_name, emb) -> list[
     text = _input(row, fe, "text")
     d = _base(row, coll, from_collection)
     if image:
-        d["image_url"] = image
+        d["image_url"] = d["thumbnail_url"] = image  # thumbnail_url is the field Mixpeek names
         if emb:
             d["_vectors"] = {out_name: emb.image([media.read_bytes(image)])[0].tolist()}
         if p.get("run_ocr"):
