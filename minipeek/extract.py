@@ -594,6 +594,9 @@ class PluginContext:
         self.collection = coll
 
 
+_AGAIN_ALONE = object()   # a row whose function ran out of memory beside the others
+
+
 def _python_plugin(plug, fe, coll, rows, from_collection) -> list[dict]:
     docs = []
     ctx = PluginContext(coll)
@@ -606,8 +609,20 @@ def _python_plugin(plug, fe, coll, rows, from_collection) -> list[dict]:
         # the first row runs alone: a function's first call builds its environment and fetches its weights, and two
         # processes doing that at once race on the same files
         first = plug["fn"](rows[0], params, ctx)
+
+        def beside(r):
+            try:
+                return plug["fn"](r, params, ctx)
+            except Exception as e:  # noqa: BLE001  (only the out-of-memory case is kept; every other error is raised)
+                if "out of memory" not in str(e).lower():
+                    raise
+                return _AGAIN_ALONE
+
         with ThreadPoolExecutor(n) as pool:
-            outs = [first] + list(pool.map(lambda r: plug["fn"](r, params, ctx), rows[1:]))
+            outs = [first] + list(pool.map(beside, rows[1:]))
+        # rows side by side share one machine's memory (one GPU's, when the function uses one). A row that ran out of
+        # it beside the others runs again by itself, so how many run at once never decides whether a build finishes
+        outs = [plug["fn"](rows[k], params, ctx) if o is _AGAIN_ALONE else o for k, o in enumerate(outs)]
     else:
         outs = None
     for k, row in enumerate(rows):
