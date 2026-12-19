@@ -168,6 +168,25 @@ def _grey8x8(data: bytes) -> np.ndarray:
     return np.frombuffer(h[:64], dtype=np.uint8).astype(np.float32) / 255.0
 
 
+class PluginEmbedder:
+    """Queries for a Python extractor's vectors, embedded by the function the extractor passed as query=."""
+
+    def __init__(self, output: str, extractor: str, query):
+        if query is None:
+            raise ValueError(f"{extractor} says how to embed its documents and not a query, so {output} cannot be searched "
+                             "by text or image. Pass query=fn(value, kind, output) to @extractor, or search by vector or document.")
+        self.name, self._output, self._query = f"plugin:{extractor}/{output}", output, query
+
+    def _all(self, values: list, kind: str) -> np.ndarray:
+        return np.stack([np.asarray(self._query(v, kind, self._output), dtype=np.float32) for v in values])
+
+    def text(self, texts: list[str], role: str = "document") -> np.ndarray:
+        return self._all(texts, "text")
+
+    def image(self, images: list[bytes]) -> np.ndarray:
+        return self._all(images, "image")
+
+
 class STEmbedder:
     def __init__(self, model: str):
         from sentence_transformers import SentenceTransformer
@@ -449,7 +468,7 @@ class Cached:
         self._cap = int(float(os.environ.get("MINIPEEK_EMBED_CACHE_MB") or 256) * (1 << 20))
         self.hits = self.misses = 0
         self._db = None
-        if not isinstance(inner, HashEmbedder) and os.environ.get("MINIPEEK_EMBED_DISK", "1") != "0":
+        if not isinstance(inner, (HashEmbedder, PluginEmbedder)) and os.environ.get("MINIPEEK_EMBED_DISK", "1") != "0":
             self._open_disk()
 
     def _open_disk(self) -> None:
@@ -598,6 +617,12 @@ def _embedder(output: str):
 
     if output in _faces.models():  # a face model a plugin record names: the same pair of files, on the query
         return _faces.FaceEmbedder(output)
+    if output not in MODELS:  # a Python extractor's own vector: only that extractor knows its space
+        from . import plugins
+
+        own = plugins.query_embedder(output)
+        if own is not None:
+            return PluginEmbedder(output, *own)
     if mode() == "hash" or output not in MODELS:
         return HashEmbedder()
     kind, model = MODELS[output]

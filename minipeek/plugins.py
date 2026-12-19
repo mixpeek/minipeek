@@ -24,7 +24,8 @@ Two forms, both read from the plugin directory (MINIPEEK_PLUGINS, default <MINIP
    It gets the source row (an object or a parent document), the collection's feature_extractor.parameters and a
    context, and returns the documents for that row: plain dicts, with vectors under _vectors keyed by output name.
    minipeek adds ids, lineage and field_passthrough. Its vectors are searchable as
-   mixpeek://caption_lengths@v1/len_vec. To run it on Mixpeek, ship it as a Mixpeek plugin (a declarative file, or
+   mixpeek://caption_lengths@v1/len_vec by vector or document, and by text or image once it passes
+   query=fn(value, kind, output), which embeds the query in the same space. To run it on Mixpeek, ship it as a Mixpeek plugin (a declarative file, or
    a pipeline Mixpeek can run); the manifest that names it doesn't change.
 """
 
@@ -41,21 +42,34 @@ REGISTRY: dict[str, dict] = {}
 
 
 def extractor(name: str, version: str = "v1", vectors: dict[str, int] | None = None, description: str = "",
-              reads: list[str] | None = None, writes: dict[str, str] | None = None, pieces: str | None = None):
+              reads: list[str] | None = None, writes: dict[str, str] | None = None, pieces: str | None = None,
+              query: Callable | None = None):
     """Register a function as the extractor `name@version`.
 
     reads, writes and pieces are optional typed declarations of what the function takes and makes:
     reads lists the keys it needs on its input (types such as video, image, audio, text, spans, or a field name;
     "video|image" means either), writes maps each key it writes to its type, and pieces names the level its
-    documents form when it writes several per input (scene, face, beat). They change nothing at run time."""
+    documents form when it writes several per input (scene, face, beat). They change nothing at run time.
+
+    query embeds what a search sends, in the space of the vectors run writes: query(value, kind, output) -> vector,
+    where kind is "text" (a str) or "image" (its bytes) and output is the vector's name. Taxonomy labels use it too.
+    Without it the vectors can be searched by vector or by document, and a text or image query is refused."""
 
     def wrap(fn: Callable) -> Callable:
         REGISTRY[f"{name}@{version}"] = {"kind": "python", "fn": fn, "vectors": dict(vectors or {}),
                                          "description": description or (fn.__doc__ or "").strip(),
-                                         "reads": list(reads or []), "writes": dict(writes or {}), "pieces": pieces}
+                                         "reads": list(reads or []), "writes": dict(writes or {}), "pieces": pieces, "query": query}
         return fn
 
     return wrap
+
+
+def query_embedder(output: str) -> tuple[str, Callable | None] | None:
+    """(extractor, its query function or None) for a vector a Python extractor declares; None when none declares it."""
+    for key, plug in REGISTRY.items():
+        if plug.get("kind") == "python" and output in (plug.get("vectors") or {}):
+            return key, plug.get("query")
+    return None
 
 
 def plugin_dir() -> Path:

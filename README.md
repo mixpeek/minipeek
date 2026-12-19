@@ -499,7 +499,8 @@ def run(row, params, ctx):
     return [{"words": len(text.split()), "_vectors": {"len_vec": [len(text), len(text.split())]}}]
 ```
 
-Its vectors are searchable as `mixpeek://caption_stats@v1/len_vec`, and a manifest names it like any extractor.
+Its vectors are searchable as `mixpeek://caption_stats@v1/len_vec`, and a manifest names it like any extractor. To search them by text or
+image, and to use them for a taxonomy's labels, pass `query=fn(value, kind, output)`, which embeds a query in the same space.
 
 Or name a plugin record from the registry. A record carries its contract and, where it has code, its pinned
 requirements and code; a manifest declares it once, by the record's own name:
