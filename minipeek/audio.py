@@ -63,7 +63,8 @@ def _model(model: str):
 
     torch.set_num_threads(4)
     repo = WEIGHTS.get(model, model)
-    return AutoModel.from_pretrained(repo).eval(), AutoProcessor.from_pretrained(repo)
+    rev = (defaults.get("audio.revisions") or {}).get(repo)  # the commit these weights are pinned to, where data pins one
+    return AutoModel.from_pretrained(repo, revision=rev).eval(), AutoProcessor.from_pretrained(repo, revision=rev)
 
 
 def load(path: str, sr: int, max_sec: float | None = None, offset: float = 0.0) -> np.ndarray:
