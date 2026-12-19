@@ -70,6 +70,59 @@ def catalog() -> list[dict]:
         return json.loads(f.read_text()).get("models") or [] if f.exists() else []
 
 
+def _catalog_file() -> dict:
+    path = os.environ.get("MINIPEEK_REGISTRY_CATALOG")
+    if not path:
+        f = _cache_dir() / "models.json"
+        path = str(f) if f.exists() else None
+    try:
+        return json.load(open(path, encoding="utf-8")) if path else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def plugins() -> list[dict]:
+    """Every plugin record minipeek can read, in one shape (name, version, reads, writes, pieces, parameters, models,
+    and `record` when its code is a model record's): the catalog's own `plugins` list, and each model record that
+    carries code, as the plugin it is. A plugin with code runs from its record; one with a model and a vector output
+    embeds with that model; one with neither stores the fields it is given."""
+    out = {}
+    for r in catalog():
+        f = r.get("function")
+        if not f:
+            continue
+        c = f.get("contract") or {}
+        name = f.get("name") or str(r["id"]).replace("-", "_").replace(".", "_")
+        out[(name, f.get("version") or "v1")] = {
+            "name": name, "version": f.get("version") or "v1", "record": r["id"], "code": True, "reads": list(c.get("reads") or []),
+            "writes": dict(c.get("writes") or {}), "pieces": bool(c.get("pieces")), "parameters": dict(f.get("params") or {}),
+            "description": (r.get("task") or {}).get("best_at"), "evidence": (r.get("evidence") or {}).get("items") or []}
+    for p in _catalog_file().get("plugins") or []:
+        reads = p.get("reads") or {}
+        out[(p["name"], p.get("version") or "v1")] = {
+            **p, "version": p.get("version") or "v1", "reads": list(reads.values()) if isinstance(reads, dict) else list(reads),
+            "writes": dict(p.get("writes") or {}), "pieces": bool(p.get("pieces")), "parameters": dict(p.get("parameters") or {}),
+            "models": list(p.get("models") or []), "code": bool(p.get("code") or p.get("record"))}
+    return list(out.values())
+
+
+def plugin(name: str, version: str = "v1") -> dict | None:
+    return next((p for p in plugins() if p["name"] == name and p["version"] == version), None)
+
+
+def model_of(plug: dict) -> dict | None:
+    """The model record a plugin names (catalog://<id>), if it names one."""
+    ids = [str(m).removeprefix("catalog://") for m in plug.get("models") or [] if str(m).startswith("catalog://")]
+    return next((r for r in catalog() if r.get("id") in ids), None) if ids else None
+
+
+def vector_name(model: dict) -> str:
+    """The name a model's vectors are stored and addressed under: the last part of the address Mixpeek already gives
+    them, else the model's id."""
+    uris = (model.get("mixpeek_wiring") or {}).get("feature_uris") or []
+    return uris[0].rsplit("/", 1)[-1] if uris else str(model["id"]).replace("-", "_").replace(".", "_")
+
+
 def runtime(record: dict) -> dict:
     """What explore needs to run and push a model, from its catalog record: the card's local runtime (the same code
     Mixpeek's catalog build runs, minipeek/_cards.py), with its id and category."""

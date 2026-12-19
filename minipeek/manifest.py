@@ -93,6 +93,23 @@ def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
     for x in items or []:
         name, ver = x.get("name"), x.get("version", "v1")
         card = (x.get("source") or {}).get("catalog")
+        market = (x.get("source") or {}).get("marketplace")
+        if market and not card:  # a plugin record, by its own name: its code, its model, or the fields it stores
+            plug = registry.plugin(str(market), ver)
+            if plug is None:
+                out.append((name, "skipped", f"no plugin record {market}@{ver} in the registry minipeek reads; Mixpeek applies it"))
+                continue
+            if plug.get("record"):
+                card = plug["record"]
+            elif plugins.register_record(name, ver, plug) is not None:
+                out.append((name, "created", None))
+                continue
+            elif plugins.resolve(name, ver) is not None:  # minipeek's own implementation of that plugin
+                out.append((name, "created", None))
+                continue
+            else:
+                out.append((name, "failed", f"plugin record {market}@{ver} names no code, model or stored fields minipeek can run"))
+                continue
         if card:  # a function from the model registry: run from its record alone (minipeek.cards)
             from . import cards
             try:

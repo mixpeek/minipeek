@@ -594,6 +594,10 @@ def _embedder(output: str):
         from .faces import FaceEmbedder
 
         return FaceEmbedder()
+    from . import faces as _faces
+
+    if output in _faces.models():  # a face model a plugin record names: the same pair of files, on the query
+        return _faces.FaceEmbedder(output)
     if mode() == "hash" or output not in MODELS:
         return HashEmbedder()
     kind, model = MODELS[output]

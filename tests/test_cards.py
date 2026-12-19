@@ -88,7 +88,11 @@ def test_a_manifest_declares_a_registry_function_under_extractors(registry, monk
     assert spec["card"] == "shots-a" and spec["pieces"] == "shots"
     docs = spec["fn"]({"source_video_url": str(video), "start_time": 2.0, "end_time": 5.0}, {"every": 2}, None)
     assert [(d["start_time"], d["end_time"]) for d in docs] == [(2.0, 4.0), (4.0, 5.0)]
-    assert {"name": "shots", "version": "v1", "source": {"catalog": "shots-a"}} in plugins.declared()
+    # the old spelling (source.catalog) is still read; what is written back names the record by its own name
+    assert {"name": "shots", "version": "v1", "source": {"marketplace": "shots_a"}} in plugins.declared()
+    plugins.REGISTRY.pop("shots@v1")
+    assert manifest.declare_extractors([{"name": "shots", "version": "v1", "source": {"marketplace": "shots_a"}}]) == [("shots", "created", None)]
+    assert plugins.REGISTRY["shots@v1"]["card"] == "shots-a"
     yaml.safe_dump(plugins.declared())
 
 

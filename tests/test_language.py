@@ -41,13 +41,27 @@ def _index(i, mods, extractor, category="embedding", rank=1.0):
             "mixpeek_wiring": {"extractors": [{"extractor": extractor}], "feature_uris": [f"mixpeek://{extractor}/{i}"]}}
 
 
+# plugin records: one that stores fields, one defined by a prompt, and one per index model. A manifest names these, and
+# never an extractor a model record happens to be wired to.
+PLUGS = [{"name": "keep", "version": "v1", "reads": {}, "writes": {}, "pieces": False},
+         {"name": "ask", "version": "v1", "reads": {}, "writes": {}, "parameters": {"prompt": None, "output_schema": None}},
+         {"name": "words_a_index", "version": "v1", "reads": {"text": "text"}, "writes": {"embedding": "vector"}, "models": ["catalog://words-a"]},
+         {"name": "words_b_index", "version": "v1", "reads": {"text": "text"}, "writes": {"embedding": "vector"}, "models": ["catalog://words-b"]},
+         {"name": "pictures_a_index", "version": "v1", "reads": {"image": "image", "text": "text"}, "writes": {"embedding": "vector"},
+          "models": ["catalog://pictures-a"]}]
+
+
+def _catalog(path, recs):
+    path.write_text(json.dumps({"models": recs, "plugins": PLUGS}))
+
+
 @pytest.fixture
 def catalog(tmp_path, monkeypatch):
     recs = [_fn("talk-lines", ["video|audio"], {"text": "text", "span": "spans"}),
             _index("words-a", ["text"], "text_extractor@v1", rank=5), _index("words-b", ["text"], "text_extractor@v1", rank=1),
             _index("pictures-a", ["image", "text"], "image_extractor@v1")]
     f = tmp_path / "models.json"
-    f.write_text(json.dumps({"models": recs}))
+    _catalog(f, recs)
     monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
     monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
     return recs
@@ -60,7 +74,11 @@ def test_a_place_is_filled_by_the_function_that_fits_and_reported_unmet_where_no
     assert "film/timed" not in names and "film/line" in names  # two places hold many parts, so each is named by its slot
     line = next(x for x in m["collections"] if x["name"] == "film/line")
     assert line["feature_extractor"]["feature_extractor_name"] == "talk_lines"
-    assert m["extractors"] == [{"name": "talk_lines", "namespace": "films", "version": "v1", "source": {"catalog": "talk-lines"}}]
+    # every extractor is a plugin record named by its own name, and the namespace lists them; no built-in is named
+    assert {"name": "talk_lines", "namespace": "films", "version": "v1", "source": {"marketplace": "talk_lines"}} in m["extractors"]
+    used = {x["feature_extractor"]["feature_extractor_name"] for x in m["collections"]}
+    assert used == {e["name"] for e in m["extractors"]} == {e["name"] for e in m["namespaces"][0]["feature_extractors"]}
+    assert used <= {"talk_lines", "keep", "ask", "words_a_index", "pictures_a_index"} and all(set(e["source"]) == {"marketplace"} for e in m["extractors"])
     region = next(r for r in report if r["key"] == "film/region")
     assert region["state"] == "unmet" and "box" in region["why"]  # nothing writes a box, and nothing stands in for it
     assert next(r for r in report if r["key"] == "line/by")["state"] == "left"  # a record of its own, not required here
@@ -69,12 +87,12 @@ def test_a_place_is_filled_by_the_function_that_fits_and_reported_unmet_where_no
 def test_a_list_is_a_taxonomy_joined_by_retrieval_and_the_best_ranked_record_indexes_each_kind(catalog):
     m, report = language.Composer(yaml.safe_load(yaml.safe_dump(SPEC)), "films").compose()
     ix = next(x for x in m["collections"] if x["name"] == "film/line__text")
-    assert ix["feature_extractor"]["feature_extractor_name"] == "text_extractor"
+    assert ix["feature_extractor"]["feature_extractor_name"] == "words_a_index"
     assert ix["taxonomy_applications"] == [{"taxonomy": "line/mood", "execution_mode": "materialize"}]
     tax = m["taxonomies"][0]
     assert tax["config"]["retriever"] == "line-mood-lookup" and tax["config"]["source_collection"]["collection"] == "line-mood-labels"
     lookup = next(r for r in m["retrievers"] if r["name"] == "line-mood-lookup")
-    assert lookup["stages"][0]["parameters"]["searches"][0]["feature_uri"] == "mixpeek://text_extractor@v1/words-a"  # rank 5 over rank 1
+    assert lookup["stages"][0]["parameters"]["searches"][0]["feature_uri"] == "mixpeek://words_a_index@v1/words-a"  # rank 5 over rank 1
     rows = next(s for s in m["seed"] if s["bucket"] == "line-mood-labels")["objects"]
     assert [r["label"] for r in rows] == ["Calm", "Tense"] and rows[0]["texts"]["content"] == "Calm. Unhurried."
     assert {r["name"] for r in m["retrievers"]} >= {"pieces_by_text", "roots_by_text"}
@@ -87,7 +105,7 @@ def test_among_functions_of_one_kind_measured_evidence_chooses(catalog, tmp_path
         r["evidence"] = {"items": [{"metric": "word error rate, inverted", "dataset": "the same clips", "score": score}]}
         return r
     f = tmp_path / "two.json"
-    f.write_text(json.dumps({"models": [measured("talk-a", 0.71), measured("talk-b", 0.93)] + catalog[1:]}))
+    _catalog(f, [measured("talk-a", 0.71), measured("talk-b", 0.93)] + catalog[1:])
     monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
     c = language.Composer(yaml.safe_load(yaml.safe_dump(SPEC)), "films")
     m, report = c.compose()
@@ -103,7 +121,7 @@ def test_a_list_declared_after_a_levels_description_is_joined_through_that_descr
     recs = catalog + [_fn("cuts", ["video"], {"span": "spans"}),
                       {"id": "asker", "identity": {"api_name": "asker"}, "task": {"category": "llm"}}]
     f = tmp_path / "more.json"
-    f.write_text(json.dumps({"models": recs}))
+    _catalog(f, recs)
     monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
     spec = {"start": {"class": "film", "has": {"film/file": "video"}}, "lists": SPEC["lists"],
             "tree": {"class": "film", "name": "Film", "breakdowns": [{"key": "film/cut", "name": "Cut", "required": True, "slots": [
@@ -119,3 +137,22 @@ def test_a_list_declared_after_a_levels_description_is_joined_through_that_descr
     assert mood["state"] == "filled" and mood["collection"] == "film/cut/shot_about__text"
     ix = next(x for x in m["collections"] if x["name"] == "film/cut/shot_about__text")
     assert ix["taxonomy_applications"] == [{"taxonomy": "shot/mood", "execution_mode": "materialize"}]
+
+
+def test_a_video_with_no_picture_is_indexed_through_a_record_that_makes_its_frames(catalog, tmp_path, monkeypatch):
+    """A picture index reads pictures. Where a level holds only a video, a plugin record that turns a video into
+    pictures sits in front of the index; with no such record in the registry, that level has no picture index."""
+    spec = yaml.safe_load(yaml.safe_dump(SPEC))
+    m, _ = language.Composer(spec, "films").compose()
+    assert "film__image" not in {x["name"] for x in m["collections"]}
+    f = tmp_path / "frames.json"
+    _catalog(f, catalog + [_fn("stills", ["video"], {"image": "image", "span": "spans"}, category="frames")])
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
+    c = language.Composer(spec, "films")
+    c._judge = lambda q, schema: {"choice": "talk-lines", "reason": "lines", "fills": []}
+    c.judge = {"id": "j"}
+    m, _ = c.compose()
+    by = {x["name"]: x for x in m["collections"]}
+    assert by["film/frames"]["feature_extractor"]["feature_extractor_name"] == "stills" and by["film/frames"]["source"]["collection"] == "film"
+    assert by["film__image"]["source"]["collection"] == "film/frames"
+    assert by["film__image"]["feature_extractor"]["feature_extractor_name"] == "pictures_a_index"

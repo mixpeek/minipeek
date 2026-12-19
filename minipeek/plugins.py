@@ -111,6 +111,31 @@ def register_huggingface(name: str, version: str, repo: str, revision: str | Non
     return spec
 
 
+def register_record(name: str, version: str, plug: dict) -> dict | None:
+    """A plugin record with no code of its own (a manifest's source.marketplace): one that names a model and writes a
+    vector embeds with that model through the path that reads its kind of input; one with neither stores the fields
+    it is given. Which path reads which input is data (contract/local.json, plugin_paths)."""
+    from . import defaults, registry
+
+    model = registry.model_of(plug)
+    has_vector = "vector" in (plug.get("writes") or {}).values()
+    reads = [x for r in plug.get("reads") or [] for x in str(r).split("|")]
+    paths = defaults.get("plugin_paths")
+    if model is None or not has_vector:
+        if plug.get("models") or has_vector or set(plug.get("parameters") or {}) & set(paths["prompt_parameters"]):
+            return None
+        base = paths["stores"]
+    else:
+        category = (model.get("task") or {}).get("category")
+        base = paths["by_category"].get(category) or next((paths["by_input"][k] for k in paths["input_order"] if k in reads), None)
+        if base is None:
+            return None
+    spec = {"kind": "record", "base": base, "base_version": "v1", "model": registry.vector_name(model) if model is not None and has_vector else None,
+            "input_field": None, "plugin": plug["name"], "description": plug.get("description")}
+    REGISTRY[f"{name}@{version}"] = spec
+    return spec
+
+
 def declared() -> list[dict]:
     """The manifest `extractors:` entries for the extractors registered from a manifest: source.huggingface models
     and source.catalog functions, so an exported manifest names the same sources it was applied with."""
@@ -119,8 +144,9 @@ def declared() -> list[dict]:
              "source": {"huggingface": {"repo": v["repo"], **({"revision": v.get("revision") or v.get("commit")}
                                                               if (v.get("revision") or v.get("commit")) else {})}}}
             for k, v in sorted(REGISTRY.items()) if v.get("kind") == "huggingface"] + [
-        {"name": k.split("@")[0], "version": k.split("@")[1], "source": {"catalog": v["card"]}}
-        for k, v in sorted(REGISTRY.items()) if v.get("card")]
+        # a registry plugin is named by its record's own name, the spelling Mixpeek's manifest already takes
+        {"name": k.split("@")[0], "version": k.split("@")[1], "source": {"marketplace": v.get("plugin") or k.split("@")[0]}}
+        for k, v in sorted(REGISTRY.items()) if v.get("card") or v.get("kind") == "record"]
 
 
 def _builtin_functions() -> None:

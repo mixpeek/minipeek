@@ -68,22 +68,91 @@ def _bgr(data: bytes) -> np.ndarray:
     return rgb[:, :, ::-1].copy()
 
 
-def faces(data: bytes, params: dict | None = None) -> list[dict]:
-    """Every face in an image, largest first, as Cloud's documents carry it, with its vector under OUTPUT."""
-    p = params or {}
-    app = _app(float(p.get("detection_threshold", 0.5)), int(p.get("det_size", 640)))
-    found = app.get(_bgr(data))
+def models() -> dict:
+    """The face models a manifest can name beside the default pack, by the name their vectors carry (data)."""
+    return defaults.get("faces.models") or {}
+
+
+def output(params: dict | None = None) -> str:
+    """The name a face vector is stored under: the model a plugin names, else the default pack's."""
+    m = (params or {}).get("model")
+    return m if m in models() else OUTPUT
+
+
+def embedder_name(params: dict | None = None) -> str:
+    m = (params or {}).get("model")
+    return models()[m]["embedder_name"] if m in models() else defaults.get("faces.embedder_name")
+
+
+def _file(spec: dict) -> str:
+    """A model file at the commit the data pins, checked against its sha256."""
+    import hashlib
+
+    try:
+        from huggingface_hub import hf_hub_download
+    except ImportError:  # pragma: no cover - an optional extra
+        raise FaceError("this face model's files come from the Hub (pip install huggingface_hub)") from None
+    path = hf_hub_download(spec["repo"], spec["file"], revision=spec["revision"])
+    with open(path, "rb") as f:
+        got = hashlib.sha256(f.read()).hexdigest()
+    if got != spec["sha256"]:
+        raise FaceError(f"{spec['repo']}/{spec['file']}@{spec['revision']}: sha256 {got}, expected {spec['sha256']}")
+    return path
+
+
+@lru_cache(maxsize=4)
+def _pair(name: str, threshold: float):
+    """A detector and a recogniser of one library, each made from its own pinned file."""
+    import importlib
+
+    spec = models()[name]
+    try:
+        lib = importlib.import_module(spec["library"]["module"])
+    except ImportError:  # pragma: no cover - an optional extra
+        raise FaceError(f"this face model needs its library (pip install {spec['pip']})") from None
+    det = getattr(lib, spec["detector"]["attr"]).create(_file(spec["detector"]), "", (320, 320), threshold, 0.3, 5000)
+    return det, getattr(lib, spec["identity"]["attr"]).create(_file(spec["identity"]), "")
+
+
+def _faces_pair(data: bytes, p: dict) -> list[dict]:
+    """Every face in an image by a detector file and a recogniser file: the detector's rows are a box (x, y, width,
+    height), five landmarks and a score; the recogniser aligns each face by its landmarks and embeds it."""
+    spec = models()[p["model"]]
+    det, rec = _pair(p["model"], float(p.get("detection_threshold") or spec["detection_threshold"]))
+    img = _bgr(data)
+    det.setInputSize((img.shape[1], img.shape[0]))
+    _, rows = det.detect(img)
     out = []
-    for f in found:
-        x1, y1, x2, y2 = (float(v) for v in f.bbox)
-        w, h = x2 - x1, y2 - y1
+    for f in rows if rows is not None else []:
+        x1, y1, w, h = (float(v) for v in f[:4])
         if min(w, h) < float(p.get("min_face_size", 20)):
             continue
-        kps = f.kps.tolist() if getattr(f, "kps", None) is not None else []
-        out.append({"bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "width": w, "height": h},
-                    "detection_score": float(f.det_score),
-                    "landmarks": {k: [float(a) for a in v] for k, v in zip(LANDMARKS, kps)},
-                    "_vector": np.asarray(f.normed_embedding, dtype=np.float32)})
+        v = np.asarray(rec.feature(rec.alignCrop(img, f)), dtype=np.float32).flatten()
+        out.append({"bbox": {"x1": x1, "y1": y1, "x2": x1 + w, "y2": y1 + h, "width": w, "height": h}, "detection_score": float(f[14]),
+                    "landmarks": {k: [float(f[4 + 2 * i]), float(f[5 + 2 * i])] for i, k in enumerate(LANDMARKS)},
+                    "_vector": v / (float(np.linalg.norm(v)) or 1.0)})
+    return out
+
+
+def faces(data: bytes, params: dict | None = None) -> list[dict]:
+    """Every face in an image, largest first, as Cloud's documents carry it, with its vector under output(params)."""
+    p = params or {}
+    if p.get("model") in models():
+        out = _faces_pair(data, p)
+    else:
+        app = _app(float(p.get("detection_threshold", 0.5)), int(p.get("det_size", 640)))
+        found = app.get(_bgr(data))
+        out = []
+        for f in found:
+            x1, y1, x2, y2 = (float(v) for v in f.bbox)
+            w, h = x2 - x1, y2 - y1
+            if min(w, h) < float(p.get("min_face_size", 20)):
+                continue
+            kps = f.kps.tolist() if getattr(f, "kps", None) is not None else []
+            out.append({"bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2, "width": w, "height": h},
+                        "detection_score": float(f.det_score),
+                        "landmarks": {k: [float(a) for a in v] for k, v in zip(LANDMARKS, kps)},
+                        "_vector": np.asarray(f.normed_embedding, dtype=np.float32)})
     out.sort(key=lambda x: -x["bbox"]["width"] * x["bbox"]["height"])
     if (p.get("output_mode") or "per_face") == "per_image":
         out = out[:1]
@@ -99,10 +168,15 @@ class FaceEmbedder:
 
     name = defaults.get("faces.embedder_name")
 
+    def __init__(self, model: str | None = None):
+        self.model = model if model in models() else None
+        if self.model:
+            self.name = models()[self.model]["embedder_name"]
+
     def image(self, images: list[bytes]) -> np.ndarray:
         rows = []
         for data in images:
-            fs = faces(data)
+            fs = faces(data, {"model": self.model} if self.model else None)
             if not fs:
                 raise FaceError("no face found in the query image")
             rows.append(fs[0]["_vector"])
@@ -126,7 +200,7 @@ def video_faces(path: str, start: float, end: float, params: dict | None = None)
     n = max(1, int((end - start) * fps))
     ts = [start + (i + 0.5) / fps for i in range(n) if start + (i + 0.5) / fps < end]
     dedup = p.get("video_deduplication", True) is not False
-    thr = float(p.get("video_deduplication_threshold") or 0.8)
+    thr = float(p.get("video_deduplication_threshold") or (models().get(p.get("model")) or {}).get("same_face") or 0.8)
     kept: list[dict] = []
     for t, jpg in zip(ts, media.frames_at(path, ts, width=int(p.get("frame_width") or 960))):
         for f in faces(jpg, {**p, "output_mode": "per_face"}):

@@ -92,9 +92,9 @@ def feature_uris(fe: dict) -> list[str]:
 
         return [f"mixpeek://{name}@{ver}/{output_name(p.get('model'))}"]
     if name == "face_identity_extractor":
-        from .faces import OUTPUT
+        from .faces import output
 
-        return [f"mixpeek://{name}@{ver}/{OUTPUT}"]
+        return [f"mixpeek://{name}@{ver}/{output(p)}"]
     if name == "multimodal_extractor":  # the visual vector, and the spoken words' text vector when asked for
         out = [] if p.get("run_multimodal_embedding") is False else [p.get("model") or p.get("embedding_model") or default_output(name, ver)]
         if p.get("run_transcription_embedding"):
@@ -545,8 +545,8 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                     d.update({k: v for k, v in f.items() if not k.startswith("_")})
                     d["face_crop_url"] = str(media.keep_bytes(f["_crop"], ".jpg"))
                     d["source_video_url"] = span[0]
-                    d["_vectors"] = {fx.OUTPUT: f["_vector"].tolist()}
-                    d["_internal"]["embedder"] = defaults.get("faces.embedder_name")
+                    d["_vectors"] = {fx.output(p): f["_vector"].tolist()}
+                    d["_internal"]["embedder"] = fx.embedder_name(p)
                     docs.append(d)
                 continue
             if not ref:
@@ -558,8 +558,8 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                 d = _base(row, coll, from_collection)
                 d.update({k: v for k, v in f.items() if not k.startswith("_")})
                 d["image_url"] = ref
-                d["_vectors"] = {fx.OUTPUT: f["_vector"].tolist()}
-                d["_internal"]["embedder"] = defaults.get("faces.embedder_name")
+                d["_vectors"] = {fx.output(p): f["_vector"].tolist()}
+                d["_internal"]["embedder"] = fx.embedder_name(p)
                 docs.append(d)
     if name == "multimodal_extractor":
         docs.extend(_multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb))

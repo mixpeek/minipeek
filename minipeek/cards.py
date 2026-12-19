@@ -252,6 +252,10 @@ def register_card(name: str, version: str, card_id: str) -> dict:
         for k in {x for r in c["reads"] for x in r.split("|")} | {"text"}:
             if k not in ("video", "audio", "image") and row.get(k) is not None:
                 item[k] = row[k]
+        # a parameter that names a field of the input document (spans_field) brings that field with it
+        for k, v in (params or {}).items():
+            if k.endswith("_field") and isinstance(v, str) and row.get(v) is not None:
+                item[v] = row[v]
         got = call(card_id, item, {k: v for k, v in (params or {}).items()}, rec)
         docs = []
         for i, piece in enumerate(got):
@@ -276,7 +280,8 @@ def register_card(name: str, version: str, card_id: str) -> dict:
             docs.append(doc)
         return docs
 
-    spec = {"kind": "python", "fn": run, "vectors": {}, "card": card_id,
+    plug = next((p["name"] for p in registry.plugins() if p.get("record") == card_id), None)  # the record's own name
+    spec = {"kind": "python", "fn": run, "vectors": {}, "card": card_id, "plugin": plug,
             "description": (rec.get("task") or {}).get("best_at") or card_id,
             "reads": list(c["reads"]), "writes": dict(c["writes"]), "pieces": name if c["pieces"] else None}
     plugins.REGISTRY[f"{name}@{version}"] = spec

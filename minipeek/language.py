@@ -112,27 +112,59 @@ class Composer:
         self._min_ld = None
         self.levels: list[Level] = []
         self.extra: list[dict] = []     # collections that are not levels (an LLM's spans before they are split)
-        self.cards: dict = {}           # extractor name -> registry id
+        self.cards: dict = {}           # extractor name -> the version of the plugin record it names
         self.report: list[dict] = []
+        # every extractor a manifest names is a plugin record, found by what it is and never by a name written here
+        self.plugs = registry.plugins()
+        self.plug_of = {p["record"]: p for p in self.plugs if p.get("record")}
+        self.store = self._shape(lambda p: not p.get("code") and not p.get("models") and not p["writes"] and "prompt" not in p["parameters"],
+                                 "a plugin record that stores the fields it is given (no code, no model, no outputs)")
+        self.ask = self._shape(lambda p: {"prompt", "output_schema"} <= set(p["parameters"]),
+                               "a plugin record defined by a prompt and an output schema")
+        self.cutter = self._shape(lambda p: p.get("code") and "spans_field" in p["parameters"],
+                                  "a plugin record that makes a piece of each entry of a list of spans (a spans_field parameter)")
+        self.frames = self._shape(lambda p: p.get("code") and p["pieces"] and set(p["writes"].values()) == {"image", "spans"}
+                                  and [x for r in p["reads"] for x in r.split("|")] == ["video"],
+                                  "a plugin record that turns a video into pictures with spans and nothing else")
         self.indexers = self._indexers()
+
+    def _shape(self, test, what: str) -> dict | None:
+        """The one plugin record of a shape, or None with the shape remembered so a manifest that needs it can say so."""
+        found = [p for p in self.plugs if test(p)]
+        if not found:
+            self._missing = getattr(self, "_missing", {})
+            self._missing[what] = True
+        return found[0] if found else None
+
+    def _use(self, plug: dict | None, what: str = "") -> tuple[str, str]:
+        """Name a plugin record as an extractor of this manifest: (name, version)."""
+        if plug is None:
+            raise SystemExit(f"the registry has no {what or 'plugin record of the shape this manifest needs'}")
+        self.cards[plug["name"]] = plug["version"]
+        return plug["name"], plug["version"]
+
+    def _fe(self, plug: dict | None, what: str = "", **more) -> dict:
+        name, ver = self._use(plug, what)
+        return {"feature_extractor_name": name, "version": ver, **more}
 
     # ------------------------------------------------------------------ the registry, read by kind
     def _indexers(self) -> dict:
-        """The registry's best-ranked record that indexes each kind of thing on its own: {kind: {id, extractor, uri, reads}}."""
+        """The plugin record that indexes each kind of thing: one that writes a vector with the model record it names,
+        best-ranked model first, among those that run here. {kind: {id, plugin, extractor, uri, reads}}."""
         out: dict = {}
-        for r in sorted(self.catalog, key=lambda r: -(r.get("rank_score") or 0)):
-            t, w = r.get("task") or {}, r.get("mixpeek_wiring") or {}
-            ext = next((e["extractor"] for e in w.get("extractors") or []
-                        if not e["extractor"].startswith(("multimodal_extractor", "web_scraper", "document_graph"))), None)
-            uri = next((u for u in w.get("feature_uris") or [] if ext and u.startswith(f"mixpeek://{ext}/")), None)
-            if not uri or t.get("category") not in ("embedding", "face"):
+        cands = [(p, registry.model_of(p)) for p in self.plugs if "vector" in p["writes"].values()]
+        for p, r in sorted((x for x in cands if x[1] is not None), key=lambda x: -(x[1].get("rank_score") or 0)):
+            t = r.get("task") or {}
+            if t.get("category") not in ("embedding", "face"):
                 continue
             mods = t.get("modalities_in") or []
             kind = "face" if t["category"] == "face" else next((m for m in ("image", "audio", "text") if m in mods), None)
             if registry.runtime(r).get("local") != "yes":  # every index runs here
                 continue
             if kind and kind not in out:
-                out[kind] = {"id": r["id"], "extractor": ext, "uri": uri, "reads": mods, "hub": (r.get("identity") or {}).get("hub_id")}
+                ext = f"{p['name']}@{p['version']}"
+                out[kind] = {"id": r["id"], "plugin": p, "extractor": ext, "uri": f"mixpeek://{ext}/{registry.vector_name(r)}", "reads": mods,
+                             "hub": (r.get("identity") or {}).get("hub_id")}
         return out
 
     # ------------------------------------------------------------------ what a place asks for
@@ -259,9 +291,7 @@ class Composer:
 
     # ------------------------------------------------------------------ making levels
     def _card_fe(self, rec: dict, params: dict | None = None) -> dict:
-        name = _slug(rec["id"])
-        self.cards[name] = rec["id"]
-        fe = {"feature_extractor_name": name, "version": "v1", "field_passthrough": [{"source_path": k} for k in self.carry]}
+        fe = self._fe(self.plug_of[rec["id"]], field_passthrough=[{"source_path": k} for k in self.carry])
         if params:
             fe["parameters"] = dict(params)
         return fe
@@ -302,12 +332,13 @@ class Composer:
         src = {"type": "collection", "collection": parent.name} if parent.fn or parent.depth else parent.source
         self.extra.append({"name": f"{name}/spans", "namespace": self.ns, "source": src,
                            "description": f"The LLM's cut of each {parent.name} piece into {part} spans, before they become pieces.",
-                           "feature_extractor": {"feature_extractor_name": "llm_function", "version": "v1",
-                                                 "field_passthrough": [{"source_path": k} for k in self.carry],
-                                                 "parameters": {"model": self._llm_name(), "prompt": prompt, "reads": ["video"], "output_schema": schema}}})
-        fe = {"feature_extractor_name": "multimodal_extractor", "version": "v1", "input_mappings": {"video": PIECE_FIELDS["video"]},
-              "field_passthrough": [{"source_path": k} for k in self.carry],
-              "parameters": {"run_multimodal_embedding": False, "split_windows_field": fld}}
+                           "feature_extractor": self._fe(self.ask, "plugin record defined by a prompt and an output schema",
+                                                         field_passthrough=[{"source_path": k} for k in self.carry],
+                                                         parameters={"model": self._llm_name(), "prompt": prompt, "reads": ["video"], "output_schema": schema})})
+        # each span the LLM wrote becomes a piece with its own clip, keeping the words it was given
+        fe = self._fe(self.cutter, "plugin record that makes a piece of each entry of a list of spans",
+                      field_passthrough=[{"source_path": k} for k in self.carry],
+                      parameters={"spans_field": fld, "entry_schema": {"type": "object", "properties": {"text": {"type": "string"}}}})
         lv = Level(name, {"type": "collection", "collection": f"{name}/spans"},
                    {"span": "span", "video": PIECE_FIELDS["video"], "image": PIECE_FIELDS["image"], "text": "text"}, fe,
                    f"LLM {self.llm['id']}, asked in the language's words (no registry function makes these parts)", "llm", parent.depth + 1)
@@ -439,7 +470,7 @@ class Composer:
         prompt = defaults.prompt("language.describe", piece=level.name.rsplit("/", 1)[-1], name=s.get("name") or s["key"],
                                  says=f" ({s['says']})" if s.get("says") else "", breakdown=_words(bd.get("name"), bd.get("says")))
         name = f"{level.name}/{fld}"
-        fe = {"feature_extractor_name": "llm_function", "version": "v1",
+        fe = {**self._fe(self.ask, "plugin record defined by a prompt and an output schema"),
               "field_passthrough": [{"source_path": k} for k in self.carry + ["source_video_url", "start_time", "end_time", PIECE_FIELDS["video"], PIECE_FIELDS["image"]]],
               "parameters": {"model": self._llm_name(), "prompt": prompt, "reads": ["video"],
                              "output_schema": {"type": "object", "required": [fld], "properties": {fld: {"type": "string"}}}}}
@@ -464,7 +495,7 @@ class Composer:
             "language.thing", of=defaults.prompt("language.thing_of", piece=parent.name.rsplit("/", 1)[-1]) if parent.depth > 1 else "",
             slot=slot.get("name") or slot["key"], thing=node.get("name") or node["class"], says=f" ({node['says']})" if node.get("says") else "",
             breakdown=_words(bd.get("name"), bd.get("says")), fields=" ".join(f"{k}: {v['description']}." for k, v in props.items()))
-        fe = {"feature_extractor_name": "llm_function", "version": "v1",
+        fe = {**self._fe(self.ask, "plugin record defined by a prompt and an output schema"),
               "field_passthrough": [{"source_path": k} for k in self.carry + ["source_video_url", "start_time", "end_time", PIECE_FIELDS["video"], PIECE_FIELDS["image"]]],
               "parameters": {"model": self._llm_name(), "prompt": prompt, "reads": ["video"],
                              "output_schema": {"type": "object", "required": list(props), "properties": props}}}
@@ -518,7 +549,7 @@ class Composer:
                                   why=f"optional, and no registry function makes a {node.get('name') or cls} from a {level.name} piece")
             elif not missing:
                 lv = Level(name, {"type": "collection", "collection": level.name}, dict(level.keys),
-                           {"feature_extractor_name": "passthrough_extractor", "version": "v1"},
+                           self._fe(self.store, "plugin record that stores the fields it is given"),
                            f"each {level.name} piece, as its {node.get('name') or cls}", level.category, level.depth + 1)
             elif missing == {"text"} and req and (lv := self._ask_thing(name, level, slot, node, bd)) is not None:
                 pass
@@ -558,11 +589,12 @@ class Composer:
     # ------------------------------------------------------------------ the manifest
     def compose(self) -> tuple[dict, list]:
         self._described: dict = {}
+        self._index_source: dict = {}
         start = self.spec["start"]
         kind = next(iter(start["has"].values()))
         self.given_keys = {kind: kind}
         root = Level(start["class"], {"type": "bucket", "bucket": self.bucket}, {kind: kind},
-                     {"feature_extractor_name": "passthrough_extractor", "version": "v1"},
+                     self._fe(self.store, "plugin record that stores the fields it is given"),
                      f"each given object, as its {self.spec['tree'].get('name') or start['class']}", "", 1, ld=1, place="", cls=start["class"])
         self.root = root
         self.levels.append(root)
@@ -572,15 +604,14 @@ class Composer:
     def _index(self, lv: Level) -> list[tuple]:
         """The indexes on a level: (kind, index collection, uri), one per kind of thing its pieces hold."""
         out = []
-        if lv.fn.get("feature_extractor_name") == "passthrough_extractor" and lv is not self.root and not any(req for _, _, req, *_ in lv.lists):
+        if self.store is not None and lv.fn.get("feature_extractor_name") == self.store["name"] and lv is not self.root and not any(req for _, _, req, *_ in lv.lists):
             return out  # a piece carried over as the thing it is has its parent's indexes; its own only where a list is joined to it
         faces = lv.category == "face"
         for kind in ("text", "image", "audio", "face"):
             ix = self.indexers.get(kind)
             if not ix or lv.category == "llm" and kind != "text" and lv.name in {x.source.get("collection") for x in self.levels}:
                 continue
-            name, ver = ix["extractor"].split("@")
-            fe = {"feature_extractor_name": name, "version": ver, "field_passthrough": self._carry(lv)}
+            fe = self._fe(ix["plugin"], field_passthrough=self._carry(lv))
             if kind == "face":
                 if not faces:
                     continue
@@ -592,15 +623,23 @@ class Composer:
             elif kind == "image":
                 if not ({"image", "video"} & set(lv.keys)) or faces:
                     continue
-                # a piece's own picture; a video with none is read frame by frame
-                fe["input_mappings"] = {"image": PIECE_FIELDS["image"] if "image" in lv.keys else lv.keys["video"]}
+                # a piece's own picture; a video with none becomes its distinct frames first, each a picture to index
+                fe["input_mappings"] = {"image": PIECE_FIELDS["image"]}
+                if "image" not in lv.keys and self.frames is None:
+                    continue  # no plugin record turns a video into pictures, so a video with no picture has no picture index
+                if "image" not in lv.keys:
+                    frames = f"{lv.name}/frames"
+                    if not any(x["name"] == frames for x in self.extra):
+                        self.extra.append({"name": frames, "namespace": self.ns, "source": {"type": "collection", "collection": lv.name},
+                                           "description": f"Each {lv.name} piece's video as its distinct frames, the pictures its picture index reads.",
+                                           "feature_extractor": self._fe(self.frames, "plugin record that turns a video into pictures with spans",
+                                                                         field_passthrough=self._carry(lv))})
+                    self._index_source[f"{lv.name}__{kind}"] = frames
             elif kind == "audio":
                 if not ({"audio", "video"} & set(lv.keys)) or faces or lv.category in ("ocr", "detection"):
                     continue
                 fe["input_mappings"] = {"video": PIECE_FIELDS["video"]}
-                # the index's own name says which weights it is: the same ones search embeds a query with
-                fe["parameters"] = {"model": ix["uri"].rsplit("/", 1)[1].replace("__", "/", 1).replace("_", "-"),
-                                    "segment_duration_sec": 5, "segment_hop_sec": 2.5}
+                fe["parameters"] = {"segment_duration_sec": 5, "segment_hop_sec": 2.5}
             out.append((kind, f"{lv.name}__{kind}", fe, ix))
         return out
 
@@ -620,6 +659,7 @@ class Composer:
                  **{k: {"type": "string"} for k in self.carry}, next(iter(self.given_keys)): {"type": next(iter(self.given_keys)), "required": True}}}}],
              "extractors": [], "collections": [], "retrievers": [], "taxonomies": [], "seed": []}
         m["collections"] += self.extra
+        had = len(self.extra)
         searches: dict = {}
         for lv in self.levels:
             m["collections"].append({"name": lv.name, "namespace": ns, "description": f"{lv.name}: {lv.how}.", "source": lv.source,
@@ -631,7 +671,7 @@ class Composer:
                 idx = self._index(lv)
             for kind, cname, fe, ix in idx:
                 c = {"name": cname, "namespace": ns, "description": f"{ix['id']} on {lv.name}, one document per piece.",
-                     "source": {"type": "collection", "collection": lv.name}, "feature_extractor": fe}
+                     "source": {"type": "collection", "collection": self._index_source.get(cname, lv.name)}, "feature_extractor": fe}
                 m["collections"].append(c)
                 for q, reads in QUERY_READS.items():
                     if (kind if kind != "face" else "image") in reads and q in (ix["reads"] if kind != "face" else ["image"]):
@@ -658,7 +698,10 @@ class Composer:
                 if not any(a["taxonomy"] == tname for a in apps):  # a slot two breakdowns share is joined once
                     apps.append({"taxonomy": tname, "execution_mode": "materialize"})
                 self._note(here, slot_key, "filled", f"taxonomy: {lst} joined by retrieval ({ix['id']})", collection=cname)
-        m["extractors"] = [{"name": n, "namespace": ns, "version": "v1", "source": {"catalog": i}} for n, i in self.cards.items()]
+        m["collections"] += self.extra[had:]   # the frames an index reads, added while the indexes were placed
+        # every extractor is a plugin record, named as Mixpeek's manifest already names one; the namespace lists them
+        m["extractors"] = [{"name": n, "namespace": ns, "version": v, "source": {"marketplace": n}} for n, v in sorted(self.cards.items())]
+        m["namespaces"][0]["feature_extractors"] = [{"name": n, "version": v} for n, v in sorted(self.cards.items())]
         for q, pairs in sorted(searches.items()):
             find = {"stage_name": "find", "stage_id": "feature_search", "stage_type": "filter",
                     "parameters": {"searches": [{"feature_uri": u, "query": {"input_mode": "text" if q == "text" else "content", "value": "{{INPUT.q}}"},
@@ -677,7 +720,7 @@ class Composer:
         if any(t["name"] == tname for t in m["taxonomies"]):
             return tname
         L, slug, ns = self.spec["lists"][lst], _slug(tname).replace("_", "-"), self.ns
-        name, ver = ix["extractor"].split("@")
+        name, ver = self._use(ix["plugin"])
         m["buckets"].append({"name": f"{slug}-labels", "namespace": ns, "description": f"The {lst} list: one row per value, in the language's words.",
                              "schema": {"properties": {"content": {"type": "text"}, "label": {"type": "string"}, "term": {"type": "string"}}}})
         m["collections"].append({"name": f"{slug}-labels", "namespace": ns, "description": f"The {lst} rows, embedded with {ix['id']}.",

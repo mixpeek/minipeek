@@ -44,7 +44,8 @@ WEIGHTS = dict(defaults.get("audio.weights"))
 def output_name(model: str | None) -> str:
     m = model or DEFAULT_MODEL
     out = m.replace("/", "__").replace("-", "_").replace(".", "_")
-    _BY_OUTPUT[out] = m
+    if "/" in m:  # a vector's own name maps to nothing new
+        _BY_OUTPUT[out] = m
     return out
 
 
@@ -114,6 +115,8 @@ def segments(path: str, p: dict, source_type: str = "audio", start: float = 0.0,
     sr = int(p.get("sample_rate", 48000))
     seg, hop = float(p.get("segment_duration_sec", 5.0)), float(p.get("segment_hop_sec", 2.5))
     model = p.get("model") or DEFAULT_MODEL
+    if "/" not in model:  # a plugin record names the vector, not the weights: the weights that vector's name stands for
+        model = model_for(model)
     cap = float(p.get("max_audio_length_sec", 120.0)) or None
     span = (end - start) if end is not None else None
     y = load(path, sr, min(x for x in (cap, span) if x is not None) if (cap or span) else None, offset=start)

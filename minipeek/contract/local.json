@@ -114,7 +114,33 @@
   "pip": "insightface onnxruntime",
   "pack": "antelopev2",
   "embedder_name": "insightface/antelopev2",
-  "models_dir": "~/.insightface/models"
+  "models_dir": "~/.insightface/models",
+  "models": {
+   "yunet_sface": {
+    "about": "Two files behind one vector name: a detector that returns each face's box, five landmarks and score, and a recogniser that aligns a face by its landmarks and returns its identity vector. Both are pinned to a commit and checked by sha256.",
+    "library": {
+     "module": "cv2"
+    },
+    "pip": "opencv-python-headless huggingface_hub",
+    "detector": {
+     "attr": "FaceDetectorYN",
+     "repo": "opencv/face_detection_yunet",
+     "revision": "3cc26e7f1014a5ee5d74a42acee58bafc9d0a310",
+     "file": "face_detection_yunet_2023mar.onnx",
+     "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+    },
+    "identity": {
+     "attr": "FaceRecognizerSF",
+     "repo": "opencv/face_recognition_sface",
+     "revision": "3d7082438a6e4551e840c9b2bb60b71e8da4b524",
+     "file": "face_recognition_sface_2021dec.onnx",
+     "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
+    },
+    "detection_threshold": 0.9,
+    "same_face": 0.363,
+    "embedder_name": "opencv/yunet+sface"
+   }
+  }
  },
  "speech": {
   "library": {
@@ -290,5 +316,28 @@
    "minilm": "MiniLM"
   },
   "image_layer": "image_siglip"
+ },
+ "plugin_paths": {
+  "about": "Which of minipeek's own paths runs a plugin record that has no code: by the category of the model it names, else by the kind of input it reads; a record with no model and no vector stores fields.",
+  "stores": "passthrough_extractor",
+  "by_category": {
+   "face": "face_identity_extractor"
+  },
+  "input_order": [
+   "image",
+   "audio",
+   "video",
+   "text"
+  ],
+  "by_input": {
+   "image": "image_extractor",
+   "text": "text_extractor",
+   "audio": "audio_fingerprint_extractor",
+   "video": "audio_fingerprint_extractor"
+  },
+  "prompt_parameters": [
+   "prompt",
+   "output_schema"
+  ]
  }
 }

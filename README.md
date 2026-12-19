@@ -338,10 +338,13 @@ How each part of the manifest is decided:
 
 - **Layers.** Every slot that `holds` parts or `points` at a thing becomes a collection whose source is its parent's
   collection, to the tree's full depth. Each run prints the depth of every branch.
-- **Functions.** A layer is made by a function from the model registry: a record with a `function` block (the keys it
-  reads, the keys it writes, whether it makes pieces, its pinned requirements and its code). The manifest names it
-  under `extractors:` as `source: {catalog: <record id>}`, and applying the manifest fetches the code, installs its
-  requirements in an environment of its own and runs it. `MINIPEEK_REGISTRY_CATALOG` points at a local catalog file.
+- **Plugins.** Every extractor a manifest names is a plugin record from the registry, named by its own name:
+  `extractors: [{name: <name>, version: v1, source: {marketplace: <name>}}]`, the spelling Mixpeek's manifest takes.
+  A record with code (the keys it reads, the keys it writes, whether it makes pieces, pinned requirements) is fetched,
+  given an environment of its own and run. A record with no code that names a model and writes a vector embeds with
+  that model. A record with neither stores the fields it is given. No built-in extractor is named, and the namespace
+  lists the plugins it uses. `MINIPEEK_REGISTRY_CATALOG` points at a local registry file (`models` and `plugins`).
+  The older `source: {catalog: <record id>}` is still read.
 - **Choosing.** A function must fit a place by type. Among functions of one kind, the measured evidence in their
   records chooses (the same metric on the same dataset). A judge record (`--judge`, default `--llm`) then says whether
   the function's pieces are the parts the spec describes; its answers are cached, so a second run asks nothing.
@@ -350,7 +353,8 @@ How each part of the manifest is decided:
 - **Taxonomies.** A closed list becomes a label collection, a lookup retriever and a taxonomy that joins each piece to
   its nearest row by retrieval, in the run. Required lists are joined; `--optional-lists` joins the rest.
 - **Indexes.** Every layer gets one index per kind of thing its pieces hold (words, a picture, a sound, a face), each
-  the registry's best-ranked local record for that kind.
+  a plugin record that writes a vector, chosen by the rank of the model it names. A layer that holds only a video
+  gets its pictures from a plugin record that turns a video into its distinct frames.
 - **Search.** `pieces_by_text`, `pieces_by_image` and `pieces_by_audio` search every layer at once and return pieces
   with their layer, span, parent and root. `roots_by_*` return the roots ranked.
 
@@ -497,12 +501,12 @@ def run(row, params, ctx):
 
 Its vectors are searchable as `mixpeek://caption_stats@v1/len_vec`, and a manifest names it like any extractor.
 
-Or name a function from the model registry. A record with a `function` block carries its contract, pinned
-requirements and code, and a manifest declares it once:
+Or name a plugin record from the registry. A record carries its contract and, where it has code, its pinned
+requirements and code; a manifest declares it once, by the record's own name:
 
 ```yaml
 extractors:
-  - {name: scene_cuts, version: v1, source: {catalog: <record id>}}
+  - {name: <plugin name>, version: v1, source: {marketplace: <plugin name>}}
 ```
 
 ## Models
