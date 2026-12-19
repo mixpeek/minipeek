@@ -713,7 +713,11 @@ class Composer:
         for q, pairs in sorted(searches.items()):
             find = {"stage_name": "find", "stage_id": "feature_search", "stage_type": "filter",
                     "parameters": {"searches": [{"feature_uri": u, "query": {"input_mode": "text" if q == "text" else "content", "value": "{{INPUT.q}}"},
-                                                 "top_k": 200} for u in dict.fromkeys(u for _, u in pairs)], "fusion": "rrf", "final_top_k": 200}}
+                                                 "top_k": 200} for u in dict.fromkeys(u for _, u in pairs)],
+                                   # each kind of index is standardised on its own before they are put together: a piece
+                                   # is placed by how far it stands out in its index, so an index that cannot tell its
+                                   # pieces apart on a query does not get an equal vote
+                                   "fusion": "zscore", "final_top_k": 200}}
             base = {"namespace": ns, "collections": [c for c, _ in pairs], "input_schema": {"q": {"type": q, "required": True}}}
             m["retrievers"].append({**base, "name": f"pieces_by_{q}", "stages": [find],
                                     "description": f"Every level's pieces that match a {q} query, each with its lineage."})

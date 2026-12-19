@@ -20,6 +20,10 @@ from .stages import StageError
 # Stages minipeek runs that Mixpeek has no stage for yet. Stages are free in minipeek (docs/PARITY.md); each one is a
 # Cloud gap listed there, and a name here that Mixpeek's catalog gains fails tests/test_catalog.py so it is re-checked.
 LOCAL_ONLY = {"audio_match": "scores a query clip against each recording's audio fingerprint segments (PARITY.md)"}
+# Values minipeek takes for a Mixpeek stage's parameter that Mixpeek does not take yet: (stage, parameter) -> {value: what
+# it does}. Each is a Cloud gap; a value here that Mixpeek's catalog gains fails tests/test_catalog.py so it is re-checked.
+LOCAL_VALUES = {("feature_search", "fusion"): {
+    "zscore": "each search's scores standardised over all its candidates, a document placed by its best standing"}}
 
 
 @lru_cache(maxsize=1)
@@ -56,6 +60,6 @@ def resolve(stage_id: str, params: dict | None) -> dict:
         raise StageError(f"{stage_id} needs {', '.join(missing)}")
     for n, v in params.items():
         allowed = (sp.get(n) or {}).get("enum")
-        if allowed and v is not None and not _template(v) and v not in allowed:
+        if allowed and v is not None and not _template(v) and v not in allowed and v not in LOCAL_VALUES.get((stage_id, n), {}):
             raise StageError(f"{stage_id} {n} is {v!r}; it takes one of {', '.join(map(str, allowed))}")
     return out

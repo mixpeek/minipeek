@@ -153,18 +153,15 @@ def _lower_doc(d):
 
 def feature_search(docs, p, ctx):
     """Several searches fused by rrf, dbsf, weighted or max, on documents or source objects."""
-    grp = p.get("group_by") if isinstance(p.get("group_by"), dict) else ({"field": p["group_by"]} if p.get("group_by") else None)
-    # Mixpeek refuses group_by with several searches; so does minipeek, unless the group asks to be formed inside each
-    # search before the searches are fused (each_search: true), which Mixpeek does not have yet
-    if grp and len(p.get("searches") or []) > 1 and not grp.get("each_search"):
+    if p.get("group_by") and len(p.get("searches") or []) > 1:  # Mixpeek refuses this combination; so does minipeek
         raise StageError("Multi-vector (hybrid) grouped search is not yet supported. Please use a single feature_filter "
                          "when using group_by, or remove the group_by configuration for multi-vector search.")
-    each = bool(grp and grp.get("each_search") and len(p.get("searches") or []) > 1)
     pool_all = ctx.pool() if ctx.first else docs
     if p.get("collection_identifiers") and ctx.first:
         ids = {ctx.collection_id(c) for c in p["collection_identifiers"]}
         pool_all = [d for d in pool_all if d.get("collection_id") in ids]
     lists, weights = [], []
+    spread: list[tuple[float, float]] = []  # per dense search: the mean and deviation of every candidate's score
     by_id = {d["document_id"]: d for d in pool_all}
     for s in p.get("searches") or []:
         q = s.get("query") or {}
@@ -220,11 +217,13 @@ def feature_search(docs, p, ctx):
                                     f"for {s['feature_uri']}; minipeek did not embed that feature, so this search "
                                     f"returned nothing")
             lists.append([])
+            spread.append((0.0, 1.0))
             weights.append(float(s.get("weight") or 1.0))
             continue
         if m.shape[1] != qv.shape[0]:
             raise StageError(f"{s['feature_uri']}: query has {qv.shape[0]} dimensions, documents {m.shape[1]}")
         sc = m @ qv
+        spread.append((float(sc.mean()), float(sc.std()) or 1.0))
         order = np.argsort(-sc)[: int(s.get("top_k") or 100)]
         hits = [(cand[i]["document_id"], float(sc[i])) for i in order if s.get("min_score") is None or sc[i] >= float(s["min_score"])]
         lists.append(hits)
@@ -249,23 +248,20 @@ def feature_search(docs, p, ctx):
                              f"({', '.join(sorted(spaces))}). Use fusion rrf, dbsf or learned, or search one model.")
     agg: dict[str, float] = {}
     attribution: dict[str, dict] = {}
-    if each:
-        # every search ranks its own hits and keeps each group's best one; the searches are then fused over groups, so
-        # a group is placed by how well its best piece does in each search, not by how many pieces it has in one pool
-        field = grp.get("field") or "root_object_id"
-        best_doc: dict[str, tuple[str, float]] = {}
-        for lst, w in zip(lists, weights):
-            seen: set[str] = set()
-            for did, _ in lst:
-                key = json.dumps(get(by_id[did], field), default=str)
-                if key in seen:
-                    continue
-                c = w / (60 + len(seen))
-                seen.add(key)
-                agg[key] = agg.get(key, 0.0) + c
-                if key not in best_doc or c > best_doc[key][1]:
-                    best_doc[key] = (did, c)
-        agg = {best_doc[k][0]: v for k, v in agg.items()}
+    if fusion == "zscore":
+        # each search's scores are standardised over everything that search could have returned, so a hit is placed by
+        # how far it stands out in its own index, and a document takes its best such standing. A search whose scores
+        # barely differ for this query (an index that cannot tell its pieces apart on it) then puts nothing on top.
+        # Mixpeek does not have this fusion yet (catalog.LOCAL_VALUES); it has no meaning for a lexical search.
+        if len(spread) != len(lists):
+            raise StageError("fusion 'zscore' standardises vector scores; these searches include one that is not a vector search")
+        for li, (lst, w) in enumerate(zip(lists, weights)):
+            mean, dev = spread[li]
+            for did, sc_ in lst:
+                c = w * (sc_ - mean) / dev
+                if c > agg.get(did, -1e9):
+                    agg[did] = c
+                    attribution[did] = {f"search_{li}": round(c, 6)}
     elif len(lists) == 1:
         agg = dict(lists[0])
     else:
@@ -286,7 +282,7 @@ def feature_search(docs, p, ctx):
                     agg[did] = max(agg.get(did, -1e9), s)
                     continue
                 else:
-                    raise StageError(f"fusion {fusion!r} is not available locally (rrf, dbsf, weighted, max)")
+                    raise StageError(f"fusion {fusion!r} is not available locally (rrf, dbsf, weighted, max, zscore)")
                 agg[did] = agg.get(did, 0.0) + c
                 attribution.setdefault(did, {})[f"search_{li}"] = round(c, 6)
     if (p.get("fuse_on") or "document") == "source_object":
@@ -312,7 +308,7 @@ def feature_search(docs, p, ctx):
             keep = set(p["select_fields"]) | {"document_id", "collection_id", "score", "root_object_id", "_vectors", "_internal"}
             d = {k: v for k, v in d.items() if k in keep}
         out.append(d)
-    if p.get("group_by") and not each:
+    if p.get("group_by"):
         g = p["group_by"] if isinstance(p["group_by"], dict) else {"field": p["group_by"]}
         out = group_by(out, {"group_by_field": g.get("field"), "max_per_group": g.get("limit") or g.get("max_per_group") or 1,
                              "output_mode": "flatten"}, ctx)

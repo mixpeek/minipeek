@@ -12,6 +12,9 @@ from minipeek.stages import STAGES, StageError
 def test_every_stage_here_is_a_mixpeek_stage():
     assert set(STAGES) - set(catalog.LOCAL_ONLY) <= set(catalog.specs())
     assert not set(catalog.LOCAL_ONLY) & set(catalog.specs()), "Mixpeek has this stage now: run it on its parameters"
+    for (stage, name), values in catalog.LOCAL_VALUES.items():
+        taken = set((catalog.specs()[stage].get(name) or {}).get("enum") or [])
+        assert not set(values) & taken, f"Mixpeek takes {stage} {name} {sorted(set(values) & taken)} now: follow its meaning"
 
 
 def test_resolve_fills_mixpeeks_defaults_and_keeps_the_callers():
