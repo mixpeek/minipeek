@@ -24,6 +24,12 @@ MSG
 }
 [ -n "$PY" ] || fail "no python3 here imports fastapi, onnxruntime, msgpack and minipeek"
 echo "python: $PY" >> "$LOG"
+sync_main() {  # this checkout on top of origin/main, its own commits kept; a conflict leaves it as it was
+  env -u GH_TOKEN git fetch -q origin main >> "$LOG" 2>&1 || return 1
+  git rebase -q origin/main >> "$LOG" 2>&1 || { git rebase --abort >> "$LOG" 2>&1; return 1; }
+}
+# Measure today's main. Without this, one lost push left the checkout behind and four nights read the same old code.
+sync_main || fail "the checkout could not be brought up to origin/main"
 echo "load before: $(uptime)" >> "$LOG"
 for n in 1 2 3; do
   nice -n 10 "$PY" scripts/scoreboard.py --mixpeek "$MX" \
@@ -35,5 +41,10 @@ done
 git add docs/scoreboard.json docs/goal-verdict.json
 git commit -q -m "scoreboard: overnight runs $(date +%m-%d), goal checker $("$PY" -c "import json;print(json.load(open('docs/goal-verdict.json'))['summary'])" 2>/dev/null)
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- docs/scoreboard.json docs/goal-verdict.json && env -u GH_TOKEN git push -q origin HEAD:main >> "$LOG" 2>&1
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" -- docs/scoreboard.json docs/goal-verdict.json || fail "the scoreboard commit failed"
+pushed=""
+for n in 1 2 3; do  # main can move during the runs: rebase and push again
+  sync_main && env -u GH_TOKEN git push -q origin HEAD:main >> "$LOG" 2>&1 && { pushed=1; break; }
+done
+[ -n "$pushed" ] || fail "the scoreboard commit is local only: the push to main failed"
 echo "done $(date); log $LOG" >> "$LOG"
