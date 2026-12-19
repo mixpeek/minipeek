@@ -230,6 +230,7 @@ def main(argv=None) -> int:
     s.add_argument("--input", action="append")
     s.add_argument("--limit", type=int, default=10)
     s.add_argument("--rollup", metavar="LEVEL", help="one result per ancestor: root (the object), or a level's name")
+    s.add_argument("--json", action="store_true", help="each result as one whole line of JSON, for a script to read")
     s = sub.add_parser("tree", help="a namespace's levels as a tree: each collection under the one it reads, with its "
                                     "document count and depth")
     s.add_argument("namespace")
@@ -392,7 +393,7 @@ def main(argv=None) -> int:
                                                                 **({"settings": {"rollup": a.rollup}} if a.rollup else {})})
             for d in r["documents"]:
                 keep = {k: v for k, v in d.items() if k not in ("_internal", "_evidence") and not isinstance(v, (list, dict))}
-                print(json.dumps(keep, default=str)[:300])
+                print(json.dumps(keep, default=str) if a.json else json.dumps(keep, default=str)[:300])
             st = r["stage_statistics"]
             print(f"-- {len(r['documents'])} results in {st['total_duration_ms']} ms: " +
                   ", ".join(f"{k} {v['input_count']}->{v['output_count']}" for k, v in st["stages"].items()), file=sys.stderr)

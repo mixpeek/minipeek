@@ -607,7 +607,15 @@ class Composer:
         if self.store is not None and lv.fn.get("feature_extractor_name") == self.store["name"] and lv is not self.root and not any(req for _, _, req, *_ in lv.lists):
             return out  # a piece carried over as the thing it is has its parent's indexes; its own only where a list is joined to it
         faces = lv.category == "face"
+        # a collection that only adds values to a level's pieces made no picture or sound of its own: the level's own
+        # indexes already hold those. It indexes the words it wrote, and whatever a list joined to it is read through.
+        adds = lv.place == "" and lv is not self.root
+        above = next((x for x in self.levels if x.name == (lv.source or {}).get("collection")), None)
+        own_text = bool(lv.keys.get("text")) and (above is None or lv.keys.get("text") != above.keys.get("text"))
+        joined = {of for _, _, req, _, of in lv.lists if req or self.optional_lists}
         for kind in ("text", "image", "audio", "face"):
+            if adds and not ((kind == "text" and own_text) or kind in joined or (kind == "text" and joined - {"image", "audio"})):
+                continue
             ix = self.indexers.get(kind)
             if not ix or lv.category == "llm" and kind != "text" and lv.name in {x.source.get("collection") for x in self.levels}:
                 continue
