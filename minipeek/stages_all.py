@@ -243,6 +243,25 @@ def feature_search(docs, p, ctx):
         weights.append(float(s.get("weight") or 1.0))
     if not lists:
         return []
+    # fuse_on source_object, as Mixpeek fuses it: each search counts an object once, at its best hit, and the fusion
+    # then adds up per object; the result is the first search's document for it. Fusing per document first and keeping
+    # each object's best afterwards gave max(a, b) when two searches hit different documents of one object (an image
+    # collection and a text collection over the same bucket).
+    rep: dict[str, str] = {}
+    if (p.get("fuse_on") or "document") == "source_object":
+        keyed = []
+        for lst in lists:
+            seen: set[str] = set()
+            kl = []
+            for did, s_ in sorted(lst, key=lambda x: -x[1]):
+                k = by_id[did].get("source_object_id") or did
+                if k in seen:
+                    continue
+                seen.add(k)
+                kl.append((k, s_))
+                rep.setdefault(k, did)
+            keyed.append(kl)
+        lists = keyed
     fusion = p.get("fusion") or "rrf"
     if fusion in ("max", "weighted"):
         # as Mixpeek refuses it: max and weighted compare raw scores, which mean nothing across embedding models
@@ -298,13 +317,9 @@ def feature_search(docs, p, ctx):
                     raise StageError(f"fusion {fusion!r} is not available locally (rrf, dbsf, weighted, max, zscore)")
                 agg[did] = agg.get(did, 0.0) + c
                 attribution.setdefault(did, {})[f"search_{li}"] = round(c, 6)
-    if (p.get("fuse_on") or "document") == "source_object":
-        best: dict[str, tuple[str, float]] = {}
-        for did, s in agg.items():
-            k = by_id[did].get("source_object_id") or did
-            if k not in best or s > best[k][1]:
-                best[k] = (did, s)
-        agg = dict(best.values())
+    if rep:
+        agg = {rep[k]: v for k, v in agg.items()}
+        attribution = {rep[k]: v for k, v in attribution.items()}
     ranked = sorted(agg.items(), key=lambda x: -x[1])[: int(p.get("final_top_k") or 25)]
     # one search: each result names the feature it was found by, as Mixpeek's results carry feature_uri
     dense = [x.get("feature_uri") for x in p.get("searches") or [] if not x.get("lexical")]
@@ -1323,15 +1338,16 @@ def code_execution(docs, p, ctx):
     tmo = int(p.get("timeout_ms") or 5000) / 1000
     with tempfile.TemporaryDirectory(prefix="minipeek-code-") as wd:
         if lang == "python":
-            prog = ("import json,sys\ndocuments=json.load(open('in.json'))\n" + p["code"] +
+            # `docs` is the name Mixpeek's catalog gives the code; `documents` stays for code written against minipeek
+            prog = ("import json,sys\ndocs=documents=json.load(open('in.json'))\n" + p["code"] +
                     f"\njson.dump({rv},open('out.json','w'),default=str)\n")
             cmd = [sys.executable, "-I", "prog.py"]
             fname = "prog.py"
         elif lang in ("javascript", "typescript"):
             runner = "deno" if lang == "typescript" else "node"
-            prog = ("const fs=require('fs');const documents=JSON.parse(fs.readFileSync('in.json'));\n" + p["code"] +
+            prog = ("const fs=require('fs');const documents=JSON.parse(fs.readFileSync('in.json'));const docs=documents;\n" + p["code"] +
                     f"\nfs.writeFileSync('out.json',JSON.stringify({rv}));\n") if runner == "node" else (
-                "const documents=JSON.parse(Deno.readTextFileSync('in.json'));\n" + p["code"] + f"\nDeno.writeTextFileSync('out.json',JSON.stringify({rv}));\n")
+                "const documents=JSON.parse(Deno.readTextFileSync('in.json'));const docs=documents;\n" + p["code"] + f"\nDeno.writeTextFileSync('out.json',JSON.stringify({rv}));\n")
             fname = "prog.js" if runner == "node" else "prog.ts"
             cmd = [runner, fname] if runner == "node" else ["deno", "run", "--allow-read=.", "--allow-write=.", fname]
         else:
@@ -1369,7 +1385,12 @@ def code_execution(docs, p, ctx):
     out_docs = []
     for d, v in zip(docs, res):
         r = copy.deepcopy(d)
-        put(r, "payload." + (p.get("output_field") or "computed"), v)
+        # as Mixpeek writes it: into the document's fields (its payload, which Mixpeek's later stages read by the same
+        # path), so `rerank document_field: <output_field>` reads it. payload.<output_field> stays for code written
+        # against earlier minipeek.
+        of = p.get("output_field") or "computed"
+        put(r, of, v)
+        put(r, "payload." + of, v)
         out_docs.append(r)
     return out_docs
 
