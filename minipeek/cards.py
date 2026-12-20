@@ -25,10 +25,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 from . import media, registry
@@ -168,22 +170,247 @@ def call(card_id: str, item: dict, params: dict | None = None, rec: dict | None 
     # the key is everything the function is handed. A stem's sound, a piece's picture or a box is an input too: two
     # stems of one file over the same span are different calls. An item with only a file and a span keeps the key it had.
     more = {k: v for k, v in item.items() if k not in ("path", "start", "end", "out_dir") and v is not None}
+    image = runtime_image(card_id, fn)
+    # what ran is part of the key: the record's image and this machine's tools give different answers (an OCR record
+    # shared about 89% of its texts across the two on 20 ads, 12-19), so a result from one is never read back as the other's
     key = hashlib.sha256(json.dumps([card_id, fn["sha256"], item.get("path"), item.get("start"), item.get("end"),
-                                     params] + ([more] if more else []), sort_keys=True, default=str).encode()).hexdigest()[:24]
+                                     params] + ([more] if more else []) + ([image] if image else []),
+                                    sort_keys=True, default=str).encode()).hexdigest()[:24]
     out_dir = _home() / "out" / key
     done = out_dir / "result.json"
     if done.exists():  # the same function on the same span with the same parameters: read it back
         return json.loads(done.read_text())
     out_dir.mkdir(parents=True, exist_ok=True)
     args = {**(fn.get("params") or {}), **(params or {})}
-    p = subprocess.run([environment(fn), "-c", RUNNER, str(src)], input=json.dumps({"item": {**item, "out_dir": str(out_dir)},
-                                                                                  "params": args}),
-                       capture_output=True, text=True, timeout=int(os.environ.get("MINIPEEK_FUNCTION_TIMEOUT", "3600")))
-    if p.returncode != 0:
-        raise CardError(f"{card_id} failed: {p.stderr.strip()[-2000:]}")
-    out = json.loads(p.stdout or "[]")
+    if image:
+        out = _call_in_image(card_id, image, {**item, "out_dir": str(out_dir)}, args)
+    else:
+        if fn.get("models") and "weights_dir" not in args:  # the image carries these; on this machine they are fetched
+            args["weights_dir"] = weights(card_id, fn)
+        p = subprocess.run([environment(fn), "-c", RUNNER, str(src)], input=json.dumps({"item": {**item, "out_dir": str(out_dir)},
+                                                                                      "params": args}),
+                           capture_output=True, text=True, timeout=_timeout())
+        if p.returncode != 0:
+            raise CardError(f"{card_id} failed: {p.stderr.strip()[-2000:]}")
+        out = json.loads(p.stdout or "[]")
     done.write_text(json.dumps(out))
     return out
+
+
+# ---- a record's weights on this machine ------------------------------------------------------------------------------
+# A code record names its weights as model records (function.models: catalog://<id>). Each model record lists its files
+# with a sha256 and pins one commit (refs: hf://<repo>@<commit>). Mixpeek's image build puts exactly those files under
+# /plugin/weights/<id>/; on this machine minipeek puts them under one folder the same way, checks every sha256, and
+# hands the function that folder as params.weights_dir.
+
+_WEIGHTS_LOCK = threading.Lock()
+
+
+def _hf_commit(model: dict) -> tuple[str, str]:
+    pins = [r[len("hf://"):] for r in model.get("refs") or [] if str(r).startswith("hf://") and "@" in str(r)]
+    if len(pins) != 1:
+        raise CardError(f"model record {model.get('id')} does not pin one Hugging Face commit (refs: hf://repo@commit)")
+    repo, commit = pins[0].rsplit("@", 1)
+    return repo, commit
+
+
+def _fetch(url: str, dest: Path, sha256: str) -> None:
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"User-Agent": "minipeek"})
+    if os.environ.get("HF_TOKEN"):
+        req.add_header("Authorization", f"Bearer {os.environ['HF_TOKEN']}")
+    tmp = dest.with_name(dest.name + ".part")
+    h = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=600) as r, open(tmp, "wb") as f:
+        while chunk := r.read(1 << 20):
+            h.update(chunk)
+            f.write(chunk)
+    if h.hexdigest() != sha256:
+        tmp.unlink(missing_ok=True)
+        raise CardError(f"{url} has sha256 {h.hexdigest()}, and its model record says {sha256}: not using it")
+    os.replace(tmp, dest)
+
+
+def weights(card_id: str, fn: dict) -> str:
+    """The folder holding every file the record's model records list, each checked against its sha256: <folder>/<model
+    id>/<file>, the layout of /plugin/weights in the record's image."""
+    by_id = {r.get("id"): r for r in registry.catalog()}
+    root = _home() / "weights"
+    with _WEIGHTS_LOCK:
+        for ref in fn["models"]:
+            scheme, _, mid = str(ref).partition("://")
+            model = by_id.get(mid) if scheme == "catalog" else None
+            files = ((model or {}).get("run") or {}).get("files") or {}
+            if not files:
+                raise CardError(f"{card_id} names {ref}, which is not a model record listing its files with sha256s")
+            repo, commit = _hf_commit(model)
+            for name, sha in sorted(files.items()):
+                dest = root / mid / name
+                if dest.exists() and _sha256(dest) == sha:
+                    continue
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                _fetch(f"https://huggingface.co/{repo}/resolve/{commit}/{name}", dest, sha)
+    return str(root)
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _timeout() -> int:
+    return int(os.environ.get("MINIPEEK_FUNCTION_TIMEOUT", "3600"))
+
+
+# ---- a record's own image ----------------------------------------------------------------------------------------
+# A record's output is decided by the libraries it runs on: an OCR record on its image's library and on a Mac's
+# newer one shared about 89% of their texts on the same 20 ads. Mixpeek runs a code record in the image approved for it, so
+# minipeek runs it there too when the record names one and this machine can pull it, and on this machine's tools
+# otherwise. MINIPEEK_FUNCTION_RUNTIME: auto (the default: the image when it can, else this machine), image (the
+# image or an error), host (this machine's tools). MINIPEEK_FUNCTION_IMAGES: a JSON file of {record id: image}; the
+# registry's records do not name their image yet. MINIPEEK_DOCKER_CONTEXT: the docker context to run them in.
+
+_IMAGE_OK: dict[str, str | None] = {}
+_IMAGE_LOCK = threading.Lock()
+_SAID: set[str] = set()
+
+
+def _docker() -> list[str]:
+    cmd = [os.environ.get("MINIPEEK_DOCKER", "docker")]
+    if os.environ.get("MINIPEEK_DOCKER_CONTEXT"):
+        cmd += ["--context", os.environ["MINIPEEK_DOCKER_CONTEXT"]]
+    return cmd
+
+
+def image_named(card_id: str, fn: dict) -> str | None:
+    """The record's image from the local map (MINIPEEK_FUNCTION_IMAGES), pinned by digest, or None. Registry records do
+    not name their image yet, so the map is the only source."""
+    img = None
+    if os.environ.get("MINIPEEK_FUNCTION_IMAGES"):
+        img = json.loads(Path(os.environ["MINIPEEK_FUNCTION_IMAGES"]).expanduser().read_text()).get(card_id)
+    if img and "@sha256:" not in img:
+        raise CardError(f"{card_id}: its image {img} is not pinned by digest (name@sha256:...), so what runs could change")
+    return img or None
+
+
+def _say(msg: str) -> None:
+    if msg not in _SAID:
+        _SAID.add(msg)
+        print(f"minipeek: {msg}", file=sys.stderr)
+
+
+def runtime_image(card_id: str, fn: dict) -> str | None:
+    """The image to run the record in, or None to run it on this machine's tools. Says which, once per record."""
+    mode = os.environ.get("MINIPEEK_FUNCTION_RUNTIME", "auto")
+    if mode not in ("auto", "image", "host"):
+        raise CardError(f"MINIPEEK_FUNCTION_RUNTIME is {mode!r}: use auto, image or host")
+    img = image_named(card_id, fn) if mode != "host" else None
+    if not img:
+        if mode == "image":
+            raise CardError(f"{card_id}: MINIPEEK_FUNCTION_RUNTIME=image, and MINIPEEK_FUNCTION_IMAGES names no image for it")
+        return None
+    with _IMAGE_LOCK:
+        if img not in _IMAGE_OK:
+            _IMAGE_OK[img] = _pull(img)
+    why = _IMAGE_OK[img]
+    if why:
+        if mode == "image":
+            raise CardError(f"{card_id}: its image {img} cannot run here: {why}")
+        _say(f"{card_id} runs on this machine's tools, so its answer can differ from Mixpeek's: its image {img} "
+             f"cannot run here ({why})")
+        return None
+    arch = _image_arch(img)
+    here = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "amd64", "amd64": "amd64"}.get(platform.machine(), platform.machine())
+    note = ""
+    if arch and arch != here:
+        _EMULATED.add(img)
+        note = (f", as linux/{arch} under emulation on this {here} machine, which is slower than a linux/{arch} host "
+                f"(Rosetta or QEMU translate every instruction); the first item's time is reported when it ends")
+    _say(f"{card_id} runs in its image {img.split('@')[0].rsplit('/', 1)[-1]}@{img.split('@sha256:')[1][:12]}{note}")
+    return img
+
+
+_EMULATED: set[str] = set()
+
+
+def _pull(img: str) -> str | None:
+    """None when img is on this machine or pulls; otherwise why it cannot run here."""
+    if not shutil.which(_docker()[0]):
+        return f"{_docker()[0]} is not installed"
+    try:
+        if subprocess.run(_docker() + ["image", "inspect", img], capture_output=True, timeout=60).returncode == 0:
+            return None
+        p = subprocess.run(_docker() + ["pull", "-q", "--platform", "linux/amd64", img], capture_output=True, text=True,
+                           timeout=1800)
+    except subprocess.TimeoutExpired:
+        return "docker did not answer in time"
+    if p.returncode != 0:
+        err = (p.stderr or p.stdout).strip().splitlines()
+        return err[-1][:300] if err else f"docker pull exited {p.returncode}"
+    return None
+
+
+def _image_arch(img: str) -> str | None:
+    p = subprocess.run(_docker() + ["image", "inspect", img, "--format", "{{.Architecture}}"], capture_output=True, text=True,
+                       timeout=60)
+    return p.stdout.strip() or None if p.returncode == 0 else None
+
+
+def _call_in_image(card_id: str, img: str, item: dict, params: dict) -> list[dict]:
+    """Run the record in its image as Mixpeek's engine does (plugins/host.py, one request a line), with no network,
+    its files read-only, a writable /tmp and the item's output folder at /out."""
+    mounts, inside = {}, {}
+    for k, v in item.items():
+        if k == "out_dir" or not isinstance(v, str) or not os.path.isfile(v):
+            continue
+        d = str(Path(v).resolve().parent)
+        mounts.setdefault(d, f"/in/{len(mounts)}")
+        inside[k] = f"{mounts[d]}/{Path(v).name}"
+    out_dir = item["out_dir"]
+    os.chmod(out_dir, 0o777)  # the image runs as its own user
+    cmd = _docker() + ["run", "--rm", "-i", "--network", "none", "--read-only", "--tmpfs", "/tmp", "-e", "HOME=/tmp",
+                       "-v", f"{out_dir}:/out"]
+    for d, m in mounts.items():
+        cmd += ["-v", f"{d}:{m}:ro"]
+    cmd += ["--entrypoint", "python", img, "/plugin/host.py", "--worker", "/plugin/run.py"]
+    req = json.dumps({"item": {**item, **inside, "out_dir": "/out"}, "params": params}) + "\n"
+    began = time.monotonic()
+    try:
+        p = subprocess.run(cmd, input=req, capture_output=True, text=True, timeout=_timeout())
+    except subprocess.TimeoutExpired:
+        raise CardError(f"{card_id} ran past MINIPEEK_FUNCTION_TIMEOUT ({_timeout()} s) in its image") from None
+    said = next((json.loads(line) for line in reversed(p.stdout.splitlines()) if line.startswith("{")), None)
+    if said is None:
+        raise CardError(f"{card_id} gave no answer in its image (exit {p.returncode}): {p.stderr.strip()[-2000:]}")
+    if "error" in said and "No such file or directory" in said["error"]:
+        raise CardError(f"{card_id} could not read its media in its image. The container runtime shares only some "
+                        f"folders with its VM (colima: your home folder): keep media and MINIPEEK_HOME under one of "
+                        f"them. {said['error'][-1000:]}")
+    if "error" in said:
+        raise CardError(f"{card_id} failed in its image: {said['error'][-2000:]}")
+    if img in _EMULATED:
+        _say(f"{card_id}: its first item took {time.monotonic() - began:.1f} s in its image under emulation")
+    back = {m: d for d, m in mounts.items()}
+    return _outside(said["pieces"], out_dir, back)
+
+
+def _outside(x, out_dir: str, back: dict):
+    """The answer's paths inside the container as this machine's paths."""
+    if isinstance(x, dict):
+        return {k: _outside(v, out_dir, back) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_outside(v, out_dir, back) for v in x]
+    if isinstance(x, str):
+        if x == "/out" or x.startswith("/out/"):
+            return out_dir + x[4:]
+        for m, d in back.items():
+            if x == m or x.startswith(m + "/"):
+                return d + x[len(m):]
+    return x
 
 
 VIDEO_SUFFIXES = (".mp4", ".mov", ".webm", ".mkv", ".m4v")

@@ -510,6 +510,21 @@ extractors:
   - {name: <plugin name>, version: v1, source: {marketplace: <plugin name>}}
 ```
 
+A code record's answer depends on the libraries under it. An OCR record shared about 89% of its texts between its
+image's libraries and a Mac's newer ones on the same 20 ads. So where you can pull the record's image, minipeek runs the
+record in it, the way Mixpeek does: no network, its files read-only, a writable `/tmp`. Elsewhere it runs on this
+machine's tools and says that its answer can differ from Mixpeek's. When a record names model records, minipeek fetches
+the files they list at their pinned commit, checks each sha256 and hands the function that folder as `weights_dir`.
+
+| Setting | What it does |
+|---|---|
+| `MINIPEEK_FUNCTION_IMAGES` | A JSON file of `{record id: image@sha256:...}`. Registry records do not name their image yet. |
+| `MINIPEEK_FUNCTION_RUNTIME` | `auto` (the default: the image when it can run here, else this machine), `image` (the image or an error), `host`. |
+| `MINIPEEK_DOCKER_CONTEXT` | The docker context to run images in. Media and `MINIPEEK_HOME` must sit in a folder it shares with its VM. |
+
+On Apple silicon a `linux/amd64` image runs under emulation. minipeek says so when it picks the image, and reports how
+long the first item took.
+
 ## Models
 
 | feature URI output | local model | dimensions | `push --documents` |

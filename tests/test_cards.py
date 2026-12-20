@@ -157,3 +157,132 @@ def test_seeding_from_a_folder_keeps_the_manifests_own_seeds_first(tmp_path):
                         "seed": [{"bucket": "tone-labels", "objects": [{"texts": {"content": "offer"}}]}]})
     seeds = yaml.safe_load(_seeded(m, str(tmp_path)))["seed"]
     assert [s["bucket"] for s in seeds] == ["tone-labels", "videos"]
+
+
+# ---- a record's own image ----------------------------------------------------------------------------------------
+IMG = "registry.example/plugin@sha256:" + "a" * 64
+
+
+def test_image_runtime_picks_and_refuses(registry, tmp_path, monkeypatch):
+    fn = cards.record("ocr-c")["function"]
+    monkeypatch.delenv("MINIPEEK_FUNCTION_IMAGES", raising=False)
+    assert cards.runtime_image("ocr-c", fn) is None  # no image named: this machine's tools
+    m = tmp_path / "images.json"
+    m.write_text(json.dumps({"ocr-c": "registry.example/plugin:latest"}))
+    monkeypatch.setenv("MINIPEEK_FUNCTION_IMAGES", str(m))
+    with pytest.raises(cards.CardError, match="not pinned by digest"):
+        cards.runtime_image("ocr-c", fn)
+    m.write_text(json.dumps({"ocr-c": IMG}))
+    monkeypatch.setattr(cards, "_IMAGE_OK", {IMG: "docker is not installed"})
+    assert cards.runtime_image("ocr-c", fn) is None  # auto: the image cannot run here, so this machine's tools
+    monkeypatch.setenv("MINIPEEK_FUNCTION_RUNTIME", "image")
+    with pytest.raises(cards.CardError, match="cannot run here"):
+        cards.runtime_image("ocr-c", fn)
+    monkeypatch.setenv("MINIPEEK_FUNCTION_RUNTIME", "host")
+    assert cards.runtime_image("ocr-c", fn) is None
+    monkeypatch.setenv("MINIPEEK_FUNCTION_RUNTIME", "auto")
+    monkeypatch.setattr(cards, "_IMAGE_OK", {IMG: None})
+    monkeypatch.setattr(cards, "_image_arch", lambda img: "amd64")
+    monkeypatch.setattr(cards.platform, "machine", lambda: "arm64")
+    assert cards.runtime_image("ocr-c", fn) == IMG
+    assert any("under emulation" in s and "slower" in s for s in cards._SAID)  # it says so, and names the slowdown
+
+
+def test_image_call_maps_paths_and_reads_the_answer(registry, tmp_path, monkeypatch):
+    m = tmp_path / "images.json"
+    m.write_text(json.dumps({"ocr-c": IMG}))
+    monkeypatch.setenv("MINIPEEK_FUNCTION_IMAGES", str(m))
+    monkeypatch.setattr(cards, "_IMAGE_OK", {IMG: None})
+    monkeypatch.setattr(cards, "_image_arch", lambda img: None)
+    video = tmp_path / "media" / "ad.mp4"
+    video.parent.mkdir()
+    video.write_bytes(b"x")
+    seen = {}
+
+    def fake_run(cmd, input=None, **kw):
+        seen["cmd"], seen["req"] = cmd, json.loads(input)
+        if cmd[0] == sys.executable:
+            class H:
+                returncode, stdout, stderr = 0, "[]", ""
+            return H()
+        out = json.dumps({"pieces": [{"text": "SALE", "thumbnail_url": "/out/f1.png", "src": "/in/0/ad.mp4"}]})
+
+        class P:
+            returncode, stdout, stderr = 0, "ready\n" + out + "\n", ""
+        return P()
+
+    monkeypatch.setattr(cards.subprocess, "run", fake_run)
+    got = cards.call("ocr-c", {"path": str(video), "start": 0.0, "end": 2.0})
+    cmd = " ".join(seen["cmd"])
+    assert "--network none" in cmd and "--read-only" in cmd and f"{video.parent}:/in/0:ro" in cmd and IMG in cmd
+    assert seen["req"]["item"]["path"] == "/in/0/ad.mp4" and seen["req"]["item"]["out_dir"] == "/out"
+    assert got[0]["text"] == "SALE" and got[0]["src"] == str(video)
+    assert got[0]["thumbnail_url"].endswith("/f1.png") and not got[0]["thumbnail_url"].startswith("/out")
+    # the image's answer is never read back as this machine's: host mode runs again under its own key
+    monkeypatch.setenv("MINIPEEK_FUNCTION_RUNTIME", "host")
+    monkeypatch.setattr(cards, "environment", lambda fn: sys.executable)
+    seen.clear()
+    cards.call("ocr-c", {"path": str(video), "start": 0.0, "end": 2.0})
+    assert seen["cmd"][0] == sys.executable  # it ran again, on this machine's tools
+
+
+def test_image_error_is_raised(registry, tmp_path, monkeypatch):
+    m = tmp_path / "images.json"
+    m.write_text(json.dumps({"ocr-c": IMG}))
+    monkeypatch.setenv("MINIPEEK_FUNCTION_IMAGES", str(m))
+    monkeypatch.setattr(cards, "_IMAGE_OK", {IMG: None})
+    monkeypatch.setattr(cards, "_image_arch", lambda img: None)
+
+    class P:
+        returncode, stdout, stderr = 0, 'ready\n{"error": "Traceback: boom"}\n', ""
+    monkeypatch.setattr(cards.subprocess, "run", lambda *a, **k: P())
+    with pytest.raises(cards.CardError, match="failed in its image: Traceback: boom"):
+        cards.call("ocr-c", {"path": None, "start": 0.0, "end": 1.0})
+
+
+def test_host_path_fetches_and_checks_the_model_records_weights(tmp_path, monkeypatch):
+    """A record naming model records gets their listed files, each checked by sha256, as params.weights_dir."""
+    good, bad = b"onnx bytes", b"tampered"
+    src = """import os
+def run(item, params):
+    p = os.path.join(params["weights_dir"], "face-detector", "det.onnx")
+    return [{"bytes": open(p, "rb").read().decode()}]
+"""
+    rec = record("faces-e", ["video"], {"box": "json"}, True, "faces", source=src)
+    rec["function"]["requirements"] = []
+    rec["function"]["models"] = ["catalog://face-detector"]
+    model = {"id": "face-detector", "refs": ["hf://someone/detector@" + "c" * 40],
+             "run": {"files": {"det.onnx": hashlib.sha256(good).hexdigest()}}}
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": [rec, model]}))
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(path))
+    monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("MINIPEEK_FUNCTION_RUNTIME", "host")
+    monkeypatch.setattr(cards, "environment", lambda fn: sys.executable)
+    served = {"body": good, "urls": []}
+
+    class R:
+        def __init__(self, body):
+            self.body = body
+        def read(self, n):
+            b, self.body = self.body[:n], self.body[n:]
+            return b
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(req, timeout=None):
+        served["urls"].append(req.full_url)
+        return R(served["body"])
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    got = cards.call("faces-e", {"path": "x.mp4", "start": 0.0, "end": 1.0})
+    assert got == [{"bytes": "onnx bytes"}]
+    assert served["urls"] == ["https://huggingface.co/someone/detector/resolve/" + "c" * 40 + "/det.onnx"]
+    # a file whose bytes do not match the record is refused, and nothing is kept
+    served["body"] = bad
+    (tmp_path / "home" / ".cache" / "functions" / "weights" / "face-detector" / "det.onnx").unlink()
+    with pytest.raises(cards.CardError, match="sha256"):
+        cards.call("faces-e", {"path": "y.mp4", "start": 0.0, "end": 1.0})
+    assert not (tmp_path / "home" / ".cache" / "functions" / "weights" / "face-detector" / "det.onnx").exists()
