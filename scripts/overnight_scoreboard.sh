@@ -6,7 +6,9 @@ set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 MX="${MIXPEEK_REPO:-$HOME/Dev/mixpeek}"
 LOG="$(mktemp -t overnight-scoreboard)"
-cd "$REPO" || exit 1
+# Measure in a worktree of its own at origin/main, never in the checkout people edit: an uncommitted edit there stopped
+# the rebase (12-20), and before that a measured checkout could hold work nobody had pushed.
+WT="${MINIPEEK_SCOREBOARD_WORKTREE:-$HOME/.minipeek/scoreboard-worktree}"
 # The scheduler's python3 can be one without minipeek's dependencies (12-10: /Library/Frameworks 3.12 had no fastapi,
 # onnxruntime or msgpack, and every reading was an import error). Use the first python3 that has them, or stop.
 PY=""
@@ -24,12 +26,22 @@ MSG
 }
 [ -n "$PY" ] || fail "no python3 here imports fastapi, onnxruntime, msgpack and minipeek"
 echo "python: $PY" >> "$LOG"
-sync_main() {  # this checkout on top of origin/main, its own commits kept; a conflict leaves it as it was
+env -u GH_TOKEN git -C "$REPO" fetch -q origin main >> "$LOG" 2>&1 || fail "could not fetch origin/main"
+if [ ! -e "$WT/.git" ]; then
+  mkdir -p "$(dirname "$WT")"
+  git -C "$REPO" worktree prune >> "$LOG" 2>&1
+  git -C "$REPO" worktree add -q --detach "$WT" origin/main >> "$LOG" 2>&1 || fail "could not make the worktree $WT"
+fi
+cd "$WT" || fail "no worktree at $WT"
+# Today's main exactly. This worktree is the scoreboard's alone, so whatever an earlier night left in it goes.
+git checkout -q --detach origin/main >> "$LOG" 2>&1 && git reset -q --hard origin/main >> "$LOG" 2>&1 \
+  || fail "the worktree could not be put on origin/main"
+export PYTHONPATH="$WT${PYTHONPATH:+:$PYTHONPATH}"  # this tree's minipeek, never an editable install's checkout
+sync_main() {  # the scoreboard commit on top of origin/main; a conflict leaves it as it was
   env -u GH_TOKEN git fetch -q origin main >> "$LOG" 2>&1 || return 1
   git rebase -q origin/main >> "$LOG" 2>&1 || { git rebase --abort >> "$LOG" 2>&1; return 1; }
 }
-# Measure today's main. Without this, one lost push left the checkout behind and four nights read the same old code.
-sync_main || fail "the checkout could not be brought up to origin/main"
+echo "measuring $(git rev-parse --short HEAD) in $WT" >> "$LOG"
 echo "load before: $(uptime)" >> "$LOG"
 for n in 1 2 3; do
   nice -n 10 "$PY" scripts/scoreboard.py --mixpeek "$MX" \
