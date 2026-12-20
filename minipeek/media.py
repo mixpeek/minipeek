@@ -22,14 +22,27 @@ def cache_dir() -> Path:
 
 
 def local_path(ref: str) -> Path:
-    """A blob reference (https URL, file path, file:// URL or data: URI) as a local file, fetched once."""
+    """A blob reference (https URL, file path, file:// URL, data: URI or Mixpeek sample key) as a local file, fetched once."""
     if ref.startswith("file://"):
         return Path(ref[7:])
     if not ref.startswith(("http://", "https://", "data:")):
         p = Path(ref).expanduser()
-        if not p.exists():
+        if p.exists():
+            return p
+        from . import samples
+
+        if not samples.is_sample_key(ref):
             raise FileNotFoundError(f"blob {ref!r} is not a URL and no file is at that path")
-        return p
+        # a Mixpeek sample key, as a manifest's seed names one: built once from its public source, as Mixpeek's
+        # sample bucket holds it
+        dest = cache_dir() / "samples" / ref[len(samples.PREFIX):]
+        if not dest.exists():
+            data = samples.build(ref)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(dest.name + ".tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, dest)
+        return dest
     key = hashlib.sha256(ref.split("?")[0].encode() if ref.startswith("http") else ref.encode()).hexdigest()[:24]
     suffix = Path(ref.split("?")[0]).suffix[:8] if ref.startswith("http") else ""
     dest = cache_dir() / (key + suffix)

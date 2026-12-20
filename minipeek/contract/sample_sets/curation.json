@@ -1,0 +1,206 @@
+{
+  "set": "curation",
+  "description": "Street scenes in daylight and at night for the AI Data Curation template: CC0 photographs from Wikimedia Commons, split by lighting so a model that fails in low light has failures to find.",
+  "files": [
+    {
+      "name": "images/day/steam-in-new-york-street.jpg",
+      "source": "commons",
+      "ref": "File:Steam in new york street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/doorman-on-leadenhall-street.jpg",
+      "source": "commons",
+      "ref": "File:Doorman on Leadenhall Street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/muscle-cars-at-rundle-street.jpg",
+      "source": "commons",
+      "ref": "File:Muscle cars at Rundle Street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/driving-outside-flinders-street-railway-station.jpg",
+      "source": "commons",
+      "ref": "File:Driving outside Flinders Street Railway Station (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/first-street.jpg",
+      "source": "commons",
+      "ref": "File:First Street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/neighborhood-street.jpg",
+      "source": "commons",
+      "ref": "File:Neighborhood street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/street-view-urban-street.jpg",
+      "source": "commons",
+      "ref": "File:Street View urban street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/street.jpg",
+      "source": "commons",
+      "ref": "File:Street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/street-curve.jpg",
+      "source": "commons",
+      "ref": "File:Street Curve (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/bleak-city-street.jpg",
+      "source": "commons",
+      "ref": "File:Bleak city street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/shadowed-street-london.jpg",
+      "source": "commons",
+      "ref": "File:Shadowed street London (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/street-corner-japan.jpg",
+      "source": "commons",
+      "ref": "File:Street corner Japan (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/crossing-the-street.jpg",
+      "source": "commons",
+      "ref": "File:Crossing The Street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/people-crossing-street.jpg",
+      "source": "commons",
+      "ref": "File:People crossing street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/steep-city-street.jpg",
+      "source": "commons",
+      "ref": "File:Steep city street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/london-street-in-the-rain.jpg",
+      "source": "commons",
+      "ref": "File:London street in the rain (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/cobblestone-street.jpg",
+      "source": "commons",
+      "ref": "File:Cobblestone street (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/aerial-view-of-smolenskaya-street-moscow.jpg",
+      "source": "commons",
+      "ref": "File:Aerial view of Smolenskaya Street, Moscow (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/new-york-street-fashion.jpg",
+      "source": "commons",
+      "ref": "File:New York Street Fashion (Unsplash).jpg"
+    },
+    {
+      "name": "images/day/budapest-crossroads.jpg",
+      "source": "commons",
+      "ref": "File:Busy crossroads at daytime in Budapest (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/toronto-harbour-street-at-night-in-2017-sean-pol.jpg",
+      "source": "commons",
+      "ref": "File:Toronto, Harbour Street at Night in 2017 - Sean Pollock 2017 (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/hong-kong-night.jpg",
+      "source": "commons",
+      "ref": "File:Hong Kong night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/cityscape-and-traffic-light-trails.jpg",
+      "source": "commons",
+      "ref": "File:Cityscape and traffic light trails (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/flatiron-at-night.jpg",
+      "source": "commons",
+      "ref": "File:Flatiron at night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/speed-by-night.jpg",
+      "source": "commons",
+      "ref": "File:Speed by night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/man-on-a-bicycle-at-night.jpg",
+      "source": "commons",
+      "ref": "File:Man on a bicycle at night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/inside-a-car-at-night-time-in-williamsburg.jpg",
+      "source": "commons",
+      "ref": "File:Inside a car at night-time in Williamsburg (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/downtown-los-angeles-at-night.jpg",
+      "source": "commons",
+      "ref": "File:Downtown Los Angeles at night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/driving-through-a-bridge-at-night.jpg",
+      "source": "commons",
+      "ref": "File:Driving through a bridge at night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/car-light-trails-at-night.jpg",
+      "source": "commons",
+      "ref": "File:Car light trails at night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/dim-urban-street.jpg",
+      "source": "commons",
+      "ref": "File:Dim urban street (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/boston-firetruck-parked-on-a-street-at-night.jpg",
+      "source": "commons",
+      "ref": "File:Boston firetruck parked on a street at night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/cobblestone-street-at-night.jpg",
+      "source": "commons",
+      "ref": "File:Cobblestone street at night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/colorful-urban-traffic-at-night.jpg",
+      "source": "commons",
+      "ref": "File:Colorful urban traffic at night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/new-york-city-center-street-at-night-time.jpg",
+      "source": "commons",
+      "ref": "File:New York city center street at night-time (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/on-an-empty-road-at-night.jpg",
+      "source": "commons",
+      "ref": "File:On an empty road at night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/highway-intersection-at-night-time.jpg",
+      "source": "commons",
+      "ref": "File:Highway intersection at night-time (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/jette-highway-traffic-at-night.jpg",
+      "source": "commons",
+      "ref": "File:Jette highway traffic at night (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/neon-streets.jpg",
+      "source": "commons",
+      "ref": "File:Neon streets (Unsplash).jpg"
+    },
+    {
+      "name": "images/night/chicago-nighttime.jpg",
+      "source": "commons",
+      "ref": "File:Chicago nighttime (Unsplash).jpg"
+    }
+  ]
+}

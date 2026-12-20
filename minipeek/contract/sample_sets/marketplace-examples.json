@@ -1,0 +1,19 @@
+{
+  "set": "marketplace-examples",
+  "description": "Example images for the image-input marketplace demo listings: public-domain text logos and a public-domain US government portrait. scripts/lib/apply_listing_examples.py puts them on the listings; the Demo Data Canary probes celebrity-face-match with the portrait.",
+  "files": [
+    {"name": "images/exxon-logo.png", "source": "commons", "ref": "File:Exxon logo.svg"},
+    {"name": "images/exxonmobil-logo.png", "source": "commons", "ref": "File:ExxonMobil Logo.svg"},
+    {"name": "images/colin-powell-official-portrait.jpg", "source": "commons", "ref": "File:Colin Powell official Secretary of State photo.jpg"}
+  ],
+  "listings": {
+    "brand-logo-match": {"file": "images/exxon-logo.png", "label": "Exxon logo"},
+    "ip-screen": {"file": "images/exxonmobil-logo.png", "label": "ExxonMobil logo"},
+    "celebrity-face-match": {
+      "file": "images/colin-powell-official-portrait.jpg",
+      "label": "Example (face blurred)",
+      "public": "blurred",
+      "probe": "unblurred"
+    }
+  }
+}
