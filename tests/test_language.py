@@ -90,6 +90,8 @@ def test_a_list_is_a_taxonomy_joined_by_retrieval_and_the_best_ranked_record_ind
     assert ix["feature_extractor"]["feature_extractor_name"] == "words_a_index"
     assert ix["taxonomy_applications"] == [{"taxonomy": "line/mood", "execution_mode": "materialize"}]
     tax = m["taxonomies"][0]
+    # the query vector is named as the record's vector, the feature address's last part, as Mixpeek's attach reads it
+    assert tax["config"]["input_mappings"] == [{"input_key": "query_embedding", "source_type": "vector", "path": "words-a"}]
     assert tax["config"]["retriever"] == "line-mood-lookup" and tax["config"]["source_collection"]["collection"] == "line-mood-labels"
     lookup = next(r for r in m["retrievers"] if r["name"] == "line-mood-lookup")
     assert lookup["stages"][0]["parameters"]["searches"][0]["feature_uri"] == "mixpeek://words_a_index@v1/words-a"  # rank 5 over rank 1

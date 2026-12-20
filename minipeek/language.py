@@ -747,7 +747,9 @@ class Composer:
                                                                          "query": {"input_mode": "vector", "value": "{{INPUT.query_embedding}}"}}], "final_top_k": 1}}]})
         m["taxonomies"].append({"name": tname, "namespace": ns, "description": f"{L.get('name') or lst}: each piece joined by retrieval to the closest row of its list.",
                                 "config": {"taxonomy_type": "flat", "retriever": f"{slug}-lookup",
-                                           "input_mappings": [{"input_key": "query_embedding", "source_type": "vector", "path": "embedding"}],
+                                           "input_mappings": [{"input_key": "query_embedding", "source_type": "vector",
+                                                               # the record's vector by name: the feature address's last part
+                                                               "path": ix["uri"].rsplit("/", 1)[-1]}],
                                            "source_collection": {"collection": f"{slug}-labels", "enrichment_fields": [
                                                {"field_path": "label", "target_field": slot_key, "merge_mode": "replace"},
                                                {"field_path": "term", "target_field": f"{slug}-id", "merge_mode": "replace"}]}}})
