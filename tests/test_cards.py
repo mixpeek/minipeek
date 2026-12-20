@@ -75,6 +75,24 @@ def test_the_cache_keeps_apart_two_calls_that_differ_in_any_input(registry, monk
     assert cards.call("hear-e", {**span, "audio": "music.wav"}, {}, rec) == [{"heard": "music.wav"}]
 
 
+def test_a_record_that_reads_video_or_audio_gets_a_rows_stem_as_its_path(registry, monkeypatch, tmp_path):
+    """Mixpeek gives a record its media as item["path"] only, so a separated source's stem goes there."""
+    from minipeek import plugins
+
+    src = "def run(item, params):\n    return [{'text': item['path'], 'start': 0.0, 'end': 1.0}]\n"
+    rec = record("speak-f", ["video|audio"], {"text": "text", "span": "spans"}, True, "speech", source=src)
+    (tmp_path / "models.json").write_text(json.dumps({"models": [rec]}))
+    monkeypatch.setattr(cards, "environment", lambda fn: sys.executable)
+    video, stem = tmp_path / "v.dat", tmp_path / "vocals.wav"
+    video.write_bytes(b"")
+    stem.write_bytes(b"")
+    cards.register_card("speak", "v1", "speak-f")
+    docs = plugins.REGISTRY["speak@v1"]["fn"]({"source_video_url": str(video), "audio_url": str(stem),
+                                               "start_time": 4.0, "end_time": 9.0}, {}, None)
+    plugins.REGISTRY.pop("speak@v1")
+    assert [d["text"] for d in docs] == [str(stem)]
+
+
 def test_a_manifest_declares_a_registry_function_under_extractors(registry, monkeypatch, tmp_path):
     from minipeek import manifest, plugins
 

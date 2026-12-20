@@ -474,7 +474,9 @@ FIELD = {"image": "thumbnail_url", "audio": "audio_url", "video": "video_segment
 
 def _span(row: dict, reads: list[str]) -> tuple[str, float | None, float | None, float]:
     """The file a function reads for this row, the span of it, and where that file sits on the root's clock."""
-    wants_audio = any("audio" in r.split("|") and "video" not in r.split("|") for r in reads)
+    # a function that reads sound gets a row's own sound file as its path, the one key Mixpeek gives a record its
+    # media under; a record that takes video or audio ("video|audio") reads a separated source's stem this way too
+    wants_audio = any("audio" in r.split("|") for r in reads)
     if wants_audio and row.get("audio_url"):  # a sound with its own file (a separated source): read all of it
         return str(media.local_path(row["audio_url"])), None, None, float(row.get("start_time") or 0.0)
     src = row.get("source_video_url") or row.get("video") or row.get("audio")
