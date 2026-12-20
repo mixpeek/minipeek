@@ -322,6 +322,13 @@ def public(doc: dict, vectors: bool = False, retrieval: bool = False) -> dict:
     return out
 
 
+#: Parameters a stage renders itself, per document, as Mixpeek's executor DEFERRED_TEMPLATE_PARAMS (and _BY_STAGE).
+DEFERRED_PARAMS = ("retriever_config", "template", "prompt", "criteria", "document_template")
+DEFERRED_PARAMS_BY_STAGE = {"external_web_search": ("query",), "sql_lookup": ("parameters", "when", "query"),
+                            "document_enrich": ("retriever_inputs",), "api_call": ("url", "headers", "body", "when"),
+                            "agentic_enrich": ("system_prompt",)}
+
+
 class Service:
     def __init__(self, store: Store | None = None):
         self.store = store or Store()
@@ -1481,7 +1488,12 @@ class Service:
                                     if w not in ctx.warnings)
             ctx.meta = {}
             try:
-                params = render(catalog.resolve(s["stage_id"], s.get("parameters")), inputs)
+                raw = catalog.resolve(s["stage_id"], s.get("parameters")) or {}
+                # as Mixpeek's render_stage_parameters: INPUT and CONTEXT render in every parameter, except those a stage
+                # renders itself per document (executor DEFERRED_TEMPLATE_PARAMS), which keep their INPUT-only render here
+                held = DEFERRED_PARAMS + DEFERRED_PARAMS_BY_STAGE.get(s["stage_id"], ())
+                params = {k: render(v, inputs, None if k in held else ctx.context) for k, v in raw.items()} \
+                    if isinstance(raw, dict) else render(raw, inputs)
                 from . import shared_core
 
                 if shared_core.routed(s["stage_id"]):

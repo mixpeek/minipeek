@@ -38,6 +38,7 @@ class StageError(ValueError):
 
 #: An input path in a template: INPUT.a.b, with list items as Jinja reads them (INPUT.f.AND[0].value or .AND.0).
 _INPUT_PATH = r"INPUT\.([\w]+(?:\.[\w]+|\[\d+\])*)"
+_TEMPLATE_PATH = r"(INPUT|CONTEXT)\.([\w]+(?:\.[\w]+|\[\d+\])*)"
 
 
 def input_at(inputs: dict, path: str, default: Any = None) -> Any:
@@ -54,17 +55,21 @@ def input_at(inputs: dict, path: str, default: Any = None) -> Any:
     return cur
 
 
-def render(value: Any, inputs: dict) -> Any:
-    """{{INPUT.x}} templates. A string that is only a template becomes the input's value, keeping its type."""
+def render(value: Any, inputs: dict, context: dict | None = None) -> Any:
+    """{{INPUT.x}} templates, and {{CONTEXT.<alias>...}} when the call passes an earlier stage's output_alias documents
+    (as Mixpeek's render_stage_parameters, which renders INPUT and CONTEXT in every stage's parameters). A string that is
+    only a template becomes the value, keeping its type."""
     if isinstance(value, str):
-        m = re.fullmatch(r"\s*\{\{\s*" + _INPUT_PATH + r"\s*\}\}\s*", value)
+        scope = {"INPUT": inputs, "CONTEXT": context or {}}
+        pat = _TEMPLATE_PATH if context is not None else r"(INPUT)\." + _INPUT_PATH[len("INPUT\\."):]
+        m = re.fullmatch(r"\s*\{\{\s*" + pat + r"\s*\}\}\s*", value)
         if m:
-            return input_at(inputs, m.group(1))
-        return re.sub(r"\{\{\s*" + _INPUT_PATH + r"\s*\}\}", lambda mm: str(input_at(inputs, mm.group(1), "")), value)
+            return input_at(scope[m.group(1)], m.group(2))
+        return re.sub(r"\{\{\s*" + pat + r"\s*\}\}", lambda mm: str(input_at(scope[mm.group(1)], mm.group(2), "")), value)
     if isinstance(value, dict):
-        return {k: render(v, inputs) for k, v in value.items()}
+        return {k: render(v, inputs, context) for k, v in value.items()}
     if isinstance(value, list):
-        return [render(v, inputs) for v in value]
+        return [render(v, inputs, context) for v in value]
     return value
 
 
@@ -185,6 +190,16 @@ def _query_vec(q: dict, out: str, ctx: Ctx) -> np.ndarray | None:
 
             value = _json.loads(value)
         return np.asarray(value, dtype=np.float32)
+    # a stored document's own vector: nothing to embed, so no embedder is needed (as mode vector)
+    if mode == "document":
+        ref = value if isinstance(value, dict) else {"document_id": value}
+        for d in ctx.ns.all_documents():
+            if d["document_id"] == ref.get("document_id"):
+                v = (d.get("_vectors") or {}).get(out)
+                if v is None:
+                    raise StageError(f"document {ref.get('document_id')} has no {out} vector")
+                return np.asarray(v, dtype=np.float32)
+        raise StageError(f"document {ref.get('document_id')} not found for a document query")
     e = embed.embedder(out)
     if mode == "text":
         return e.text([str(value)], role="query")[0]
@@ -199,15 +214,6 @@ def _query_vec(q: dict, out: str, ctx: Ctx) -> np.ndarray | None:
     if mode == "vector":
         v = np.asarray(value, dtype=np.float32)
         return v / (np.linalg.norm(v) or 1.0)
-    if mode == "document":
-        ref = value if isinstance(value, dict) else {"document_id": value}
-        for d in ctx.ns.all_documents():
-            if d["document_id"] == ref.get("document_id"):
-                v = (d.get("_vectors") or {}).get(out)
-                if v is None:
-                    raise StageError(f"document {ref.get('document_id')} has no {out} vector")
-                return np.asarray(v, dtype=np.float32)
-        raise StageError(f"document {ref.get('document_id')} not found for a document query")
     raise StageError(f"input_mode {mode!r} is not supported (text, content, image, video, vector, document)")
 
 
