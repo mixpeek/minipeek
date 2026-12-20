@@ -236,7 +236,7 @@ def feature_search(docs, p, ctx):
         if m.shape[1] != qv.shape[0]:
             raise StageError(f"{s['feature_uri']}: query has {qv.shape[0]} dimensions, documents {m.shape[1]}")
         sc = m @ qv
-        spread.append((float(sc.mean()), float(sc.std()) or 1.0))
+        spread.append(_scope_spread(ctx, out, qv, p, s) or (float(sc.mean()), float(sc.std()) or 1.0))
         order = np.argsort(-sc)[: int(s.get("top_k") or 100)]
         hits = [(cand[i]["document_id"], float(sc[i])) for i in order if s.get("min_score") is None or sc[i] >= float(s["min_score"])]
         lists.append(hits)
@@ -397,6 +397,26 @@ def _bm25(pool: list[dict], query: str, field: str | None, k1: float = 1.2, b: f
             out.append((d["document_id"], sc))
     out.sort(key=lambda x: -x[1])
     return out
+
+
+def _scope_spread(ctx, out: str, qv, p: dict, s: dict) -> tuple[float, float] | None:
+    """A search's spread (the mean and deviation zscore standardises by) over its collection scope: the retriever's
+    collections, narrowed by the stage's and the search's collection_identifiers, and nothing else. Filters and earlier
+    stages narrow which documents are scored, never the spread, so a filtered search keeps the unfiltered one's."""
+    if (p.get("fusion") or "rrf") != "zscore":
+        return None
+    cand, m = _matrix(ctx, out)
+    if m is None or m.shape[1] != qv.shape[0]:
+        return None
+    keep = np.ones(len(cand), dtype=bool)
+    for idents in (p.get("collection_identifiers"), s.get("collection_identifiers")):
+        if idents:
+            ids = {ctx.collection_id(c) for c in idents}
+            keep &= np.asarray([d.get("collection_id") in ids for d in cand], dtype=bool)
+    if not keep.any():
+        return None
+    sc = m[keep] @ qv
+    return float(sc.mean()), float(sc.std()) or 1.0
 
 
 def _matrix(ctx, out: str):

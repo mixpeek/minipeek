@@ -64,3 +64,19 @@ def test_zscore_places_a_hit_by_how_far_it_stands_out_in_its_own_index(home):
     assert _top("zscore", "zs")[0] == "right"
     # rank fusion gives the flat index's best hit the same weight as the sharp one's, so the two tie for first
     assert set(_top("rrf", "zr")[:2]) == {"right", "noise"}
+
+
+def test_a_filtered_search_keeps_the_unfiltered_spread(home):
+    """A search's spread is its collection scope: a filter narrows which documents are scored, never the mean and
+    deviation a score is standardised by, so a hit's fused score is the same with or without the filter."""
+    m = M.replace("NS", "zf").replace("FUSION", "zscore")
+    svc = Service()
+    assert svc.apply_manifest(m)["success"]
+    whole = {d["ad"]: d["score"] for d in svc.execute(svc.ns("zf"), "ads", {"inputs": {"q": [1.0, 0.0]}})["documents"]}
+    filt = m.replace("top_k: 50}", "top_k: 50, filters: {AND: [{field: ad, operator: in, value: [right, other1]}]}}")
+    svc2 = Service()
+    assert svc2.apply_manifest(filt.replace("zf", "zg"))["success"]
+    got = {d["ad"]: d["score"] for d in svc2.execute(svc2.ns("zg"), "ads", {"inputs": {"q": [1.0, 0.0]}})["documents"]}
+    assert set(got) == {"right", "other1"}
+    for ad in got:
+        assert abs(got[ad] - whole[ad]) < 1e-5
