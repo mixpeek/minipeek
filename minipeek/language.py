@@ -303,7 +303,7 @@ class Composer:
             t = "span" if t == "spans" else t
             keys[t if t in ("span", "text", "audio", "image") and k in ("span", "text", "audio", "image") else k] = PIECE_FIELDS.get(k, k)
         if "audio" in keys:
-            keys["audio"] = PIECE_FIELDS["video"]  # minipeek keeps a piece's own file, sound or picture, in one field
+            keys["audio"] = PIECE_FIELDS["audio"]  # a piece's own sound: its file is audio_url, and it has no clip
         elif any("video" in r.split("|") for r in c.get("reads") or []) and "video" in parent.keys:
             keys["video"] = PIECE_FIELDS["video"]  # a piece cut from a video has its own clip
             keys.setdefault("image", PIECE_FIELDS["image"])
@@ -646,7 +646,8 @@ class Composer:
             elif kind == "audio":
                 if not ({"audio", "video"} & set(lv.keys)) or faces or lv.category in ("ocr", "detection"):
                     continue
-                fe["input_mappings"] = {"video": PIECE_FIELDS["video"]}
+                # a piece that is a sound (a separated stem) has its own file and no clip: the index reads that file
+                fe["input_mappings"] = {"video": lv.keys.get("audio") or PIECE_FIELDS["video"]}
                 fe["parameters"] = {"segment_duration_sec": 5, "segment_hop_sec": 2.5}
             out.append((kind, f"{lv.name}__{kind}", fe, ix))
         return out

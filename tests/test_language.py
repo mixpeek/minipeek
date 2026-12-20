@@ -156,3 +156,26 @@ def test_a_video_with_no_picture_is_indexed_through_a_record_that_makes_its_fram
     assert by["film/frames"]["feature_extractor"]["feature_extractor_name"] == "stills" and by["film/frames"]["source"]["collection"] == "film"
     assert by["film__image"]["source"]["collection"] == "film/frames"
     assert by["film__image"]["feature_extractor"]["feature_extractor_name"] == "pictures_a_index"
+
+
+def test_a_stems_sound_index_maps_the_pieces_own_sound(catalog, tmp_path, monkeypatch):
+    """A record that separates a video's sound writes each piece's file as audio_url and cuts no clip, so the sound
+    index over those pieces maps audio_url. Mapping video_segment_url named a field the pieces do not have, which
+    Mixpeek refuses at validate."""
+    stems = _fn("stems", ["video"], {"audio": "audio", "span": "spans"}, category="separation")
+    plugs = PLUGS + [{"name": "stems", "version": "v1", "record": "stems", "reads": {"video": "video"},
+                      "writes": {"audio": "audio", "span": "spans"}, "pieces": True, "code": "x"},
+                     {"name": "sounds_a_index", "version": "v1", "reads": {"audio": "audio"}, "writes": {"embedding": "vector"},
+                      "models": ["catalog://sounds-a"]}]
+    f = tmp_path / "sound.json"
+    f.write_text(json.dumps({"models": catalog + [stems, _index("sounds-a", ["audio"], "sounds_a_index@v1")], "plugins": plugs}))
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
+    c = language.Composer(yaml.safe_load(yaml.safe_dump(SPEC)), "films")
+    c.compose()
+    root = c.levels[0]
+    assert "video" in root.keys
+    mix = c._level_from_card("film/mix", root, stems, None)
+    mix.place = "film/mix"  # a place of its own, so it is indexed (a level that only adds values is not)
+    assert mix.keys["audio"] == "audio_url" and "video" not in mix.keys
+    fe = next(fe for kind, _, fe, _ in c._index(mix) if kind == "audio")
+    assert fe["input_mappings"] == {"video": "audio_url"}
