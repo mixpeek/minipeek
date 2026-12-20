@@ -1450,7 +1450,7 @@ class Service:
             if fn is None:
                 raise ApiError(422, f"stage '{s['stage_id']}' is not available here")
             run_if = s.get("run_if") or (s.get("config") or {}).get("run_if")
-            if run_if and not matches({"INPUT": inputs, "CONTEXT": {}}, run_if):
+            if run_if and not matches({"INPUT": inputs, "CONTEXT": ctx.context}, run_if):
                 # as Mixpeek: a stage whose run_if is false is skipped, and its input passes through
                 stats[s.get("stage_name") or s["stage_id"]] = {"stage_id": s["stage_id"], "skipped": "run_if",
                                                               "input_count": len(docs), "output_count": len(docs)}
@@ -1499,6 +1499,11 @@ class Service:
                 raise ApiError(422, f"stage {s.get('stage_name')}: {e}") from None
             ctx.first = False
             ctx.where = None
+            alias = s.get("output_alias") or (s.get("config") or {}).get("output_alias")
+            if alias:
+                # as Mixpeek (executor: state.context[output_alias] = documents): later stages read these documents
+                # as CONTEXT.<alias>, whatever the stages between them do to the running list
+                ctx.context[alias] = [dict(x) for x in docs]
             # the counts Mixpeek's filter and sort stages report in their metadata, beside a stage's own
             meta = {**({"documents_processed": n_read, "documents_matched": len(docs)} if s.get("stage_type") == "filter"
                        else {}),

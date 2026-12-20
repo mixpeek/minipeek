@@ -42,7 +42,7 @@ import numpy as np
 
 from . import catalog, embed, llm
 from .filters import FilterError, get, matches, values_at
-from .stages import STAGES, StageError, render
+from .stages import STAGES, StageError, render, template_vars
 
 # ---- helpers ---------------------------------------------------------------------------------------------------
 
@@ -1147,7 +1147,7 @@ def json_transform(docs, p, ctx):
     out = []
     for d in docs:
         try:
-            shaped = json.loads(t.render(DOC=d, INPUT=ctx.inputs))
+            shaped = json.loads(t.render(**template_vars(d, ctx)))
             # as Mixpeek returns it (Mixpeek 6750c70bc6c): the keys the template shaped, plus the document's id
             if isinstance(shaped, dict) and "document_id" not in shaped and d.get("document_id") is not None:
                 shaped["document_id"] = d["document_id"]

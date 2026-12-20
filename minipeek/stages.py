@@ -106,6 +106,9 @@ class Ctx:
         self.warnings: list[str] = []
         self.meta: dict = {}
         self.svc = None
+        # as Mixpeek's state.context: a stage with output_alias publishes its documents here, and a later stage
+        # reads them as {{CONTEXT.<alias>}} (in run_if and in json_transform's template)
+        self.context: dict = {}
 
     def pool(self) -> list[dict]:
         out = []
@@ -421,7 +424,15 @@ def json_transform(docs, p, ctx):
     except ImportError:
         raise StageError("json_transform needs jinja2 (pip install minipeek[templates])") from None
     t = jinja2.Environment().from_string(p["template"])
-    return [json.loads(t.render(DOC=d, INPUT=ctx.inputs)) for d in docs]
+    return [json.loads(t.render(**template_vars(d, ctx))) for d in docs]
+
+
+def template_vars(d: dict, ctx) -> dict:
+    """What a json_transform template reads, as Mixpeek's evaluator names it: DOC, INPUT and CONTEXT (an earlier
+    stage's output_alias documents), with the lowercase and plural aliases Mixpeek also takes."""
+    context = getattr(ctx, "context", None) or {}
+    return {"DOC": d, "INPUT": ctx.inputs, "CONTEXT": context,
+            "doc": d, "input": ctx.inputs, "inputs": ctx.inputs, "context": context}
 
 
 STAGES: dict[str, Callable] = {f.__name__: f for f in (feature_search, attribute_filter, score_threshold, sort_attribute,

@@ -86,3 +86,25 @@ def test_code_written_from_the_catalog_runs_and_the_next_stage_reads_its_field()
     assert [d["payload"]["words"] for d in out] == [2, 4, 1]
     ranked = _run("sort_attribute", {"field": "words", "direction": "desc"}, out, ctx)
     assert [d["document_id"] for d in ranked] == ["d1", "d0", "d2"]
+
+
+ALIAS = M.replace("      final_top_k: 10\n", """      final_top_k: 10
+    output_alias: found
+  - {stage_name: one, stage_id: limit, stage_type: reduce, parameters: {limit: 1}}
+  - stage_name: shape
+    stage_id: json_transform
+    stage_type: apply
+    parameters:
+      fail_on_error: true
+      template: '{"names": [{%- for d in CONTEXT.found %}{{ d.name | tojson }}{{ "" if loop.last else "," }}{%- endfor %}]}'
+""")
+
+
+def test_a_later_stage_reads_an_earlier_stages_output_alias_through_CONTEXT(home):
+    # as Mixpeek: a stage with output_alias publishes its documents to CONTEXT.<alias>; a json_transform after a
+    # limit still reads all of them (creative-remix's cut list is built this way)
+    svc = Service()
+    assert svc.apply_manifest(ALIAS.replace("NS", "al"))["success"]
+    docs = svc.execute(svc.ns("al"), "find", {"inputs": {"q": [1.0, 0.0]}})["documents"]
+    assert len(docs) == 1
+    assert docs[0]["names"][0] == "both" and len(docs[0]["names"]) >= 3
