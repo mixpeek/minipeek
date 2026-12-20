@@ -241,7 +241,7 @@ def test_image_error_is_raised(registry, tmp_path, monkeypatch):
 
 
 def test_host_path_fetches_and_checks_the_model_records_weights(tmp_path, monkeypatch):
-    """A record naming model records gets their listed files, each checked by sha256, as params.weights_dir."""
+    """The model records wired to a function's plugin give it their listed files, each checked by sha256, as params.weights_dir."""
     good, bad = b"onnx bytes", b"tampered"
     src = """import os
 def run(item, params):
@@ -250,11 +250,13 @@ def run(item, params):
 """
     rec = record("faces-e", ["video"], {"box": "json"}, True, "faces", source=src)
     rec["function"]["requirements"] = []
-    rec["function"]["models"] = ["catalog://face-detector"]
     model = {"id": "face-detector", "refs": ["hf://someone/detector@" + "c" * 40],
-             "run": {"files": {"det.onnx": hashlib.sha256(good).hexdigest()}}}
+             "run": {"files": {"det.onnx": hashlib.sha256(good).hexdigest()}},
+             "mixpeek_wiring": {"extractors": [{"extractor": "faces_e@v1", "selected_by": "fixed"}]}}
+    other = {"id": "unrelated", "refs": ["hf://someone/else@" + "d" * 40], "run": {"files": {"x.bin": "0" * 64}},
+             "mixpeek_wiring": {"extractors": [{"extractor": "something_else@v1", "selected_by": "fixed"}]}}
     path = tmp_path / "models.json"
-    path.write_text(json.dumps({"models": [rec, model]}))
+    path.write_text(json.dumps({"models": [rec, model, other]}))
     monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(path))
     monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("MINIPEEK_FUNCTION_RUNTIME", "host")

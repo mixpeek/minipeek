@@ -513,8 +513,8 @@ extractors:
 A code record's answer depends on the libraries under it. An OCR record shared about 89% of its texts between its
 image's libraries and a Mac's newer ones on the same 20 ads. So where you can pull the record's image, minipeek runs the
 record in it, the way Mixpeek does: no network, its files read-only, a writable `/tmp`. Elsewhere it runs on this
-machine's tools and says that its answer can differ from Mixpeek's. When a record names model records, minipeek fetches
-the files they list at their pinned commit, checks each sha256 and hands the function that folder as `weights_dir`.
+machine's tools and says that its answer can differ from Mixpeek's. When model records name the record's plugin in
+`mixpeek_wiring.extractors`, minipeek fetches the files they list at their pinned commit, checks each sha256 and hands the function that folder as `weights_dir`.
 
 | Setting | What it does |
 |---|---|

@@ -185,8 +185,8 @@ def call(card_id: str, item: dict, params: dict | None = None, rec: dict | None 
     if image:
         out = _call_in_image(card_id, image, {**item, "out_dir": str(out_dir)}, args)
     else:
-        if fn.get("models") and "weights_dir" not in args:  # the image carries these; on this machine they are fetched
-            args["weights_dir"] = weights(card_id, fn)
+        if "weights_dir" not in args and models_for(card_id):  # the image carries these; on this machine they are fetched
+            args["weights_dir"] = weights(card_id)
         p = subprocess.run([environment(fn), "-c", RUNNER, str(src)], input=json.dumps({"item": {**item, "out_dir": str(out_dir)},
                                                                                       "params": args}),
                            capture_output=True, text=True, timeout=_timeout())
@@ -198,8 +198,9 @@ def call(card_id: str, item: dict, params: dict | None = None, rec: dict | None 
 
 
 # ---- a record's weights on this machine ------------------------------------------------------------------------------
-# A code record names its weights as model records (function.models: catalog://<id>). Each model record lists its files
-# with a sha256 and pins one commit (refs: hf://<repo>@<commit>). Mixpeek's image build puts exactly those files under
+# A model record says which plugins load it (mixpeek_wiring.extractors: [{extractor: "<plugin>@<version>"}]), and a
+# function record's id is its plugin's name with dashes (some_plugin@v1 is some-plugin). Each model
+# record lists its files with a sha256 and pins one commit (refs: hf://<repo>@<commit>). Mixpeek's image build puts exactly those files under
 # /plugin/weights/<id>/; on this machine minipeek puts them under one folder the same way, checks every sha256, and
 # hands the function that folder as params.weights_dir.
 
@@ -232,18 +233,28 @@ def _fetch(url: str, dest: Path, sha256: str) -> None:
     os.replace(tmp, dest)
 
 
-def weights(card_id: str, fn: dict) -> str:
-    """The folder holding every file the record's model records list, each checked against its sha256: <folder>/<model
+def _plugin_name(name: str) -> str:
+    return name.split("@", 1)[0].replace("_", "-").lower()
+
+
+def models_for(card_id: str) -> list[dict]:
+    """The model records whose mixpeek_wiring.extractors names the function record's plugin."""
+    want = _plugin_name(card_id)
+    return [r for r in registry.catalog()
+            if any(_plugin_name(str((e or {}).get("extractor") or "")) == want
+                   for e in ((r.get("mixpeek_wiring") or {}).get("extractors") or []))]
+
+
+def weights(card_id: str) -> str:
+    """The folder holding every file the plugin's model records list, each checked against its sha256: <folder>/<model
     id>/<file>, the layout of /plugin/weights in the record's image."""
-    by_id = {r.get("id"): r for r in registry.catalog()}
     root = _home() / "weights"
     with _WEIGHTS_LOCK:
-        for ref in fn["models"]:
-            scheme, _, mid = str(ref).partition("://")
-            model = by_id.get(mid) if scheme == "catalog" else None
-            files = ((model or {}).get("run") or {}).get("files") or {}
+        for model in models_for(card_id):
+            mid = model["id"]
+            files = (model.get("run") or {}).get("files") or {}
             if not files:
-                raise CardError(f"{card_id} names {ref}, which is not a model record listing its files with sha256s")
+                raise CardError(f"{card_id} loads model record {mid}, which lists no files with sha256s")
             repo, commit = _hf_commit(model)
             for name, sha in sorted(files.items()):
                 dest = root / mid / name
