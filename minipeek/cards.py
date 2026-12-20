@@ -247,10 +247,16 @@ def models_for(card_id: str) -> list[dict]:
 
 def weights(card_id: str) -> str:
     """The folder holding every file the plugin's model records list, each checked against its sha256: <folder>/<model
-    id>/<file>, the layout of /plugin/weights in the record's image."""
+    id>/<file>, the layout of /plugin/weights in the record's image.
+
+    A plugin with one model may still read weights_dir as that model's own folder (an image built before the layout).
+    For it the folder handed over is the model's folder, with a <model id>/ inside linking back to its files, so
+    <weights_dir>/<file> and <weights_dir>/<model id>/<file> are both the checked file and neither reading needs a
+    branch on the record."""
     root = _home() / "weights"
+    models = models_for(card_id)
     with _WEIGHTS_LOCK:
-        for model in models_for(card_id):
+        for model in models:
             mid = model["id"]
             files = (model.get("run") or {}).get("files") or {}
             if not files:
@@ -262,7 +268,16 @@ def weights(card_id: str) -> str:
                     continue
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 _fetch(f"https://huggingface.co/{repo}/resolve/{commit}/{name}", dest, sha)
-    return str(root)
+        if len(models) != 1:
+            return str(root)
+        mid = models[0]["id"]
+        own = root / mid
+        for name in models[0]["run"]["files"]:
+            link = own / mid / name
+            if not link.is_symlink():
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(os.path.relpath(own / name, link.parent))
+        return str(own)
 
 
 def _sha256(path: Path) -> str:

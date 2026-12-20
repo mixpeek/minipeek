@@ -246,7 +246,8 @@ def test_host_path_fetches_and_checks_the_model_records_weights(tmp_path, monkey
     src = """import os
 def run(item, params):
     p = os.path.join(params["weights_dir"], "face-detector", "det.onnx")
-    return [{"bytes": open(p, "rb").read().decode()}]
+    flat = os.path.join(params["weights_dir"], "det.onnx")  # a one-model plugin may read its model's own folder
+    return [{"bytes": open(p, "rb").read().decode(), "flat": open(flat, "rb").read().decode()}]
 """
     rec = record("faces-e", ["video"], {"box": "json"}, True, "faces", source=src)
     rec["function"]["requirements"] = []
@@ -280,7 +281,7 @@ def run(item, params):
 
     monkeypatch.setattr("urllib.request.urlopen", urlopen)
     got = cards.call("faces-e", {"path": "x.mp4", "start": 0.0, "end": 1.0})
-    assert got == [{"bytes": "onnx bytes"}]
+    assert got == [{"bytes": "onnx bytes", "flat": "onnx bytes"}]
     assert served["urls"] == ["https://huggingface.co/someone/detector/resolve/" + "c" * 40 + "/det.onnx"]
     # a file whose bytes do not match the record is refused, and nothing is kept
     served["body"] = bad
@@ -288,3 +289,31 @@ def run(item, params):
     with pytest.raises(cards.CardError, match="sha256"):
         cards.call("faces-e", {"path": "y.mp4", "start": 0.0, "end": 1.0})
     assert not (tmp_path / "home" / ".cache" / "functions" / "weights" / "face-detector" / "det.onnx").exists()
+
+
+def test_two_model_plugin_gets_the_layout_folder(tmp_path, monkeypatch):
+    """With more than one model there is no single model folder: weights_dir is the /plugin/weights layout."""
+    monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
+    a, b = b"aa", b"bb"
+    mk = lambda mid, data: {"id": mid, "refs": ["hf://x/" + mid + "@" + "e" * 40],
+                            "run": {"files": {"w.bin": hashlib.sha256(data).hexdigest()}},
+                            "mixpeek_wiring": {"extractors": [{"extractor": "two_models@v1", "selected_by": "fixed"}]}}
+    path = tmp_path / "models.json"
+    path.write_text(json.dumps({"models": [mk("first", a), mk("second", b)]}))
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(path))
+    bodies = {"first": a, "second": b}
+
+    class R:
+        def __init__(self, body):
+            self.body = body
+        def read(self, n):
+            x, self.body = self.body[:n], self.body[n:]
+            return x
+        def __enter__(self):
+            return self
+        def __exit__(self, *e):
+            return False
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: R(bodies[req.full_url.split("/")[4].split("@")[0]]))
+    root = cards.weights("two-models")
+    assert open(f"{root}/first/w.bin", "rb").read() == a and open(f"{root}/second/w.bin", "rb").read() == b
