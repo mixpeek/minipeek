@@ -450,6 +450,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                 warnings.append(f"collection {c['name']}: taxonomy {a.get('taxonomy')} not found")
                 continue
             apps.append({"taxonomy_id": tax["taxonomy_id"], "execution_mode": a.get("execution_mode", "materialize")})
+        svc._attachable(ns, coll, apps)  # a taxonomy's vector input names a vector this collection stores
         if apps or coll.get("taxonomy_applications"):
             ns.put("collections", {**coll, "taxonomy_applications": apps})
     for c in m.get("collections") or []:

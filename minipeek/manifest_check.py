@@ -98,6 +98,7 @@ def validate(svc, text: str, params: dict | None = None) -> dict:
             written.update(embed.parse_uri(u)[2] for u in feature_uris(c.get("feature_extractor") or {}))
         except Exception:  # noqa: BLE001 - an extractor apply would refuse is reported by apply
             pass
+    errors += _mapping_errors(svc, m, default)
     runnable = set(STAGES) | set(catalog.LOCAL_ONLY)
     for r in m.get("retrievers") or []:
         ns = _ns_of("retriever", r, default)
@@ -117,6 +118,69 @@ def validate(svc, text: str, params: dict | None = None) -> dict:
     resources = {sec: len(m.get(sec) or []) for sec in VALIDATE_SECTIONS}
     return {"valid": not errors, "resources": resources, "missing_secrets": missing, "errors": errors,
             "warnings": warnings, "parameters": declared}
+
+
+def _mapping_errors(svc, m: dict, default: str | None) -> list[str]:
+    """Each collection's input_mappings read against the fields its source declares, by the rule collection create
+    refuses them with (declared.py), so a manifest that validates clean is not refused at apply."""
+    from . import declared
+
+    buckets = {(_ns_of("bucket", b, default), b.get("name")): ((b.get("schema") or b.get("bucket_schema") or {}).get("properties") or {})
+               for b in m.get("buckets") or [] if isinstance(b, dict)}
+    colls = {(_ns_of("collection", c, default), c.get("name")): c for c in m.get("collections") or [] if isinstance(c, dict)}
+    memo: dict = {}
+
+    def live(ns, kind, name):
+        n = svc.store.find_namespace(ns) if ns else None
+        return n, (n.find(kind, name) if n is not None else None)
+
+    def source_fields(ns, src: dict, depth: int = 0):
+        if depth > 32:
+            return None
+        if src.get("type", "bucket") == "bucket":
+            props: dict = {}
+            for b in ([src.get("bucket")] if src.get("bucket") else []) + list(src.get("bucket_ids") or []):
+                if (ns, b) in buckets:
+                    props.update(buckets[(ns, b)])
+                else:
+                    n, rec = live(ns, "buckets", b)
+                    props.update(((rec or {}).get("bucket_schema") or {}).get("properties") or {})
+            return props
+        if src.get("type") != "collection":
+            return None
+        out: dict = {}
+        for c in ([src.get("collection")] if src.get("collection") else []) + list(src.get("collection_ids") or []):
+            got = fields_of(ns, c, depth + 1)
+            if got is None:
+                return None
+            out.update(got)
+        return out
+
+    def fields_of(ns, name, depth=0):
+        if (ns, name) in memo:
+            return memo[(ns, name)]
+        memo[(ns, name)] = None  # a cycle declares nothing known
+        c = colls.get((ns, name))
+        if c is not None:
+            up = source_fields(ns, c.get("source") or {}, depth)
+            got = declared.output_properties(c.get("feature_extractor") or {}, up) if up is not None else None
+        else:
+            n, rec = live(ns, "collections", name)
+            got = None
+            if rec is not None:
+                up = svc._source_fields(n, rec.get("source") or {})
+                got = declared.output_properties(rec.get("feature_extractor") or {}, up) if up is not None else None
+        memo[(ns, name)] = got
+        return got
+
+    errors = []
+    for (ns, name), c in colls.items():
+        src = c.get("source") or {}
+        err = declared.mapping_error(c.get("feature_extractor") or {}, source_fields(ns, src),
+                                     "collection" if src.get("type") == "collection" else "bucket")
+        if err:
+            errors.append(f"collection {name}: {err}")
+    return errors
 
 
 def _drift(spec: Any, live: Any, path: str, drifted: list[str], unknown: list[str]) -> None:

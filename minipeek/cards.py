@@ -469,7 +469,10 @@ def still(path: str, t: float) -> str:
 
 
 # a piece's keys as minipeek's documents hold them: a picture is the document's thumbnail, a sound its audio file
-FIELD = {"image": "thumbnail_url", "audio": "audio_url", "video": "video_segment_url"}
+def _field() -> dict:
+    from . import declared
+
+    return declared.by_type()  # the registry's published rule (file_fields), one source with Mixpeek
 
 
 def _span(row: dict, reads: list[str]) -> tuple[str, float | None, float | None, float]:
@@ -514,7 +517,8 @@ def register_card(name: str, version: str, card_id: str) -> dict:
         got = call(card_id, item, {k: v for k, v in (params or {}).items()}, rec)
         docs = []
         for i, piece in enumerate(got):
-            doc = {FIELD.get(k, k): v for k, v in piece.items() if k not in ("start", "end")}
+            field = _field()
+            doc = {field.get(k, k): v for k, v in piece.items() if k not in ("start", "end")}
             s = piece.get("start", a if a is not None else 0.0)
             e = piece.get("end", b)
             if c["pieces"] and a is not None and b is not None and s is not None and e is not None:

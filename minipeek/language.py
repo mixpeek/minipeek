@@ -60,7 +60,11 @@ import yaml
 from . import defaults, registry
 
 # what a function's contract calls the things a piece is made of, and where a piece keeps each
-PIECE_FIELDS = {"video": "video_segment_url", "image": "thumbnail_url", "audio": "audio_url", "text": "text"}
+def _pf() -> dict:
+    """Where a piece keeps each kind of thing: its files by the registry's published rule (file_fields), its words as text."""
+    from . import declared
+
+    return {**declared.by_type(), "text": "text"}
 # a part's extent: what makes it a part, as against what is said about it
 EXTENT = ("span", "box", "audio", "image")
 # the kinds of query a search takes, and the kinds of piece each reads
@@ -301,12 +305,12 @@ class Composer:
         keys = {}
         for k, t in (c.get("writes") or {}).items():
             t = "span" if t == "spans" else t
-            keys[t if t in ("span", "text", "audio", "image") and k in ("span", "text", "audio", "image") else k] = PIECE_FIELDS.get(k, k)
+            keys[t if t in ("span", "text", "audio", "image") and k in ("span", "text", "audio", "image") else k] = _pf().get(k, k)
         if "audio" in keys:
-            keys["audio"] = PIECE_FIELDS["audio"]  # a piece's own sound: its file is audio_url, and it has no clip
+            keys["audio"] = _pf()["audio"]  # a piece's own sound: its file is audio_url, and it has no clip
         elif any("video" in r.split("|") for r in c.get("reads") or []) and "video" in parent.keys:
-            keys["video"] = PIECE_FIELDS["video"]  # a piece cut from a video has its own clip
-            keys.setdefault("image", PIECE_FIELDS["image"])
+            keys["video"] = _pf()["video"]  # a piece cut from a video has its own clip
+            keys.setdefault("image", _pf()["image"])
         lv = Level(name, {"type": "collection", "collection": parent.name} if parent.fn or parent.depth else parent.source,
                    keys, self._card_fe(rec, params), f"registry function {rec['id']}", (rec.get("task") or {}).get("category") or "",
                    parent.depth + 1, made_by=rec["id"])
@@ -340,7 +344,7 @@ class Composer:
                       field_passthrough=[{"source_path": k} for k in self.carry],
                       parameters={"spans_field": fld, "entry_schema": {"type": "object", "properties": {"text": {"type": "string"}}}})
         lv = Level(name, {"type": "collection", "collection": f"{name}/spans"},
-                   {"span": "span", "video": PIECE_FIELDS["video"], "image": PIECE_FIELDS["image"], "text": "text"}, fe,
+                   {"span": "span", "video": _pf()["video"], "image": _pf()["image"], "text": "text"}, fe,
                    f"LLM {self.llm['id']}, asked in the language's words (no registry function makes these parts)", "llm", parent.depth + 1)
         self.levels.append(lv)
         return lv
@@ -458,7 +462,7 @@ class Composer:
             if lv.name == name:
                 return lv
         fe = self._card_fe(rec)
-        fe["field_passthrough"] += [{"source_path": p} for p in ("source_video_url", "start_time", "end_time", PIECE_FIELDS["video"])]
+        fe["field_passthrough"] += [{"source_path": p} for p in ("source_video_url", "start_time", "end_time", _pf()["video"])]
         lv = Level(name, {"type": "collection", "collection": level.name}, dict(level.keys), fe, f"registry function {rec['id']}",
                    (rec.get("task") or {}).get("category") or "", level.depth + 1, made_by=rec["id"])
         self.levels.append(lv)
@@ -471,7 +475,7 @@ class Composer:
                                  says=f" ({s['says']})" if s.get("says") else "", breakdown=_words(bd.get("name"), bd.get("says")))
         name = f"{level.name}/{fld}"
         fe = {**self._fe(self.ask, "plugin record defined by a prompt and an output schema"),
-              "field_passthrough": [{"source_path": k} for k in self.carry + ["source_video_url", "start_time", "end_time", PIECE_FIELDS["video"], PIECE_FIELDS["image"]]],
+              "field_passthrough": [{"source_path": k} for k in self.carry + ["source_video_url", "start_time", "end_time", _pf()["video"], _pf()["image"]]],
               "parameters": {"model": self._llm_name(), "prompt": prompt, "reads": ["video"],
                              "output_schema": {"type": "object", "required": [fld], "properties": {fld: {"type": "string"}}}}}
         lv = Level(name, {"type": "collection", "collection": level.name}, {**level.keys, "text": fld}, fe,
@@ -496,7 +500,7 @@ class Composer:
             slot=slot.get("name") or slot["key"], thing=node.get("name") or node["class"], says=f" ({node['says']})" if node.get("says") else "",
             breakdown=_words(bd.get("name"), bd.get("says")), fields=" ".join(f"{k}: {v['description']}." for k, v in props.items()))
         fe = {**self._fe(self.ask, "plugin record defined by a prompt and an output schema"),
-              "field_passthrough": [{"source_path": k} for k in self.carry + ["source_video_url", "start_time", "end_time", PIECE_FIELDS["video"], PIECE_FIELDS["image"]]],
+              "field_passthrough": [{"source_path": k} for k in self.carry + ["source_video_url", "start_time", "end_time", _pf()["video"], _pf()["image"]]],
               "parameters": {"model": self._llm_name(), "prompt": prompt, "reads": ["video"],
                              "output_schema": {"type": "object", "required": list(props), "properties": props}}}
         first = next(iter(props))
@@ -623,7 +627,7 @@ class Composer:
             if kind == "face":
                 if not faces:
                     continue
-                fe["input_mappings"], fe["parameters"] = {"image": PIECE_FIELDS["image"]}, {"output_mode": "per_image"}
+                fe["input_mappings"], fe["parameters"] = {"image": _pf()["image"]}, {"output_mode": "per_image"}
             elif kind == "text":
                 if "text" not in lv.keys:
                     continue
@@ -632,7 +636,7 @@ class Composer:
                 if not ({"image", "video"} & set(lv.keys)) or faces:
                     continue
                 # a piece's own picture; a video with none becomes its distinct frames first, each a picture to index
-                fe["input_mappings"] = {"image": PIECE_FIELDS["image"]}
+                fe["input_mappings"] = {"image": _pf()["image"]}
                 if "image" not in lv.keys and self.frames is None:
                     continue  # no plugin record turns a video into pictures, so a video with no picture has no picture index
                 if "image" not in lv.keys:
@@ -647,16 +651,16 @@ class Composer:
                 if not ({"audio", "video"} & set(lv.keys)) or faces or lv.category in ("ocr", "detection"):
                     continue
                 # a piece that is a sound (a separated stem) has its own file and no clip: the index reads that file
-                fe["input_mappings"] = {"video": lv.keys.get("audio") or PIECE_FIELDS["video"]}
+                fe["input_mappings"] = {"video": lv.keys.get("audio") or _pf()["video"]}
                 fe["parameters"] = {"segment_duration_sec": 5, "segment_hop_sec": 2.5}
             out.append((kind, f"{lv.name}__{kind}", fe, ix))
         return out
 
     def _carry(self, lv: Level) -> list:
         # a piece's place (its span, its own clip and picture) rides on every index of it, so a search can ask where and when
-        fp = [{"source_path": k} for k in self.carry + ["start_time", "end_time", PIECE_FIELDS["video"], PIECE_FIELDS["image"], "box"]]
+        fp = [{"source_path": k} for k in self.carry + ["start_time", "end_time", _pf()["video"], _pf()["image"], "box"]]
         for key, fld in lv.fields.items():
-            if fld not in ("start_time", "end_time") and not fld.startswith(("box.",)) and fld not in PIECE_FIELDS.values():
+            if fld not in ("start_time", "end_time") and not fld.startswith(("box.",)) and fld not in _pf().values():
                 fp.append({"source_path": fld, "target_path": key})
         return fp
 

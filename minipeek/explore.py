@@ -467,8 +467,9 @@ def layers_for(cfg: dict, objs) -> list[dict]:
                               {**SPLITS[v], "run_multimodal_embedding": True, **speech, **({"run_ocr": True} if ocr_here else {})},
                               label=v))
         if cfg["frames"]:
-            out.append(_layer(f"{top}_frames" + ("_read" if cfg["ocr"] else ""), "videos", "multimodal_extractor", {"video": "video"}, MULTIMODAL_URI,
-                              {**FRAMES, "run_multimodal_embedding": True, **({"run_ocr": True} if cfg["ocr"] else {})},
+            out.append(_layer(f"{top}_frames" + ("_read" if cfg["ocr"] else ""), "videos", "multimodal_extractor",
+                              {"video": "video_segment_url"},  # the parent tier's piece: its clip, under the name it writes it
+                              MULTIMODAL_URI, {**FRAMES, "run_multimodal_embedding": True, **({"run_ocr": True} if cfg["ocr"] else {})},
                               parent=top, label="2 s frames"))
         if cfg["ocr"]:
             read = f"{top}_frames_read" if cfg["frames"] else top

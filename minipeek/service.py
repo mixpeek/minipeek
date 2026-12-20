@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 
 from . import platform_events
-from . import catalog, embed, events, extract
+from . import catalog, declared, embed, events, extract
 from . import execute_report as report
 from .filters import get, matches
 from .stages import STAGES, Ctx, StageError, render, stage_filter
@@ -593,6 +593,10 @@ class Service:
         if name not in extract.SUPPORTED and not extract.plugins.resolve(name, fe.get("version", "v1")):
             raise ApiError(422, f"feature extractor '{name}@{fe.get('version', 'v1')}' is not available here; built in: "
                                 f"{', '.join(extract.SUPPORTED)}; plugins: {', '.join(sorted(extract.plugins.REGISTRY)) or 'none'}")
+        # a mapping to a field the source does not declare is refused, as Mixpeek's collection create refuses it
+        err = declared.mapping_error(fe, self._source_fields(ns, src), "collection" if src.get("type") == "collection" else "bucket")
+        if err:
+            raise ApiError(400, err)
         rec = {"collection_name": body["collection_name"], "description": body.get("description"), "source": src,
                "feature_extractor": fe, "taxonomy_applications": body.get("taxonomy_applications") or [],
                "metadata": body.get("metadata") or {}, "enabled": body.get("enabled", True), "created_at": now()}
@@ -600,6 +604,8 @@ class Service:
         if enrichments is not None:
             rec["retriever_enrichments"] = enrichments
         rec["vector_indexes"] = [{"feature_uri": u, "name": embed.parse_uri(u)[2]} for u in extract.feature_uris(fe)]
+        if rec["taxonomy_applications"]:
+            self._attachable(ns, rec, rec["taxonomy_applications"])
         try:
             rec = ns.put("collections", rec)
         except Conflict as e:
@@ -611,6 +617,31 @@ class Service:
                                {"collection_id": rec["collection_id"], "collection_name": rec["collection_name"],
                                 "namespace_id": ns.id, "bucket_ids": list((rec.get("source") or {}).get("bucket_ids") or [])})
         return self.collection_view(ns, rec, created=True)
+
+    def _source_fields(self, ns: Namespace, src: dict, depth: int = 0) -> dict | None:
+        """The fields a collection's source declares: its buckets' schema, or what its source collections declare
+        (declared.py), or None where minipeek cannot say."""
+        if depth > 32:
+            return None
+        if src.get("type", "bucket") == "bucket":
+            props: dict = {}
+            for bid in src.get("bucket_ids") or []:
+                b = ns.find("buckets", bid) or {}
+                props.update(((b.get("bucket_schema") or {}).get("properties")) or {})
+            return props
+        if src.get("type") != "collection":
+            return None
+        out: dict = {}
+        for cid in src.get("collection_ids") or []:
+            c = ns.find("collections", cid)
+            if c is None:
+                return None
+            up = self._source_fields(ns, c.get("source") or {}, depth + 1)
+            mine = declared.output_properties(c.get("feature_extractor") or {}, up) if up is not None else None
+            if mine is None:
+                return None
+            out.update(mine)
+        return out
 
     def collection_view(self, ns: Namespace, rec: dict, created: bool = False) -> dict:
         """A collection as Cloud's answer carries it (matched against Cloud's answers, replay probe 12-10): counts,
@@ -1707,12 +1738,43 @@ class Service:
             elif k == "taxonomy_applications":
                 c[k] = [{**a, "taxonomy_id": self._get(ns, "taxonomies", a.get("taxonomy_id") or a.get("taxonomy"))["taxonomy_id"]}
                         for a in v or []]
+                self._attachable(ns, c, c[k])
             else:
                 c[k] = v
         c["feature_extractor"] = fe
         c["updated_at"] = now()
         ns.put("collections", c)
         return self.collection_view(ns, c)
+
+    def taxonomy_attach_error(self, ns: Namespace, tax: dict, coll: dict) -> str | None:
+        """Why a taxonomy cannot attach to a collection, as Mixpeek's attach check refuses it: a source_type vector
+        input names a vector the collection stores, by its index's name, column name or storage name (never a generic
+        "embedding")."""
+        maps = (tax.get("config") or {}).get("input_mappings") or []
+        vec = [m.get("path") for m in maps if isinstance(m, dict) and m.get("source_type") == "vector"]
+        if not vec:
+            return None
+        names: set = set()
+        shown = self.collection_view(ns, coll) if coll.get("collection_id") else coll  # one being created is not stored yet
+        for v in shown.get("vector_indexes") or []:
+            idx = v.get("index") if isinstance(v.get("index"), dict) else {}
+            names |= {v.get("name"), v.get("column_name"), idx.get("name")}
+        valid = sorted(n for n in names - {None, ""} if isinstance(n, str))
+        label = coll.get("collection_name") or coll.get("collection_id")
+        for path in vec:
+            if path in valid:
+                continue
+            if not valid:
+                return f"Collection '{label}' has no vector fields"
+            return f"Vector path '{path}' not found among collection '{label}' vector indexes. Valid paths: {', '.join(valid)}"
+        return None
+
+    def _attachable(self, ns: Namespace, coll: dict, apps: list[dict]) -> None:
+        for a in apps or []:
+            tax = ns.find("taxonomies", a.get("taxonomy_id") or a.get("taxonomy") or "")
+            err = self.taxonomy_attach_error(ns, tax, coll) if tax is not None else None
+            if err:
+                raise ApiError(400, err)
 
     def create_taxonomy(self, ns: Namespace, body: dict) -> dict:
         """A flat taxonomy, from inline labels (the manifest form, with match_on) or the API form (a retriever over
