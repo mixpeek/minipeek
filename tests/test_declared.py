@@ -98,6 +98,37 @@ def test_collection_create_refuses_it_too(catalog):
                                                      "input_mappings": {"video": "video_segment_url"}}})
 
 
+BUILT = """
+namespaces: [{name: NS}]
+buckets: [{name: ads, namespace: NS, schema: {properties: {clip: {type: video}, ad: {type: string}}}}]
+collections:
+- {name: kept, namespace: NS, source: {type: bucket, bucket: ads},
+   feature_extractor: {feature_extractor_name: passthrough_extractor, version: v1}}
+- {name: lists, namespace: NS, source: {type: collection, collection: kept},
+   retriever_transform: {retriever_id: pick, write_back_fields: [{source_field: ad, target_field: pieces}]}}
+- {name: made, namespace: NS, source: {type: collection, collection: lists},
+   feature_extractor: {feature_extractor_name: passthrough_extractor, version: v1, input_mappings: {pieces: FIELD}}}
+retrievers:
+- {name: pick, namespace: NS, collections: [kept], input_schema: {}, stages: [
+    {stage_name: s, stage_type: filter, stage_id: attribute_filter, parameters: {field: ad, operator: eq, value: x}}]}
+"""
+
+
+def test_a_collection_a_retriever_builds_declares_what_it_writes_back(catalog):
+    """A template whose cut lists a retriever writes (pieces) was refused at apply: the lists were read as carrying
+    their source's fields, which they do not."""
+    built = {"retriever_transform": {"retriever_id": "r", "write_back_fields": [
+        {"source_field": "a", "target_field": "pieces"}, {"source_field": "n", "target_field": "n", "type": "number"}]}}
+    assert declared.collection_properties(built, SRC) == {"pieces": {"type": "string"}, "n": {"type": "number"}}
+    assert declared.collection_properties({"retriever_transform": {"retriever_id": "r"}}, SRC) == SRC
+
+    for ns, field, ok in (("tw", "pieces", True), ("ts", "ad", False)):
+        text = BUILT.replace("NS", ns).replace("FIELD", field)
+        said = [e for e in validate(Service(), text)["errors"] if "not found in collection schema" in e]
+        assert bool(said) is not ok, said
+        assert Service().apply_manifest(text)["success"] is ok
+
+
 def test_a_taxonomy_attaches_only_by_a_vector_the_collection_stores(home):
     """Mixpeek's attach reads a collection's vector by name, so a taxonomy whose vector input is the generic
     "embedding" is refused, and one naming the collection's own vector attaches."""
@@ -130,3 +161,54 @@ def test_a_taxonomy_attaches_only_by_a_vector_the_collection_stores(home):
         else:
             with pytest.raises(ApiError, match="Vector path 'embedding' not found"):
                 svc.patch_collection(ns, "items", {"taxonomy_applications": apps})
+
+
+GROUPED = """
+namespaces: [{name: NS}]
+buckets: [{name: b, namespace: NS, schema: {properties: {brand: {type: string}, n: {type: number}}}}]
+collections:
+- {name: rows, namespace: NS, source: {type: bucket, bucket: b}, feature_extractor: {feature_extractor_name:
+    passthrough_extractor, version: v1, field_passthrough: [{source_path: brand}, {source_path: n}]}}
+- {name: view, namespace: NS, source: {type: collection, collection: rows}, retriever_transform: {retriever_id: roll,
+    unique_id_field: name, write_back_fields: [{source_field: name, target_field: name}, {source_field: takes, target_field: takes}]}}
+- {name: after, namespace: NS, source: {type: collection, collection: view}, feature_extractor: {feature_extractor_name:
+    passthrough_extractor, version: v1, field_passthrough: [{source_path: name}, {source_path: takes}]}}
+retrievers:
+- {name: roll, namespace: NS, collections: [rows], input_schema: {least: {type: number, default: 2}}, stages: [
+    {stage_name: keep, stage_type: filter, stage_id: attribute_filter, parameters: {field: n, operator: gte, value: "{{INPUT.least}}"}},
+    {stage_name: shape, stage_type: apply, stage_id: json_transform, parameters: {
+      template: '{"name": {{ DOC.brand | tojson }}, "takes": {{ DOC.n }}, "document_id": {{ DOC.document_id | tojson }}}'}}]}
+seed:
+- {bucket: b, objects: [{brand: a, n: 1}, {brand: a, n: 2}, {brand: b, n: 3}, {brand: c, n: 4}]}
+"""
+
+
+def test_a_retriever_builds_a_collection_and_the_next_one_reads_it(home):
+    """minipeek dropped retriever_transform, so the collection held copies of its source and nothing said so."""
+    import yaml
+
+    svc = Service()
+    done = svc.apply_manifest(GROUPED.replace("NS", "tb"))
+    assert done["success"], done
+    ns = svc.ns("tb")
+    def held(name):
+        return sorted((d["name"], d["takes"]) for d in ns.rows("collections", ns.find("collections", name)["collection_id"]))
+    want = [("a", 2), ("b", 3), ("c", 4)]  # n 1 is under the input's default
+    assert held("view") == want and held("after") == want
+    view = ns.find("collections", "view")
+    ids = {d["document_id"] for d in ns.rows("collections", view["collection_id"])}
+    assert "brand" not in ns.rows("collections", view["collection_id"])[0]  # write_back_fields alone are written
+
+    # building again updates the same documents; more of them than one page of an execute (10) are all written
+    bucket = ns.find("buckets", "b")
+    objects = [svc.create_object(ns, "b", {"brand": f"x{i}", "n": 9})["object_id"] for i in range(15)]
+    svc.submit_batch(ns, "b", svc.create_batch(ns, bucket["bucket_id"], {"object_ids": objects})["batch_id"])
+    after = {d["document_id"] for d in ns.rows("collections", view["collection_id"])}
+    assert ids < after and len(after) == 18
+
+    out = yaml.safe_load(svc.export_manifest(ns))
+    spec = next(c for c in out["collections"] if c["name"] == "view")
+    assert spec["retriever_transform"]["retriever_id"] == "roll" and "feature_extractor" not in spec
+
+    missing = GROUPED.replace("NS", "tm").replace("retriever_id: roll", "retriever_id: nobody")
+    assert not Service().apply_manifest(missing)["success"]

@@ -54,8 +54,11 @@ def test_batch_and_scope_all(tmp_path, home):
     assert svc.apply_manifest(M)["success"]
     ns = svc.ns("vc")
     svc.create_objects(ns, "cuts", [{"pieces": [{"source": a, "id": "x"}, {"source": b, "id": "y"}]}, {"clip": a}, {"clip": b}])
-    svc.create_batch(ns, "cuts", {"auto_submit": True})
-    renders = [d for d in ns.rows("collections", ns.find("collections", "renders")["collection_id"]) if d.get("video_url")]
+    batch = svc.create_batch(ns, "cuts", {"auto_submit": True})
+    renders = ns.rows("collections", ns.find("collections", "renders")["collection_id"])
+    # the two rows with no pieces made no document, and the batch says so
+    errors = ns.batches[batch["batch_id"]]["errors"]
+    assert len(errors) == 2 and all("video_compose" in e["error"] for e in errors), errors
     assert len(renders) == 1 and renders[0]["level"] == "copy" and [p["id"] for p in renders[0]["bill_of_materials"]] == ["x", "y"]
     out = svc.execute(ns, "reel", {"inputs": {"q": "x"}})
     assert len(out["documents"]) == 1
@@ -63,3 +66,15 @@ def test_batch_and_scope_all(tmp_path, home):
     assert doc["composed"]["level"] == "copy" and len(doc["composed"]["pieces"]) == 2 and doc["video_url"]
     kept = ns.rows("collections", ns.find("collections", "supercuts")["collection_id"])
     assert any(d.get("composed") and d["_internal"]["lineage"]["pieces"] == doc["source_document_ids"] for d in kept)
+
+
+def test_a_collection_that_asks_for_the_director_says_it_is_not_here(home):
+    """creative-remix's ad: minipeek ignored director, wrote a document with no video and called the batch COMPLETED."""
+    svc = Service()
+    assert svc.apply_manifest(M.replace("{level: auto}", "{level: reencode, width: 160, height: 120, director: {model: m}}")
+                              .replace("vc", "vd"))["success"]
+    ns = svc.ns("vd")
+    svc.create_objects(ns, "cuts", [{"pieces": [{"source": "a.mp4", "id": "x"}]}])
+    batch = ns.batches[svc.create_batch(ns, "cuts", {"auto_submit": True})["batch_id"]]
+    assert ns.rows("collections", ns.find("collections", "renders")["collection_id"]) == []
+    assert batch["status"] == "COMPLETED_WITH_ERRORS" and "director step is not available" in batch["errors"][0]["error"]

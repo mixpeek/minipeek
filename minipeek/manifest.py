@@ -400,6 +400,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         # taxonomy_applications attach in the pass below, once every taxonomy exists
         put("collections", c, svc.create_collection, {"collection_name": c["name"], "description": c.get("description"),
                                                       "source": source, "feature_extractor": c.get("feature_extractor"),
+                                                      "retriever_transform": c.get("retriever_transform"),
                                                       "taxonomy_applications": [], "metadata": c.get("metadata")})
 
     def make_retriever(r):
@@ -455,6 +456,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
             ns.put("collections", {**coll, "taxonomy_applications": apps})
     for c in m.get("collections") or []:
         _apply_retriever_enrichments(svc, ns_of(c), c, res)
+        _apply_retriever_transform(ns_of(c), c, res)
     for t in m.get("triggers") or []:
         _apply_trigger(svc, ns_of(t), t, mode, res)
     seed_batches = []
@@ -571,6 +573,21 @@ def _is_retriever_name_ref(enr) -> bool:
     """As Mixpeek's manifest tells them apart: a retriever id carries the ret_ prefix, anything else is a name."""
     ref = enr.get("retriever_id") if isinstance(enr, dict) else None
     return bool(ref) and not str(ref).startswith("ret_")
+
+
+def _apply_retriever_transform(ns, spec: dict, res) -> None:
+    """The retriever a collection is built by, named in the manifest, as its id once every retriever exists. A name that
+    resolves to nothing fails the apply; it is never left to fail at the first batch."""
+    coll = ns.find("collections", spec["name"])
+    ref = (spec.get("retriever_transform") or {}).get("retriever_id")
+    if not ref or coll is None:
+        return
+    r = ns.find("retrievers", ref)
+    if r is None:
+        res("collection", spec["name"], ns.name, "failed", coll["collection_id"],
+            error=f"collection '{spec['name']}': retriever_transform names retriever '{ref}', which was not found")
+        return
+    ns.put("collections", {**coll, "retriever_transform": {**spec["retriever_transform"], "retriever_id": r["retriever_id"]}})
 
 
 def _apply_retriever_enrichments(svc, ns, spec: dict, res) -> None:
@@ -856,6 +873,11 @@ def export(svc, ns, seed: bool = True, manifest_name: str | None = None) -> str:
              **({"source_filters": src["source_filters"]} if src.get("source_filters") else {})}
         spec = {"name": c["collection_name"], "namespace": P, **({"description": c["description"]} if c.get("description") else {}),
                 "source": source, "feature_extractor": c.get("feature_extractor")}
+        if c.get("retriever_transform"):  # the build step in place of an extractor, its retriever by name
+            t = c["retriever_transform"]
+            made_by = ns.find("retrievers", t.get("retriever_id") or "")
+            spec.pop("feature_extractor")
+            spec["retriever_transform"] = {**t, **({"retriever_id": made_by["retriever_name"]} if made_by else {})}
         if c.get("taxonomy_applications"):
             spec["taxonomy_applications"] = [{"taxonomy": name("taxonomies", a["taxonomy_id"]),
                                               "execution_mode": a.get("execution_mode", "materialize")} for a in c["taxonomy_applications"]]

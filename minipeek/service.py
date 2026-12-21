@@ -19,6 +19,7 @@ import numpy as np
 
 from . import platform_events
 from . import catalog, declared, embed, events, extract
+from . import transform as built
 from . import execute_report as report
 from .filters import get, matches
 from .stages import STAGES, Ctx, StageError, render, stage_filter
@@ -586,11 +587,18 @@ class Service:
             if join:  # keys from sibling collections cut from the same parents (see _join_rows)
                 src["join"] = [{"collection_id": self._get(ns, "collections", j.get("collection_id") or j["collection"])["collection_id"],
                                 "fields": list(j.get("fields") or [])} for j in join]
-        fe = dict(body.get("feature_extractor") or {"feature_extractor_name": "passthrough_extractor", "version": "v1"})
+        transform = body.get("retriever_transform")
+        if transform is not None:  # its feature_extractor is Mixpeek's marker, and the retriever does the building
+            try:
+                transform = built.config(transform, body.get("feature_extractor"))
+            except ValueError as e:
+                raise ApiError(422, str(e)) from None
+        fe = dict(body.get("feature_extractor") or (built.EXTRACTOR if transform else
+                                                    {"feature_extractor_name": "passthrough_extractor", "version": "v1"}))
         if "feature_extractor_name" not in fe and fe.get("name"):  # Mixpeek's manifest export writes `name`
             fe["feature_extractor_name"] = fe.pop("name")
         name = fe.get("feature_extractor_name")
-        if name not in extract.SUPPORTED and not extract.plugins.resolve(name, fe.get("version", "v1")):
+        if not transform and name not in extract.SUPPORTED and not extract.plugins.resolve(name, fe.get("version", "v1")):
             raise ApiError(422, f"feature extractor '{name}@{fe.get('version', 'v1')}' is not available here; built in: "
                                 f"{', '.join(extract.SUPPORTED)}; plugins: {', '.join(sorted(extract.plugins.REGISTRY)) or 'none'}")
         # a mapping to a field the source does not declare is refused, as Mixpeek's collection create refuses it
@@ -603,6 +611,8 @@ class Service:
         enrichments = self.validate_retriever_enrichments(ns, body.get("retriever_enrichments"), check_retrievers=False)
         if enrichments is not None:
             rec["retriever_enrichments"] = enrichments
+        if transform:
+            rec["retriever_transform"] = transform
         rec["vector_indexes"] = [{"feature_uri": u, "name": embed.parse_uri(u)[2]} for u in extract.feature_uris(fe)]
         if rec["taxonomy_applications"]:
             self._attachable(ns, rec, rec["taxonomy_applications"])
@@ -637,7 +647,7 @@ class Service:
             if c is None:
                 return None
             up = self._source_fields(ns, c.get("source") or {}, depth + 1)
-            mine = declared.output_properties(c.get("feature_extractor") or {}, up) if up is not None else None
+            mine = declared.collection_properties(c, up) if up is not None else None
             if mine is None:
                 return None
             out.update(mine)
@@ -1030,7 +1040,9 @@ class Service:
         key = "source_document_id" if from_coll else "source_object_id"
         src_key = "document_id" if from_coll else "object_id"
         existing = {d.get(key) for d in have}
-        if dedup == "skip":
+        if coll.get("retriever_transform"):  # built from the whole source each time, updating the documents in place
+            todo = []
+        elif dedup == "skip":
             todo = [r for r in rows if r.get(src_key) not in existing]
         else:
             todo = rows
@@ -1038,7 +1050,8 @@ class Service:
         spec = {**coll, "_has_children": kids}
         failed: list[tuple[str, str]] = []
         try:
-            new_docs = extract.run(ns, spec, todo, from_coll)
+            new_docs = built.build(self, ns, coll) if coll.get("retriever_transform") else \
+                extract.run(ns, spec, todo, from_coll)
         except (extract.ExtractError, ValueError, OSError):
             if len(todo) <= 1:
                 raise
@@ -1055,6 +1068,10 @@ class Service:
         if dedup != "skip":
             replaced = {r.get(src_key) for r in todo}
             have = [d for d in have if d.get(key) not in replaced]
+        if coll.get("retriever_transform"):
+            made = {d["document_id"] for d in new_docs}
+            have = [d for d in have if d["document_id"] not in made]
+            todo = [d for c in coll["source"].get("collection_ids") or [] for d in ns.rows("collections", c)] if from_coll else rows
         self._internal(ns, coll, new_docs, todo, from_coll, batch_id)
         ns.write_rows("collections", cid, list(have) + new_docs)
         for app in coll.get("taxonomy_applications") or []:
@@ -1467,8 +1484,12 @@ class Service:
              "input_schema": body.get("input_schema") or {}}
         return self._run(ns, r, body)
 
+    def run_seeded(self, ns: Namespace, r: dict, seed: list[dict]) -> list[dict]:
+        """A retriever run over these documents, as a collection it builds runs it: every result, as stored."""
+        return self._run(ns, r, {}, "transform", seed=seed)["_rows"]
+
     def _run(self, ns: Namespace, r: dict, body: dict, mode: str | None = None, taxonomy_id: str | None = None,
-             routing: dict | None = None) -> dict:
+             routing: dict | None = None, seed: list[dict] | None = None) -> dict:
         provided = dict(body.get("inputs") or {})
         inputs = dict(provided)
         for k, spec in (r.get("input_schema") or {}).items():
@@ -1482,6 +1503,13 @@ class Service:
         if body.get("filters"):
             docs = [d for d in ctx.pool() if matches(d, body["filters"])]
             ctx.first = False
+        if seed is not None:
+            first = next(iter(r["stages"]), {})
+            if first.get("stage_id") == "feature_search":  # it searches the collections it names, else the source
+                named = (first.get("parameters") or {}).get("collection_identifiers") or []
+                ctx.collection_ids = [ctx.collection_id(c) for c in named] or ctx.collection_ids
+            else:
+                docs, ctx.first = seed, False
         for s in r["stages"]:
             t0 = time.perf_counter()
             fn = STAGES.get(s["stage_id"])
@@ -1571,7 +1599,7 @@ class Service:
                                                           **({"metadata": meta} if meta else {})}
         total = len(docs)
         page_of = _page_request(body)
-        if not page_of and not body.get("limit"):
+        if seed is None and not page_of and not body.get("limit"):
             # Mixpeek's default page: the pipeline's declared breadth, else cursor with limit 10
             # (services._apply_declared_breadth_default)
             page_of = {"method": "cursor", "size": report.declared_breadth(r.get("stages") or []) or 10, "offset": 0}
@@ -1624,7 +1652,8 @@ class Service:
                 "budget": {"credits_used": 0.0, "credits_limit": None, "time_elapsed_ms": took, "time_limit_ms": None,
                            "tokens_used": 0, "llm_calls": 0, "metering": "unmetered"},
                 # Mixpeek's ExecuteRetrieverResponse.routing: present when the planner is on
-                "routing": routing if routing and routing.get("adaptation") == "on" else None}
+                "routing": routing if routing and routing.get("adaptation") == "on" else None,
+                **({"_rows": docs} if seed is not None else {})}
 
     def _index_advisories(self, ns: Namespace, r: dict, params: dict) -> list[str]:
         return self.filter_index_advisories(ns, r.get("collection_ids") or [], params)

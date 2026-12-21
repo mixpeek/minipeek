@@ -15,6 +15,8 @@ The rules, each as Mixpeek states it:
   field holds that type.
 - A record that asks a model declares its output_schema's top-level properties. A record whose writes_schema names a
   parameter declares that parameter's schema's properties.
+- A collection a retriever builds (retriever_transform) declares its write_back_fields' target fields and nothing of its
+  source's, or its source's fields when it names no write-back.
 
 A collection whose extractor minipeek cannot describe (a plugin defined in code here, an extractor with no published
 outputs) declares nothing known, and a collection reading it is not checked: Mixpeek checks what it can derive.
@@ -176,6 +178,15 @@ def output_properties(fe: dict, source: dict) -> dict | None:
         extra.update(piece_file_fields(rec, fe.get("input_mappings") or {}, source))
         own = {**extra, **own}
     return {**carried, **own}
+
+
+def collection_properties(c: dict, source: dict) -> dict | None:
+    """The fields collection c, over a source with these fields, declares, or None when minipeek cannot say."""
+    transform = c.get("retriever_transform")
+    if not isinstance(transform, dict):
+        return output_properties(c.get("feature_extractor") or {}, source)
+    written = [w for w in transform.get("write_back_fields") or [] if isinstance(w, dict) and w.get("target_field")]
+    return {w["target_field"]: {"type": w.get("type") or "string"} for w in written} or dict(source)
 
 
 def mapping_error(fe: dict, source: dict | None, source_type: str) -> str | None:

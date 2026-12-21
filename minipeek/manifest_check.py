@@ -163,13 +163,13 @@ def _mapping_errors(svc, m: dict, default: str | None) -> list[str]:
         c = colls.get((ns, name))
         if c is not None:
             up = source_fields(ns, c.get("source") or {}, depth)
-            got = declared.output_properties(c.get("feature_extractor") or {}, up) if up is not None else None
+            got = declared.collection_properties(c, up) if up is not None else None
         else:
             n, rec = live(ns, "collections", name)
             got = None
             if rec is not None:
                 up = svc._source_fields(n, rec.get("source") or {})
-                got = declared.output_properties(rec.get("feature_extractor") or {}, up) if up is not None else None
+                got = declared.collection_properties(rec, up) if up is not None else None
         memo[(ns, name)] = got
         return got
 

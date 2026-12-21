@@ -14,8 +14,9 @@ Two paths, as the design has them:
 - query time: llm_enrich with feature_uri mixpeek://video_compose@v1/compose. Per candidate it trims that
   candidate's own range; with scope: all it joins the ordered working set into one document (stages_all.py).
 
-Parameters: level (auto), width, height, fps (30). A bad piece is refused with its reason; nothing answers an empty
-result to mean an error.
+Parameters: level (auto), width, height, fps (30). A row that cannot be composed makes
+no document, and the batch reports its reason. Mixpeek's director (a chat model that cuts the pieces) is not
+available here, and a row that asks for it says so.
 """
 from __future__ import annotations
 
@@ -68,6 +69,8 @@ def piece_of(doc: dict, p: dict | None = None) -> dict:
 
 def rows_to_docs(rows: list[dict], fe: dict, base) -> list[dict]:
     """The batch path: one composed document per source row."""
+    from .extract import ExtractError
+
     p = fe.get("parameters") or {}
     m = (fe.get("input_mappings") or {}).get("pieces") or "pieces"
     out = []
@@ -75,11 +78,12 @@ def rows_to_docs(rows: list[dict], fe: dict, base) -> list[dict]:
         d = base(row)
         items = row.get(m) if isinstance(m, str) else None
         try:
+            if p.get("director"):
+                raise cx.ComposeError("the director step is not available in minipeek, so no file was made; run this "
+                                      "collection on Mixpeek, or leave director out to join the row's pieces in order")
             res = run(items or [], p)
-        except cx.ComposeError as e:
-            d["_internal"].setdefault("warnings", []).append(f"video_compose: {e}")
-            out.append(d)
-            continue
+        except cx.ComposeError as e:  # the row fails with its reason, as on Mixpeek: no document without a video
+            raise ExtractError(f"video_compose: {e}") from None
         # the bill of materials has its own field, so the caller's pieces stay at their path (as on Mixpeek)
         d.update({"video_url": res.get("file"), "bill_of_materials": res["pieces"], "duration": res["duration"],
                   "level": res["level"], **({"width": res["width"], "height": res["height"]} if res.get("file") else {})})
