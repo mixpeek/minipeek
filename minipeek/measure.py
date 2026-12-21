@@ -3,6 +3,7 @@
     minipeek measure KEY.yaml PREDICTED.json [--baseline OTHER.json ...] [--primary span_f1] [--split heldout] [-o RESULT.json]
     minipeek measure KEY.yaml --namespace NS --collection C --match asset_id --label-field role     # what a run wrote
     minipeek measure --check RESULT.json                # compute it all again and compare
+    minipeek measure --freeze KEY.yaml                  # before the first trial: the answers are final
 
 evaluations.py scores a retriever by the documents it ranks. This scores an extractor by the pieces it writes, one
 answer key entry per object. The key says what to measure, so nothing here knows one task from another:
@@ -11,7 +12,7 @@ answer key entry per object. The key says what to measure, so nothing here knows
     version: 1
     truth: person                 # person (labels someone made), source (a fact read from the file) or model
     measures: [span_f1, boundary_error_mean_s]     # default: every measure the key has answers for
-    primary: span_f1              # the one a winner is picked on, named before the first trial
+    primary: span_f1              # the one a winner is picked on, named before the first trial; never one in seconds
     heldout_ids: [v7, v8]         # optional; without it the hash's third is held out, as in evaluate.py
     iou: 0.5                      # overlap over union at which two spans match
     tolerance_s: 0.5              # how far a cut may be from the key's
@@ -20,8 +21,11 @@ answer key entry per object. The key says what to measure, so nothing here knows
     objects:
       v1: {length: 31.2, spans: [{start: 0, end: 4.1, label: intro}, ...]}
       v2: {length: 12.0, windows: [{start: 1, end: 3, present: true}], values: {beats: 5}}
+      v3: {source: film-9, text: "what is said"}      # source: the file it was cut from, when several share one
 
-A prediction is {object id: {spans: [{start, end, label}], values: {name: value}}}, or a collection's documents.
+A prediction is {object id: {spans: [{start, end, label, text}], values: {name: value}, text: "..."}}, or a collection's
+documents. Without a text of its own, its spans' texts are joined in time order. An empty answer is {}: an object that
+is not there at all counts as failed.
 
 Measures, over the objects together:
   span_f1, span_precision, span_recall   one-to-one matches at `iou`; labels are not looked at
@@ -33,6 +37,12 @@ Measures, over the objects together:
   label_accuracy                         share of the key's labelled spans whose most overlapping piece has the label
   value_accuracy                         share of the key's values that are right (numbers within number_tolerance)
   presence_f1                            windows marked present or absent, against whether any piece overlaps them
+  word_accuracy                          1 minus the word error rate, never below 0: lowercase, punctuation out, a hyphen a
+                                         space, numbers as written. word_errors counts each kind
+
+A winner is not picked on those totals. Each object also gets its own score (`per_object`), and the candidate wins only
+when the lower end of the 95% interval of the paired difference, drawing whole sources, is above zero against every
+baseline: Mixpeek's rule for publishing an extractor (shared/plugins/bar.py). Anything less is a tie.
 
 A prediction that cannot be scored (a span outside 0 <= start < end <= length, or two that overlap when they may not)
 is refused by name and scores as if the object were missing, which costs it: a bad output never raises a score. An
@@ -44,7 +54,10 @@ import datetime as dt
 import hashlib
 import json
 import math
+import random
+import re
 import statistics
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +68,7 @@ from .evaluate import check_split, heldout_ids
 LOWER = ("boundary_error_mean_s", "boundary_error_median_s")
 SPAN = ("span_f1", "span_precision", "span_recall", "cut_f1", *LOWER)
 LABEL = ("labelled_span_f1", "label_seconds", "label_accuracy")
-MEASURES = (*SPAN, *LABEL, "value_accuracy", "presence_f1")
+MEASURES = (*SPAN, *LABEL, "value_accuracy", "presence_f1", "word_accuracy")
 TRUTHS = ("person", "source", "model")
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
 KEY_FIELDS = {"dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
@@ -108,7 +121,7 @@ def load_key(source: str | Path | dict) -> dict:
     key = {"iou": 0.5, "tolerance_s": 0.5, "number_tolerance": 0.0, "allow_overlap": False, **key,
            "objects": {str(k): v or {} for k, v in key["objects"].items()}}
     for oid, o in key["objects"].items():
-        extra = sorted(set(o) - {"length", "spans", "windows", "values"})
+        extra = sorted(set(o) - {"length", "spans", "windows", "values", "text", "source"})
         if extra:
             raise MeasureError(f"object {oid}: unknown field(s) {', '.join(extra)}")
         if o.get("length") is not None and not (_num(o["length"]) and o["length"] > 0):
@@ -118,6 +131,10 @@ def load_key(source: str | Path | dict) -> dict:
             raise MeasureError(f"object {oid}: the key itself cannot be scored against: {'; '.join(bad[:3])}")
         if any(not isinstance(w.get("present"), bool) for w in o.get("windows") or []):
             raise MeasureError(f"object {oid}: each window says present: true or false")
+        if o.get("text") is not None and not isinstance(o["text"], str):
+            raise MeasureError(f"object {oid}: text is a string")
+        if "/" in str(o.get("source") or oid):
+            raise MeasureError(f"object {oid}: its source ({o.get('source') or oid}) may not hold a slash")
     can = _answerable(key)
     named = list(dict.fromkeys([*(key.get("measures") or []), *([key["primary"]] if key.get("primary") else [])]))
     for m in named:
@@ -125,6 +142,8 @@ def load_key(source: str | Path | dict) -> dict:
             raise MeasureError(f"unknown measure {m!r}: choose from {', '.join(MEASURES)}")
         if m not in can:
             raise MeasureError(f"{m} has no answers in this key")
+    if key.get("primary") in LOWER:
+        raise MeasureError(f"{key['primary']} is in seconds, and a winner is picked on a score from 0 to 1")
     key["measures"] = named if key.get("measures") else can
     if any(m in LOWER for m in key["measures"]) and any(o.get("length") is None for o in key["objects"].values() if o.get("spans")):
         raise MeasureError("a boundary error needs each object's length, which is what an object with no cut predicted costs")
@@ -146,7 +165,36 @@ def _answerable(key: dict) -> list[str]:
         out.append("value_accuracy")
     if any(w["present"] for o in obj for w in o.get("windows") or []):
         out.append("presence_f1")
+    if any(words(o.get("text")) for o in obj):
+        out.append("word_accuracy")
     return out
+
+
+def words(text: str | None) -> list[str]:
+    text = re.sub(r"[-\u2010-\u2015/]", " ", unicodedata.normalize("NFKC", text or "").lower())
+    text = re.sub(r"(?<=\d)([.,])(?=\d)|[^\w\s]|_", lambda m: m.group(1) or "", text)
+    return text.split()
+
+
+def word_errors(want: list[str], got: list[str]) -> tuple[int, int, int]:
+    """(substitutions, deletions, insertions) of the alignment with the fewest errors."""
+    row = [(j, 0, 0, j) for j in range(len(got) + 1)]  # total, substitutions, deletions, insertions
+    for i, w in enumerate(want, 1):
+        prev, row = row, [(i, 0, i, 0)]
+        for j, g in enumerate(got, 1):
+            t, s, d, n = prev[j - 1]
+            best = (t, s, d, n) if w == g else (t + 1, s + 1, d, n)
+            t, s, d, n = prev[j]
+            best = min(best, (t + 1, s, d + 1, n))
+            t, s, d, n = row[j - 1]
+            row.append(min(best, (t + 1, s, d, n + 1)))
+    return row[-1][1:]
+
+
+def _text(p: dict) -> str:
+    if p.get("text") is not None:
+        return str(p["text"])
+    return " ".join(str(s["text"]) for s in _by_start(p.get("spans") or []) if s.get("text"))
 
 
 def _overlap(a: dict, b: dict) -> float:
@@ -204,7 +252,7 @@ def _same(got: Any, want: Any, tol: float) -> bool:
 
 
 def _compute(key: dict, ids: list[str], preds: dict) -> dict[str, float]:
-    tp = tpl = n_p = n_t = ctp = cn_p = cn_t = l_ok = l_n = v_ok = v_n = w_tp = w_p = w_t = 0
+    tp = tpl = n_p = n_t = ctp = cn_p = cn_t = l_ok = l_n = v_ok = v_n = w_tp = w_p = w_t = e_n = e_t = 0
     sec_ok = sec_n = 0.0
     errs: list[float] = []
     for oid in ids:
@@ -231,6 +279,9 @@ def _compute(key: dict, ids: list[str], preds: dict) -> dict[str, float]:
         for w in o.get("windows") or []:
             seen = any(_overlap(w, g) > 0 for g in got)
             w_p, w_t, w_tp = w_p + seen, w_t + w["present"], w_tp + (seen and w["present"])
+        if o.get("text") is not None and "word_accuracy" in key["measures"]:
+            ref = words(o["text"])
+            e_t, e_n = e_t + sum(word_errors(ref, words(_text(p)))), e_n + len(ref)
     p, r, f = _prf(tp, n_p, n_t)
     out = {"span_f1": f, "span_precision": p, "span_recall": r, "labelled_span_f1": _prf(tpl, n_p, n_t)[2]}
     if cn_t:
@@ -242,7 +293,45 @@ def _compute(key: dict, ids: list[str], preds: dict) -> dict[str, float]:
         out["value_accuracy"] = v_ok / v_n
     if w_t:
         out["presence_f1"] = _prf(w_tp, w_p, w_t)[2]
-    return {m: round(out[m], 4) for m in key["measures"] if m in out}
+    if e_n:
+        out["word_accuracy"] = max(0.0, 1 - e_t / e_n)
+    return {m: out[m] for m in key["measures"] if m in out}
+
+
+def _one(key: dict, oid: str, pred: dict | None) -> dict[str, float]:
+    """One object's own score on each measure its key entry answers, whatever was predicted, so two candidates always
+    have the same items. Where the answer is "nothing here", predicting nothing is right (1) and anything else wrong
+    (0); an object that is missing or refused is 0."""
+    o, got = key["objects"][oid], (pred or {}).get("spans") or []
+    pooled = _compute(key, [oid], {oid: pred or {}})
+    out = {}
+    for m in key["measures"]:
+        if m in LOWER:
+            if not (o.get("spans") and cuts(o["spans"])):
+                continue
+        elif m in ("label_seconds", "label_accuracy"):
+            if not any(s.get("label") is not None for s in o.get("spans") or []):
+                continue
+        elif m in SPAN or m == "labelled_span_f1":
+            if o.get("spans") is None:
+                continue
+            here = cuts if m == "cut_f1" else list
+            if not here(o["spans"]):
+                pooled[m] = float(not here(got))
+        elif m == "presence_f1":
+            if not o.get("windows"):
+                continue
+            if not any(w["present"] for w in o["windows"]):
+                pooled[m] = float(not any(_overlap(w, g) > 0 for w in o["windows"] for g in got))
+        elif m == "value_accuracy":
+            if not o.get("values"):
+                continue
+        elif o.get("text") is None:
+            continue
+        elif not words(o["text"]):
+            pooled[m] = float(not words(_text(pred or {})))
+        out[m] = pooled[m] if pred is not None or m in LOWER else 0.0
+    return out
 
 
 def split_ids(key: dict, split: str) -> list[str]:
@@ -254,7 +343,8 @@ def split_ids(key: dict, split: str) -> list[str]:
 
 
 def score(key: dict, predicted: dict, split: str = "all") -> dict:
-    """{measures, objects, missing, refused, per_object} for one set of predictions; `key` comes from load_key."""
+    """{measures, objects, missing, refused, per_object} for one set of predictions; `key` comes from load_key. The
+    measures are over all the objects' pieces together; per_object is each object's own."""
     ids = split_ids(key, split)
     if not ids:
         raise MeasureError(f"the {split} split holds no object")
@@ -265,24 +355,52 @@ def score(key: dict, predicted: dict, split: str = "all") -> dict:
     refused = {i: why for i in ids if i in predicted
                and (why := problems(predicted[i], key["objects"][i].get("length"), key["allow_overlap"]))}
     good = {i: predicted[i] for i in ids if i in predicted and i not in refused}
-    return {"measures": _compute(key, ids, good), "objects": len(ids), "missing": [i for i in ids if i not in predicted],
-            "refused": refused, "per_object": {i: _compute(key, [i], good) for i in ids}}
+    out = {"measures": {m: round(v, 4) for m, v in _compute(key, ids, good).items()}, "objects": len(ids),
+           "missing": [i for i in ids if i not in predicted], "refused": refused,
+           "per_object": {i: {m: round(v, 9) for m, v in _one(key, i, good.get(i)).items()} for i in ids}}
+    if "word_accuracy" in key["measures"]:
+        n = [word_errors(words(key["objects"][i]["text"]), words(_text(good.get(i) or {}))) for i in ids
+             if key["objects"][i].get("text") is not None]
+        out["word_errors"] = {k: sum(x[j] for x in n) for j, k in enumerate(("substitutions", "deletions", "insertions"))}
+        out["word_errors"]["reference_words"] = sum(len(words(key["objects"][i].get("text"))) for i in ids)
+    return out
 
 
-def better(measure: str, a: float, b: float) -> bool:
-    return a < b if measure in LOWER else a > b
+def items(key: dict, scored: dict, measure: str) -> dict[str, float]:
+    """Each object's score as `<source>/<object>`: the form Mixpeek's publishing check reads."""
+    return {f"{key['objects'][i].get('source') or i}/{i}": v[measure] for i, v in scored["per_object"].items() if measure in v}
 
 
-def verdict(measure: str, candidate: dict, baselines: dict[str, dict]) -> dict:
-    """Whether the candidate beats every baseline on `measure`. A tie is not a win, nor is a run with anything refused."""
-    got = candidate["measures"][measure]
-    against = {n: s["measures"][measure] for n, s in baselines.items()}
-    return {"measure": measure, "score": got, "baselines": against, "refused": len(candidate["refused"]),
-            "wins": bool(against) and not candidate["refused"] and all(better(measure, got, b) for b in against.values())}
+def lower_end(difference: dict[str, float], draws: int = 2000) -> float:
+    """The lower end of the 95% interval of a mean paired difference, drawing whole sources, since what comes from one
+    file fails together. The same draws as shared/plugins/bar.py, so a win here is a win there."""
+    by: dict[str, list[float]] = {}
+    for k in sorted(difference):
+        by.setdefault(k.split("/", 1)[0], []).append(difference[k])
+    groups = [(sum(g), len(g)) for g in by.values()]
+    draw = random.Random(0)
+    means = []
+    for _ in range(draws):
+        got = draw.choices(groups, k=len(groups))
+        means.append(sum(g[0] for g in got) / sum(g[1] for g in got))
+    return sorted(means)[int(0.025 * draws)]
+
+
+def verdict(key: dict, measure: str, candidate: dict, baselines: dict[str, dict]) -> dict:
+    """Whether the candidate beats every baseline on `measure`, object by object. A tie is not a win, nor is a run with
+    anything refused."""
+    mine = items(key, candidate, measure)
+    against = {}
+    for n, s in baselines.items():
+        theirs = items(key, s, measure)
+        against[n] = {"score": s["measures"][measure], "lower_end": round(lower_end({k: mine[k] - theirs[k] for k in mine}), 4)}
+    return {"measure": measure, "score": candidate["measures"][measure], "baselines": against,
+            "sources": len({k.split("/", 1)[0] for k in mine}), "refused": len(candidate["refused"]),
+            "wins": bool(against) and not candidate["refused"] and all(b["lower_end"] > 0 for b in against.values())}
 
 
 def from_documents(docs: list[dict], match: str, start: str = "start_time", end: str = "end_time",
-                   label: str | None = None, values: list[str] | None = None) -> dict:
+                   label: str | None = None, values: list[str] | None = None, text: str | None = None) -> dict:
     """A collection's documents as predictions, by the field that holds the key's object id."""
     from .filters import get
 
@@ -294,7 +412,10 @@ def from_documents(docs: list[dict], match: str, start: str = "start_time", end:
         o = out.setdefault(str(oid), {"spans": [], "values": {}})
         a, b = get(d, start), get(d, end)
         if a is not None or b is not None:
-            o["spans"].append({"start": a, "end": b, **({"label": get(d, label)} if label else {})})
+            o["spans"].append({"start": a, "end": b, **({"label": get(d, label)} if label else {}),
+                               **({"text": get(d, text)} if text else {})})
+        elif text and get(d, text) is not None:
+            o["text"] = f"{o['text']} {get(d, text)}" if o.get("text") else str(get(d, text))
         for v in values or []:
             if (x := get(d, v)) is not None:
                 if v in o["values"] and o["values"][v] != x:
@@ -313,7 +434,9 @@ def run(key: dict, predicted: dict, baselines: dict[str, dict] | None = None, pr
         split: str = "all", candidate: str = "candidate", revision: int | None = None) -> dict:
     """One trial's result: every score, the verdict on the primary measure, and all it was computed from, so `check`
     can compute it again."""
-    primary = primary or key.get("primary") or key["measures"][0]
+    primary = primary or key.get("primary") or next((m for m in key["measures"] if m not in LOWER), None)
+    if primary is None or primary in LOWER:
+        raise MeasureError("a winner is picked on a score from 0 to 1: name one in the key's measures, never one in seconds")
     if primary not in key["measures"]:
         raise MeasureError(f"{primary} is not one of the key's measures ({', '.join(key['measures'])})")
     baselines = baselines or {}
@@ -322,7 +445,7 @@ def run(key: dict, predicted: dict, baselines: dict[str, dict] | None = None, pr
     mine, theirs = score(key, predicted, split), {n: score(key, p, split) for n, p in baselines.items()}
     return {"dataset": key["dataset"], "version": key["version"], "truth": key["truth"], "split": split,
             "candidate": candidate, "revision": revision, "date": dt.date.today().isoformat(), **mine,
-            "baselines": theirs, "verdict": verdict(primary, mine, theirs), "key_sha256": _sha(key),
+            "baselines": theirs, "verdict": verdict(key, primary, mine, theirs), "key_sha256": _sha(key),
             "inputs": {"key": key, "predicted": predicted, "baselines": baselines}}
 
 
@@ -350,9 +473,8 @@ def evidence(result: dict, source: str) -> dict:
     item = {"dataset": f"{result['dataset']}@{result['version']}", "metric": v["measure"], "score": v["score"],
             "held_out": True, "date": result["date"], "source": source, "n_queries": result["objects"]}
     if v["baselines"]:
-        pick = min if v["measure"] in LOWER else max
-        name = pick(v["baselines"], key=v["baselines"].get)
-        item.update(baseline=name, baseline_score=v["baselines"][name])
+        name = max(v["baselines"], key=lambda n: v["baselines"][n]["score"])
+        item.update(baseline=name, baseline_score=v["baselines"][name]["score"])
     return item
 
 
@@ -388,3 +510,83 @@ def add_evidence(record: str | Path, item: dict) -> None:
     tmp = p.with_name(p.name + ".new")
     tmp.write_text(out)
     os.replace(tmp, p)
+
+
+FACTS = {"code_hash", "commit", "cost_per_item_usd", "not_tried", "looked_at", "kinds"}
+
+
+def _sidecar(key_path: str | Path) -> Path:
+    p = Path(key_path)
+    return p.with_name(p.name + ".trials.json")
+
+
+def _now() -> str:
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def times(key_path: str | Path) -> dict:
+    """What is on record for a key: {key_sha256, frozen_at, first_trial_at}, kept in a file beside it so it goes where the
+    key goes."""
+    f = _sidecar(key_path)
+    return json.loads(f.read_text()) if f.exists() else {}
+
+
+def _keep(key_path: str | Path, rec: dict) -> dict:
+    import os
+
+    f = _sidecar(key_path)
+    tmp = f.with_name(f.name + ".new")
+    tmp.write_text(json.dumps(rec, indent=1) + "\n")
+    os.replace(tmp, f)
+    return rec
+
+
+def _unchanged(key: dict, rec: dict) -> None:
+    if rec.get("frozen_at") and rec["key_sha256"] != _sha(key):
+        raise MeasureError(f"{key['dataset']} version {key['version']} was frozen {rec['frozen_at']} and has changed since; "
+                           "new answers are a new version, in a file of their own")
+
+
+def freeze(key_path: str | Path) -> dict:
+    """Mark the answers final. Doing it after the first trial is recorded as just that, and publishing then refuses."""
+    key, rec = load_key(key_path), times(key_path)
+    _unchanged(key, rec)
+    return rec if rec.get("frozen_at") else _keep(key_path, {**rec, "key_sha256": _sha(key), "frozen_at": _now()})
+
+
+def trial(key_path: str | Path, key: dict) -> dict:
+    """Note that a candidate is being scored against this key: the first one's time is kept."""
+    rec = times(key_path)
+    _unchanged(key, rec)
+    return rec if rec.get("first_trial_at") else _keep(key_path, {**rec, "first_trial_at": _now()})
+
+
+def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
+    """score.yaml, the report Mixpeek's publishing check reads (shared/plugins/bar.py): every candidate's score on every
+    held-out object, the winner's second run, and when the answers were frozen. That check decides, so a tie is written
+    down as it is. What nobody told this command (the code's hash, the cost, who looked at outputs) is asked for by name
+    and never filled in."""
+    if result["split"] != "heldout":
+        raise MeasureError("score.yaml holds held-out scores: measure with --split heldout")
+    lost, extra = sorted(FACTS - {"kinds"} - set(facts)), sorted(set(facts) - FACTS)
+    if lost or extra:
+        raise MeasureError("the facts file " + "; ".join([f"needs {', '.join(lost)}"] * bool(lost)
+                                                       + [f"has unknown {', '.join(extra)}"] * bool(extra)))
+    if wrong := check(result):
+        raise MeasureError(f"the result does not compute again ({', '.join(wrong)})")
+    if not when.get("frozen_at"):
+        raise MeasureError("the answer key was never frozen: run `minipeek measure --freeze KEY` before the first trial")
+    key, m, name = load_key(result["inputs"]["key"]), result["verdict"]["measure"], result["candidate"]
+    if when["key_sha256"] != result["key_sha256"]:
+        raise MeasureError("the result was scored against other answers than the frozen ones")
+    kinds = {name: "ours", **{n: "baseline" for n in result["baselines"]}, **(facts.get("kinds") or {})}
+    if odd := sorted(set(kinds) - {name, *result["baselines"]}):
+        raise MeasureError(f"kinds names candidates that were not scored: {', '.join(odd)}")
+    scored = {name: result, **result["baselines"]}
+    return {"code_hash": facts["code_hash"], "commit": facts["commit"], "date": result["date"],
+            "cost_per_item_usd": facts["cost_per_item_usd"],
+            "test": {"name": result["dataset"], "version": result["version"], "measure": m, "truth": result["truth"],
+                     "frozen_at": when["frozen_at"], "first_trial_at": when["first_trial_at"]},
+            "winner": name, "candidates": {n: {"kind": kinds[n], "items": items(key, s, m)} for n, s in scored.items()},
+            "rerun": items(key, score(key, rerun, "heldout"), m), "not_tried": facts["not_tried"],
+            "looked_at": facts["looked_at"]}

@@ -106,13 +106,100 @@ def test_the_split_is_the_declared_one_or_the_hash():
     assert set(measure.split_ids(k, "heldout")) == heldout_ids("cuts", ["v1", "v2"])
 
 
-def test_a_tie_does_not_win_a_lower_error_does_and_a_refusal_cannot():
-    k, off = load_key(KEY), {"v1": {"spans": [S(0, 5), S(5, 10)]}, "v2": RIGHT["v2"]}
-    wins = lambda a, b, m: measure.run(k, a, {"b": b}, m)["verdict"]["wins"]  # noqa: E731
-    assert not wins(RIGHT, RIGHT, "span_f1")
-    assert wins(RIGHT, off, "boundary_error_mean_s") and not wins(off, RIGHT, "boundary_error_mean_s")
-    assert not measure.run(k, RIGHT)["verdict"]["wins"]  # nothing to beat
-    assert not wins({**RIGHT, "v1": {"spans": [S(9, 1)]}}, {"v1": {}}, "span_f1")
+def many(cut_at, n=24):
+    """n sources of one object each, a cut at 5 in the key and at cut_at(i) in the prediction."""
+    key = {"dataset": "many", "version": 1, "truth": "person", "measures": ["cut_f1", "span_f1"], "tolerance_s": 0.1, "objects": {
+        f"v{i}": {"length": 10, "spans": [S(0, 5), S(5, 10)]} for i in range(n)}}
+    return load_key(key), {f"v{i}": {"spans": [S(0, cut_at(i)), S(cut_at(i), 10)]} for i in range(n)}
+
+
+def test_a_win_is_more_than_a_higher_total():
+    k, best = many(lambda i: 5)
+    wins = lambda a, b: measure.run(k, a, {"b": b}, "cut_f1")["verdict"]  # noqa: E731
+    one_off, most_off = many(lambda i: 5 if i else 6)[1], many(lambda i: 6 if i % 4 else 5)[1]
+    assert not wins(best, best)["wins"]
+    v = wins(best, one_off)  # better on one source of 24: the total is higher and it is still a tie
+    assert v["score"] > v["baselines"]["b"]["score"] and v["baselines"]["b"]["lower_end"] == 0 and not v["wins"]
+    assert wins(best, most_off)["wins"] and not wins(most_off, best)["wins"]
+    assert not measure.run(k, best)["verdict"]["wins"]  # nothing to beat
+    assert not wins({**best, "v1": {"spans": [S(9, 1)]}}, most_off)["wins"]  # something refused
+    assert v["sources"] == 24
+
+
+def test_a_measure_in_seconds_cannot_pick_the_winner():
+    with pytest.raises(MeasureError, match="in seconds"):
+        load_key({**KEY, "primary": "boundary_error_mean_s"})
+    with pytest.raises(MeasureError, match="0 to 1"):
+        measure.run(load_key(KEY), RIGHT, primary="boundary_error_median_s")
+
+
+def test_every_candidate_has_the_same_items_and_nothing_can_be_the_right_answer():
+    key = load_key({"dataset": "d", "version": 1, "truth": "person", "objects": {
+        "a": {"source": "film", "length": 9, "spans": [S(0, 2, "x"), S(2, 9, "y")], "windows": [{**S(0, 1), "present": True}], "text": "hello"},
+        "none": {"source": "film", "length": 9, "spans": [], "windows": [{**S(0, 1), "present": False}], "text": ""},
+        "one": {"length": 9, "spans": [S(0, 9)]}}})
+    quiet = measure.score(key, {"none": {}, "one": {"spans": [S(0, 9)]}})
+    loud = measure.score(key, {"none": {"spans": [{**S(0, 1), "text": "noise"}]}, "one": {"spans": [S(0, 4), S(4, 9)]}})
+    for m in key["measures"]:
+        assert measure.items(key, quiet, m).keys() == measure.items(key, loud, m).keys()
+    for m in ("span_f1", "span_precision", "span_recall", "cut_f1", "presence_f1", "word_accuracy"):
+        assert (quiet["per_object"]["none"][m], loud["per_object"]["none"][m] if m != "cut_f1" else 0) == (1.0, 0.0), m
+    assert quiet["per_object"]["one"]["cut_f1"] == 1.0 and loud["per_object"]["one"]["cut_f1"] == 0.0
+    # a missing or refused object is 0 even where nothing was the right answer
+    bad = measure.score(key, {"none": {"spans": [S(3, 1)]}, "one": {}})
+    assert bad["per_object"]["none"]["span_f1"] == 0.0 and bad["per_object"]["a"]["word_accuracy"] == 0.0
+    assert set(measure.items(key, quiet, "span_f1")) == {"film/a", "film/none", "one/one"}
+
+
+def test_word_accuracy():
+    key = load_key({"dataset": "d", "version": 1, "truth": "person", "objects": {
+        "a": {"text": "It's a well-known 3.5% rate, OK?"}, "b": {"text": "one two"}}})
+    assert measure.words("It\u2019s a well-known 3.5% rate, OK?") == ["its", "a", "well", "known", "3.5", "rate", "ok"]
+    r = measure.score(key, {"a": {"spans": [{**S(3, 4), "text": "3.5 rates ok"}, {**S(0, 3), "text": "its a well known"}]},
+                            "b": {"text": "one and two more things here"}})
+    assert r["word_errors"] == {"substitutions": 1, "deletions": 0, "insertions": 4, "reference_words": 9}
+    assert r["measures"] == {"word_accuracy": round(1 - 5 / 9, 4)}
+    assert r["per_object"]["b"] == {"word_accuracy": 0.0}  # more errors than words is 0, never less
+    assert measure.word_errors("a b c d".split(), "a c x d".split()) == (0, 1, 1)
+
+
+FACTS = {"code_hash": "sha256:" + "a" * 64, "commit": "b" * 40, "cost_per_item_usd": 0.0, "not_tried": ["a larger one"],
+         "looked_at": {"by": "a", "built_by": "b", "sources": ["v1", "v2", "v3"]}, "kinds": {"strong": "published"}}
+
+
+def test_the_score_report_holds_every_item_and_the_freeze_is_real(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
+    key, best = many(lambda i: 5)
+    weak, strong = many(lambda i: 6)[1], many(lambda i: 6 if i % 2 else 5)[1]
+    p = lambda n, x: (tmp_path / n).write_text(json.dumps(x)) and str(tmp_path / n)  # noqa: E731
+    raw = {**{k: v for k, v in key.items() if k != "heldout_ids"}, "heldout_ids": [f"v{i}" for i in range(22)]}
+    kf, out = p("key.json", raw), str(tmp_path / "score.yaml")
+    args = ["measure", kf, p("best.json", best), "--baseline", f"weak={p('weak.json', weak)}", "--baseline",
+            f"strong={p('strong.json', strong)}", "--split", "heldout", "--score-report", out, "--facts", p("facts.json", FACTS)]
+    assert cli.main(args) == 2 and "--rerun" in capsys.readouterr().err
+    args += ["--rerun", p("again.json", best)]
+    assert cli.main(["measure", "--freeze", kf]) == 0 and cli.main(args) == 0
+    rep = yaml.safe_load(open(out))
+    assert rep["test"]["frozen_at"] < rep["test"]["first_trial_at"] and rep["winner"] == "candidate"
+    assert {n: c["kind"] for n, c in rep["candidates"].items()} == {"candidate": "ours", "weak": "baseline", "strong": "published"}
+    assert len(rep["rerun"]) == 22 and rep["rerun"] == rep["candidates"]["candidate"]["items"] and rep["rerun"]["v3/v3"] == 1.0
+    p("facts.json", {k: v for k, v in FACTS.items() if k != "cost_per_item_usd"})
+    capsys.readouterr()
+    assert cli.main(args) == 2 and "needs cost_per_item_usd" in capsys.readouterr().err
+    p("facts.json", FACTS)
+    p("key.json", {**raw, "tolerance_s": 5})
+    assert cli.main(args) == 2 and "changed since" in capsys.readouterr().err
+
+
+def test_a_key_frozen_after_a_trial_says_so_and_one_never_frozen_makes_no_report(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
+    p = lambda n, x: (tmp_path / n).write_text(json.dumps(x)) and str(tmp_path / n)  # noqa: E731
+    kf, pred, facts = p("k.json", KEY), p("p.json", RIGHT), p("f.json", {**FACTS, "kinds": {}})
+    args = ["measure", kf, pred, "--split", "heldout", "--rerun", pred, "--facts", facts, "--score-report", str(tmp_path / "s.yaml")]
+    assert cli.main(args) == 2 and "never frozen" in capsys.readouterr().err
+    assert cli.main(["measure", "--freeze", kf]) == 0 and cli.main(args) == 0
+    t = yaml.safe_load((tmp_path / "s.yaml").read_text())["test"]
+    assert t["frozen_at"] > t["first_trial_at"]
 
 
 def test_documents_become_predictions():

@@ -115,6 +115,12 @@ def _measure(svc, a) -> int:
             wrong = measure.check(read(a.check))
             print(f"differs: {', '.join(wrong)}" if wrong else "the same")
             return 1 if wrong else 0
+        if a.freeze:
+            print(json.dumps(measure.freeze(a.freeze), indent=1))
+            return 0
+        if a.score_report and not (a.rerun and a.facts):
+            print("--score-report needs --rerun and --facts", file=sys.stderr)
+            return 2
         if not a.key or bool(a.predicted) == bool(a.collection):
             print("measure needs KEY and either PREDICTED or --namespace, --collection and --match", file=sys.stderr)
             return 2
@@ -128,7 +134,7 @@ def _measure(svc, a) -> int:
                 return 2
             ns = svc.ns(a.namespace)
             rows = ns.rows("collections", ns.get("collections", a.collection)["collection_id"])
-            pred = measure.from_documents(rows, a.match, a.start_field, a.end_field, a.label_field, a.value_field)
+            pred = measure.from_documents(rows, a.match, a.start_field, a.end_field, a.label_field, a.value_field, a.text_field)
             rev = revisions.latest(svc.store.root, ns.name)
         else:
             pred = read(a.predicted)
@@ -139,11 +145,17 @@ def _measure(svc, a) -> int:
                 print("--baseline is NAME=predictions.json", file=sys.stderr)
                 return 2
             base[name] = read(path)
+        when = measure.trial(a.key, key)
         r = measure.run(key, pred, base, a.primary, a.split, a.name, rev)
         if a.out:
             Path(a.out).write_text(json.dumps(r, indent=1, default=str) + "\n")
         if a.evidence:
             measure.add_evidence(a.evidence, measure.evidence(json.loads(json.dumps(r)), a.source))
+        if a.score_report:
+            import yaml
+
+            rep = measure.score_report(json.loads(json.dumps(r)), read(a.rerun), yaml.safe_load(open(a.facts)) or {}, when)
+            Path(a.score_report).write_text(yaml.safe_dump(rep, sort_keys=False, allow_unicode=True))
     except ValueError as e:
         print(f"measure: {e}", file=sys.stderr)
         return 2
@@ -285,6 +297,7 @@ def main(argv=None) -> int:
     s.add_argument("--collection")
     s.add_argument("--match", help="the document field that holds the key's object id")
     s.add_argument("--label-field")
+    s.add_argument("--text-field")
     s.add_argument("--value-field", action="append", default=[])
     s.add_argument("--start-field", default="start_time")
     s.add_argument("--end-field", default="end_time")
@@ -295,7 +308,12 @@ def main(argv=None) -> int:
     s.add_argument("-o", "--out", help="write the result, with all it was computed from")
     s.add_argument("--evidence", metavar="RECORD", help="add the held-out score to this registry record's evidence")
     s.add_argument("--source", help="with --evidence: where the committed result can be read")
+    s.add_argument("--score-report", metavar="SCORE.yaml", help="write the report Mixpeek's publishing check reads; needs --rerun and --facts")
+    s.add_argument("--rerun", help="with --score-report: the candidate's predictions from a second run")
+    s.add_argument("--facts", help="with --score-report: YAML with code_hash, commit, cost_per_item_usd, not_tried, looked_at, "
+                                   "and kinds ({NAME: published}) for baselines that are published methods")
     s.add_argument("--check", metavar="RESULT", help="compute a saved result again; exit 1 when it differs")
+    s.add_argument("--freeze", metavar="KEY", help="mark an answer key final, before the first trial")
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8088)
