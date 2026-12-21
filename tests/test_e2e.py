@@ -397,7 +397,9 @@ def test_explore_iterates_until_f2_stops_improving(home, tmp_path, monkeypatch):
     assert rec["rounds"][0]["round"] == 0 and all("score" in v for v in rec["variants"])
     assert svc.ns(rec["namespace"]).find("retrievers", rec["retriever"]) is not None
     assert [n.name for n in svc.store.namespaces()] == [rec["namespace"]]  # the variants' namespaces are gone
-    saved = json.loads((home / "store" / "experiments" / f"{rec['id']}.json").read_text())
+    from minipeek import experiments
+
+    saved = experiments.get(home / "store", rec["id"])
     assert saved["winner"] == rec["winner"] and (home / "store" / "experiments" / f"{rec['id']}.manifest.yaml").exists()
     text = ex.summary(rec)
     assert "| baseline" in text and "#/explore/" + rec["id"] in text and "complete and saved" in text

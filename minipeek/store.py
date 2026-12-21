@@ -1,26 +1,27 @@
-"""Local storage, laid out the way Mixpeek lays out a namespace: documents in .mvs, configuration beside them.
+"""Local storage, laid out the way Mixpeek lays out a namespace, and all of it in the MVS format.
 
     <root>/mvs/ns/<namespace_id>/       the namespace's documents and objects, an MVS v2 namespace (mvs.py)
         exists.json
         wal/<desc(n)>.wal               one commit per write
-    <root>/namespaces/<name>/           the control plane (what Mixpeek keeps in its database)
-        namespace.json                  the namespace record
-        resources.json                  buckets, collections, retrievers, taxonomies, clusters
-        batches.json
+    <root>/state/ns/store/              the namespace records (what Mixpeek keeps in its database), state.py
+    <root>/state/ns/ns-<namespace_id>/  the namespace's buckets, collections, retrievers, taxonomies, clusters, batches
+    <root>/namespaces/<name>/uploads/   uploaded files, the only thing still kept under namespaces/
 
 Every document is one MVS point, as Mixpeek writes it: the point id is the document_id, the vectors are named by
 their vector index, and the payload is the document (document_id, collection_id, your fields at your paths,
 metadata, _internal). A bucket's objects are points too, in the bucket's system collection mvs_bucket_<bucket_id>
-(named under _internal.collection_id), as on Mixpeek.
+(named under _internal.collection_id), as on Mixpeek. A resource or a batch is a row of the namespace's state table:
+resource:<kind>:<id> and batch:<batch_id>.
 
 A write commits only what changed. A read replays commits it hasn't seen, so a second process (an MCP agent, the
-CLI) sees the server's writes and the server sees theirs.
+CLI) sees the server's writes and the server sees theirs. A store an older minipeek wrote (namespace.json,
+resources.json, batches.json) is imported into the tables the first time it is opened, and each file it read is
+renamed to <name>.imported.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import secrets
 import shutil
 import threading
@@ -29,7 +30,8 @@ from typing import Any, Iterable
 
 import numpy as np
 
-from . import mvs
+from . import mvs, state
+from .state import Table, import_rows, mark_imported
 
 RESOURCE_KINDS = ("buckets", "collections", "retrievers", "taxonomies", "clusters", "cluster_triggers", "triggers",
                   "taxonomy_events", "models", "syncs", "sync_jobs")
@@ -118,27 +120,74 @@ def _same_vectors(a: dict, b: dict) -> bool:
     return True
 
 
-class Namespace:
-    """One namespace: its configuration in JSON, its rows in a .mvs namespace, cached in memory."""
+def _rid(kind: str, ident: str) -> str:
+    return f"resource:{kind}:{ident}"
 
-    def __init__(self, root: Path, record: dict, plane: mvs.Plane):
-        self.dir = root
+
+class Namespace:
+    """One namespace: its configuration as rows of a state table, its rows in a .mvs namespace, cached in memory."""
+
+    def __init__(self, root: Path, record: dict, plane: mvs.Plane, state_plane: mvs.Plane | None = None):
+        self.dir = root  # uploads live here; nothing else does
         self.state = root
         self.record = record
         self.plane = plane
+        self.state_plane = state_plane or mvs.Plane(plane.root.parent / "state", created_by=plane.created_by)
+        self.table = Table(self.state_plane, f"ns-{record['namespace_id']}")
         self._lock = threading.RLock()
         self._resources: dict[str, dict[str, dict]] = {k: {} for k in RESOURCE_KINDS}
-        res = self.dir / "resources.json"
-        if res.exists():
-            loaded = json.loads(res.read_text())
-            for k in RESOURCE_KINDS:
-                self._resources[k] = loaded.get(k, {})
-        self.batches: dict[str, dict] = json.loads((self.dir / "batches.json").read_text()) if (self.dir / "batches.json").exists() else {}
+        self.batches: dict[str, dict] = {}
+        self._known: dict[str, bytes] = {}  # row id -> the bytes this view was read from or last committed
+        self._import_files()
+        self._load()
         self._head = 0
         self._wal_mtime: int | None = None
         self._points: dict[str, tuple[tuple[str, str] | None, dict]] = {}
         self._groups: dict[tuple[str, str], list[dict]] | None = None
         self._fp: dict[str, bytes] = {}
+
+    def _import_files(self) -> None:
+        """What an older minipeek kept in JSON files beside the namespace, imported into its table once."""
+        files = {n: self.dir / n for n in ("resources.json", "batches.json", "adapters.json", "taxonomy_analytics_runs.json")}
+        ups = sorted((self.dir / "uploads").glob("*/upload.json")) if (self.dir / "uploads").is_dir() else []
+        if not any(f.exists() for f in files.values()) and not ups:
+            return
+        rows: dict[str, dict] = {}
+        read = lambda f: json.loads(f.read_text()) if f.exists() else {}  # noqa: E731
+        res = read(files["resources.json"])
+        for k in RESOURCE_KINDS:
+            for rid, rec in (res.get(k) or {}).items():
+                rows[_rid(k, rid)] = rec
+        for bid, bt in read(files["batches.json"]).items():
+            rows[f"batch:{bid}"] = bt
+        for bid, st in read(files["adapters.json"]).items():
+            rows[f"adapter:{bid}"] = st
+        for rid, run in read(files["taxonomy_analytics_runs.json"]).items():
+            rows[f"taxonomy_run:{rid}"] = run
+        for f in ups:
+            rows[f"upload:{f.parent.name}"] = json.loads(f.read_text())
+        rows = json.loads(json.dumps(rows, default=str))
+        import_rows(self.table, rows)
+        for f in [*files.values(), *ups]:
+            if f.exists():
+                mark_imported(f)
+
+    def _load(self) -> None:
+        """This view of the resources and batches, from the table."""
+        res: dict[str, dict[str, dict]] = {k: {} for k in RESOURCE_KINDS}
+        batches: dict[str, dict] = {}
+        known: dict[str, bytes] = {}
+        for rid, p in self.table.rows().items():
+            if rid.startswith("resource:"):
+                _, kind, ident = rid.split(":", 2)
+                if kind in res:
+                    res[kind][ident] = p
+                    known[rid] = self.table.fingerprint(rid)
+            elif rid.startswith("batch:"):
+                batches[rid[6:]] = p
+                known[rid] = self.table.fingerprint(rid)
+        self.table.take_touched()
+        self._resources, self.batches, self._known = res, batches, known
 
     @property
     def id(self) -> str:
@@ -150,38 +199,43 @@ class Namespace:
 
     # ---- configs -------------------------------------------------------------------------------------------
     def _save_resources(self) -> None:
-        self.dir.mkdir(parents=True, exist_ok=True)
-        # batches first and both atomic: a reader that sees the new resources.json mtime must find the batches
-        # written with it, not a half-written or older batches.json (a lost resubmit, 12-10)
-        btmp = self.dir / "batches.json.tmp"
-        btmp.write_text(json.dumps(self.batches, indent=1, default=str))
-        os.replace(btmp, self.dir / "batches.json")
-        tmp = self.dir / "resources.json.tmp"
-        tmp.write_text(json.dumps(self._resources, indent=1, default=str))
-        os.replace(tmp, self.dir / "resources.json")
-        self._res_mtime = (self.dir / "resources.json").stat().st_mtime_ns
+        """Commit the resources and batches that changed since this view was read, in one commit: a reader sees a
+        resource and the batch written with it together, or neither (a lost resubmit, 12-10)."""
+        want: dict[str, dict] = {}
+        for k in RESOURCE_KINDS:
+            for ident, rec in self._resources[k].items():
+                want[_rid(k, ident)] = rec
+        for bid, bt in self.batches.items():
+            want[f"batch:{bid}"] = bt
+        changes: dict[str, dict | None] = {}
+        sent: dict[str, bytes] = {}
+        for rid, rec in want.items():
+            b = mvs._json_bytes(rec)
+            if b != self._known.get(rid):
+                changes[rid], sent[rid] = rec, b
+        for rid in self._known.keys() - want.keys():
+            changes[rid] = None
+        if not changes:
+            return
+        self.table.put(changes)
+        for rid in changes:
+            if rid in sent:
+                self._known[rid] = sent[rid]
+            else:
+                self._known.pop(rid, None)
 
     def save(self) -> None:
         with self._lock:
             self._save_resources()
 
     def refresh(self) -> None:
-        """Read again what another process (an MCP agent, the CLI) wrote since this process last looked."""
-        res = self.dir / "resources.json"
-        with self._lock:  # the same lock save() holds while it writes and records its mtime
-            try:
-                m = res.stat().st_mtime_ns
-            except FileNotFoundError:
-                return
-            if m == getattr(self, "_res_mtime", None):
-                return
-            loaded = json.loads(res.read_text())
-            for k in RESOURCE_KINDS:
-                self._resources[k] = loaded.get(k, {})
-            b = self.dir / "batches.json"
-            if b.exists():
-                self.batches = json.loads(b.read_text())
-            self._res_mtime = m
+        """Read again what another process (an MCP agent, the CLI) wrote since this process last looked. Only a
+        change to a resource or a batch reloads them; this process's own commits are its view already."""
+        with self._lock:  # the same lock save() holds while it commits
+            self.table.refresh()
+            touched = self.table.take_touched()
+            if any(r.startswith(("resource:", "batch:")) and self.table.fingerprint(r) != self._known.get(r) for r in touched):
+                self._load()
 
     def list(self, kind: str) -> list[dict]:
         self.refresh()
@@ -347,29 +401,59 @@ class Store:
     def __init__(self, root: str | Path | None = None):
         from . import __version__, events
 
-        self.root = Path(root or os.environ.get("MINIPEEK_HOME") or Path.home() / ".minipeek").resolve()
+        self.root = state.home(root)
         self.root.mkdir(parents=True, exist_ok=True)
-        self.control = self.root / "namespaces"
-        self.control.mkdir(exist_ok=True)
+        self.control = self.root / "namespaces"  # uploads, under namespaces/<name>/uploads
         self.plane = mvs.Plane(self.root / "mvs", created_by=f"minipeek {__version__}")
+        self.state_plane = mvs.Plane(self.root / "state", created_by=f"minipeek {__version__}")
+        self.table = Table(self.state_plane, "store")
         events.bind(self.root)
         self._ns: dict[str, Namespace] = {}
         self._lock = threading.RLock()
+        self._import_files()
         self.rescan()
+        from . import experiments, revisions, trials
+
+        trials._log(self.root), revisions._table(self.root), experiments.table(self.root)  # their files, imported once
+
+    def _import_files(self) -> None:
+        """namespaces/<name>/namespace.json, as an older minipeek kept the records, imported into the table once."""
+        if not self.control.is_dir():
+            return
+        found = [(d, d / "namespace.json") for d in sorted(p for p in self.control.iterdir() if p.is_dir())
+                 if (d / "namespace.json").exists()]
+        if not found:
+            return
+        rows = {}
+        for d, f in found:
+            rec = json.loads(f.read_text())
+            rows[f"namespace:{rec['namespace_id']}"] = {"record": rec, "folder": d.name}
+        import_rows(self.table, json.loads(json.dumps(rows, default=str)))
+        for d, f in found:
+            Namespace(d, json.loads(f.read_text()), self.plane, self.state_plane)  # imports its own files
+            mark_imported(f)
+
+    def _folder(self, row: dict) -> Path:
+        return self.control / (row.get("folder") or row["record"]["namespace_name"])
 
     def namespaces(self) -> list[Namespace]:
         self.rescan()
         return list(self._ns.values())
 
     def rescan(self) -> None:
-        for d in sorted(p for p in self.control.iterdir() if p.is_dir()):
-            f = d / "namespace.json"
-            if f.exists():
-                rec = json.loads(f.read_text())
-                if rec["namespace_id"] not in self._ns:
-                    self._ns[rec["namespace_id"]] = Namespace(d, rec, self.plane)
-        for nid in [k for k, n in self._ns.items() if not (n.dir / "namespace.json").exists()]:
-            del self._ns[nid]
+        with self._lock:
+            rows = self.table.rows("namespace:")
+            for row in rows.values():
+                rec = row["record"]
+                ns = self._ns.get(rec["namespace_id"])
+                if ns is None:
+                    self._ns[rec["namespace_id"]] = Namespace(self._folder(row), rec, self.plane, self.state_plane)
+                elif mvs._json_bytes(ns.record) != mvs._json_bytes(rec):  # another process updated it
+                    ns.record.clear()
+                    ns.record.update(rec)
+            live = {r["record"]["namespace_id"] for r in rows.values()}
+            for nid in [k for k in self._ns if k not in live]:
+                del self._ns[nid]
 
     def namespace(self, ident: str) -> Namespace:
         ns = self._ns.get(ident) or next((n for n in self._ns.values() if n.name == ident), None)
@@ -394,26 +478,29 @@ class Store:
             if "/" in name or name in (".", "..") or not name.strip():
                 raise Conflict(f"'{name}' can't name a namespace")
             record.setdefault("namespace_id", new_id("namespaces"))
+            nid = record["namespace_id"]
+            self.plane.drop(nid)
+            self.plane.create(nid)
+            self.state_plane.drop(f"ns-{nid}")
             d = self.control / name
-            d.mkdir(parents=True, exist_ok=True)
-            self.plane.drop(record["namespace_id"])
-            self.plane.create(record["namespace_id"])
-            (d / "namespace.json").write_text(json.dumps(record, indent=1, default=str))
-            ns = Namespace(d, record, self.plane)
+            self.table.put({f"namespace:{nid}": {"record": record, "folder": name}})
+            ns = Namespace(d, record, self.plane, self.state_plane)
             ns.save()
-            self._ns[record["namespace_id"]] = ns
+            self._ns[nid] = ns
             return ns
 
     def update_namespace(self, ns: Namespace, fields: dict) -> Namespace:
         with self._lock:
             ns.record.update({k: v for k, v in fields.items() if k not in ("namespace_id",)})
-            (ns.dir / "namespace.json").write_text(json.dumps(ns.record, indent=1, default=str))
+            self.table.put({f"namespace:{ns.id}": {"record": ns.record, "folder": ns.dir.name}})
             return ns
 
     def delete_namespace(self, ident: str) -> dict:
         with self._lock:
             ns = self.namespace(ident)
-            shutil.rmtree(ns.dir)
+            self.table.put({f"namespace:{ns.id}": None})
+            shutil.rmtree(ns.dir, ignore_errors=True)
             self.plane.drop(ns.id)
+            self.state_plane.drop(f"ns-{ns.id}")
             del self._ns[ns.id]
             return ns.record

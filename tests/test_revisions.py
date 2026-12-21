@@ -60,7 +60,7 @@ def test_no_secret_value_is_kept_and_a_reference_is(tmp_path):
     assert revisions.record(tmp_path, m) == {"n": 1}
     got = revisions.get(tmp_path, "n", 1)["x"]
     assert got == {"api_key": revisions.REDACTED, "token": "${secrets.T}", "deep": [{"password": revisions.REDACTED}]}
-    assert "sk-1" not in "".join(f.read_text() for f in tmp_path.rglob("*.json"))
+    assert b"sk-1" not in b"".join(f.read_bytes() for f in tmp_path.rglob("*") if f.is_file())
 
 
 def test_two_applies_at_once_get_two_numbers_and_a_name_is_never_a_path(tmp_path):

@@ -2,7 +2,8 @@
 
 On Mixpeek, POST /v1/buckets/{b}/uploads returns a presigned S3 URL; the client PUTs the file there and then confirms,
 which creates the bucket object and can submit its batch. Here the "presigned" URL is this server's own
-PUT /minipeek/uploads/{b}/{id}/content, the file lands under the namespace's directory, and confirm does the rest
+PUT /minipeek/uploads/{b}/{id}/content, the file lands under the namespace's directory (its record is a row of the
+namespace's state table), and confirm does the rest
 in the same process. The request and response fields are Mixpeek's (`CreateUploadRequest`, `UploadResponse`,
 `ConfirmUploadRequest`, `ConfirmUploadResponse`), so a client written for one works on the other.
 """
@@ -10,8 +11,8 @@ in the same process. The request and response fields are Mixpeek's (`CreateUploa
 from __future__ import annotations
 
 import hashlib
-import json
 import mimetypes
+import os
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -34,16 +35,18 @@ def _dir(ns: Namespace, upload_id: str) -> Path:
 
 
 def _load(ns: Namespace, upload_id: str) -> dict:
-    p = _dir(ns, upload_id) / "upload.json"
-    if not p.exists():
+    """The upload's record, a row upload:<id> of the namespace's state table. Its file is under the namespace's
+    directory, uploads/<id>/<filename>."""
+    _dir(ns, upload_id)  # refuses an id that is not one
+    rec = ns.table.get(f"upload:{upload_id}")
+    if rec is None:
         raise ApiError(404, f"upload '{upload_id}' not found")
-    return json.loads(p.read_text())
+    return dict(rec)
 
 
 def _save(ns: Namespace, rec: dict) -> dict:
-    d = _dir(ns, rec["upload_id"])
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "upload.json").write_text(json.dumps(rec, indent=1))
+    _dir(ns, rec["upload_id"])
+    ns.table.put({f"upload:{rec['upload_id']}": rec})
     return rec
 
 
@@ -100,7 +103,10 @@ def create(svc, ns: Namespace, bucket_ident: str, body: dict, base_url: str) -> 
 def write(ns: Namespace, upload_id: str, data: bytes) -> dict:
     rec = _load(ns, upload_id)
     path = _dir(ns, upload_id) / rec["filename"]
-    path.write_bytes(data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
     md5 = hashlib.md5(data).hexdigest()  # what the object store answers as the etag; Mixpeek keeps it as file_hash
     rec.update({"file_size_bytes": len(data), "status": "UPLOADED", "completed_at": _now(), "local_path": str(path),
                 "etag": md5, "file_hash": rec.get("file_hash") or md5})

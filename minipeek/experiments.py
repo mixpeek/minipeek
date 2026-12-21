@@ -1,4 +1,7 @@
-"""Compare extraction pipelines in the same experiment store used by explore, the UI and MCP."""
+"""Compare extraction pipelines in the same experiment store used by explore, the UI and MCP.
+
+An experiment is a row experiment:<id> of the store's `experiments` state table (state.py). A work directory the
+caller names keeps what is theirs: the frozen dataset, each candidate's manifest and trial.json."""
 from __future__ import annotations
 
 import datetime as dt
@@ -10,7 +13,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from . import events
+from . import events, state
 from .evaluate import evaluate, held_of
 
 
@@ -28,6 +31,45 @@ def _save(path: Path, data: dict) -> None:
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as stream:
         stream.write(payload)
     os.replace(stream.name, path)
+
+
+def _import(t, root: Path) -> None:
+    """<store>/experiments/<id>.json, as an older minipeek kept them: imported once, each file renamed."""
+    d = Path(root) / "experiments"
+    files = sorted(d.glob("*.json"), key=lambda f: f.stat().st_mtime) if d.is_dir() else []
+    rows = {}
+    for f in files:
+        try:
+            r = json.loads(f.read_text())
+        except ValueError:
+            continue
+        rows[f"experiment:{r.get('id') or f.stem}"] = r
+    if rows:
+        state.import_rows(t, rows)
+        for f in files:
+            state.mark_imported(f)
+
+
+def table(root: str | Path):
+    return state.table(root, "experiments", _import)
+
+
+def put(root: str | Path, rec: dict, allow_nan: bool = True) -> dict:
+    """Keep the experiment `rec` (its "id" names it), replacing what was kept under that id."""
+    row = json.loads(json.dumps(rec, default=str, allow_nan=allow_nan))
+    table(root).put({f"experiment:{row['id']}": row})
+    return row
+
+
+def get(root: str | Path, eid: str) -> dict | None:
+    return table(root).get(f"experiment:{eid}")
+
+
+def recent(root: str | Path) -> list[dict]:
+    """Every experiment, the one written last first."""
+    t = table(root)
+    rows = t.rows("experiment:")
+    return [rows[i] for i in sorted(rows, key=lambda i: t.commit_of(i) or 0, reverse=True)]
 
 
 def passes(baseline: dict, candidate: dict, minimum: float, metric: str = "f2") -> bool:
@@ -62,10 +104,9 @@ class ExtractorTrial:
         self.out.mkdir(exist_ok=True, parents=True)
         with (self.out / "dataset.json").open("x") as f:
             f.write(frozen)
-        directory = svc.store.root / "experiments"
-        directory.mkdir(exist_ok=True)
-        self.path = directory / f"extractor-{os.urandom(6).hex()}.json"
-        self.report = {"id": self.path.stem, "goal": goal, "kind": "extractor", "created_at": _now(),
+        self.root = svc.store.root
+        self.id = f"extractor-{os.urandom(6).hex()}"
+        self.report = {"id": self.id, "goal": goal, "kind": "extractor", "created_at": _now(),
                        "dataset_sha256": digest(frozen), "dataset_name": dataset["dataset_name"],
                        "queries": len(ids), "heldout_count": len(held),
                        "metric": metric, "k": k, "minimum": minimum, "retriever": retriever,
@@ -80,7 +121,7 @@ class ExtractorTrial:
         _save(self.out / "trial.json", r)
         # Never expose arbitrary Cloud response bodies through the experiment UI.
         visible = {k: v for k, v in r.items() if k not in ("plan", "push")}
-        _save(self.path, visible)
+        put(self.root, visible, allow_nan=False)
 
     def score(self, namespace: str, change: str) -> None:
         """Score a built namespace on the tuning fold. The first one is the baseline."""
@@ -152,8 +193,8 @@ class ExtractorTrial:
         return best if r["accepted"] else None
 
 
-def save_progress(home: Path, run_id: str, goal: str, items: list[dict]) -> Path:
-    """Publish an atomic local progress snapshot for a set of extraction tasks in Experiments.
+def save_progress(home: Path, run_id: str, goal: str, items: list[dict]) -> str:
+    """Publish an atomic local progress snapshot for a set of extraction tasks in Experiments; returns its id.
 
     Each item has an id, name, status and optionally a blocker, an experiment id and a history of
     timestamped findings or scores. The caller owns its journal. Copy display fields only.
@@ -168,12 +209,10 @@ def save_progress(home: Path, run_id: str, goal: str, items: list[dict]) -> Path
         row["history"] = [{k: e[k] for k in ("at", "kind", "change", "metric", "before", "after", "basis", "run")
                            if e.get(k) is not None} for e in task.get("history", [])]
         group[task["id"]] = row
-    folder = Path(home) / "experiments"
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"progress-{run_id}.json"
+    eid = f"progress-{run_id}"
     now = _now()
-    started = json.loads(path.read_text())["created_at"] if path.exists() else now
-    _save(path, {"kind": "extractor", "metric": "progress", "id": path.stem, "status": "running"
-                 if any(t["status"] in ("running", "queued") for t in group.values()) else "stopped",
-                 "goal": goal, "created_at": started, "updated_at": now, "candidates": group})
-    return path
+    started = (get(home, eid) or {}).get("created_at") or now
+    put(home, {"kind": "extractor", "metric": "progress", "id": eid, "status": "running"
+               if any(t["status"] in ("running", "queued") for t in group.values()) else "stopped",
+               "goal": goal, "created_at": started, "updated_at": now, "candidates": group}, allow_nan=False)
+    return eid

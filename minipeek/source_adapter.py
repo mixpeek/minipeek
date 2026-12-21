@@ -14,7 +14,6 @@ public URL for them, so their status says so and refresh is refused, as Cloud re
 from __future__ import annotations
 
 import json
-import os
 import time
 
 from .doc_queries import coerce_filters
@@ -33,17 +32,12 @@ class AdapterError(ValueError):
 
 
 def _state(ns, bucket_id: str) -> dict:
-    p = ns.dir / "adapters.json"
-    return (json.loads(p.read_text()) if p.exists() else {}).get(bucket_id, {})
+    """What refresh has copied, a row adapter:<bucket_id> of the namespace's state table."""
+    return dict(ns.table.get(f"adapter:{bucket_id}") or {})
 
 
 def _save_state(ns, bucket_id: str, st: dict) -> None:
-    p = ns.dir / "adapters.json"
-    allst = json.loads(p.read_text()) if p.exists() else {}
-    allst[bucket_id] = st
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(allst))
-    os.replace(tmp, p)
+    ns.table.put({f"adapter:{bucket_id}": json.loads(json.dumps(st))})
 
 
 def _cfg(svc, ns, bucket: str) -> tuple[dict, dict]:

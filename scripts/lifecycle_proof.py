@@ -130,7 +130,9 @@ def main() -> int:
     target = None
     try:
         # 1-4: round 1 with the registry on and confirm-on
-        done1 = [json.loads(f.read_text()) for f in sorted((work / "home" / "experiments").glob("round1-*.json"))] if a.work else []
+        from minipeek import experiments as exps
+
+        done1 = sorted((r for r in exps.recent(work / "home") if str(r.get("id")).startswith("round1-")), key=lambda r: r["id"]) if a.work else []
         done1 = [d for d in done1 if d.get("status") == "done" and d.get("namespace")]
         if done1:  # --work: round 1 (and its confirm-on) already ran in this store; resume after it
             r1 = done1[-1]

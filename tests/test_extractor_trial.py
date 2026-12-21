@@ -270,13 +270,15 @@ def test_progress_is_per_task_and_excludes_private_paths(home):
 
     item = {"id": "ingest/codes", "status": "running", "artifact_path": "/private/path",
             "history": [{"kind": "trial", "after": 0, "change": "test", "api_key": "never copy"}]}
+    from minipeek.experiments import get
+
     p = save_progress(home, "codes", "Product extraction", [item])
-    first = json.loads(p.read_text())
+    first = get(home, p)
     assert first["candidates"]["ingest/codes"]["history"][0]["after"] == 0
-    assert "never copy" not in p.read_text() and "private/path" not in p.read_text()
+    assert "never copy" not in json.dumps(first) and "private/path" not in json.dumps(first)
     item["status"] = "verified"
     assert save_progress(home, "codes", "Product extraction", [item]) == p
-    second = json.loads(p.read_text())
+    second = get(home, p)
     assert second["created_at"] == first["created_at"] and second["status"] == "stopped"
     with pytest.raises(ValueError):
         save_progress(home, "codes", "Product extraction", [item, item])

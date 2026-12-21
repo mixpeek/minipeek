@@ -91,8 +91,9 @@ def main() -> int:
 
     # 2. round 1, no examples
     t1 = time.time()
-    done1 = sorted((work / "home" / "experiments").glob("round1-*.json")) if a.work else []
-    done1 = [json.loads(f.read_text()) for f in done1]
+    from minipeek import experiments as exps
+
+    done1 = sorted((r for r in exps.recent(work / "home") if str(r.get("id")).startswith("round1-")), key=lambda r: r["id"]) if a.work else []
     done1 = [d for d in done1 if d.get("status") == "done" and d.get("namespace")]
     if done1:  # --work: round 1 already ran in this store; its winner is reused, not explored again
         r1 = done1[-1]

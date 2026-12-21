@@ -93,16 +93,15 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
         return {"report": rep, "examples": ex[:50], "examples_total": len(ex), "written_to": a.get("out")}
 
     def experiments(a):
-        import pathlib
+        from . import experiments as exps
 
-        d = svc.store.root / "experiments"
         if a.get("id"):
-            return json.loads((d / f"{pathlib.Path(a['id']).name}.json").read_text())
-        out = []
-        for f in sorted(d.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:20] if d.is_dir() else []:
-            r = json.loads(f.read_text())
-            out.append({k: r.get(k) for k in ("id", "goal", "status", "winner", "winner_score", "namespace", "seconds")})
-        return out
+            r = exps.get(svc.store.root, a["id"])
+            if r is None:
+                raise KeyError(f"no experiment {a['id']}")
+            return r
+        return [{k: r.get(k) for k in ("id", "goal", "status", "winner", "winner_score", "namespace", "seconds")}
+                for r in exps.recent(svc.store.root)[:20]]
 
     def research_tool(kind):
         def run(a):
@@ -271,7 +270,7 @@ def _measure(svc, a):
 
     key = measure.load_key(os.path.expanduser(a["key"]))
     base = {n: _read(p) for n, p in (a.get("baselines") or {}).items()}
-    measure.trial(os.path.expanduser(a["key"]), key)
+    measure.trial(os.path.expanduser(a["key"]), key, svc.store.root)
     r = json.loads(json.dumps(measure.run(key, _read(a["predicted"]), base, a.get("primary"), a.get("split") or "all",
                                           a.get("name") or "candidate"), default=str))
     n = trials.record(svc.store.root, r, a.get("note"), a.get("cost"), a.get("seconds"))["n"]

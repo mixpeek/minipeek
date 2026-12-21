@@ -5,7 +5,8 @@
     minipeek board DATASET --by cut_f1             # every trial, and which is best, cheapest and fastest
     minipeek measure KEY PREDICTED --namespace NS --retriever R --searches labels.json      # search quality counts too
 
-A trial is one file, <store>/trials/<dataset>/<n>.json: the measure result with all it was computed from, and
+A trial is one row of the store's `trials` state table (state.py), trial:<dataset>:<n>: the measure result with all it
+was computed from, and
   note      the hypothesis          next   what to try after it        tags  anything else, NAME=VALUE
   setting   isolated (given correct inputs) or chained (from the raw file, with the errors of the steps before it)
   cost_usd, seconds   per object, as the person or agent running it measured them; empty when nobody did
@@ -19,20 +20,36 @@ time nobody measured is never called cheapest or fastest.
 from __future__ import annotations
 
 import json
-import os
-import re
 import time
 from pathlib import Path
 
-from . import measure
+from . import measure, state
 
 SEARCH = ("ndcg10", "f2", "f1", "recall", "precision", "mrr")  # evaluate()'s per-query scores, as search_<name>
 SETTINGS = ("isolated", "chained")
 BASIS = {"person": "a person's labels", "source": "a fact in the source", "model": "a model's labels, a stand-in for truth"}
 
 
-def _dir(root: str | Path, dataset: str) -> Path:
-    return Path(root) / "trials" / (re.sub(r"[^\w.-]+", "_", dataset).strip(".") or "_")
+def _rid(dataset: str, n: int) -> str:
+    return f"trial:{dataset}:{n}"
+
+
+def _import(t, root: Path) -> None:
+    """<store>/trials/<dataset>/<n>.json, as an older minipeek kept trials: imported once, each file renamed."""
+    d = root / "trials"
+    files = sorted((f for f in d.glob("*/*.json") if f.stem.isdigit()), key=lambda f: (f.parent.name, int(f.stem))) if d.is_dir() else []
+    rows = {}
+    for f in files:
+        rec = json.loads(f.read_text())
+        rows[_rid(rec["result"]["dataset"], int(rec.get("n") or f.stem))] = rec
+    if rows:
+        state.import_rows(t, rows)
+        for f in files:
+            state.mark_imported(f)
+
+
+def _log(root: str | Path):
+    return state.table(root, "trials", _import)
 
 
 def record(root: str | Path, result: dict, note: str | None = None, cost_usd: float | None = None,
@@ -44,27 +61,24 @@ def record(root: str | Path, result: dict, note: str | None = None, cost_usd: fl
     for name, v in (("cost", cost_usd), ("seconds", seconds)):
         if v is not None and not 0 <= v < float("inf"):
             raise measure.MeasureError(f"{name} is a number from 0 up")
-    d = _dir(root, result["dataset"])
-    d.mkdir(parents=True, exist_ok=True)
     t = {"at": time.time(), "note": note, "setting": setting, "cost_usd": cost_usd, "seconds": seconds, "next": next,
          "tags": tags or {}, "search": search, "result": result}
-    n = max([int(f.stem) for f in d.glob("*.json") if f.stem.isdigit()], default=0) + 1
-    tmp = d / f".{os.getpid()}.new"
-    while True:  # two processes may finish at once: linking fails when the number is taken, and never overwrites
-        tmp.write_text(json.dumps({"n": n, **t}, default=str))
-        try:
-            os.link(tmp, d / f"{n}.json")
-            break
-        except FileExistsError:
-            n += 1
-        finally:
-            tmp.unlink()
-    return {"n": n, **t}
+    ds, got = result["dataset"], {}
+
+    def next_number(tb):  # two processes may finish at once: the commit that loses its number runs this again
+        got["n"] = 1 + max((p["n"] for p in _of(tb, ds)), default=0)
+        got["row"] = json.loads(json.dumps({"n": got["n"], **t}, default=str))
+        return {_rid(ds, got["n"]): got["row"]}
+    _log(root).update(next_number)
+    return got["row"]
+
+
+def _of(tb, dataset: str) -> list[dict]:
+    return [p for p in tb.rows(f"trial:{dataset}:").values() if p["result"]["dataset"] == dataset]
 
 
 def load(root: str | Path, dataset: str) -> list[dict]:
-    d = _dir(root, dataset)
-    return [json.loads(f.read_text()) for f in sorted((f for f in d.glob("*.json") if f.stem.isdigit()), key=lambda f: int(f.stem))]
+    return sorted(_of(_log(root), dataset), key=lambda p: p["n"])
 
 
 def measures_of(t: dict) -> list[str]:
@@ -151,10 +165,9 @@ def objects(root: str | Path, dataset: str, n: int, by: str) -> list[dict]:
 def listing(root: str | Path) -> list[dict]:
     """One line per answer key, the latest first: how many trials, and the leader of its latest table."""
     out = []
-    d = Path(root) / "trials"
-    for x in (p for p in d.iterdir() if p.is_dir()) if d.is_dir() else []:
-        if ts := load(root, x.name):
-            t = board(root, x.name)["tables"][0]
+    for ds in dict.fromkeys(p["result"]["dataset"] for p in _log(root).rows("trial:").values()):
+        if ts := load(root, ds):
+            t = board(root, ds)["tables"][0]
             lead = next((r for r in t["trials"] if r["n"] == t["best"]), None)
             out.append({"dataset": ts[-1]["result"]["dataset"], "trials": len(ts), "at": ts[-1]["at"], "by": t["by"],
                         "basis": t["basis"], "truth": t["truth"], "split": t["split"], "best": lead and lead["name"],

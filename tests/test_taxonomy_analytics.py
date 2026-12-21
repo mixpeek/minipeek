@@ -133,7 +133,7 @@ def test_runs_saved_listed_rerun(setup):
     ta.transitions(svc, ns, tid, body)
     ta.transitions(svc, ns, tid, body)  # same params: the same run, run_count 2
     ta.paths(svc, ns, tid, {**body, "min_support": 1})
-    assert (ns.dir / "taxonomy_analytics_runs.json").exists()
+    assert len(ns.table.rows("taxonomy_run:")) == 2  # rows of the namespace's state table, no file
     listed = ta.list_runs(svc, ns, tid, {})
     assert (listed["total"], listed["page"], listed["page_size"]) == (2, 1, 20)
     assert [r["analysis_type"] for r in listed["runs"]] == ["paths", "transitions"]  # newest first

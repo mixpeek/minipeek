@@ -13,8 +13,8 @@ explore() does what a person would do by hand with the rest of minipeek:
    apply time, CPU, query latency, documents and bytes on disk. With no examples, each sample's own words become its
    query: a self-check that ranks decompositions, flagged as such.
 4. Keep the best by F2, tune its retriever when there are 6 or more examples, and confirm on a held-out third when
-   there are 9 or more. The winner is saved as the namespace `name`, the experiment as experiments/<id>.json, and the
-   UI's Experiments page shows all of it.
+   there are 9 or more. The winner is saved as the namespace `name`, the experiment as a row of the store's `experiments`
+   state table (its manifest as experiments/<id>.manifest.yaml), and the UI's Experiments page shows all of it.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ import yaml
 from . import defaults
 from . import yamlio
 
-from . import events, llm, media, profile
+from . import events, experiments, llm, media, profile
 from .evaluate import _agg, evaluate, heldout_ids, score_query, tune
 
 TEXT_EXT = {".txt", ".md"}
@@ -1220,7 +1220,7 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
 
     def save():
         out = {**rec, "variants": [{kk: vv for kk, vv in v.items() if kk != "_ranks"} for v in rec["variants"]]}
-        (exp_dir / f"{exp_id}.json").write_text(json.dumps(out, indent=1, default=str))
+        experiments.put(svc.store.root, out)
 
     save()
     events.emit("explore", name, phase="start", experiment=exp_id, goal=goal, samples=rec["samples"], queries=len(ds["queries"]))
@@ -1648,7 +1648,9 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     rec["namespace"] = name
     rec["manifest"] = svc.export_manifest(ns, seed=False)
     mpath = exp_dir / f"{exp_id}.manifest.yaml"
-    mpath.write_text(rec["manifest"])
+    tmp = mpath.with_name(mpath.name + f".{os.getpid()}.tmp")
+    tmp.write_text(rec["manifest"])
+    os.replace(tmp, mpath)
     rec["manifest_path"] = str(mpath)
     if svc.store.find_namespace(work):  # the working namespace was scaffolding; the winner is saved as `name`
         svc.store.delete_namespace(work)

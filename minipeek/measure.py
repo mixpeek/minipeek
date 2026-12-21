@@ -552,21 +552,40 @@ def _now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-def times(key_path: str | Path) -> dict:
-    """What is on record for a key: {key_sha256, frozen_at, first_trial_at}, kept in a file beside it so it goes where the
-    key goes."""
+def _key_row(key: dict) -> str:
+    return f"key:{key['dataset']}@{key['version']}"
+
+
+def _keys(root: str | Path | None, key_path: str | Path, key: dict) -> tuple[Any, str]:
+    """The store's `keys` table and the key's row. An older minipeek kept the record in <key>.trials.json beside the key:
+    it is imported the first time the key is read and the file renamed to .imported."""
+    from . import state
+
+    t, rid = state.table(root, "keys"), _key_row(key)
     f = _sidecar(key_path)
-    return json.loads(f.read_text()) if f.exists() else {}
+    if f.exists():
+        state.import_rows(t, {rid: json.loads(f.read_text())})
+        state.mark_imported(f)
+    return t, rid
 
 
-def _keep(key_path: str | Path, rec: dict) -> dict:
-    import os
+def times(key_path: str | Path, root: str | Path | None = None) -> dict:
+    """What is on record for a key: {key_sha256, frozen_at, first_trial_at}, a row of the store's `keys` table named
+    by the key's dataset and version (a new version is a new key)."""
+    t, rid = _keys(root, key_path, load_key(key_path))
+    return dict(t.get(rid) or {})
 
-    f = _sidecar(key_path)
-    tmp = f.with_name(f.name + ".new")
-    tmp.write_text(json.dumps(rec, indent=1) + "\n")
-    os.replace(tmp, f)
-    return rec
+
+def _keep(key_path: str | Path, key: dict, fn, root: str | Path | None) -> dict:
+    """Write fn(record) as the key's record, read and written as one compare-and-set."""
+    t, rid = _keys(root, key_path, key)
+    got = {}
+
+    def change(tb):
+        got["rec"] = fn(dict(tb.get(rid) or {}))
+        return {rid: got["rec"]}
+    t.update(change)
+    return got["rec"]
 
 
 def _unchanged(key: dict, rec: dict) -> None:
@@ -575,18 +594,22 @@ def _unchanged(key: dict, rec: dict) -> None:
                            "new answers are a new version, in a file of their own")
 
 
-def freeze(key_path: str | Path) -> dict:
+def freeze(key_path: str | Path, root: str | Path | None = None) -> dict:
     """Mark the answers final. Doing it after the first trial is recorded as just that, and publishing then refuses."""
-    key, rec = load_key(key_path), times(key_path)
-    _unchanged(key, rec)
-    return rec if rec.get("frozen_at") else _keep(key_path, {**rec, "key_sha256": _sha(key), "frozen_at": _now()})
+    key = load_key(key_path)
+
+    def mark(rec):
+        _unchanged(key, rec)
+        return rec if rec.get("frozen_at") else {**rec, "key_sha256": _sha(key), "frozen_at": _now()}
+    return _keep(key_path, key, mark, root)
 
 
-def trial(key_path: str | Path, key: dict) -> dict:
+def trial(key_path: str | Path, key: dict, root: str | Path | None = None) -> dict:
     """Note that a candidate is being scored against this key: the first one's time is kept."""
-    rec = times(key_path)
-    _unchanged(key, rec)
-    return rec if rec.get("first_trial_at") else _keep(key_path, {**rec, "first_trial_at": _now()})
+    def mark(rec):
+        _unchanged(key, rec)
+        return rec if rec.get("first_trial_at") else {**rec, "first_trial_at": _now()}
+    return _keep(key_path, key, mark, root)
 
 
 def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:

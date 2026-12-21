@@ -160,13 +160,10 @@ def mount(app: FastAPI, svc: Service) -> None:
 
     @app.get("/ui/experiments", include_in_schema=False)
     def experiments():
-        d = svc.store.root / "experiments"
+        from . import experiments as exps
+
         out = []
-        for f in sorted(d.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True) if d.is_dir() else []:
-            try:
-                r = json.loads(f.read_text())
-            except ValueError:
-                continue
+        for r in exps.recent(svc.store.root):
             if r.get("kind") == "extractor":
                 out.append({k: r.get(k) for k in ("id", "goal", "kind", "status", "created_at", "metric", "k")} |
                            {"variants": len(r["candidates"]), "score": (r.get("winner_score") or {}).get(r["metric"])})
@@ -178,10 +175,12 @@ def mount(app: FastAPI, svc: Service) -> None:
 
     @app.get("/ui/experiments/{eid}", include_in_schema=False)
     def experiment(eid: str):
-        f = svc.store.root / "experiments" / f"{eid}.json"
-        if "/" in eid or ".." in eid or not f.exists():
+        from . import experiments as exps
+
+        r = exps.get(svc.store.root, eid)
+        if r is None:
             raise HTTPException(404, f"no experiment {eid}")
-        return json.loads(f.read_text())
+        return r
 
     @app.get("/ui/trials", include_in_schema=False)
     def trials_list():

@@ -3,17 +3,18 @@ namespace. Apply answers {namespace: number} in `revisions`, and POST /v1/manife
 manifest with one. So a trial of an extractor is a revision, and its scores name the number they were made at.
 
 The body is the manifest as parsed: parameters resolved, taxonomy labels expanded, ${...} secret references kept, and
-the value under any secret-like key redacted. One file per revision, <store>/revisions/<namespace>/<number>.json,
-outside the namespace, so it is in no collection list and no export, and a namespace made again under its name goes on
-counting, as on Mixpeek."""
+the value under any secret-like key redacted. One row per revision, revision:<namespace>:<number> of the store's
+`revisions` state table (state.py), outside the namespace, so it is in no collection list and no export, and a namespace
+made again under its name goes on counting, as on Mixpeek."""
 from __future__ import annotations
 
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+
+from . import state
 
 REDACTED = "<redacted>"
 _SECRET_KEY = re.compile(r"(password|passwd|secret|token|api_?key|credential|private_key)", re.I)
@@ -38,43 +39,59 @@ def declared(m: dict) -> list[str]:
 
 
 def _dir(root: Path, namespace: str) -> Path:
+    """Where an older minipeek kept a namespace's revisions, one JSON file each."""
     return Path(root) / "revisions" / quote(namespace, safe="").replace(".", "%2E")
 
 
-def _numbers(d: Path) -> list[int]:
-    return sorted(int(f.stem) for f in d.glob("*.json") if f.stem.isdigit()) if d.is_dir() else []
+def _rid(namespace: str, n: int) -> str:
+    return f"revision:{namespace}:{int(n)}"
+
+
+def _import(t, root: Path) -> None:
+    d = Path(root) / "revisions"
+    files = [f for f in d.glob("*/*.json") if f.stem.isdigit()] if d.is_dir() else []
+    rows = {}
+    for f in sorted(files, key=lambda f: (f.parent.name, int(f.stem))):
+        rec = json.loads(f.read_text())
+        rows[_rid(rec["namespace"], rec["revision"])] = rec
+    if rows:
+        state.import_rows(t, rows)
+        for f in files:
+            state.mark_imported(f)
+
+
+def _table(root: Path):
+    return state.table(root, "revisions", _import)
+
+
+def _numbers(t, namespace: str) -> list[int]:
+    return sorted(int(p["revision"]) for p in t.rows(f"revision:{namespace}:").values() if p["namespace"] == namespace)
 
 
 def record(root: Path, m: dict) -> dict[str, int]:
-    """Store the manifest as the next revision of each namespace it declares: {namespace: number}."""
+    """Store the manifest as the next revision of each namespace it declares: {namespace: number}, all in one commit.
+    Two applies at once never share a number: the commit that loses its number reads the other and counts again."""
     from .signal_store import _now
 
-    out = {}
-    body = redact(m)
-    for ns in declared(m):
-        d = _dir(root, ns)
-        d.mkdir(parents=True, exist_ok=True)
-        tmp = d / f".{os.getpid()}.{os.urandom(4).hex()}.tmp"
-        n = (_numbers(d) or [0])[-1] + 1
-        try:
-            while True:
-                tmp.write_text(json.dumps({"namespace": ns, "revision": n, "applied_at": _now(), "body": body}, default=str))
-                try:  # a link fails when the number is taken, so two applies at once never share one
-                    os.link(tmp, d / f"{n}.json")
-                    break
-                except FileExistsError:
-                    n += 1
-        finally:
-            tmp.unlink(missing_ok=True)
-        out[ns] = n
+    body = json.loads(json.dumps(redact(m), default=str))
+    names, out = declared(m), {}
+    if not names:
+        return out
+
+    def next_numbers(t):
+        at = _now()
+        for ns in names:
+            out[ns] = (_numbers(t, ns) or [0])[-1] + 1
+        return {_rid(ns, out[ns]): {"namespace": ns, "revision": out[ns], "applied_at": at, "body": body} for ns in names}
+    _table(root).update(next_numbers)
     return out
 
 
 def get(root: Path, namespace: str, revision: int) -> dict | None:
     """The stored body of one revision, or None."""
-    f = _dir(root, namespace) / f"{int(revision)}.json"
-    return json.loads(f.read_text())["body"] if f.exists() else None
+    rec = _table(root).get(_rid(namespace, revision))
+    return rec["body"] if rec else None
 
 
 def latest(root: Path, namespace: str) -> int | None:
-    return (_numbers(_dir(root, namespace)) or [None])[-1]
+    return (_numbers(_table(root), namespace) or [None])[-1]

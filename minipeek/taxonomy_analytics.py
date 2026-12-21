@@ -23,7 +23,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import re
 import secrets
 import threading
@@ -35,7 +34,6 @@ import numpy as np
 from .filters import get
 from .service import ApiError
 
-RUNS_FILE = "taxonomy_analytics_runs.json"
 EVENT_LIMIT = 100000  # Cloud's safety LIMIT on the events query
 _runs_lock = threading.Lock()
 
@@ -586,22 +584,12 @@ def _compute_paths(ns, params: dict) -> dict:
             "completion_rate": completed / total if total > 0 else 0.0, "paths": paths[:100]}
 
 
-# ---- run history: ns.dir / taxonomy_analytics_runs.json -----------------------------------------------------------
-def _runs_path(ns):
-    return ns.dir / RUNS_FILE
+# ---- run history: rows taxonomy_run:<run_id> of the namespace's state table ----------------------------------------
+RUN = "taxonomy_run:"
 
 
 def _load_runs(ns) -> dict:
-    p = _runs_path(ns)
-    return json.loads(p.read_text()) if p.exists() else {}
-
-
-def _write_runs(ns, runs: dict) -> None:
-    p = _runs_path(ns)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(runs, indent=1, default=str))
-    os.replace(tmp, p)
+    return {rid[len(RUN):]: r for rid, r in ns.table.rows(RUN).items()}
 
 
 def _params_hash(analysis_type: str, collection_id: str, params: dict) -> str:
@@ -618,8 +606,10 @@ def _save_run(ns, analysis_type: str, params: dict, result: dict) -> dict:
     normalized = {k: v for k, v in params.items() if v is not None}
     h = _params_hash(analysis_type, params["collection_id"], normalized)
     tid = params["taxonomy_id"]
-    with _runs_lock:
-        runs = _load_runs(ns)
+    got = {}
+
+    def upsert(tb):  # read and written as one compare-and-set: two processes saving one run count both
+        runs = {rid[len(RUN):]: dict(r) for rid, r in tb.rows(RUN).items()}
         existing = next((r for r in runs.values() if r.get("taxonomy_id") == tid
                          and r.get("analysis_type") == analysis_type and r.get("params_hash") == h), None)
         now = _now_iso()
@@ -635,9 +625,11 @@ def _save_run(ns, analysis_type: str, params: dict, result: dict) -> dict:
                    "params_hash": h, "from_step": params["from_step"], "to_step": params["to_step"], "name": None,
                    "result": result, "status": "completed", "error_message": None, "run_count": 1,
                    "namespace_id": ns.id, "internal_id": "", "created_at": now, "updated_at": now}
-            runs[rec["run_id"]] = rec
-        _write_runs(ns, runs)
-        return rec
+        got["rec"] = rec = json.loads(json.dumps(rec, default=str))
+        return {RUN + rec["run_id"]: rec}
+    with _runs_lock:
+        ns.table.update(upsert)
+        return got["rec"]
 
 
 def _run(ns, taxonomy_id: str, run_id: str) -> dict:

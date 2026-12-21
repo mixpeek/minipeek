@@ -75,7 +75,8 @@ def test_register_only_yaml_then_recheck(scored, monkeypatch):
     assert receipt["submission_id"] == sid and receipt["status"] == "approved"
     with zipfile.ZipFile(io.BytesIO(uploads[0])) as z:
         assert z.namelist() == ["plugin.yaml"] and z.read("plugin.yaml") == YAML
-    assert "secret" not in scored.path.read_text() and "signature" not in scored.path.read_text()
+    kept = json.dumps(experiments.get(scored.root, scored.id))
+    assert "secret" not in kept and "signature" not in kept
     calls.clear()
     assert registration.register(scored, REF) == receipt
     assert [m for m, _ in calls] == ["GET", "GET"] and len(uploads) == 1

@@ -239,7 +239,7 @@ def tune(fn: Callable, key_path: str | Path, space: dict, root: str | Path, *, f
     paths = {i: every[i] for i in ids if i in every}
     if lost := [i for i in ids if i not in paths]:
         raise TuneError(f"no media for {len(lost)} tuning object(s): {', '.join(lost[:5])}")
-    measure.trial(key_path, key)
+    measure.trial(key_path, key, root)
     search = searcher(space, seed, maximize, use_optuna)
     start, done, best, stopped = time.monotonic(), [], None, "trials"
     for k in range(1, n_trials + 1):
