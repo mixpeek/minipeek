@@ -107,7 +107,7 @@ def _seeded(text: str, folder: str) -> str:
 
 
 def _measure(svc, a) -> int:
-    from . import events, measure, revisions
+    from . import events, measure, revisions, trials
 
     read = lambda p: json.load(open(p))  # noqa: E731
     try:
@@ -126,6 +126,13 @@ def _measure(svc, a) -> int:
             return 2
         if a.evidence and not a.source:
             print("--evidence needs --source: where the committed result can be read", file=sys.stderr)
+            return 2
+        if bool(a.retriever) != bool(a.searches) or (a.retriever and not a.namespace):
+            print("--retriever, --searches and --namespace go together", file=sys.stderr)
+            return 2
+        tags = dict(t.split("=", 1) for t in a.tag if "=" in t)
+        if len(tags) != len(a.tag):
+            print("--tag is NAME=VALUE, each name once", file=sys.stderr)
             return 2
         key, rev = measure.load_key(a.key), None
         if a.collection:
@@ -156,12 +163,72 @@ def _measure(svc, a) -> int:
 
             rep = measure.score_report(json.loads(json.dumps(r)), read(a.rerun), yaml.safe_load(open(a.facts)) or {}, when)
             Path(a.score_report).write_text(yaml.safe_dump(rep, sort_keys=False, allow_unicode=True))
+        found = None
+        if a.retriever:
+            from .evaluate import _body, evaluate
+
+            ns = svc.ns(a.namespace)
+            found = {"retriever": a.retriever, "stages": [s.get("stage_id") for s in _body(svc, ns, a.retriever)["stages"]],
+                     **evaluate(svc, ns, a.retriever, read(a.searches), split=a.split)}
+            if not found["queries"]:
+                raise measure.MeasureError(f"{a.searches} has no {a.split} searches")
+        n = trials.record(svc.store.root, json.loads(json.dumps(r)), a.note, a.cost, a.seconds, a.setting, a.next, tags, found)["n"]
     except ValueError as e:
         print(f"measure: {e}", file=sys.stderr)
         return 2
-    events.emit("measure", a.namespace, candidate=a.name, dataset=f"{r['dataset']}@{r['version']}", split=a.split,
+    events.emit("measure", a.namespace, trial=n, measure=r["verdict"]["measure"], score=r["verdict"]["score"], candidate=a.name, dataset=f"{r['dataset']}@{r['version']}", split=a.split,
                 revision=rev, best=r["verdict"]["wins"], n=r["objects"], **r["measures"])
-    print(json.dumps({k: r[k] for k in ("measures", "objects", "missing", "refused", "verdict", "revision")}, indent=1))
+    print(json.dumps({"trial": n, **{k: r[k] for k in ("measures", "objects", "missing", "refused", "verdict", "revision")},
+                      **({"search": found["overall"]} if found else {})}, indent=1))
+    return 0
+
+
+def _publish(svc, a) -> int:
+    from . import cloud, publish
+    from .push import PushError
+
+    try:
+        if a.dry_run:
+            print(json.dumps({k: v for k, v in publish.plan(a.folder, a.public).items() if k != "archive"}, indent=1))
+            return 0
+        key, _ = cloud.resolve_key(svc.store.root, a.api)
+        if not key:
+            print("publish needs a Mixpeek API key: set MIXPEEK_API_KEY", file=sys.stderr)
+            return 4
+        r = publish.publish(a.folder, a.api, key, a.public)
+        if a.public and a.wait and not r["refused"]:
+            sub = publish.wait(a.api, key, r["submission_id"], a.wait, say=lambda x: print(x, file=sys.stderr))
+            r.update(status=sub.get("status"), refused=sub.get("status") == "rejected",
+                     problems=sub.get("problems") or ([sub["rejection_reason"]] if sub.get("rejection_reason") else r["problems"]))
+    except PushError as e:
+        print(f"publish: {e}", file=sys.stderr)
+        return 1
+    print(json.dumps(r, indent=1))
+    return 2 if r["refused"] else 0
+
+
+def _trials(svc, a) -> int:
+    from . import measure, trials
+
+    try:
+        out = trials.board(svc.store.root, a.dataset, a.by) if a.dataset else trials.listing(svc.store.root)
+    except measure.MeasureError as e:
+        print(f"board: {e}", file=sys.stderr)
+        return 2
+    if a.json:
+        print(json.dumps(out, indent=1))
+        return 0
+    num = lambda x, f="{:.4f}": "-" if x is None else f.format(x)  # noqa: E731
+    if not a.dataset:
+        for r in out:
+            print(f"{r['dataset']}: {r['trials']} trials, best {r['best'] or '-'} {r['by']} {num(r['score'])} ({r['split']}, against {r['basis']})")
+        return 0
+    for t in out["tables"]:
+        print(f"{out['dataset']}@{t['version']}, {t['split']}{', ' + t['setting'] if t['setting'] else ''}, {t['by']} against {t['basis']}")
+        for r in t["trials"]:
+            is_ = [w for w in ("best", "cheapest", "fastest") if t[w] == r["n"]]
+            print(f"  {r['n']:>3}  {num(r['score'])}  ${num(r['cost_usd'], '{:.5f}')}  {num(r['seconds'], '{:.2f}')} s  {r['name']}"
+                  f"{' [' + ', '.join(is_) + ']' if is_ else ''}{'  refused ' + str(r['refused']) if r['refused'] else ''}  {r['note'] or ''}")
     return 0
 
 
@@ -314,6 +381,26 @@ def main(argv=None) -> int:
                                    "and kinds ({NAME: published}) for baselines that are published methods")
     s.add_argument("--check", metavar="RESULT", help="compute a saved result again; exit 1 when it differs")
     s.add_argument("--freeze", metavar="KEY", help="mark an answer key final, before the first trial")
+    s.add_argument("--note", help="the hypothesis: what this trial changed and why it should help")
+    s.add_argument("--next", help="what to try after this one")
+    s.add_argument("--cost", type=float, help="measured US dollars per object")
+    s.add_argument("--seconds", type=float, help="measured seconds per object")
+    s.add_argument("--setting", choices=["isolated", "chained"],
+                   help="isolated: given correct inputs; chained: from the raw file, with the errors of the steps before it")
+    s.add_argument("--tag", action="append", default=[], help="NAME=VALUE kept with the trial, repeatable")
+    s.add_argument("--retriever", help="with --namespace and --searches: score this retriever, all its stages, in the same trial")
+    s.add_argument("--searches", help="with --retriever: labelled searches, as `minipeek eval` reads them")
+    s = sub.add_parser("publish", help="send an extractor to Mixpeek's registry: private to the key's organization, or --public")
+    s.add_argument("folder", help="the record: plugin.yaml and what it uses")
+    s.add_argument("--public", action="store_true", help="for everyone: needs a Mixpeek admin key and score.yaml")
+    s.add_argument("--api", default=os.environ.get("MIXPEEK_API_URL") or "https://api.mixpeek.com")
+    s.add_argument("--dry-run", action="store_true", help="say what would be sent, and send nothing")
+    s.add_argument("--wait", type=float, default=0, metavar="SECONDS",
+                   help="with --public: follow checking, landing, building and published for this long")
+    s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
+    s.add_argument("dataset", nargs="?")
+    s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8088)
@@ -558,6 +645,10 @@ def main(argv=None) -> int:
             return code
         if a.cmd == "measure":
             return _measure(svc, a)
+        if a.cmd == "publish":
+            return _publish(svc, a)
+        if a.cmd == "board":
+            return _trials(svc, a)
         if a.cmd in ("eval", "tune"):
             from .evaluate import evaluate, tune
 

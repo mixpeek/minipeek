@@ -12,7 +12,7 @@ from fastapi import HTTPException, Body, FastAPI, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import media
+from . import media, trials
 from .service import ApiError, Service
 
 UI = Path(__file__).parent / "ui"
@@ -142,6 +142,24 @@ def mount(app: FastAPI, svc: Service) -> None:
         if "/" in eid or ".." in eid or not f.exists():
             raise HTTPException(404, f"no experiment {eid}")
         return json.loads(f.read_text())
+
+    @app.get("/ui/trials", include_in_schema=False)
+    def trials_list():
+        return {"results": trials.listing(svc.store.root)}
+
+    @app.get("/ui/trials/board", include_in_schema=False)
+    def trials_board(dataset: str = Query(...), by: str | None = None):
+        try:
+            return trials.board(svc.store.root, dataset, by)
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from None
+
+    @app.get("/ui/trials/objects", include_in_schema=False)
+    def trials_objects(dataset: str = Query(...), n: int = Query(...), by: str = Query(...)):
+        try:
+            return {"results": trials.objects(svc.store.root, dataset, n, by)}
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from None
 
     @app.get("/ui/judge", include_in_schema=False)
     def judge_page():

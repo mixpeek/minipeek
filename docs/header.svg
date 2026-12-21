@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-label="minipeek: Mixpeek on your laptop">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-label="minipeek: find the best extractor for your data">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#070b18"/>
@@ -31,8 +31,8 @@
     <circle cx="50" cy="-28" r="13" fill="#22c55e"/>
     <circle cx="84" cy="-28" r="13" fill="#ef4444"/>
     <text class="w" x="0" y="70">minipeek</text>
-    <text class="t" x="2" y="122">Mixpeek on your laptop. Decompose, search, tune.</text>
-    <text class="s" x="2" y="166">same API · same manifests · MVS on disk · one process</text>
+    <text class="t" x="2" y="122">Find the best extractor for your data.</text>
+    <text class="s" x="2" y="166">try · measure · compare · publish · all on your machine</text>
   </g>
 
   <!-- a namespace flowing left to right, as the designer draws it -->

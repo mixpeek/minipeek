@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/header.svg" alt="minipeek: Mixpeek on your laptop" width="100%"></p>
+<p align="center"><img src="docs/header.svg" alt="minipeek: find the best extractor for your data" width="100%"></p>
 
 <p align="center">
   <a href="https://github.com/mixpeek/minipeek/actions/workflows/test.yml"><img src="https://github.com/mixpeek/minipeek/actions/workflows/test.yml/badge.svg" alt="tests"></a>
@@ -7,21 +7,89 @@
   <img src="https://img.shields.io/badge/stages-38%2F38-22c55e" alt="38 of 38 Mixpeek retriever stages">
 </p>
 
-**Iterate fast with minipeek, then scale with Mixpeek.**
+**Find the best extractor for your data, on your machine, then publish it.**
 
-**minipeek** is a single-process [Mixpeek](https://mixpeek.com) for your laptop. Break video, images and text into
-layers, search across them with multi-stage retrievers, cluster and classify, then measure and tune it all against
-your own labels, in seconds per try. When it works, take the same manifest and the same .mvs files to Mixpeek, which
-runs them on your whole corpus: distributed extraction, hosted models, and serving at production scale.
+An extractor turns a video, image, sound or document into something you can use: where the cuts are, who is speaking,
+what a label says. There are usually several ways to do it, and they differ in accuracy, cost and speed. **minipeek**
+is where you try them. Write down the right answers for a few files, score every attempt against them, and see which
+one is best, and which is cheapest or fastest while still as good. Then send the winner to
+[Mixpeek](https://mixpeek.com)'s registry, private to your organization or public.
 
-It speaks Mixpeek's API, reads and writes Mixpeek's namespace manifests, runs every one of Mixpeek's 38 retriever
-stages, and stores every namespace in [.mvs](https://github.com/mixpeek/mvs-format), the file format Mixpeek's
-vector store writes. There is no Ray, no database and no queue: one Python process, and ffmpeg for video.
+It covers the whole life of an index: break files into layers, extract, search with Mixpeek's 38 retriever stages,
+cluster and classify, evaluate, tune. Search quality can count in a trial too, so an extractor is judged by what
+people find with it as well as by what it writes. Every collection and index is stored as
+[.mvs](https://github.com/mixpeek/mvs-format), the format Mixpeek's vector store writes, and a manifest that wins here
+runs on Mixpeek unchanged. minipeek is one Python process, with ffmpeg for video.
 
 ```bash
 pip install minipeek
 minipeek up --example       # API, UI and MCP on http://127.0.0.1:8088, with a small example namespace
 ```
+
+### Find the best extractor
+
+**1. Write the answers first.** One entry per file, for as many files as you can label by hand. The key names what a
+winner is picked on, and `truth` says where the answers came from.
+
+```yaml
+# cuts.key.yaml
+dataset: scene-cuts
+version: 1
+truth: person              # person, source (a fact read from the file) or model (a stand-in, and shown as one)
+primary: cut_f1            # what a winner is picked on, named before the first trial
+heldout_ids: [v7, v8]      # optional; without it a hash holds out a third
+objects:
+  v1: {length: 31.2, spans: [{start: 0, end: 4.1, label: intro}, {start: 4.1, end: 31.2, label: body}]}
+```
+
+It scores spans, cuts, labels, extracted values, transcripts, and whether something is there. Every measure is defined
+in `python -m pydoc minipeek.measure`.
+
+**2. Try things.** Each `measure` run is a trial. It keeps the hypothesis, the score on every file, what it cost and how
+long it took.
+
+```bash
+minipeek measure --freeze cuts.key.yaml    # the answers are final; a change after this needs a new version
+minipeek apply trial.yaml                  # each apply is a numbered revision of the namespace
+minipeek measure cuts.key.yaml --namespace trial --collection scenes --match video_id --split tuning \
+    --name content-27 --note "a lower threshold for dissolves" --cost 0.0002 --seconds 1.4
+minipeek measure cuts.key.yaml mine.json --split tuning --namespace trial --retriever search \
+    --searches labels.json                 # the same trial, also judged by what people find: every retriever stage runs
+minipeek board scene-cuts                  # every trial, and the picks (--by any measure, or search_ndcg10)
+```
+
+**3. Pick on what you care about.** The board names the best trial, then the cheapest and the fastest that tie with it.
+Two trials tie when the difference between them is small enough that it could come from which files happened to be in
+the set. Cost and time are what you measured; a trial without them is never called cheapest or fastest. The
+**Extractors** page shows the same board as trials come in, with each file's score, worst first.
+
+**4. Confirm once, on files no trial saw,** against what it has to beat:
+
+```bash
+minipeek measure cuts.key.yaml mine.json --baseline today=today.json --baseline paper=paper.json --split heldout \
+    --rerun mine-again.json --facts facts.yaml --score-report score.yaml -o result.json
+minipeek measure --check result.json       # computes every score again from the inputs the result kept
+```
+
+An output that can't be scored (a span past the end, two that overlap) is refused by name and scores 0 for its file.
+
+**5. Publish it.** The folder holds the extractor's `plugin.yaml`, its code and `score.yaml`:
+
+```bash
+minipeek publish my_extractor/v1 --dry-run     # what would be sent
+minipeek publish my_extractor/v1               # private: into the organization your API key belongs to
+minipeek publish my_extractor/v1 --public --wait 1800    # for everyone: needs a Mixpeek admin key
+```
+
+A public extractor has to beat every baseline on held-out files, with answers from a person or the source itself.
+Mixpeek works that out again from `score.yaml` before it accepts one. Mixpeek does not take extractors from this command
+yet: until it does, `publish` stops before sending any file and says so.
+
+**6. Run it on everything.** `minipeek export trial -o trial.manifest.yaml` writes a manifest that names each extractor
+by its registry entry, and Mixpeek runs that manifest unchanged as a namespace. Mixpeek's shared cloud runs public extractors, and private
+ones that only declare how to read and write. A private extractor that brings code, a model, weights, tools, resources
+or a price is stored and listed for your organization, and a manifest that uses it is refused there by name. minipeek
+runs both.
 
 ### Tell an agent what you want, get the best decomposition
 
@@ -245,43 +313,6 @@ calls `POST /v1/retrievers/{retriever_id}/evaluations`, runs in the request, and
 as Mixpeek computes it), which shows how much a small dataset's scores depend on which queries it holds. Labels can be corrected
 later with `PATCH /v1/annotations/{annotation_id}`; every change mints a version you can read back. With `MINIPEEK_JUDGE_TASKS=<tasks.json>` the page judges a fixed task file instead.
 
-### Improve one extractor
-
-The commands above score a search. `measure` scores what an extractor writes (spans, labels, values, whether something
-is there) against an answer key with one entry per object. The key names the task's measures, so the same loop serves
-any extractor:
-
-```yaml
-# cuts.key.yaml
-dataset: scene-cuts
-version: 1
-truth: person              # person, source (a fact read from the file) or model
-primary: cut_f1            # what a winner is picked on, named before the first trial
-heldout_ids: [v7, v8]      # optional; without it a hash holds out a third
-objects:
-  v1: {length: 31.2, spans: [{start: 0, end: 4.1, label: intro}, {start: 4.1, end: 31.2, label: body}]}
-```
-
-```bash
-minipeek measure --freeze cuts.key.yaml    # the answers are final; a change after this needs a new version
-minipeek apply trial.yaml                  # each apply is a numbered revision of the namespace
-minipeek measure cuts.key.yaml --namespace trial --collection scenes --match video_id --split tuning
-# when no change helps, once, on the objects no trial saw, against what it has to beat:
-minipeek measure cuts.key.yaml mine.json --baseline today=today.json --split heldout -o result.json
-minipeek measure --check result.json       # computes every score again from the inputs the result kept
-minipeek measure cuts.key.yaml mine.json --baseline today=today.json --split heldout \
-    --evidence record.yaml --source evals/result.json      # the score goes into the registry record
-minipeek measure cuts.key.yaml mine.json --baseline today=today.json --baseline paper=paper.json --split heldout \
-    --rerun mine-again.json --facts facts.yaml --score-report score.yaml     # what Mixpeek reads before it publishes
-```
-
-A candidate wins only when it is better object by object, by more than which files happened to be held out could explain;
-a higher total alone is a tie. An output that cannot be scored (a span past the end, two that overlap) is refused by name and
-costs its object. Evidence is refused unless it is held out, nothing was refused and a person or the source itself
-gave the answers. `score.yaml` holds every candidate's score on every held-out object, and Mixpeek's check decides from
-those. `POST /v1/manifest/diff?against_revision=N` says what a trial changed. Every measure is defined in
-`python -m pydoc minipeek.measure`.
-
 ### Route, release, backtest
 
 A retriever's `planner` block runs as on Mixpeek. With `adaptation: on`, each execute call is served by the cheapest
@@ -416,7 +447,7 @@ scores the winner against the naive decomposition on the truth explore never tun
 returns, the tree, wall time, peak memory, cost and whether it was one shot. CI runs the synthetic rows
 (`--ci`) and fails when one that was one shot no longer is. The latest full run is in `matrix/decomposition-results-2026-12-07.md`; `matrix/results.md` is API coverage (`scripts/api_coverage.py`).
 
-## Parity with Mixpeek, measured
+## What wins here runs on Mixpeek, measured
 
 `scripts/parity.py` applies one manifest to minipeek and to a Mixpeek API, runs the same queries on both, and
 compares the rankings. On Mixpeek's standalone image, with the e5 model both sides run:
@@ -653,19 +684,18 @@ minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpe
 
 ## The UI, the API, MCP
 
-- **UI** at `/`. The designer draws the namespace from its manifest as you type. With Live on, it follows the
+- **UI** at `/`. The Extractors page is the trial board: every attempt at an extractor with its score, baselines, cost,
+  time and search quality, and where the answers it was scored against came from. The designer draws the namespace from its manifest as you type. With Live on, it follows the
   namespace while anything changes it: an agent over MCP, the CLI or a tuning run. Each candidate a tuner scores
   appears beside the retrievers with its F2, and the activity feed lists every decision. The run page executes a
   retriever with a form built from its input schema, and shows each stage's counts and timing, the results with video
   clips at their time range, scores and evidence. Light and dark.
-- **API** under `/v1`, on Mixpeek's paths and bodies with the `X-Namespace` header. Point a Mixpeek client at
+- **API** under `/v1`. Where Mixpeek has the same call, minipeek uses its path, body and `X-Namespace` header. Point a Mixpeek client at
   `http://127.0.0.1:8088`. The OpenAPI spec is at `/openapi.json`.
 - **MCP**: `claude mcp add minipeek -- minipeek mcp`. Tools: `apply_manifest`, `describe_namespace`,
   `execute_retriever`, `evaluate_retriever`, `tune_retriever`, `export_manifest`, `push_to_mixpeek`, `list_documents`, `run_cluster`,
   `sql`, `explore`, `import_signals`, `experiments`. Give an agent your data and your questions, and watch it
   iterate in the designer.
-- **No API of its own.** minipeek serves only Mixpeek's core API, same routes and shapes (docs/PARITY.md, hard
-  rule). explore, train, simulate and load-mvs are clients of that API: the CLI, the Python library and the MCP server.
 - minipeek runs on one machine. It isn't a server for production traffic, and it has no auth: it binds to
   127.0.0.1.
 - Search is exact (a matrix product), which is right up to a few hundred thousand vectors per collection.

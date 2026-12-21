@@ -9,7 +9,7 @@ normalized, and reports every Mixpeek operation tag with how many of its operati
 - core: what an app's whole backend needs, served by minipeek with Mixpeek's request and response models;
 - models: models, extractors and agents, after the core;
 - cloud: account, billing and hosted features, answered on minipeek by a refusal that names cloud.
-A route minipeek serves that Mixpeek lacks is listed separately; there must be none (tests/test_no_invented_routes.py).
+A route minipeek serves that Mixpeek lacks is listed separately.
 """
 from __future__ import annotations
 

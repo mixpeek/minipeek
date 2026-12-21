@@ -345,6 +345,84 @@ minipeek push ${esc(r.namespace)} --api https://api.mixpeek.com   # scale it wit
   if (run && location.hash.startsWith('#/explore')) EXP_TIMER = setTimeout(() => loadExperiments(EXP), 1000);
 }
 
+// ---- extractors: every trial of one, from the trial log ---------------------------------------------------------
+let BOARD = null, BY = null, SHOWN = null;
+const signed = (x) => (x > 0 ? '+' : '') + f3(x);
+async function loadTrials(name) {
+  const { results } = await api('GET', '/ui/trials');
+  const pick = name || BOARD || results[0]?.dataset;
+  const ul = $('#trial-list'); ul.innerHTML = '';
+  for (const r of results) {
+    const li = el('li', { class: r.dataset === pick ? 'on' : '' }, el('div', {}, r.dataset),
+      el('div', { class: 'muted' }, `${r.trials} trial${r.trials === 1 ? '' : 's'} · ${r.best ? `${r.best} ${f3(r.score)}` : 'none complete'}${r.truth === 'model' ? ' · stand-in truth' : ''}`));
+    li.onclick = () => { location.hash = '#/trials/' + encodeURIComponent(r.dataset); };
+    ul.append(li);
+  }
+  if (!pick) { $('#board').innerHTML = '<div class="pad muted">No trial yet. Write an answer key, freeze it, then <code>minipeek measure KEY PREDICTIONS --note "what you tried"</code>.</div>'; return; }
+  if (pick !== BOARD) { BY = null; SHOWN = null; }
+  BOARD = pick;
+  await showBoard();
+}
+function trialChart(t) {
+  const rs = t.trials.filter((r) => r.score != null);
+  if (rs.length < 2) return '';
+  const W = 520, H = 150, P = 28, ys = rs.map((r) => r.score);
+  const lo = Math.max(0, Math.min(...ys) - 0.05), hi = Math.min(1, Math.max(...ys) + 0.05);
+  const x = (i) => P + (W - 2 * P) * (i / (rs.length - 1)), y = (v) => H - P - (H - 2 * P) * ((v - lo) / (hi - lo || 1));
+  let top = -1;
+  const line = rs.map((r, i) => { top = Math.max(top, r.score); return `${i ? 'L' : 'M'}${x(i)},${y(top)}`; }).join(' ');
+  const every = Math.ceil(rs.length / 16);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}"><text x="4" y="14" class="ax">${esc(t.by)} by trial (each dot a trial; the line is the highest so far)</text>
+    <text x="4" y="${y(hi) + 4}" class="ax">${hi.toFixed(2)}</text><text x="4" y="${y(lo) + 4}" class="ax">${lo.toFixed(2)}</text><path d="${line}" class="best"/>
+    ${rs.map((r, i) => `<circle cx="${x(i)}" cy="${y(r.score)}" r="${r.n === t.best ? 6 : 4}" class="${r.n === t.best ? 'win' : 'try'}"><title>${r.n} ${esc(r.name)}: ${f3(r.score)}</title></circle>${i % every ? '' : `<text x="${x(i)}" y="${H - 8}" class="ax">${r.n}</text>`}`).join('')}</svg>`;
+}
+const usd = (x) => (x == null ? 'not measured' : x === 0 ? '$0' : '$' + (x < 0.01 ? x.toPrecision(2) : x.toFixed(3)));
+const secs = (x) => (x == null ? 'not measured' : x.toFixed(2) + ' s');
+function trialTable(t) {
+  const of = (n) => t.trials.find((r) => r.n === n);
+  const card = (what, r, big, small) => `<div><div class="muted">${what}</div><div class="big">${r ? esc(r.name) : '–'}</div><div class="muted">${r ? big : small}</div></div>`;
+  const best = of(t.best), cheap = of(t.cheapest), fast = of(t.fastest);
+  const rows = [...t.trials].reverse().map((r) => {
+    const marks = ['best', 'cheapest', 'fastest'].filter((w) => t[w] === r.n).map((w) => ` <span class="chip win">${w}</span>`).join('');
+    const vs = Object.entries(r.baselines).map(([b, v]) => `${esc(b)} ${f3(v.score)}`).join('<br>');
+    const tags = Object.entries(r.tags).map(([k, v]) => `${k}: ${v}`).concat(r.next ? ['next: ' + r.next] : []).map(esc).join(' · ');
+    return `<tr class="pickable ${r.n === t.best ? 'winner' : ''} ${r.n === SHOWN ? 'shown' : ''}" data-n="${r.n}" tabindex="0"><td>${r.n}</td>
+      <td><b>${esc(r.name)}</b>${marks}${r.refused ? ` <span class="chip">${r.refused} refused</span>` : ''}${r.missing ? ` <span class="chip">${r.missing} missing</span>` : ''}<div>${esc(r.note || '')}</div><div class="muted">${tags}</div></td>
+      <td><b>${f3(r.score)}</b>${r.ties_best && r.n !== t.best ? '<div class="muted">ties the best</div>' : ''}</td><td>${vs || '–'}${vs ? `<div class="muted">${r.wins ? 'beats all' : 'does not beat all'} on ${esc(r.decided_on)}</div>` : ''}</td>
+      <td>${usd(r.cost_usd)}</td><td>${secs(r.seconds)}</td><td>${r.search ? `${f3(r.search.ndcg10)}<div class="muted">${esc(r.search.retriever)}: ${esc((r.search.stages || []).join(' → '))}</div>` : '–'}</td><td>${r.revision ?? '–'}</td></tr>`;
+  }).join('');
+  return `<div class="chips"><span class="chip">${esc(t.split === 'heldout' ? 'held-out objects' : t.split + ' objects')}</span>
+      <span class="chip ${t.truth === 'model' ? 'warn' : ''}">scored against ${esc(t.basis)}</span>${t.setting ? `<span class="chip">${esc(t.setting === 'chained' ? 'chained: from the raw file' : 'isolated: given correct inputs')}</span>` : ''}
+      <span class="chip">key version ${esc(t.version)}</span>${t.split === 'heldout' && t.trials.length > 1 ? `<span class="chip">held-out scored ${t.trials.length} times</span>` : ''}</div>
+    <div class="verdict">${card('Best', best, best && `${esc(t.by)} ${f3(best.score)}`, 'every trial had something refused')}
+      ${card('Cheapest that ties with it', cheap, cheap && usd(cheap.cost_usd) + ' an object', 'no cost measured')}
+      ${card('Fastest that ties with it', fast, fast && secs(fast.seconds) + ' an object', 'no time measured')}</div>
+    ${trialChart(t)}
+    <div class="table-wrap"><table class="exp-table"><thead><tr><th>trial</th><th>what was tried</th><th>${esc(t.by)}</th><th>baselines</th><th>cost an object</th><th>time an object</th><th>search NDCG@10</th><th>revision</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+async function showBoard() {
+  let b; try { b = await api('GET', `/ui/trials/board?dataset=${encodeURIComponent(BOARD)}${BY ? '&by=' + encodeURIComponent(BY) : ''}`); } catch (e) { $('#board').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  $('#board').innerHTML = `<div class="pad exp"><h2>${esc(b.dataset)}</h2>
+    <label class="muted">Rank on <select id="board-by">${b.rank_on.map((m) => `<option ${m === b.by ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+    ${b.tables.map(trialTable).join('<hr>')}<div id="trial-objects"></div></div>`;
+  $('#board-by').onchange = (e) => { BY = e.target.value; showBoard(); };
+  for (const tr of document.querySelectorAll('#board tr.pickable')) {
+    tr.onclick = () => showTrial(+tr.dataset.n, b.by);
+    tr.onkeydown = (e) => { if (e.key === 'Enter') tr.onclick(); };
+  }
+  if (SHOWN) await showTrial(SHOWN, b.by, false);
+}
+async function showTrial(n, by, move = true) {
+  SHOWN = n;
+  document.querySelectorAll('#board tr.pickable').forEach((x) => x.classList.toggle('shown', +x.dataset.n === n));
+  const box = $('#trial-objects');
+  let rows; try { rows = (await api('GET', `/ui/trials/objects?dataset=${encodeURIComponent(BOARD)}&n=${n}&by=${encodeURIComponent(by)}`)).results; } catch (e) { box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+  const names = Object.keys(rows[0]?.baselines || {});
+  box.innerHTML = `<h3>Trial ${n}, one by one on ${esc(by)}, worst first</h3><div class="table-wrap"><table class="exp-table"><thead><tr><th>${by.startsWith('search_') ? 'search' : 'object'}</th><th>score</th>${names.map((b) => `<th>${esc(b)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr class="${r.score < 1 ? 'miss' : ''}"><td>${esc(r.object)}${r.why ? `<div class="err">${esc(r.why)}</div>` : ''}</td><td>${f3(r.score)}</td>${names.map((b) => `<td>${f3(r.baselines[b])} <span class="muted">${r.baselines[b] == null ? '' : signed(r.score - r.baselines[b])}</span></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  if (move) box.scrollIntoView({ behavior: 'smooth' });
+}
+
 // ---- live: follow the namespace as anything changes it ---------------------------------------------------------
 let ES = null, REFRESH = null;
 function feedLine(e) {
@@ -357,6 +435,7 @@ function feedLine(e) {
     eval: () => `eval ${e.retriever} [${e.split}]: F2 ${e.f2} NDCG@10 ${e.ndcg10} (n=${e.n})`,
     candidate: () => `${e.retriever} r${e.round} ${e.candidate}: F2 ${e.f2}${e.f2_se != null ? ' ± ' + e.f2_se : ''}${e.best ? '  ← best so far' : ''}`,
     explore: () => e.phase === 'variant' ? `explore ${e.namespace}: r${e.round} ${e.variant} F2 ${e.f2 ?? 'failed'}${e.best ? '  ← best so far' : ''}` : `explore ${e.namespace}: ${e.phase}${e.winner ? ' → ' + e.winner + ' (F2 ' + e.f2 + ')' : ''}`,
+    measure: () => `trial ${e.trial} of ${e.dataset}: ${e.candidate} ${e.measure} ${f3(e.score)} (${e.split}, n=${e.n})${e.best ? '  ← beats every baseline' : ''}`,
     decision: () => e.experiment ? `${e.retriever} · ${e.picked} (${e.accepted ? 'accepted' : 'kept baseline'})` : `${e.retriever}: picked ${e.picked} (held-out F2 ${e.heldout_picked} vs ${e.heldout_baseline}) ${e.accepted ? 'accepted' : 'kept baseline'}`,
   }[e.kind];
   const li = el('li', { class: 'k-' + e.kind + (e.best ? ' best' : '') }, el('span', { class: 't' }, t), el('span', { class: 'k' }, e.kind), s ? s() : JSON.stringify(e));
@@ -364,6 +443,7 @@ function feedLine(e) {
 }
 function onEvent(e) {
   feedLine(e);
+  if (e.kind === 'measure' && location.hash.startsWith('#/trials')) { clearTimeout(EXP_TIMER); EXP_TIMER = setTimeout(() => loadTrials(), 200); }
   if (e.kind === 'candidate') {
     if (e.round === 0) GHOSTS[e.retriever] = [];
     const list = (GHOSTS[e.retriever] ??= []);
@@ -465,6 +545,7 @@ async function route() {
   document.querySelectorAll('.view').forEach((x) => x.classList.toggle('on', x.id === v));
   document.querySelectorAll('nav a').forEach((x) => x.classList.toggle('on', x.dataset.view === v));
   if (v === 'run') await loadRun();
+  if (v === 'trials') await loadTrials(decodeURIComponent((location.hash.match(/#\/trials\/(.+)/) || [])[1] || ''));
   if (v === 'explore') await loadExperiments((location.hash.match(/#\/explore\/(.+)/) || [])[1]);
   if (v === 'browse') await loadBrowse();
   if (v === 'upload') await loadUpload();

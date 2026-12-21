@@ -158,3 +158,8 @@ pre.cmd { background: var(--code); border: 1px solid var(--line); border-radius:
 .up-list li{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line,#8882);font-size:13px}
 .up-list li .grow{flex:1}
 .btn{display:inline-block;padding:7px 14px;border-radius:8px;text-decoration:none}
+
+/* extractor trials */
+tr.pickable { cursor: pointer; } tr.pickable:hover, tr.pickable.shown { background: var(--hover); }
+.chip.warn { background: var(--chip-ev); color: var(--text); }
+#board hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }

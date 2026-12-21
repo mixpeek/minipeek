@@ -1,24 +1,21 @@
-# minipeek as Mixpeek's parity twin
+# minipeek and Mixpeek Cloud
 
-Mixpeek's direction, 12-08: test every capability Mixpeek claims entirely through minipeek, and keep iterating
-until it is fast. minipeek is at parity with Mixpeek minus the infrastructure (Ray), so Mixpeek uses it for CI/CD,
-fast tuning and finding bugs. minipeek is a minimal Mixpeek for fast iteration.
+## What minipeek is for (12-21, replaces the 12-08 parity goal)
 
-## Hard rule: no invented APIs (12-08)
+minipeek is where a person or an agent finds the best, most accurate or cheapest extractor for a task: try, measure,
+compare, confirm on held-out files, then publish to Mixpeek's registry, private or public. Matching Mixpeek's API is
+no longer a goal, and minipeek may have routes, commands and pages Mixpeek has not. What it must keep:
 
-minipeek exposes only Mixpeek's existing core APIs: not every Mixpeek API, the core ones the full lifecycle needs, plus
-full manifest export of every resource, rapid manifest iteration, and CI/CD coverage of that lifecycle. Every route,
-request body and response shape must exist in Mixpeek's `server/openapi.json` with the same shape. Anything with no
-Mixpeek core equivalent is removed or reworked to sit behind an existing core API. Local tools (explore, train,
-simulate, load-mvs, the UI) are clients of those APIs, not new API surface. `scripts/parity_check.py` lists any
-minipeek /v1 route Mixpeek lacks (`extra_minipeek_routes` must stay empty), and `tests/test_no_invented_routes.py`
-fails the build when a route outside Mixpeek's spec appears.
+1. minipeek exports a manifest whose extractors are named by their registry entry, and that manifest applies and runs
+   as a namespace on Mixpeek Cloud unchanged.
+2. Every collection and index is in the .mvs format.
+3. The shared file and scoring cases pass on both sides.
 
-The rule limits routes, request bodies and response shapes, and nothing else (12-10). Models, extractors,
-retriever stages and methods are free in minipeek. When minipeek runs a capability that Cloud lacks, that is a Cloud
-gap: file it with Mixpeek's team as a dated requirement, and keep the capability in the manifest.
+A capability minipeek runs that Cloud lacks is a Cloud gap: file it with Mixpeek's team as a dated requirement, and
+keep the capability in the manifest. The rest of this page records the parity work up to 12-21. Its measurements still
+say where the two sides differ, and its goal and its rule against new routes no longer apply.
 
-## The goal, formal (12-08)
+## The earlier goal (12-08)
 
 minipeek is Mixpeek core: minimal, the staging tier for CI/CD, and open source. It runs the full lifecycle (decomposition,
 clustering, promotion of clusters to taxonomies, multi-stage retrieval, training a student from a teacher as in
@@ -135,6 +132,7 @@ nightly scoreboard (scripts/overnight_scoreboard.sh); a customer's training run 
 | 12-09 | shared core in one process | minipeek's mvs-format `mvs` and Mixpeek's server `mvs` are both top-level packages; with the shared core on, Mixpeek's shadows minipeek's | one `mvs` | run the shared core in its own process under Mixpeek's venv (scripts/shared_core/); closes when the core is packaged under one name |
 | 12-09 | manifest extractors[].source.huggingface: task, max_tokens, prompt (f8d5c2e, 12-09) | accepted: a Hub cross-encoder declared with task: score runs as a rerank model | Mixpeek's HuggingFaceSourceSpec has repo, revision, framework, token_secret and extra=forbid, so apply refuses these fields | Mixpeek's any-model-kind spec lands the fields on Mixpeek; minipeek renames to them then. Until then a manifest using them does not push |
 | 12-21 | manifest revisions | each apply stores the next revision of every namespace it declares and answers `revisions`; diff takes `against_revision` | the same; the body is Mixpeek's parsed model, so its defaults are written out | closed; a diff here lists only fields the manifests write |
+| 12-21 | publishing an extractor (`minipeek publish`) | sends `visibility` with the submission and uploads only when the answer repeats it | the field is not read yet | Mixpeek reads it |
 | 12-21 | measures of an extractor's output (`minipeek measure`) | a command and a module, on no route | POST /v1/evaluations/score takes sets of strings with precision, recall, f1, f2 | Mixpeek takes the same measure names; until then a route here refuses them |
 | 12-21 | a dataset's own held-out ids (`metadata.heldout_ids`) | tune and eval use them in place of the hash's third; ids the dataset lacks are refused | metadata is stored and not read | Mixpeek's builder reads the same key |
 

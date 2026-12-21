@@ -71,11 +71,9 @@ def main() -> int:
     res = {}
     last = runs[-1] if runs else {}
     p = last.get("parity") or {}
-    # 12-08: minipeek is the core Mixpeek APIs that already exist, the ones the full lifecycle needs, and not
-    # necessarily every Mixpeek API. So parity is: every listed Mixpeek e2e script passes against
-    # minipeek, and minipeek serves no route Mixpeek does not have. The share of all routes is reported, not required.
-    res["parity"] = (p.get("e2e_failed") == 0 and (p.get("e2e_scripts") or 0) >= 4 and p.get("invented_routes") == 0,
-                     f"e2e {p.get('e2e_scripts', '?')} scripts, failing {p.get('e2e_failed')}; invented routes "
+    # Every listed Mixpeek e2e script passes against minipeek. Routes are reported, not required (docs/PARITY.md, 12-21).
+    res["parity"] = (p.get("e2e_failed") == 0 and (p.get("e2e_scripts") or 0) >= 4,
+                     f"e2e {p.get('e2e_scripts', '?')} scripts, failing {p.get('e2e_failed')}; routes of its own "
                      f"{p.get('invented_routes', '?')}; routes {p.get('routes_served')}/{p.get('routes_in_scope')} (reported)")
     # timing axes compare like with like: runs measured best-of-3 (scoreboard run 7 on, 12-09); earlier runs took
     # medians or a single run, whose spread under a shared machine's load was larger than the 3% being judged
