@@ -127,7 +127,8 @@ class Composer:
                                "a plugin record defined by a prompt and an output schema")
         self.cutter = self._shape(lambda p: p.get("code") and "spans_field" in p["parameters"],
                                   "a plugin record that makes a piece of each entry of a list of spans (a spans_field parameter)")
-        self.frames = self._shape(lambda p: p.get("code") and p["pieces"] and set(p["writes"].values()) == {"image", "spans"}
+        # (Mixpeek's plugin rows leave a piece's span unsaid and list its position, a number)
+        self.frames = self._shape(lambda p: p.get("code") and p["pieces"] and set(p["writes"].values()) - {"spans", "number"} == {"image"}
                                   and [x for r in p["reads"] for x in r.split("|")] == ["video"],
                                   "a plugin record that turns a video into pictures with spans and nothing else")
         self.indexers = self._indexers()

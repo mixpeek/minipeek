@@ -90,3 +90,31 @@ def test_a_sound_index_named_by_its_vector_finds_the_weights_that_name_stands_fo
     finally:
         audio.embed_windows, audio.load = orig_embed, orig_load
     assert seen["model"] == audio.DEFAULT_MODEL
+
+
+def test_a_plugin_listed_beside_its_model_record_keeps_that_record(tmp_path, monkeypatch):
+    """Mixpeek's catalog lists every plugin in `plugins`, the ones a model record carries the code of included, and
+    those rows do not name the model record. Without the link a manifest could not be composed from that catalog."""
+    fn = {"contract": {"reads": ["video"], "writes": {"span": "spans"}, "pieces": True}, "params": {}, "source": "x", "sha256": "y"}
+    f = tmp_path / "models.json"
+    f.write_text(json.dumps({"models": [{"id": "cut-shots", "task": {}, "function": fn}],
+                             "plugins": [{"name": "cut_shots", "version": "v1", "code": True, "reads": {"video": "video"},
+                                          "writes": {"index": "number"}, "pieces": True}]}))
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
+    [p] = registry.plugins()
+    assert p["record"] == "cut-shots" and p["writes"] == {"index": "number"}
+
+
+def test_the_record_that_makes_pictures_of_a_video_is_found_in_mixpeeks_rows(tmp_path, monkeypatch):
+    """Mixpeek's row for it writes a picture and its position, with the span unsaid; one that also writes a box or
+    words is a detector, and is never taken for it."""
+    from minipeek.language import Composer
+
+    def row(name, writes):
+        return {"name": name, "version": "v1", "code": True, "reads": {"video": "video"}, "writes": writes, "pieces": True}
+    f = tmp_path / "models.json"
+    f.write_text(json.dumps({"models": [], "plugins": [row("boxes", {"image": "image", "box": "json", "index": "number"}),
+                                                       row("cuts", {"index": "number"}),
+                                                       row("pictures", {"image": "image", "index": "number"})]}))
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
+    assert Composer({"lists": {}}).frames["name"] == "pictures"

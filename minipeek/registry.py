@@ -99,8 +99,11 @@ def plugins() -> list[dict]:
             "description": (r.get("task") or {}).get("best_at"), "evidence": (r.get("evidence") or {}).get("items") or []}
     for p in _catalog_file().get("plugins") or []:
         reads = p.get("reads") or {}
-        out[(p["name"], p.get("version") or "v1")] = {
-            **p, "version": p.get("version") or "v1", "reads": list(reads.values()) if isinstance(reads, dict) else list(reads),
+        at = (p["name"], p.get("version") or "v1")
+        # the same plugin, listed on its own and as a model record's function: it keeps the record its code is read from
+        code = {"record": out[at]["record"]} if at in out else {}
+        out[at] = {
+            **code, **p, "version": p.get("version") or "v1", "reads": list(reads.values()) if isinstance(reads, dict) else list(reads),
             "writes": dict(p.get("writes") or {}), "pieces": bool(p.get("pieces")), "parameters": dict(p.get("parameters") or {}),
             "models": list(p.get("models") or []), "code": bool(p.get("code") or p.get("record"))}
     return list(out.values())
