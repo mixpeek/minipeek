@@ -37,6 +37,28 @@ def heldout_ids(name: str, ids: list[str]) -> set[str]:
     return set(order[: math.ceil(len(order) / 3)])
 
 
+def held_of(dataset: dict) -> set[str]:
+    """The dataset's held-out queries: the ids its metadata.heldout_ids names (a split fixed before the first trial),
+    else the third the hash picks. A named id that is no query of the dataset is refused, since a typo there would put
+    a held-out query among the tuning ones."""
+    ids = [q["query_id"] for q in dataset["queries"]]
+    named = (dataset.get("metadata") or {}).get("heldout_ids")
+    if named is None:
+        return heldout_ids(dataset.get("dataset_name", "dataset"), ids)
+    return check_split(named, ids)
+
+
+def check_split(named, ids) -> set[str]:
+    if not isinstance(named, (list, tuple)) or not named:
+        raise ValueError("heldout_ids must be a non-empty list of ids")
+    lost = sorted(set(map(str, named)) - set(map(str, ids)))
+    if lost:
+        raise ValueError(f"heldout_ids names ids the dataset does not hold: {', '.join(lost[:10])}")
+    if len(set(named)) >= len(set(ids)):
+        raise ValueError("heldout_ids holds every id, which leaves nothing to tune on")
+    return set(named)
+
+
 def _key(d: dict, field: str | None):
     return get(d, field) if field else d.get("document_id")
 
@@ -112,7 +134,7 @@ def evaluate(svc, ns, retriever: str | dict, dataset: dict, k: int = 10, split: 
     """Scores for one retriever (a name, or an unsaved retriever body) on the dataset's queries."""
     field = dataset.get("relevance_field")
     qs = dataset["queries"]
-    held = heldout_ids(dataset.get("dataset_name", "dataset"), [q["query_id"] for q in qs])
+    held = held_of(dataset)
     if split == "tuning":
         qs = [q for q in qs if q["query_id"] not in held]
     elif split == "heldout":
@@ -260,7 +282,7 @@ def tune(svc, ns, retriever: str, dataset: dict, k: int = 10, rounds: int = 2, l
 def _cutoffs(svc, ns, body: dict, dataset: dict) -> dict[int, float]:
     """Score cutoffs at quantiles of the scores this retriever returns on the tuning queries (a Mixpeek
     score_threshold takes an absolute score, so the candidates are absolute too)."""
-    held = heldout_ids(dataset.get("dataset_name", "dataset"), [q["query_id"] for q in dataset["queries"]])
+    held = held_of(dataset)
     scores = []
     for q in dataset["queries"]:
         if q["query_id"] in held:
@@ -274,4 +296,4 @@ def _cutoffs(svc, ns, body: dict, dataset: dict) -> dict[int, float]:
     return {qt: scores[int(qt / 100 * (len(scores) - 1))] for qt in (25, 50, 75, 90)}
 
 
-__all__ = ["evaluate", "tune", "candidates", "heldout_ids", "score_query", "metric", "METRICS", "Any"]
+__all__ = ["evaluate", "tune", "candidates", "heldout_ids", "held_of", "score_query", "metric", "METRICS", "Any"]

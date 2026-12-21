@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 
 from . import events
-from .evaluate import evaluate, heldout_ids
+from .evaluate import evaluate, held_of
 
 
 def _now():
@@ -54,6 +54,9 @@ class ExtractorTrial:
         ids = [q["query_id"] for q in dataset["queries"]]
         if len(ids) < 2 or len(set(ids)) != len(ids) or not dataset.get("relevance_field"):
             raise ValueError("supply distinct query ids for tuning and held-out, and a stable relevance_field")
+        held = held_of(dataset)
+        if not held.issubset(ids):
+            raise ValueError("heldout_ids must match the query ids and their types")
         frozen = json.dumps(dataset, sort_keys=True, indent=2, allow_nan=False) + "\n"
         self.svc, self.out, self.data = svc, Path(out), json.loads(frozen)
         self.out.mkdir(exist_ok=True, parents=True)
@@ -64,7 +67,7 @@ class ExtractorTrial:
         self.path = directory / f"extractor-{os.urandom(6).hex()}.json"
         self.report = {"id": self.path.stem, "goal": goal, "kind": "extractor", "created_at": _now(),
                        "dataset_sha256": digest(frozen), "dataset_name": dataset["dataset_name"],
-                       "queries": len(ids), "heldout_count": len(heldout_ids(dataset["dataset_name"], ids)),
+                       "queries": len(ids), "heldout_count": len(held),
                        "metric": metric, "k": k, "minimum": minimum, "retriever": retriever,
                        "candidates": {}, "accepted": False, "progress": []}
         self.save("Dataset", "complete")

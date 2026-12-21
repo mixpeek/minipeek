@@ -467,6 +467,24 @@ def main(argv=None) -> int:
                 for k, v in (r.get("reach") or {}).items():
                     print(f"  {k:<12} {v}")
             return code
+        if a.cmd in ("eval", "tune"):
+            from .evaluate import evaluate, tune
+
+            ds = json.load(open(a.dataset))
+            ns = svc.ns(a.namespace)
+            if a.cmd == "eval":
+                r = evaluate(svc, ns, a.retriever, ds, a.k, a.split)
+                print(json.dumps({"overall": r["overall"], "families": r["families"]}, indent=1))
+                return 0
+            r = tune(svc, ns, a.retriever, ds, a.k, a.rounds)
+            if a.out:
+                json.dump(r, open(a.out, "w"), indent=1, default=str)
+            if a.save_as and r["accepted"]:
+                svc.create_retriever(ns, {**r["body"], "retriever_name": a.save_as,
+                                          "description": f"{a.retriever}, tuned by minipeek ({r['picked']})"})
+                print(f"saved as {a.save_as}; `minipeek export {a.namespace}` writes it into the manifest")
+            print(json.dumps({k: r[k] for k in ("picked", "accepted", "heldout", "worse_families")}, indent=1))
+            return 0
         if a.cmd == "trial":
             from .experiments import ExtractorTrial
 
@@ -487,24 +505,6 @@ def main(argv=None) -> int:
                 return 0
             except (ValueError, OSError, KeyError) as e:
                 ap.error(str(e))
-        if a.cmd in ("eval", "tune"):
-            from .evaluate import evaluate, tune
-
-            ds = json.load(open(a.dataset))
-            ns = svc.ns(a.namespace)
-            if a.cmd == "eval":
-                r = evaluate(svc, ns, a.retriever, ds, a.k, a.split)
-                print(json.dumps({"overall": r["overall"], "families": r["families"]}, indent=1))
-                return 0
-            r = tune(svc, ns, a.retriever, ds, a.k, a.rounds)
-            if a.out:
-                json.dump(r, open(a.out, "w"), indent=1, default=str)
-            if a.save_as and r["accepted"]:
-                svc.create_retriever(ns, {**r["body"], "retriever_name": a.save_as,
-                                          "description": f"{a.retriever}, tuned by minipeek ({r['picked']})"})
-                print(f"saved as {a.save_as}; `minipeek export {a.namespace}` writes it into the manifest")
-            print(json.dumps({k: r[k] for k in ("picked", "accepted", "heldout", "worse_families")}, indent=1))
-            return 0
         if a.cmd == "import-mvs":
             from .mvs_import import import_dataset
 

@@ -513,7 +513,7 @@ def replay_heldout(svc, ns_name: str, retriever: str, dataset: dict, *, k: int =
     """
     from urllib.parse import quote
 
-    from .evaluate import heldout_ids, score_query
+    from .evaluate import held_of, score_query
     from .filters import get
 
     field = dataset.get("relevance_field")
@@ -524,7 +524,9 @@ def replay_heldout(svc, ns_name: str, retriever: str, dataset: dict, *, k: int =
     key, _ = resolve_key(svc.store.root, api)
     if not key:
         raise ValueError("set MIXPEEK_API_KEY or use a saved key")
-    held = heldout_ids(dataset.get("dataset_name", "dataset"), ids)
+    held = held_of(dataset)
+    if not held.issubset(ids):
+        raise ValueError("heldout_ids must match the query ids and their types")
     ns = svc.ns(ns_name)
     rows = []
 

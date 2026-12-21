@@ -75,6 +75,36 @@ def test_gate():
     assert not passes(base, result([1, 1]), 0.0)
 
 
+def test_named_holdout_is_frozen_for_scoring_and_replay(home, monkeypatch):
+    from minipeek.experiments import ExtractorTrial
+
+    monkeypatch.setenv("MIXPEEK_API_KEY", "test")
+    svc = Service(Store(home / "named"))
+    data = trial.dataset()
+    data["metadata"] = {"heldout_ids": ["q2", "q11"]}
+    run = ExtractorTrial(svc, home / "named-report", "Find a product", "by_code", data, minimum=1.0)
+    for name, upper in (("original", False), ("normalized", True)):
+        assert svc.apply_manifest(trial.manifest(name, upper))["success"]
+        run.score(name, name)
+    assert run.confirm() == "normalized"
+    assert run.report["heldout_count"] == 2
+    for candidate in run.report["candidates"].values():
+        assert not {"q2", "q11"}.intersection(q["query_id"] for q in candidate["tuning"]["queries"])
+        assert [q["query_id"] for q in candidate["heldout"]["queries"]] == ["q2", "q11"]
+
+    def execute(api, method, path, key, body, ns, timeout):
+        return 200, svc.execute(svc.ns(ns), "by_code", body)
+
+    monkeypatch.setattr(cloud, "_http", execute)
+    result = cloud.replay_heldout(svc, "normalized", "by_code", data, k=1)
+    assert result["same"] and [q["query_id"] for q in result["queries"]] == ["q2", "q11"]
+    for invalid in ([], ["unknown"], [q["query_id"] for q in data["queries"]]):
+        data["metadata"]["heldout_ids"] = invalid
+        with pytest.raises(ValueError, match="heldout_ids"):
+            ExtractorTrial(svc, home / "invalid", "Find a product", "by_code", data, minimum=1.0)
+    assert not (home / "invalid").exists()
+
+
 @pytest.mark.parametrize("failure", ["wrong_id", "missing_id", "degraded", "empty_body", "error", "partial", None])
 def test_replay(home, monkeypatch, failure):
     monkeypatch.setenv("MIXPEEK_API_KEY", "test")
