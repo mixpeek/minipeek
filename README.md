@@ -135,6 +135,38 @@ The folder's `run.py` has `run(item, params)`, where `item["path"]` is the objec
 and the `minipeek measure ... --split heldout` command to run once, after tuning. A key may also name `span_f2` or
 `presence_f2` (recall weighed over precision) as its primary.
 
+`--candidates C.yaml` takes an explicit list instead of a space, tried in order. Each entry is a mapping of params or
+`{name, params}`; a top-level `fixed` holds what they share. `--patience N` stops after N trials in a row that gain
+`--min-gain` or less.
+
+#### Choose a candidate
+
+`choose` runs a list of candidates against a baseline and decides, by a rule stated before the first trial, whether
+one replaces it.
+
+```bash
+minipeek choose my_extractor/v1 --key cuts.key.yaml --candidates candidates.yaml --baseline today \
+    --margin 0.02 --metric span_f1 --minutes 30 --patience 4
+```
+
+`--baseline` is a candidate's name or a file of params. The run records the code's hash, the key's version and hash,
+the metric and the margin before it scores anything. It scores the baseline and each candidate on the tuning split.
+Every trial goes on the board. It stops at the end of the list, after `--minutes` or after `--patience` trials that
+do not beat the best by the margin. Then it runs the best candidate and the baseline on the held-out objects, once.
+
+The promotion rule:
+
+- The best candidate on tuning is the tuning finalist. It is a tuning result only and promotes nothing by itself.
+- `kept` is true only when the finalist beats the baseline on held-out by at least the margin. A tie is a loss.
+- On a key marked `use: proxy`, `fixture` or `explore`, or with `truth: model`, a win is at most `win_on_proxy`. It is
+  never promotable.
+- The record holds both results, the finalist's on tuning and the one on held-out. It goes to the folder as
+  `choice.json`, and `minipeek publish` refuses the folder unless that verdict is a promotable held-out win.
+
+A run keeps its state in the store, so a stopped run started again picks up where it was and does not repeat
+finished trials. A second start while one is running is refused. A trial whose inputs (code, params, key, split) were
+scored before returns the recorded result. A second held-out read for the same run is refused and names the first.
+
 **4. Confirm once, on files no trial saw,** against what it has to beat:
 
 ```bash

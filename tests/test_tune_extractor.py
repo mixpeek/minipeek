@@ -168,3 +168,36 @@ def test_a_tuning_object_without_media_is_refused(tmp_path, key):
     with pytest.raises(te.TuneError, match="no media for 5"):
         te.tune(spy([]), key, te.load_space(dict(SPACE))[0], tmp_path / "home", media=side)
     assert measure.split_ids(measure.load_key(key), "heldout") == HELD
+
+
+def test_an_explicit_list_of_candidates_is_tried_in_order(tmp_path, key):
+    cands, fixed = te.load_candidates({"fixed": {"unit": "level"},
+                                       "candidates": [{"name": "high", "params": {"threshold": 8}}, {"threshold": 4}]})
+    assert fixed == {"unit": "level"} and [c["name"] for c in cands] == ["high", "candidate-2"]
+    seen = []
+    out = te.tune(spy(seen), key, {}, tmp_path / "home", candidates=cands, n_trials=20)
+    assert out["search"] == "list" and out["trials"] == 2 and [r["candidate"] for r in out["history"]] == ["high", "candidate-2"]
+    assert out["best"]["params"] == {"unit": "level", "threshold": 4} and out["best"]["score"] == 1.0
+    with pytest.raises(te.TuneError, match="named"):
+        te.load_candidates([{"name": "a", "params": {}}, {"name": "a", "params": {}}])
+    with pytest.raises(te.TuneError, match="one of them"):
+        te.tune(spy([]), key, dict(SPACE), tmp_path / "home", candidates=cands)
+
+
+def test_patience_stops_after_trials_with_no_gain(tmp_path, key):
+    cands, _ = te.load_candidates([{"threshold": 4}, {"threshold": 4.5}, {"threshold": 3.5}, {"threshold": 9}])
+    out = te.tune(spy([]), key, {}, tmp_path / "home", candidates=cands, patience=2, min_gain=0.01)
+    assert out["stopped"] == "patience" and out["trials"] == 3
+
+
+def test_the_command_takes_a_candidates_file(tmp_path, key, capsys):
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    (rec / "plugin.yaml").write_text("name: loud\nversion: v1\n")
+    (rec / "run.py").write_text(RUN_PY)
+    c = tmp_path / "c.yaml"
+    c.write_text(yaml.safe_dump({"fixed": {"unit": "level"}, "candidates": [{"threshold": 9}, {"threshold": 4}]}))
+    assert cli.main(["--home", str(tmp_path / "home"), "tune-extractor", str(rec), "--key", str(key),
+                     "--candidates", str(c)]) == 0
+    assert json.loads(capsys.readouterr().out)["best"]["params"]["threshold"] == 4
+    assert cli.main(["--home", str(tmp_path / "home"), "tune-extractor", str(rec), "--key", str(key)]) == 2

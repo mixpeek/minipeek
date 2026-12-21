@@ -460,7 +460,10 @@ def main(argv=None) -> int:
     s.add_argument("record", nargs="?", help="the record folder: plugin.yaml and run.py with run(item, params)")
     s.add_argument("--callable", metavar="MODULE:FUNCTION", help="a function run(item, params), instead of a record")
     s.add_argument("--key", required=True, help="the answer key")
-    s.add_argument("--space", required=True, help="YAML or JSON: each parameter's type and range, and fixed values")
+    s.add_argument("--space", help="YAML or JSON: each parameter's type and range, and fixed values")
+    s.add_argument("--candidates", help="instead of --space: YAML or JSON list of params to try, in order")
+    s.add_argument("--patience", type=int, help="stop after this many trials in a row with no gain above --min-gain")
+    s.add_argument("--min-gain", type=float, default=0.0, help="the gain that counts as an improvement")
     s.add_argument("--media", help="the sidecar with each object's media path (default: KEY.sources.json)")
     s.add_argument("--trials", type=int, default=20, help="how many trials at most")
     s.add_argument("--minutes", type=float, help="start no new trial after this many minutes")
@@ -470,6 +473,22 @@ def main(argv=None) -> int:
                    help="auto uses Optuna when it is installed, else a seeded random search")
     s.add_argument("--name", help="what to call the candidate on the board (default: the record's name)")
     s.add_argument("--out", help="write the best params, the score and every trial as JSON")
+    s = sub.add_parser("choose", help="try a list of extractor candidates against a baseline, keep one only when it beats "
+                                      "the baseline by a declared margin on held-out, scored once; resumes after a stop")
+    s.add_argument("record", nargs="?", help="the record folder: plugin.yaml and run.py with run(item, params)")
+    s.add_argument("--callable", metavar="MODULE:FUNCTION", help="a function run(item, params), instead of a record")
+    s.add_argument("--key", required=True, help="the answer key")
+    s.add_argument("--candidates", required=True, help="YAML or JSON list of params, or of {name, params}")
+    s.add_argument("--baseline", required=True,
+                   help="the configuration to beat: a candidate's name, or a YAML or JSON file of params")
+    s.add_argument("--margin", type=float, required=True, help="how much a candidate must beat the baseline by")
+    s.add_argument("--metric", help="the measure (default: the key's primary)")
+    s.add_argument("--minutes", type=float, help="start no new trial after this many minutes, summed over every launch")
+    s.add_argument("--patience", type=int, help="stop after this many trials in a row that do not beat the best by the margin")
+    s.add_argument("--media", help="the sidecar with each object's media path (default: KEY.sources.json)")
+    s.add_argument("--run", help="the run's name (default: a hash of what it declares)")
+    s.add_argument("--out", help="also write the final record here (a record folder gets it as choice.json)")
+    s.add_argument("--json", action="store_true", help="print the final record instead of the one-line verdict")
     from . import fit as _fit
 
     _fit.add_parsers(sub)
@@ -612,6 +631,10 @@ def main(argv=None) -> int:
         from . import tune_extractor
 
         return tune_extractor.main(a)
+    if a.cmd == "choose":  # needs the store's state tables and trial log, not the service
+        from . import choose
+
+        return choose.main(a)
     if a.cmd == "facts":  # needs no store
         from . import facts
 

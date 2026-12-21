@@ -2,6 +2,7 @@
 
     minipeek tune-extractor RECORD_FOLDER --key KEY.yaml --space space.yaml [--trials 30] [--minutes 20] [--seed 0]
     minipeek tune-extractor --callable mymod:run --key KEY.yaml --space space.yaml [--media other.sources.json]
+    minipeek tune-extractor RECORD_FOLDER --key KEY.yaml --candidates candidates.yaml [--patience 3 --min-gain 0.01]
 
 The extractor is a record folder (plugin.yaml and run.py) whose `run(item, params)` returns the pieces for one object,
 or any `module:function` with the same signature. The item is {"path": media path, "id": object id}. Each piece with a
@@ -14,6 +15,16 @@ The space names each parameter, and `fixed` holds the ones that do not change:
     window:    {type: int, low: 1, high: 16, log: true}
     method:    {type: categorical, choices: [energy, histogram]}
     fixed:     {fps: 4}
+
+Instead of a space, `--candidates` takes an explicit list, tried in the order written. Each entry is a mapping of
+params, or {name, params}. A top-level `fixed` may hold the params every candidate shares:
+
+    fixed: {fps: 4}
+    candidates:
+      - {name: low, params: {threshold: 0.2}}
+      - {threshold: 0.5}
+
+`--patience N` stops after N trials in a row that each beat the best so far by `--min-gain` or less.
 
 The search is Optuna's TPE when it is installed (pip install minipeek[tune]), else a seeded random search. Each trial
 runs the function over the tuning objects only, scores them with measure.run(split="tuning") and keeps the result in
@@ -154,6 +165,52 @@ def prediction(out: Any) -> dict:
     return pred
 
 
+def load_candidates(source: str | Path | list | dict) -> tuple[list[dict], dict]:
+    """(the candidates [{name, params}], the fixed params) from a YAML or JSON list, checked. Names are unique."""
+    raw = source if isinstance(source, (list, dict)) else yaml.safe_load(Path(source).read_text())
+    fixed: dict = {}
+    if isinstance(raw, dict):
+        if extra := sorted(set(raw) - {"fixed", "candidates"}):
+            raise TuneError(f"a candidates file is a list, or {{fixed, candidates}}; unknown field(s) {', '.join(extra)}")
+        fixed, raw = raw.get("fixed") or {}, raw.get("candidates")
+        if not isinstance(fixed, dict):
+            raise TuneError("fixed is a mapping of parameter name to value")
+    if not isinstance(raw, list) or not raw:
+        raise TuneError("candidates is a non-empty list of params, or of {name, params}")
+    out, names = [], set()
+    for i, c in enumerate(raw, 1):
+        if not isinstance(c, dict):
+            raise TuneError(f"candidate {i} is a mapping")
+        if "params" in c:
+            if extra := sorted(set(c) - {"name", "params"}):
+                raise TuneError(f"candidate {i}: unknown field(s) {', '.join(extra)}")
+            name, params = str(c.get("name") or f"candidate-{i}"), c["params"]
+        else:
+            name, params = f"candidate-{i}", c
+        if not isinstance(params, dict):
+            raise TuneError(f"candidate {i}: params is a mapping")
+        if name in names:
+            raise TuneError(f"two candidates are named {name!r}")
+        names.add(name)
+        out.append({"name": name, "params": {**fixed, **params}})
+    return out, fixed
+
+
+class _List:
+    """The declared candidates, in the order written."""
+    name = "list"
+
+    def __init__(self, candidates: list[dict]):
+        self.left = list(candidates)
+
+    def ask(self) -> tuple[Any, dict]:
+        c = self.left.pop(0)
+        return c["name"], dict(c["params"])
+
+    def tell(self, handle: Any, value: float) -> None:
+        pass
+
+
 class _Random:
     """A seeded random search, from the standard library."""
     name = "random"
@@ -215,12 +272,62 @@ def confirm_command(key_path: str, name: str, params: dict) -> str:
                      "--name", shlex.quote(name), "--note", shlex.quote("tuned: " + json.dumps(params, sort_keys=True))])
 
 
+def predict(fn: Callable, paths: dict[str, str], ids: list[str], params: dict) -> tuple[dict, dict, float]:
+    """(predictions, errors, seconds per object) of fn over `ids`. An object that raises has no prediction."""
+    preds, errors, t0 = {}, {}, time.monotonic()
+    for oid in ids:
+        try:
+            preds[oid] = prediction(fn({"path": paths[oid], "id": oid}, dict(params)))
+        except Exception as e:  # the object scores as failed, the trial goes on
+            errors[oid] = f"{type(e).__name__}: {e}"
+    return preds, errors, (time.monotonic() - t0) / len(ids)
+
+
+def score_params(fn: Callable, key: dict, paths: dict[str, str], ids: list[str], params: dict, root: str | Path, *,
+                 name: str = "candidate", split: str = "tuning", tags: dict | None = None, held: set | None = None,
+                 baselines: dict[str, dict] | None = None, primary: str | None = None) -> dict:
+    """Run fn over `ids` with `params`, score the predictions on `split` with measure.run and keep the trial in the trial
+    log. Answers {result, board, errors, seconds, predictions, score(metric)}. A trial where every object raised gets no
+    score and no board entry: an empty answer can match a key that says "nothing here"."""
+    if held and (leak := [i for i in ids if i in held]):  # split_ids makes this impossible; kept so a change there
+        raise TuneError(f"held-out object {leak[0]} reached the tuning loop")  # cannot leak held-out objects
+    preds, errors, per_object = predict(fn, paths, ids, params)
+    tags = {**(tags or {}), **({"errors": errors} if errors else {})}
+    r, n = None, None
+    if preds:
+        r = measure.run(key, preds, baselines, primary, split=split, candidate=name)
+        note = json.dumps(params, sort_keys=True, default=str) + (f"; {len(errors)} object(s) raised" if errors else "")
+        n = trials.record(root, json.loads(json.dumps(r, default=str)), note=note, seconds=per_object,
+                          setting="isolated", tags=json.loads(json.dumps(tags, default=str)))["n"]
+    return {"result": r, "board": n, "errors": errors, "seconds": per_object, "predictions": preds,
+            "score": lambda m: r["measures"].get(m) if r else None}
+
+
+def better(value: float | None, than: float | None, maximize: bool, by: float = 0.0) -> bool:
+    """True when `value` beats `than` by more than `by`. A tie is not better; no score is never better."""
+    if value is None:
+        return False
+    if than is None:
+        return True
+    gain = value - than if maximize else than - value
+    return gain > by
+
+
 def tune(fn: Callable, key_path: str | Path, space: dict, root: str | Path, *, fixed: dict | None = None,
          media: str | Path | None = None, n_trials: int = 20, minutes: float | None = None, seed: int = 0,
          metric: str | None = None, name: str = "candidate", use_optuna: bool | None = None,
+         candidates: list[dict] | None = None, patience: int | None = None, min_gain: float = 0.0,
          say: Callable[[str], None] = lambda s: None) -> dict:
-    """Search `space` for the params with the best `metric` on the key's tuning split; every trial goes to the trial
-    log under `root`. The held-out objects are never run."""
+    """Search `space` (or try `candidates` in order) for the params with the best `metric` on the key's tuning split;
+    every trial goes to the trial log under `root`. The held-out objects are never run."""
+    if bool(space) == bool(candidates):
+        raise TuneError("give a space or a list of candidates, one of them")
+    if candidates:
+        n_trials = min(n_trials, len(candidates))
+    if patience is not None and patience < 1:
+        raise TuneError("--patience is 1 or more")
+    if min_gain < 0:
+        raise TuneError("--min-gain is 0 or more")
     if n_trials < 1:
         raise TuneError("--trials is 1 or more")
     if minutes is not None and minutes <= 0:
@@ -240,41 +347,30 @@ def tune(fn: Callable, key_path: str | Path, space: dict, root: str | Path, *, f
     if lost := [i for i in ids if i not in paths]:
         raise TuneError(f"no media for {len(lost)} tuning object(s): {', '.join(lost[:5])}")
     measure.trial(key_path, key, root)
-    search = searcher(space, seed, maximize, use_optuna)
-    start, done, best, stopped = time.monotonic(), [], None, "trials"
+    search = _List(candidates) if candidates else searcher(space, seed, maximize, use_optuna)
+    start, done, best, stopped, flat = time.monotonic(), [], None, "trials", 0
     for k in range(1, n_trials + 1):
         if minutes is not None and time.monotonic() - start >= minutes * 60:
             stopped = "minutes"
             break
         handle, params = search.ask()
         params = {**params, **(fixed or {})}
-        preds, errors, t0 = {}, {}, time.monotonic()
-        for oid in ids:
-            if oid in held:  # split_ids makes this impossible; kept so a change there cannot leak held-out objects
-                raise TuneError(f"held-out object {oid} reached the tuning loop")
-            try:
-                preds[oid] = prediction(fn({"path": paths[oid], "id": oid}, dict(params)))
-            except Exception as e:  # the object scores as failed, the trial goes on
-                errors[oid] = f"{type(e).__name__}: {e}"
-        per_object = (time.monotonic() - t0) / len(ids)
-        tags = {"params": params, "search": search.name, "trial": k, **({"errors": errors} if errors else {})}
-        if not preds:
-            # every object raised: the trial ran nothing, so it gets no score (an empty answer can match a key that
-            # says "nothing here", and would score a broken setting above a working one) and is not on the board
-            value, n = None, None
+        tags = {"params": params, "search": search.name, "trial": k, **({"candidate": handle} if candidates else {})}
+        got = score_params(fn, key, paths, ids, params, root, name=name, tags=tags, held=held)
+        value, n, errors, per_object = got["score"](metric), got["board"], got["errors"], got["seconds"]
+        if not got["result"]:
             say(f"trial {k}: every object raised, not scored; first: {next(iter(errors.values()))[:200]}")
-        else:
-            r = measure.run(key, preds, split="tuning", candidate=name)
-            value = r["measures"].get(metric)
-            note = json.dumps(params, sort_keys=True, default=str) + (f"; {len(errors)} object(s) raised" if errors else "")
-            n = trials.record(root, json.loads(json.dumps(r, default=str)), note=note, seconds=per_object,
-                              setting="isolated", tags=json.loads(json.dumps(tags, default=str)))["n"]
         search.tell(handle, value if value is not None else (-math.inf if maximize else math.inf))
-        row = {"trial": k, "board": n, "params": params, "score": value, "errors": len(errors), "seconds": per_object}
+        row = {"trial": k, "board": n, "params": params, "score": value, "errors": len(errors), "seconds": per_object,
+               **({"candidate": handle} if candidates else {})}
         done.append(row)
         say(f"trial {k}: {metric} {value} {json.dumps(params, default=str)}" + (f" ({len(errors)} raised)" if errors else ""))
-        if value is not None and (best is None or (value > best["score"] if maximize else value < best["score"])):
+        flat = 0 if better(value, best and best["score"], maximize, min_gain) else flat + 1
+        if better(value, best and best["score"], maximize):
             best = row
+        if patience is not None and flat >= patience and k < n_trials:
+            stopped = "patience"
+            break
     return {"dataset": key["dataset"], "version": key["version"], "split": "tuning", "metric": metric,
             "search": search.name, "seed": seed, "stopped": stopped, "trials": len(done), "objects": len(ids),
             "best": best, "history": done, "confirm": best and confirm_command(str(key_path), name, best["params"])}
@@ -285,11 +381,18 @@ def main(a) -> int:
     from .store import Store
 
     try:
-        space, fixed = load_space(a.space)
+        if bool(a.space) == bool(a.candidates):
+            raise TuneError("give --space or --candidates, one of them")
+        space, fixed, cands = {}, {}, None
+        if a.space:
+            space, fixed = load_space(a.space)
+        else:
+            cands, _ = load_candidates(a.candidates)
         fn, name = load_function(a.record, a.callable)
         out = tune(fn, a.key, space, Store(a.home).root, fixed=fixed, media=a.media, n_trials=a.trials,
                    minutes=a.minutes, seed=a.seed, metric=a.metric, name=a.name or name,
                    use_optuna={"auto": None, "optuna": True, "random": False}[a.search],
+                   candidates=cands, patience=a.patience, min_gain=a.min_gain,
                    say=lambda s: print(s, file=sys.stderr, flush=True))
     except (ValueError, OSError, ImportError) as e:
         print(f"tune-extractor: {e}", file=sys.stderr)

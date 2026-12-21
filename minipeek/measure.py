@@ -21,7 +21,9 @@ answer key entry per object. The key says what to measure, so nothing here knows
     # an object may add within: {value name: absolute tolerance}, e.g. half of its own frame in seconds
     allow_overlap: false          # true when the task's spans may overlap (speakers, objects); across_labels: only spans of
                                   # different labels may overlap, two of one label may not
-    use: publish                  # explore when the data's licence forbids commercial use: it can never feed score.yaml
+    use: publish                  # explore when the data's licence forbids commercial use: it can never feed score.yaml.
+                                  # proxy (answers that stand in for the real ones) and fixture (made-up test data)
+                                  # can never feed it either, and `minipeek choose` calls a win on them a win on proxy
     licence: cc-by-4.0            # the data's licence, as `minipeek dataset` recorded it
     objects:
       v1: {length: 31.2, spans: [{start: 0, end: 4.1, label: intro}, ...]}
@@ -81,6 +83,7 @@ LABEL = ("labelled_span_f1", "label_seconds", "label_accuracy")
 F2 = {"span_f2": "span_f1", "presence_f2": "presence_f1"}
 MEASURES = (*SPAN, *LABEL, "value_accuracy", "presence_f1", "word_accuracy", *F2)
 TRUTHS = ("person", "source", "model")
+USES = ("publish", "explore", "proxy", "fixture")  # only publish may score a publication
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
 KEY_FIELDS = {"dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
               "number_tolerance", "allow_overlap", "objects", "description", "use", "licence", "labelled_by"}
@@ -134,8 +137,9 @@ def load_key(source: str | Path | dict) -> dict:
             raise MeasureError(f"the answer key needs {f}")
     if key["truth"] not in TRUTHS:
         raise MeasureError(f"truth is one of {', '.join(TRUTHS)}: who made the answers")
-    if key.get("use", "publish") not in ("publish", "explore"):
-        raise MeasureError("use is publish, or explore for data whose licence forbids commercial use")
+    if key.get("use", "publish") not in USES:
+        raise MeasureError("use is publish, explore for data whose licence forbids commercial use, proxy for answers "
+                           "that stand in for the real ones, or fixture for made-up test data")
     if key.get("allow_overlap", False) not in (True, False, "across_labels"):
         raise MeasureError("allow_overlap is true, false or across_labels")
     key = {"iou": 0.5, "tolerance_s": 0.5, "number_tolerance": 0.0, "allow_overlap": False, **key,
@@ -621,6 +625,8 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
         raise MeasureError("score.yaml holds held-out scores: measure with --split heldout")
     if result.get("use") == "explore" or result["inputs"]["key"].get("use") == "explore":
         raise MeasureError("this key is for exploring only (its data's licence forbids commercial use): it cannot score a publication")
+    if (use := result["inputs"]["key"].get("use", "publish")) != "publish":
+        raise MeasureError(f"this key is marked use: {use}: its answers stand in for real ones and cannot score a publication")
     if result["truth"] == "model":
         raise MeasureError("a model's labels may train, never score a publication: the truth is a person's or the source's")
     lost, extra = sorted(FACTS - {"kinds"} - set(facts)), sorted(set(facts) - FACTS)

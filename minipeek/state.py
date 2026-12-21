@@ -20,6 +20,8 @@ them or none. The tables are:
     keys                    key:<dataset>@<version>            when an answer key was frozen and first tried
     revisions               revision:<namespace>:<n>           every applied manifest
     experiments             experiment:<id>                    explore and extractor trial reports
+    choices                 run:<id>, lock:<id>, trial:<hash>  `minipeek choose`: each run, its one writer, each trial
+                            heldout:<id>:<dataset>@<version>   by its inputs, and the one held-out read
 
 Nothing here is private to minipeek: these are plain MVS v2 namespaces, so the mvs-format project's reader (and
 Mixpeek's) reads <store>/state the way it reads any plane. `minipeek inspect` prints them.

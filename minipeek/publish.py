@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import re
 import time
 import urllib.error
@@ -78,6 +79,7 @@ def plan(folder: str | Path, public: bool = False) -> dict:
     if rec.get("visibility", want) != want:
         raise PushError(f"plugin.yaml says visibility: {rec['visibility']} and this would publish it {want}; "
                         + ("add --public, or change the file" if want == "private" else "change the file, or drop --public"))
+    chosen(folder)
     files = files_of(folder)
     if public and Path("score.yaml") not in files:
         raise PushError("a public extractor needs its held-out scores: write score.yaml with "
@@ -88,6 +90,24 @@ def plan(folder: str | Path, public: bool = False) -> dict:
     return {"name": str(name), "version": str(version), "description": str(rec.get("description") or "")[:1000],
             "visibility": want, **({} if public else {"runs_on": where_it_runs(rec)}),
             "files": [p.as_posix() for p in files], "archive": data}
+
+
+def chosen(folder: str | Path) -> None:
+    """A folder that carries a chooser's verdict (choice.json, from `minipeek choose`) is sent only when that verdict is a
+    promotable held-out win. A tuning finalist is not a held-out win, and a win on a proxy key is not promotable."""
+    f = Path(folder) / "choice.json"
+    if not f.is_file():
+        return
+    try:
+        c = json.loads(f.read_text())
+    except ValueError:
+        raise PushError("choice.json is not JSON; run `minipeek choose` again or remove it") from None
+    c = c if isinstance(c, dict) else {}
+    h = c.get("heldout") or {}
+    if not (c.get("outcome") == "win" and c.get("promotable") is True and c.get("kept") is True and h.get("board")):
+        raise PushError(f"choice.json says {c.get('outcome') or 'nothing'} (kept {c.get('kept')}, promotable "
+                        f"{c.get('promotable')}): only a held-out win on a key that is not a proxy may be published. "
+                        "A tuning finalist is not a held-out win")
 
 
 RESTRICTED = ("code", "models", "weights", "price", "resources", "tools")  # what keeps a private one off shared Cloud
