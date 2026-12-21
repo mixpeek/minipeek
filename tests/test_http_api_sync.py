@@ -222,6 +222,7 @@ def test_a_404_is_a_failed_test_and_a_failed_job(tmp_path, api):
     url, _ = api
     c, H, b, conn = _setup(tmp_path, {})
     cid = conn["connection_id"]
+    assert conn["capabilities"] == {"bucket_sync": ["trigger"], "live_read": None}
     base = _sync(c, H, b, conn, url + "/missing")
     t = c.post(f"/v1/organizations/connections/{cid}/test")
     assert t.status_code == 200 and t.json()["success"] is False and t.json()["details"]["status"] == 404, t.text

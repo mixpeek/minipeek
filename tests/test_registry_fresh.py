@@ -127,6 +127,16 @@ def test_served_cards_are_the_derivation():
     uses = {c["subject_id"]: c.get("use") for c in served["models"]}
     derived = derive.model_cards([{k: v for k, v in m.items() if k not in ("card", "search_text")} for m in models],
                                  uses, table)
+    # The full response also includes the deployment's current availability. Apply the same overlay
+    # as discovery before comparing all fields, including the disabled runnable flag.
+    for model in models:
+        support = model.get("deployment")
+        if support and model["id"] in derived:
+            card = derived[model["id"]]
+            for k in ("batch", "query", "runs", "note"):
+                card["deployment_" + k] = support.get(k)
+            if support.get("runs") is False:
+                card["runnable"] = False
     bad = [c["key"] for c in served["models"] if derived.get(c["subject_id"]) != c]
     assert not bad, f"served cards differ from the derivation: {bad[:10]}"
     by = {c["key"]: c for c in derive.stage_cards(stages, models, {s["stage_id"]: s.get("use") for s in stages}, table)}

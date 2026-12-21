@@ -1,4 +1,4 @@
-"""The model and stage registry explore discovers from and learns into.
+"""Discover extractors, models and stages and record evidence from explore.
 
 find() searches it: by default the free marketplace listing https://mixpeek.com/marketplace/mixpeek-models (Mixpeek's
 operations namespace; BM25 over each model's and stage's card with no model anywhere, so it needs no key and costs no
@@ -19,6 +19,7 @@ from . import defaults
 
 import json
 import os
+import re
 import urllib.request
 
 from .traffic import mixpeek_headers
@@ -29,7 +30,7 @@ NS = os.environ.get("MIXPEEK_REGISTRY_NAMESPACE", "model-registry")  # where rec
 LISTING = os.environ.get("MIXPEEK_REGISTRY_LISTING", "mixpeek-models")
 FIELDS = ("key", "kind", "subject_id", "name", "availability", "category", "summary", "license", "size_mb", "cpu_ok",
           "commercial_use", "wins", "losses", "runs", "source", "runtime", "use", "local", "task", "variants",
-          "function", "function_reads", "function_writes", "function_pieces")
+          "function", "function_reads", "function_writes", "function_pieces", "modalities_in", "modalities_out", "runnable", "url", "detail")
 
 
 def _key() -> str | None:
@@ -240,10 +241,60 @@ def _listing(query: str, kind: str | None = None, max_size_mb: float | None = No
     return body.get("documents") or body.get("results") or []
 
 
+def _extractor_cards() -> list[dict]:
+    """The discovery view contains built-ins and public plugins. Its lookup sends no query or credentials."""
+    req = urllib.request.Request(f"{API}/v1/discovery/extractors?view=card", headers=mixpeek_headers())
+    with urllib.request.urlopen(req, timeout=LISTING_TIMEOUT_S) as stream:
+        return json.load(stream)
+
+
+def _find_extractors(query, modality, local_only, max_size_mb, commercial_only):
+    def words(text):
+        return set(re.findall(r"[a-z0-9]+", text.casefold()))
+
+    source = "registry"
+    if os.environ.get("MINIPEEK_REGISTRY_CATALOG"):
+        source = "local"
+        cards = [{"subject_id": p["name"] + "@" + p["version"], "name": p["name"],
+                  "summary": p.get("description"), "function_reads": p["reads"], "function_writes": p["writes"],
+                  "modalities_in": [t for v in p["reads"] for t in str(v).split("|")],
+                  "commercial_use": p.get("commercial_use"), "size_mb": p.get("size_mb"), "local": p.get("local")}
+                 for p in plugins()]
+    else:
+        cards = _extractor_cards()
+    query = query.strip()
+    terms = words(query)
+    ranked = []
+    for card in cards:
+        if modality and modality not in (card.get("modalities_in") or []):
+            continue
+        if local_only and card.get("local") != "yes" or commercial_only and not card.get("commercial_use"):
+            continue
+        if max_size_mb is not None and (card.get("size_mb") is None or card["size_mb"] > max_size_mb):
+            continue
+        ident = card["subject_id"]
+        # A pinned name must resolve exactly, even when the requested version is unavailable.
+        if "@" in query and query.casefold() != ident.casefold():
+            continue
+        names = words(ident)
+        searchable = " ".join(str(card.get(k) or "") for k in ("task", "summary", "function_reads", "function_writes",
+                                                                 "task_text", "modalities_in", "modalities_out"))
+        matches = len(terms & (names | words(searchable)))
+        if terms and not matches:
+            continue
+        item = {k: card.get(k) for k in FIELDS}
+        item.update(kind="extractor", key=card.get("key") or "extractor:" + ident)
+        ranked.append(((-int(query.casefold() == ident.casefold()), -matches, -len(terms & names), ident), item))
+    ranked.sort(key=lambda pair: pair[0])
+    return {"source": source, "items": [dict(item, rank=i) for i, (_, item) in enumerate(ranked)]}
+
+
 def find(query: str, kind: str | None = None, modality: str | None = None, local_only: bool = False,
          max_size_mb: float | None = None, commercial_only: bool = False) -> dict:
     """{"source": "registry"|"local", "items": [{key, kind, subject_id, name, summary, wins, losses, ...}], "error"?}"""
     try:
+        if kind == "extractor":
+            return _find_extractors(query, modality, local_only, max_size_mb, commercial_only)
         docs = _listing(query, kind, max_size_mb, commercial_only)
         items = [{k: d.get(k) for k in FIELDS} | {"rank": i} for i, d in enumerate(docs)]
         for x in items:
