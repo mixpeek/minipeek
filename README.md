@@ -26,6 +26,93 @@ pip install minipeek
 minipeek up --example       # API, UI and MCP on http://127.0.0.1:8088, with a small example namespace
 ```
 
+## From research to promotion, command by command
+
+Every step below is a `minipeek` command, runs on your machine with no outside service (research and publishing go
+out to the web or Mixpeek when you ask them to), and keeps what it does in the MVS format under `~/.minipeek`, where
+`minipeek inspect` reads it back.
+
+```
+research ─► dataset / facts / annotate ─► measure --freeze ─► explore / trial / apply
+   │                                                               │
+   │        ┌──────────── tune-extractor · fit · train · tune ◄────┘
+   │        ▼
+   └──► measure ─► board ─► choose ─► export ─► publish ─► push ─► Mixpeek Cloud
+```
+
+**1. Research: what has been tried.**
+
+| command | what it does |
+|---|---|
+| `minipeek research papers QUERY` | arXiv papers on a task |
+| `minipeek research models QUERY [--task T]` | Hugging Face models to try |
+| `minipeek research datasets QUERY` | Hugging Face datasets, with whether their licence allows publishing |
+| `minipeek registry` | extractors, models and stages already in Mixpeek's registry |
+
+**2. Data and answers: what right looks like.** The answer key is the contract every later step is scored on.
+
+| command | what it does |
+|---|---|
+| `minipeek dataset SOURCE --key K --dataset D --truth T --id ID` | any dataset into an answer key, its licence recorded. A non-commercial or unknown licence needs `--explore-only`, and an explore-only key can never score a publication |
+| `minipeek facts FILES --key K --dataset D` | a key of each file's running time and frame, read by decoding it (`truth: source`) |
+| `minipeek annotate TASK.yaml` | label spans, values and text by hand on a local page; `--export KEY.yaml` gives a `truth: person` key |
+| `minipeek import-signals`, `minipeek simulate` | clicks and annotations from Mixpeek, or a simulated user, as examples |
+
+**3. Freeze.** `minipeek measure --freeze KEY.yaml` fixes the key and its held-out split before the first trial.
+A key changed after that is refused. Held-out objects are never run while you build or tune.
+
+**4. Build candidates.**
+
+| command | what it does |
+|---|---|
+| `minipeek explore GOAL SAMPLES` | an agent tries decompositions (layers, models, prompts) until the score stops improving |
+| `minipeek trial` | compare extraction pipelines side by side in local namespaces |
+| `minipeek apply MANIFEST` | build a namespace from a Mixpeek manifest: buckets, collections, layered extractors, retrievers |
+| `minipeek tree NS`, `minipeek ls`, `minipeek search NS RETRIEVER QUERY` | see the layers, the resources, and search with any of Mixpeek's 38 retriever stages |
+| `minipeek language`, `minipeek watermark` | a typed class tree as one manifest; invisible image watermarks |
+
+**5. Improve on the tuning split.**
+
+| command | what it does |
+|---|---|
+| `minipeek tune-extractor RECORD --key K --space S` | search an extractor's parameters (Optuna when installed), within `--minutes` and `--patience`; `--candidates` takes an explicit list |
+| `minipeek fit KEY --target T --name N --version V` | train a model (linear, sklearn, a torch MLP) or fine-tune one (LoRA). The weights go to MVS, a version is never overwritten, and `--export-record` turns it into an extractor |
+| `minipeek predict --model N@V --key K --split heldout` | load a model from MVS in a fresh process and predict |
+| `minipeek train` | teacher to student; a student may learn from a model's labels, but only a person's labels or the source's facts score it |
+| `minipeek tune` | search variants of a retriever and confirm on held-out |
+
+**6. Measure and choose.**
+
+| command | what it does |
+|---|---|
+| `minipeek measure KEY PRED.json [--split heldout] [--baseline B]` | value accuracy, span F1 and F2, presence F2, against baselines. Every run is a trial |
+| `minipeek eval` | a retriever against labels: F1, F2, NDCG@10 |
+| `minipeek board` | every trial kept: the best, and the cheapest and fastest that tie with it |
+| `minipeek choose RECORD --key K --candidates C.yaml --baseline B --margin M` | the promotion decision: keep a candidate only if it beats the baseline by the declared margin on held-out, scored once |
+
+The promotion rule is in the package. A frozen tuning finalist is not a held-out win. The chooser's record carries both
+results, keeps a candidate only on a held-out win, and counts a tie as a loss. A key marked `use: proxy` or `fixture`,
+a model-labelled key or an explore-only key gives at most "win on proxy", and `publish` refuses it.
+
+**7. Promote.**
+
+| command | what it does |
+|---|---|
+| `minipeek export NS` | the namespace as a Mixpeek manifest, with its seed data |
+| `minipeek publish RECORD` | send the extractor to Mixpeek's registry, private to your key's organization |
+| `minipeek measure --score-report SCORE.yaml` | write the held-out scores, rerun and looked-at record a public extractor needs |
+| `minipeek publish RECORD --public` | public: needs an admin key and `score.yaml` with the held-out scores |
+| `minipeek push NS` | move a namespace to Mixpeek: check, key, quote, apply, documents, verify; rerun to resume |
+| `minipeek import-mvs DIR` | import a .mvs namespace into Mixpeek |
+
+**Throughout.** `minipeek up` starts the API, the UI and prints the MCP command; `minipeek serve` the API alone;
+`minipeek mcp` gives an agent the same steps (research, datasets, measure, board, explore, apply, export, push,
+retrievers, SQL). `minipeek inspect` lists every state table and namespace, and `minipeek sql` queries one with DuckDB
+or PostgreSQL. [docs/INVENTORY.md](docs/INVENTORY.md) maps each step to its code and tests.
+
+A worked example of steps 2 to 6, offline: `python scripts/fit_demo.py` labels 60 texts, trains, restarts from MVS
+and scores the held-out third against a majority baseline.
+
 ### Find the best extractor
 
 **1. Write the answers first.** One entry per file, for as many files as you can label by hand. The key names what a
