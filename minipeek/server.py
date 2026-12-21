@@ -1956,13 +1956,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         return lint(text, params, [x for x in skip_rules if x] or None)
 
     @app.post("/v1/manifest/diff")
-    async def manifest_diff(request: Request, against_revision: str | None = None):
+    async def manifest_diff(request: Request, against_revision: int | None = Query(None, ge=1)):
         from .manifest_check import diff
 
-        if against_revision:
-            raise ApiError(422, "against_revision: minipeek keeps no manifest revisions; diff against the live namespace")
         try:
-            return diff(svc, *(await _manifest_form(request)))
+            return diff(svc, *(await _manifest_form(request)), against_revision=against_revision)
         except (ValueError, yaml.YAMLError) as e:
             raise ApiError(422, f"manifest: {e}") from None
 

@@ -277,6 +277,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         m = expand_taxonomy_labels(m)
     except ValueError as e:
         raise ApiError(422, str(e)) from None
+    parsed = copy.deepcopy(m)  # what a revision stores: apply fills in and renames parts of m as it goes
     results: list[dict] = []
     warnings: list[str] = []
 
@@ -507,7 +508,14 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
             results[-1]["generated_for"] = made_for.group(1) if made_for else None
     if m.get("edges"):
         warnings.append(f"{len(m['edges'])} edges are kept on their objects only when written inline; edges: sections are not resolved here yet")
-    out = _summary(results, warnings, dry_run=False, seed_batches=seed_batches)
+    from . import revisions
+
+    try:
+        kept = revisions.record(svc.store.root, parsed) or None
+    except OSError as e:  # as on Mixpeek, history never fails an apply
+        kept = None
+        warnings.append(f"the manifest's revision could not be recorded ({e}); the resources are created")
+    out = _summary(results, warnings, dry_run=False, seed_batches=seed_batches, revisions=kept)
     out["_declared_retrievers"] = [r["name"] for r in m.get("retrievers") or [] if isinstance(r, dict)]
     return out
 
@@ -757,13 +765,13 @@ def check_seeds(m: dict) -> list[str]:
     return errors
 
 
-def _summary(results, warnings, dry_run, seed_batches) -> dict:
+def _summary(results, warnings, dry_run, seed_batches, revisions=None) -> dict:
     count = lambda s: sum(1 for r in results if r["status"] == s)  # noqa: E731
     return {"success": not any(r["status"] == "failed" for r in results), "resources": results,
             "created_count": count("created"), "updated_count": count("updated"), "failed_count": count("failed"),
             "skipped_count": count("skipped"), "would_create_count": count("would_create"),
             "errors": [r for r in results if r["status"] == "failed"], "warnings": warnings, "dry_run": dry_run,
-            "seed_batches": seed_batches}
+            "seed_batches": seed_batches, "revisions": revisions}
 
 
 TEXT_PREFIX = "mixpeek://text_extractor@v1/"

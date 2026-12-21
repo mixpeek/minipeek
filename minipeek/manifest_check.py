@@ -197,8 +197,11 @@ def _drift(spec: Any, live: Any, path: str, drifted: list[str], unknown: list[st
         drifted.append(path)
 
 
-def diff(svc, text: str, params: dict | None = None) -> dict:
+def diff(svc, text: str, params: dict | None = None, against_revision: int | None = None) -> dict:
+    """The manifest compared with the live namespaces it declares, or with a stored revision of its one namespace."""
     m, _ = _parse(text, params)
+    if against_revision is not None:
+        return _diff_revision(svc, m, against_revision)
     default = (m.get("namespaces") or [{}])[0].get("name")
     declared = {n["name"] for n in m.get("namespaces") or [] if isinstance(n, dict) and n.get("name")}
     current: dict[str, list[dict]] = {sec: [] for _, sec in KINDS}
@@ -209,6 +212,26 @@ def diff(svc, text: str, params: dict | None = None) -> dict:
         live, _ = _parse(svc.export_manifest(ns, seed=False), {"namespace": name})  # the export names it a parameter
         for _, sec in KINDS:
             current[sec] += [x for x in live.get(sec) or [] if isinstance(x, dict)]
+    return _compare(m, current, default)
+
+
+def _diff_revision(svc, m: dict, revision: int) -> dict:
+    """Mixpeek's _diff_against_revision: both sides redacted, so a stored body's redaction never reads as a change."""
+    from . import revisions
+    from .service import ApiError
+
+    names = revisions.declared(m)
+    if len(names) != 1:
+        raise ApiError(400, f"against_revision compares one namespace's history; this manifest declares {len(names)} "
+                            f"({', '.join(names) or 'none'}). Diff a manifest that declares one.")
+    body = revisions.get(svc.store.root, names[0], revision)
+    if body is None:
+        raise ApiError(404, f"Namespace '{names[0]}' has no revision {revision}. Apply returns the revision numbers it recorded.")
+    return _compare(revisions.redact(m), {sec: [x for x in body.get(sec) or [] if isinstance(x, dict)] for _, sec in KINDS},
+                    names[0])
+
+
+def _compare(m: dict, current: dict[str, list[dict]], default: str | None) -> dict:
     to_create, only, differences = [], [], []
     for kind, sec in KINDS:
         def key(r, kind=kind):
