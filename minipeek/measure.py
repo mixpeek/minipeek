@@ -11,6 +11,7 @@ answer key entry per object. The key says what to measure, so nothing here knows
     dataset: scene-cuts
     version: 1
     truth: person                 # person (labels someone made), source (a fact read from the file) or model
+    labelled_by: reviewer-1       # optional; who made a person's labels (`minipeek annotate` writes it)
     measures: [span_f1, boundary_error_mean_s]     # default: every measure the key has answers for
     primary: span_f1              # the one a winner is picked on, named before the first trial; never one in seconds
     heldout_ids: [v7, v8]         # optional; without it the hash's third is held out, as in evaluate.py
@@ -82,7 +83,7 @@ MEASURES = (*SPAN, *LABEL, "value_accuracy", "presence_f1", "word_accuracy", *F2
 TRUTHS = ("person", "source", "model")
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
 KEY_FIELDS = {"dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
-              "number_tolerance", "allow_overlap", "objects", "description", "use", "licence"}
+              "number_tolerance", "allow_overlap", "objects", "description", "use", "licence", "labelled_by"}
 
 
 class MeasureError(ValueError):

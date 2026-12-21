@@ -45,6 +45,33 @@ objects:
 It scores spans, cuts, labels, extracted values, transcripts, and whether something is there. Every measure is defined
 in `python -m pydoc minipeek.measure`.
 
+#### Label it yourself
+
+No key yet? Write a task file and label the files on a local page.
+
+```yaml
+# scenes.task.yaml
+dataset: scene-cuts
+by: your-name                      # who is labelling; the key's labelled_by
+key: cuts.key.yaml
+labels: [intro, body, outro]       # span labels
+values: {beats: number, mood: [calm, tense], notes: text}
+transcribe: false                  # true adds a box for what is said
+media: [clips/v1.mp4, clips/v2.mp4]   # or {id: path}; or sidecar: X.sources.json; or source: {namespace, bucket}
+```
+
+```bash
+minipeek annotate scenes.task.yaml                    # opens /ui/annotate on these files
+minipeek annotate scenes.task.yaml --export cuts.key.yaml
+```
+
+Play a file, press `[` at a start and `]` at an end to add a span with the chosen label (keys 1 to 9 pick it), fill in
+the values, and press Enter to save and move on. The keys are listed on the page. Each file's labels are one annotation
+in the namespace, saved with `POST /v1/annotations` and edited with `PATCH`, so every change keeps a version. Export
+writes `truth: person` with your name, refuses spans that cannot be scored (it names them), holds out a stable third
+unless the task names `heldout_ids`, and never overwrites a key. A bucket or collection you already have works too:
+open `/ui/annotate?ns=NS&bucket=B&labels=intro,outro`.
+
 **Any method is fair game.** To improve a function you may train or fine-tune a model, tune one, implement a method
 from a paper, pull any model or dataset from Hugging Face, or combine them. Reach for a prompt to an LLM last. Whatever
 you try, each trial is recorded with its score. Three things stay fixed:

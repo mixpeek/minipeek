@@ -129,6 +129,8 @@ def mount(app: FastAPI, svc: Service) -> None:
     @app.get("/", include_in_schema=False)
     def root(request: Request):
         q = request.url.query  # keep ?manifest=... on the way to the page
+        if os.environ.get("MINIPEEK_ANNOTATE_TASK") and not q:  # started to label: open on the annotate page
+            return RedirectResponse("/ui/annotate")
         if os.environ.get("MINIPEEK_JUDGE_TASKS") and not q:  # started to judge: open on the judge page
             return RedirectResponse("/ui/judge")
         return RedirectResponse("/ui/" + ("?" + q if q else ""))
@@ -212,6 +214,53 @@ def mount(app: FastAPI, svc: Service) -> None:
         if not path or not Path(path).is_file():
             raise HTTPException(404, "no judge tasks: start minipeek with MINIPEEK_JUDGE_TASKS=<tasks.json>")
         return json.loads(Path(path).read_text())
+
+    @app.get("/ui/annotate", include_in_schema=False)
+    def annotate_page():
+        """A page for a person to label media (spans, values, text); each object's labels are one annotation, saved with
+        POST /v1/annotations and edited with PATCH, Mixpeek's calls (minipeek/annotate.py)."""
+        return FileResponse(UI / "annotate.html")
+
+    def _annotate_task(request: Request) -> dict:
+        from . import annotate
+
+        q = request.query_params
+        if q.get("ns"):  # a namespace's bucket or collection, the label set in the query
+            if not (q.get("bucket") or q.get("collection")):
+                raise HTTPException(422, "name a bucket or a collection beside ns")
+            values = dict(v.split(":", 1) if ":" in v else (v, "text") for v in (q.get("values") or "").split(",") if v)
+            return {"dataset": q.get("dataset") or q.get("bucket") or q.get("collection"), "version": 1,
+                    "by": q.get("by") or "owner", "namespace": q["ns"], "labels": [x for x in (q.get("labels") or "").split(",") if x],
+                    "values": values, "transcribe": q.get("transcribe") == "1", "objects": [],
+                    "source": {"namespace": q["ns"], "bucket": q.get("bucket"), "collection": q.get("collection")}}
+        path = os.environ.get("MINIPEEK_ANNOTATE_TASK")
+        if not path:
+            raise HTTPException(404, "no annotate task: run `minipeek annotate TASK.yaml`, or open "
+                                     "/ui/annotate?ns=NS&bucket=B (or &collection=C)&labels=a,b")
+        try:
+            return annotate.load_task(path)
+        except annotate.AnnotateError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.get("/ui/annotate/task", include_in_schema=False)
+    def annotate_task(request: Request):
+        """The label set and the objects to label, from the task file named by MINIPEEK_ANNOTATE_TASK, or from
+        ?ns=&bucket= / ?ns=&collection= with labels=a,b&values=name:number,name:text in the query."""
+        from . import annotate
+
+        return annotate.page_task(svc, _annotate_task(request))
+
+    @app.get("/ui/annotate/media", include_in_schema=False)
+    def annotate_media(request: Request, id: str = Query(...)):
+        """A media file the task names; nothing else on disk is served."""
+        o = next((o for o in _annotate_task(request)["objects"] if o["id"] == id), None)
+        if o is None:
+            raise HTTPException(404, f"the task names no object {id}")
+        if o["path"].startswith(("http://", "https://")):
+            return RedirectResponse(o["path"])
+        if not Path(o["path"]).is_file():
+            raise HTTPException(404, f"no file for object {id}")
+        return FileResponse(o["path"])
 
     @app.get("/ui/walkthrough/steps", include_in_schema=False)
     def walkthrough_steps():

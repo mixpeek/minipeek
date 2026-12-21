@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minipeek · annotate</title>
+<link rel="stylesheet" href="/ui/style.css">
+<style>
+  body { height:auto; min-height:100vh; }
+  main.ann { display:grid; grid-template-columns:minmax(0, 1fr) 340px; gap:18px; padding:18px; max-width:1400px; width:100%; margin:0 auto; }
+  @media (max-width: 900px) { main.ann { grid-template-columns:1fr; } }
+  .pane { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .player video, .player audio, .player img { width:100%; max-height:62vh; background:#000; border-radius:6px; display:block; }
+  .player audio { background:transparent; }
+  .player .text { white-space:pre-wrap; max-height:62vh; overflow:auto; }
+  .bar { position:relative; height:26px; background:var(--track); border-radius:4px; margin-top:8px; cursor:pointer; }
+  .bar .sp { position:absolute; top:3px; bottom:3px; background:var(--accent); opacity:.55; border-radius:3px; }
+  .bar .sp.sel { opacity:.95; }
+  .bar .head { position:absolute; top:0; bottom:0; width:2px; background:var(--text); }
+  .bar .pend { position:absolute; top:0; bottom:0; width:2px; background:var(--enrich); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  .muted { color:var(--muted); } .warn { color:var(--enrich); } .ok { color:var(--collection); }
+  button, select, input, textarea { font:inherit; color:var(--text); background:var(--input); border:1px solid var(--line); border-radius:6px; padding:5px 9px; }
+  button { cursor:pointer; } button.on { background:var(--accent); color:var(--on-accent); }
+  textarea { width:100%; min-height:90px; }
+  h3 { margin:12px 0 6px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  table.spans { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  table.spans td { padding:3px 4px; border-top:1px solid var(--line); white-space:normal; font-family:inherit; }
+  table.spans tr.sel td { background:var(--hover); }
+  table.spans button { padding:1px 6px; }
+  .vals label { display:grid; grid-template-columns:110px 1fr; gap:8px; align-items:center; margin:4px 0; }
+  kbd { font:12px ui-monospace, monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 4px; }
+  .keys { font-size:12px; color:var(--muted); line-height:1.9; }
+  #objs { max-height:200px; overflow:auto; font-size:13px; }
+  #objs div { cursor:pointer; padding:1px 4px; border-radius:4px; } #objs div.cur { background:var(--hover); }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/ui/"><span class="dot b"></span><span class="dot c"></span><span class="dot r"></span>minipeek</a>
+  <strong>Annotate</strong>
+  <span class="muted" id="title"></span>
+  <span class="muted" id="prog"></span>
+</header>
+<main class="ann">
+  <section>
+    <div class="pane">
+      <div class="row"><strong id="oid"></strong><span class="muted" id="okind"></span><span id="ostate"></span></div>
+      <div class="player" id="player"></div>
+      <div class="bar" id="bar" title="click to seek"></div>
+      <div class="row"><span class="muted" id="clock"></span><span class="warn" id="pending"></span></div>
+      <div class="instr muted" id="instr"></div>
+    </div>
+    <div class="row">
+      <button id="prev">Previous</button>
+      <button id="save">Save and next</button>
+      <button id="next">Next</button>
+      <span id="msg" class="muted"></span>
+    </div>
+  </section>
+  <aside>
+    <div class="pane">
+      <div id="spanbox">
+        <h3>Label</h3>
+        <div class="row" id="labels"></div>
+        <div class="row">
+          <button id="mstart">Mark start [</button>
+          <button id="mend">Mark end ]</button>
+        </div>
+        <h3>Spans</h3>
+        <table class="spans" id="spans"></table>
+      </div>
+      <div id="valbox"><h3>Values</h3><div class="vals" id="vals"></div></div>
+      <div id="textbox"><h3>Text</h3><textarea id="text" placeholder="What is said or written"></textarea></div>
+      <h3>Objects</h3>
+      <div id="objs"></div>
+      <h3>Keys</h3>
+      <div class="keys">
+        <kbd>Space</kbd> play or pause · <kbd>←</kbd> <kbd>→</kbd> 1 s back or on (<kbd>Shift</kbd> 5 s)<br>
+        <kbd>[</kbd> mark start · <kbd>]</kbd> mark end and add the span<br>
+        <kbd>1</kbd> to <kbd>9</kbd> pick a label · <kbd>Del</kbd> delete the chosen span<br>
+        <kbd>Z</kbd> <kbd>X</kbd> move its start 0.1 s · <kbd>C</kbd> <kbd>V</kbd> move its end 0.1 s<br>
+        <kbd>Enter</kbd> save and next · <kbd>N</kbd> next · <kbd>B</kbd> previous
+      </div>
+    </div>
+  </aside>
+</main>
+<script src="/ui/static/annotate.js"></script>
+</body>
+</html>

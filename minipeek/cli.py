@@ -9,6 +9,8 @@
     minipeek tune NS RETRIEVER labels.json --save-as better   # search variants, confirm on held-out
     minipeek research papers|models|datasets "a query" [-n 10] [--task T] [--json]   # arXiv and the Hugging Face Hub
     minipeek serve [--host 127.0.0.1] [--port 8088]
+    minipeek annotate TASK.yaml [--port 8088]     # label media by hand on /ui/annotate
+    minipeek annotate TASK.yaml --export KEY.yaml # those labels as an answer key (truth: person)
     minipeek apply manifest.yaml [--param namespace=my-ns] [--mode upsert|create_missing|create] [--dry-run]
     minipeek search NAMESPACE RETRIEVER "a query" [--input key=value ...] [--limit 10]
     minipeek ls [NAMESPACE]
@@ -450,6 +452,13 @@ def main(argv=None) -> int:
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("annotate", help="label media by hand on a local page (spans, values, text), then --export the "
+                                        "labels as an answer key (truth: person) for measure")
+    s.add_argument("task", help="the task file: dataset, by, labels, values, and media, sidecar or source")
+    s.add_argument("--export", nargs="?", const="", metavar="KEY.yaml",
+                   help="write the answer key (default: the task's key) instead of starting the page")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8088)
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8088)
@@ -624,6 +633,40 @@ def main(argv=None) -> int:
                     timeout_keep_alive=int(os.environ.get("MINIPEEK_KEEP_ALIVE_S", "75")))
         return 0
 
+    if a.cmd == "annotate":
+        from . import annotate
+
+        try:
+            task = annotate.load_task(a.task)
+        except annotate.AnnotateError as e:
+            ap.error(str(e))
+        svc = Service(Store(a.home))
+        if a.export is not None:
+            out = a.export or task.get("key")
+            if not out:
+                ap.error("name the key: --export KEY.yaml, or key: in the task")
+            if os.path.exists(out):
+                ap.error(f"{out} exists: a key is never rewritten, give the new one a new version")
+            try:
+                key, side = annotate.key(svc, task)
+            except (annotate.AnnotateError, ApiError) as e:
+                ap.error(str(e))
+            Path(out).write_text(yaml.safe_dump(key, sort_keys=False, allow_unicode=True))
+            Path(out + ".sources.json").write_text(json.dumps(side, indent=1))
+            print(json.dumps({"key": out, "objects": len(key["objects"]), "unlabelled": len(side["unlabelled"]),
+                              "heldout": len(key.get("heldout_ids") or []), "labelled_by": key["labelled_by"]}))
+            return 0
+        import uvicorn
+
+        from .server import create_app
+
+        os.environ["MINIPEEK_ANNOTATE_TASK"] = task["path"]
+        if not task.get("source"):
+            annotate.ensure_namespace(svc, task["namespace"])
+        print(f"\n  label {task['dataset']} as {task['by']}:  http://{a.host}:{a.port}/ui/annotate\n"
+              f"  then:  minipeek annotate {a.task} --export KEY.yaml\n", flush=True)
+        uvicorn.run(create_app(svc.store), host=a.host, port=a.port, log_level="warning", timeout_graceful_shutdown=3)
+        return 0
     if a.cmd == "serve":
         import uvicorn
 
