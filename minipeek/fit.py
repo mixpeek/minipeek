@@ -473,15 +473,17 @@ def save(plane, card: dict, tensors: dict[str, np.ndarray]) -> str:
         rows.append(("upsert", f"tensor-{i:05d}", {"w": a.ravel()}, pay, mvs._json_bytes(pay)))
     card = {**card, "tensors": sorted(tensors)}
     rows.append(("upsert", CARD, {}, {"kind": "card", **card}, mvs._json_bytes({"kind": "card", **card})))
-    batch, size, first = [], 0, True
+    batch, size, n = [], 0, 0
     for op in rows:  # the card goes in the last commit: a model cut short has no card and is refused when read
         batch.append(op)
         size += op[2]["w"].nbytes if op[2] else 0
         if size >= BATCH_BYTES or op is rows[-1]:
-            n = plane.commit(ns, batch)
-            if first and n != 1:
+            n += 1
+            # each commit at its own number, create-only: a second writer of this version loses commit 1 and writes
+            # nothing, so the version that stays is one whole model
+            if not plane.commit_at(ns, n, batch):
                 raise FitError(f"another process wrote {card['name']}@{card['version']} at the same time; this one is not it")
-            batch, size, first = [], 0, False
+            batch, size = [], 0
     return ns
 
 

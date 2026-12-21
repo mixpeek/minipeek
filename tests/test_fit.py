@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import yaml
 
-from minipeek import cli, fit, measure, trials, tune_extractor
+from minipeek import cli, fit, measure, mvs, trials, tune_extractor
 from minipeek.store import Store
 
 REPO = Path(__file__).resolve().parents[1]
@@ -93,6 +93,24 @@ def test_a_version_is_never_overwritten(key):
     with pytest.raises(fit.FitError, match="never overwritten"):
         fit.save(Store().plane, {"name": "topics", "version": "1"}, {"W": np.zeros(2)})
     assert len(list(Store().plane.read("model-topics-1"))) == len(before)
+
+
+def test_a_writer_that_loses_the_race_for_a_version_writes_nothing(home, monkeypatch):
+    """Another process takes commit 1 between this writer's exists() check and its first commit."""
+    plane = Store().plane
+    ns = fit.namespace("race", "1")
+    real_create = plane.create
+
+    def create_then_lose(n):
+        real_create(n)
+        other = {"kind": "card", "name": "race", "version": "1", "tensors": []}
+        assert plane.commit_at(n, 1, [("upsert", fit.CARD, {}, other, mvs._json_bytes(other))])
+
+    monkeypatch.setattr(plane, "create", create_then_lose)
+    with pytest.raises(fit.FitError, match="same time"):
+        fit.save(plane, {"name": "race", "version": "1"}, {"W": np.ones(3)})
+    commits = list(plane.read(ns))
+    assert len(commits) == 1 and all(op[1] == fit.CARD for op in commits[0]["ops"])
 
 
 def test_every_fit_is_a_trial_on_the_board_tagged_with_the_model(key):
