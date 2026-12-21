@@ -88,6 +88,16 @@ def test_an_object_that_raises_counts_as_wrong(tmp_path, key):
     assert t["result"]["missing"] == ["o4"]
 
 
+def test_a_trial_where_every_object_raised_is_not_scored(tmp_path, key):
+    """Six "nothing loud" answers would match half the key; a setting that ran nothing must not score that."""
+    space, fixed = te.load_space(dict(SPACE))
+    out = te.tune(spy([], fail=set(LEVELS)), key, space, tmp_path / "home", fixed=fixed, n_trials=3, seed=1,
+                  use_optuna=False)
+    assert out["best"] is None and out["confirm"] is None
+    assert [r["score"] for r in out["history"]] == [None] * 3 and all(r["errors"] == 6 for r in out["history"])
+    assert trials.load(tmp_path / "home", "loud") == []
+
+
 def test_random_fallback_when_optuna_is_absent(tmp_path, key, monkeypatch):
     monkeypatch.setitem(sys.modules, "optuna", None)  # `import optuna` now raises ImportError
     space, fixed = te.load_space(dict(SPACE))

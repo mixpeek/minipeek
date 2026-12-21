@@ -257,14 +257,18 @@ def tune(fn: Callable, key_path: str | Path, space: dict, root: str | Path, *, f
             except Exception as e:  # the object scores as failed, the trial goes on
                 errors[oid] = f"{type(e).__name__}: {e}"
         per_object = (time.monotonic() - t0) / len(ids)
-        if not preds:  # measure needs one prediction to score; every object failed, so each answers nothing
-            preds = {i: {} for i in ids}
-        r = measure.run(key, preds, split="tuning", candidate=name)
-        value = r["measures"].get(metric)
-        note = json.dumps(params, sort_keys=True, default=str) + (f"; {len(errors)} object(s) raised" if errors else "")
         tags = {"params": params, "search": search.name, "trial": k, **({"errors": errors} if errors else {})}
-        n = trials.record(root, json.loads(json.dumps(r, default=str)), note=note, seconds=per_object,
-                          setting="isolated", tags=json.loads(json.dumps(tags, default=str)))["n"]
+        if not preds:
+            # every object raised: the trial ran nothing, so it gets no score (an empty answer can match a key that
+            # says "nothing here", and would score a broken setting above a working one) and is not on the board
+            value, n = None, None
+            say(f"trial {k}: every object raised, not scored; first: {next(iter(errors.values()))[:200]}")
+        else:
+            r = measure.run(key, preds, split="tuning", candidate=name)
+            value = r["measures"].get(metric)
+            note = json.dumps(params, sort_keys=True, default=str) + (f"; {len(errors)} object(s) raised" if errors else "")
+            n = trials.record(root, json.loads(json.dumps(r, default=str)), note=note, seconds=per_object,
+                              setting="isolated", tags=json.loads(json.dumps(tags, default=str)))["n"]
         search.tell(handle, value if value is not None else (-math.inf if maximize else math.inf))
         row = {"trial": k, "board": n, "params": params, "score": value, "errors": len(errors), "seconds": per_object}
         done.append(row)
