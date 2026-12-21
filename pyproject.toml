@@ -36,6 +36,7 @@ sql = ["duckdb>=1.0", "pyarrow>=14"]
 datasets = ["datasets>=2.18", "huggingface_hub>=0.20"]  # minipeek dataset HUB_ID: rows and the card's licence
 html = ["trafilatura>=1.6"]  # text_extractor source_type html, as Mixpeek extracts it
 templates = ["jinja2>=3.1"]
+tune = ["optuna>=3.5"]  # minipeek tune-extractor searches with TPE; without it, a seeded random search
 # the optional extractors and stages: face_identity_extractor, audio_fingerprint_extractor + audio_match,
 # llm_filter provider mlx (Apple silicon), and TrustMark watermarks
 faces = ["insightface>=0.7", "onnxruntime>=1.17", "pillow>=10"]

@@ -87,6 +87,29 @@ def test_values_and_presence():
     assert r["measures"] == {"value_accuracy": round(1 / 3, 4), "presence_f1": 0.5}
 
 
+def test_f2_weighs_recall_and_is_scored_only_when_named():
+    # 3 of 3 predicted right, 3 of 4 in the key: precision 1, recall 0.75
+    pred = {"v1": {"spans": [S(0, 5, "a"), S(5, 10, "a")]}, "v2": {"spans": [S(0, 8, "b")]}}
+    assert "span_f2" not in scored(pred)["measures"]  # a key that does not name it keeps its measures
+    r = scored(pred, {**KEY, "measures": ["span_f1", "span_f2"], "primary": "span_f2"})
+    assert r["measures"] == {"span_f1": round(6 / 7, 4), "span_f2": round(5 * 0.75 / (4 + 0.75), 4)}
+    assert r["measures"]["span_f2"] < r["measures"]["span_f1"]  # recall is the weak side, and F2 weighs it
+    assert r["per_object"]["v1"]["span_f2"] == 1.0 and r["per_object"]["v2"]["span_f2"] == round(5 * 0.5 / 4.5, 9)
+    assert measure.run(load_key({**KEY, "primary": "span_f2"}), pred)["verdict"]["measure"] == "span_f2"
+
+
+def test_presence_f2_and_a_nothing_here_window():
+    key = {"dataset": "d", "version": 1, "truth": "source", "measures": ["presence_f1", "presence_f2"], "objects": {
+        "a": {"windows": [{**S(0, 1), "present": True}, {**S(2, 3), "present": True}, {**S(4, 5), "present": False}]},
+        "b": {"windows": [{**S(0, 1), "present": False}]}}}
+    # a: one of two present windows seen and nothing else marked, so precision 1 and recall 0.5; b: nothing predicted
+    r = scored({"a": {"spans": [S(0, 1)]}, "b": {}}, key)
+    assert r["measures"] == {"presence_f1": round(2 / 3, 4), "presence_f2": round(5 * 0.5 / (4 + 0.5), 4)}
+    assert r["per_object"]["b"]["presence_f2"] == 1.0
+    with pytest.raises(MeasureError, match="no answers"):
+        load_key({**KEY, "measures": ["presence_f2"]})
+
+
 @pytest.mark.parametrize("change, says", [
     ({"tolerence": 1}, "unknown field"), ({"truth": "me"}, "truth is one of"), ({"version": None}, "needs version"),
     ({"measures": ["f9"]}, "unknown measure"), ({"measures": ["value_accuracy"]}, "no answers"),

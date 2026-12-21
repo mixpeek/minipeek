@@ -41,6 +41,9 @@ Measures, over the objects together:
   label_accuracy                         share of the key's labelled spans whose most overlapping piece has the label
   value_accuracy                         share of the key's values that are right (numbers within number_tolerance)
   presence_f1                            windows marked present or absent, against whether any piece overlaps them
+  span_f2, presence_f2                   F-beta at beta 2 from the same counts: recall weighs four times precision.
+                                         Scored only when the key names them, so a key that does not keeps its
+                                         measures and its hash
   word_accuracy                          1 minus the word error rate, never below 0: lowercase, punctuation out, a hyphen a
                                          space, numbers as written. word_errors counts each kind
 
@@ -72,7 +75,10 @@ from .evaluate import check_split, heldout_ids
 LOWER = ("boundary_error_mean_s", "boundary_error_median_s")
 SPAN = ("span_f1", "span_precision", "span_recall", "cut_f1", *LOWER)
 LABEL = ("labelled_span_f1", "label_seconds", "label_accuracy")
-MEASURES = (*SPAN, *LABEL, "value_accuracy", "presence_f1", "word_accuracy")
+# scored when a key names them in measures or primary, never by default: a key that does not name them keeps its
+# measures, and so its hash, which a frozen key is checked against
+F2 = {"span_f2": "span_f1", "presence_f2": "presence_f1"}
+MEASURES = (*SPAN, *LABEL, "value_accuracy", "presence_f1", "word_accuracy", *F2)
 TRUTHS = ("person", "source", "model")
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
 KEY_FIELDS = {"dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
@@ -156,11 +162,11 @@ def load_key(source: str | Path | dict) -> dict:
     for m in named:
         if m not in MEASURES:
             raise MeasureError(f"unknown measure {m!r}: choose from {', '.join(MEASURES)}")
-        if m not in can:
+        if m not in can and F2.get(m) not in can:
             raise MeasureError(f"{m} has no answers in this key")
     if key.get("primary") in LOWER:
         raise MeasureError(f"{key['primary']} is in seconds, and a winner is picked on a score from 0 to 1")
-    key["measures"] = named if key.get("measures") else can
+    key["measures"] = named if key.get("measures") else [*can, *(m for m in named if m in F2)]
     if any(m in LOWER for m in key["measures"]) and any(o.get("length") is None for o in key["objects"].values() if o.get("spans")):
         raise MeasureError("a boundary error needs each object's length, which is what an object with no cut predicted costs")
     if key.get("heldout_ids") is not None:
@@ -242,9 +248,11 @@ def cuts(spans: list[dict]) -> list[float]:
     return sorted({round(s["start"], 3) for s in _by_start(spans)[1:]})
 
 
-def _prf(tp: int, n_pred: int, n_key: int) -> tuple[float, float, float]:
+def _prf(tp: int, n_pred: int, n_key: int, beta: float = 1.0) -> tuple[float, float, float]:
+    """(precision, recall, F-beta). Beta 1 is F1; beta 2 weighs recall four times precision."""
     p, r = (tp / n_pred if n_pred else 0.0), (tp / n_key if n_key else 0.0)
-    return p, r, (2 * p * r / (p + r) if p + r else 0.0)
+    b2 = beta * beta
+    return p, r, ((1 + b2) * p * r / (b2 * p + r) if p + r else 0.0)
 
 
 def _label_seconds(want: list[dict], got: list[dict]) -> tuple[float, float]:
@@ -300,7 +308,8 @@ def _compute(key: dict, ids: list[str], preds: dict) -> dict[str, float]:
             ref = words(o["text"])
             e_t, e_n = e_t + sum(word_errors(ref, words(_text(p)))), e_n + len(ref)
     p, r, f = _prf(tp, n_p, n_t)
-    out = {"span_f1": f, "span_precision": p, "span_recall": r, "labelled_span_f1": _prf(tpl, n_p, n_t)[2]}
+    out = {"span_f1": f, "span_precision": p, "span_recall": r, "labelled_span_f1": _prf(tpl, n_p, n_t)[2],
+           "span_f2": _prf(tp, n_p, n_t, 2)[2]}
     if cn_t:
         out["cut_f1"] = _prf(ctp, cn_p, cn_t)[2]
         out["boundary_error_mean_s"], out["boundary_error_median_s"] = statistics.mean(errs), statistics.median(errs)
@@ -309,7 +318,7 @@ def _compute(key: dict, ids: list[str], preds: dict) -> dict[str, float]:
     if v_n:
         out["value_accuracy"] = v_ok / v_n
     if w_t:
-        out["presence_f1"] = _prf(w_tp, w_p, w_t)[2]
+        out["presence_f1"], out["presence_f2"] = _prf(w_tp, w_p, w_t)[2], _prf(w_tp, w_p, w_t, 2)[2]
     if e_n:
         out["word_accuracy"] = max(0.0, 1 - e_t / e_n)
     return {m: out[m] for m in key["measures"] if m in out}
@@ -329,13 +338,13 @@ def _one(key: dict, oid: str, pred: dict | None) -> dict[str, float]:
         elif m in ("label_seconds", "label_accuracy"):
             if not any(s.get("label") is not None for s in o.get("spans") or []):
                 continue
-        elif m in SPAN or m == "labelled_span_f1":
+        elif m in SPAN or m in ("labelled_span_f1", "span_f2"):
             if o.get("spans") is None:
                 continue
             here = cuts if m == "cut_f1" else list
             if not here(o["spans"]):
                 pooled[m] = float(not here(got))
-        elif m == "presence_f1":
+        elif m in ("presence_f1", "presence_f2"):
             if not o.get("windows"):
                 continue
             if not any(w["present"] for w in o["windows"]):

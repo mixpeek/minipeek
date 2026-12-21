@@ -431,6 +431,21 @@ def main(argv=None) -> int:
     s.add_argument("-n", type=int, default=10, help="how many results (default 10)")
     s.add_argument("--task", help="models: a pipeline tag; datasets: a task category")
     s.add_argument("--json", action="store_true", help="print the results as JSON")
+    s = sub.add_parser("tune-extractor", help="search an extractor's parameters on the tuning split of an answer key. "
+                                              "Every trial goes on the board. Held-out objects are never run")
+    s.add_argument("record", nargs="?", help="the record folder: plugin.yaml and run.py with run(item, params)")
+    s.add_argument("--callable", metavar="MODULE:FUNCTION", help="a function run(item, params), instead of a record")
+    s.add_argument("--key", required=True, help="the answer key")
+    s.add_argument("--space", required=True, help="YAML or JSON: each parameter's type and range, and fixed values")
+    s.add_argument("--media", help="the sidecar with each object's media path (default: KEY.sources.json)")
+    s.add_argument("--trials", type=int, default=20, help="how many trials at most")
+    s.add_argument("--minutes", type=float, help="start no new trial after this many minutes")
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--metric", help="the measure to optimize (default: the key's primary)")
+    s.add_argument("--search", choices=["auto", "optuna", "random"], default="auto",
+                   help="auto uses Optuna when it is installed, else a seeded random search")
+    s.add_argument("--name", help="what to call the candidate on the board (default: the record's name)")
+    s.add_argument("--out", help="write the best params, the score and every trial as JSON")
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -550,6 +565,10 @@ def main(argv=None) -> int:
             return 1
         print(json.dumps(rows, indent=1) if a.json else research.table(a.kind, rows))
         return 0
+    if a.cmd == "tune-extractor":  # needs the store's trial log, not the service
+        from . import tune_extractor
+
+        return tune_extractor.main(a)
     if a.cmd == "facts":  # needs no store
         from . import facts
 

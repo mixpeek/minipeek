@@ -86,6 +86,28 @@ the set. Cost and time are what you measured; a trial without them is never call
 
 (Example data.)
 
+**Let a search run the trials.** When most changes are one parameter at a time, declare the space and let
+`tune-extractor` run them unattended. It runs your function only on the tuning objects, puts every trial on the board,
+and stops starting new ones after `--minutes`. It uses Optuna when installed (`pip install minipeek[tune]`) and a
+seeded random search when not.
+
+```yaml
+# space.yaml
+threshold: {type: float, low: 0.05, high: 0.6}
+min_shot_s: {type: float, low: 0.2, high: 3, log: true}
+method: {type: categorical, choices: [histogram, edges]}
+fixed: {fps: 4}
+```
+
+```bash
+minipeek tune-extractor my_extractor/v1 --key cuts.key.yaml --space space.yaml --trials 40 --minutes 30 --out best.json
+```
+
+The folder's `run.py` has `run(item, params)`, where `item["path"]` is the object's media from the key's
+`.sources.json`. `--callable module:function` takes a function that is not a record yet. Tune prints the best params
+and the `minipeek measure ... --split heldout` command to run once, after tuning. A key may also name `span_f2` or
+`presence_f2` (recall weighed over precision) as its primary.
+
 **4. Confirm once, on files no trial saw,** against what it has to beat:
 
 ```bash
