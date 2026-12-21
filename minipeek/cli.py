@@ -1,9 +1,11 @@
 """minipeek's command line.
 
     minipeek                            # API + UI on http://127.0.0.1:8088, and the MCP command to add
-    minipeek language SPEC.yaml [FOLDER]          # a typed tree of classes -> one manifest, filled from the model registry
+    minipeek registry find "face" --kind extractor  # look up a pipeline by task
+    minipeek language SPEC.yaml [FOLDER]          # a typed tree of classes -> one manifest, filled from the registry
     minipeek explore "find X" ./samples [--example "query => file"]   # the best decomposition, measured
     minipeek eval NS RETRIEVER labels.json        # F1, F2, NDCG@10, per family
+    minipeek trial RETRIEVER labels.json BASE NEXT --minimum 0.9 --out RUN
     minipeek tune NS RETRIEVER labels.json --save-as better   # search variants, confirm on held-out
     minipeek serve [--host 127.0.0.1] [--port 8088]
     minipeek apply manifest.yaml [--param namespace=my-ns] [--mode upsert|create_missing|create] [--dry-run]
@@ -205,6 +207,16 @@ def main(argv=None) -> int:
     s.add_argument("dataset", help="a Mixpeek evaluation dataset JSON file")
     s.add_argument("-k", type=int, default=10)
     s.add_argument("--split", default="all", choices=["all", "tuning", "heldout"])
+    s = sub.add_parser("trial", help="compare extraction pipelines in local namespaces and follow them in Experiments")
+    s.add_argument("retriever", help="same named retriever in each namespace")
+    s.add_argument("dataset", type=Path, help="evaluation dataset JSON with a stable relevance_field")
+    s.add_argument("namespaces", nargs="+", help="baseline namespace followed by one or more alternatives")
+    s.add_argument("--change", action="append", help="one short description per namespace, in order")
+    s.add_argument("--goal", help="task shown in Experiments")
+    s.add_argument("--out", type=Path, required=True, help="new private directory for labels, manifests and scores")
+    s.add_argument("--minimum", required=True, type=float, help="held-out score required, between 0 and 1")
+    s.add_argument("--metric", choices=["f2", "f1", "precision", "recall", "ndcg10", "mrr"], default="f2")
+    s.add_argument("-k", type=int, default=1)
     s = sub.add_parser("tune", help="search variants of a retriever, confirm on held-out, keep the winner")
     s.add_argument("namespace")
     s.add_argument("retriever")
@@ -273,10 +285,10 @@ def main(argv=None) -> int:
     s.add_argument("--verify-timeout", type=float, default=300, metavar="SECONDS",
                    help="how long to wait for the seed to be extracted and searchable on Mixpeek")
     sub.add_parser("mcp", help="a local MCP server over stdio")
-    s = sub.add_parser("registry", help="search Mixpeek's model and stage registry (the free mixpeek-models listing)")
+    s = sub.add_parser("registry", help="find versioned extractors, models and stages in Mixpeek's free registry")
     s.add_argument("action", choices=["find"])
     s.add_argument("query")
-    s.add_argument("--kind", choices=["model", "stage"])
+    s.add_argument("--kind", choices=["extractor", "model", "stage"])
     s.add_argument("--max-size-mb", type=float)
     s.add_argument("--commercial-only", action="store_true", help="only models whose licence allows commercial use")
     s = sub.add_parser("import-mvs", help="import a .mvs namespace (an export directory or a ns/<id> prefix) into Mixpeek")
@@ -306,7 +318,6 @@ def main(argv=None) -> int:
     s.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
     if a.cmd == "watermark":  # needs no store
-        from pathlib import Path
 
         from . import watermark as wm
 
@@ -329,7 +340,6 @@ def main(argv=None) -> int:
 
         store = Store(a.home)
         if a.example:
-            from pathlib import Path
 
             plugins.load()
             Service(store).apply_manifest((Path(__file__).parent / "examples" / "notes.manifest.yaml").read_text())
@@ -457,6 +467,26 @@ def main(argv=None) -> int:
                 for k, v in (r.get("reach") or {}).items():
                     print(f"  {k:<12} {v}")
             return code
+        if a.cmd == "trial":
+            from .experiments import ExtractorTrial
+
+            changes = a.change or a.namespaces
+            if len(set(a.namespaces)) != len(a.namespaces) or len(changes) != len(a.namespaces) or len(changes) < 2:
+                ap.error("supply distinct namespaces, baseline first, with one --change each or no --change")
+            try:
+                data = json.loads(a.dataset.read_text())
+                for n in a.namespaces:
+                    svc.ns(n).get("retrievers", a.retriever)
+                a.out.mkdir(mode=0o700, parents=True, exist_ok=False)
+                trial = ExtractorTrial(svc, a.out, a.goal or data["dataset_name"], a.retriever, data,
+                                       minimum=a.minimum, k=a.k, metric=a.metric)
+                for n, change in zip(a.namespaces, changes):
+                    trial.score(n, change)
+                trial.confirm()
+                print(json.dumps({k: trial.report[k] for k in ("id", "winner", "accepted", "decision", "winner_score")}, indent=1))
+                return 0
+            except (ValueError, OSError, KeyError) as e:
+                ap.error(str(e))
         if a.cmd in ("eval", "tune"):
             from .evaluate import evaluate, tune
 
@@ -540,7 +570,6 @@ def main(argv=None) -> int:
                 if not (a.dataset and a.unlabelled and a.criteria):
                     print("train needs --dataset, --unlabelled and --criteria (or --flag)", file=sys.stderr)
                     return 2
-                from pathlib import Path
 
                 from .judge import Judge
 
@@ -558,7 +587,6 @@ def main(argv=None) -> int:
             qs = json.load(open(a.questions))
             judge = None
             if a.judge:
-                from pathlib import Path
 
                 from .judge import Judge
 

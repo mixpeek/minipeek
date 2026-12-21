@@ -163,6 +163,13 @@ minipeek export notes-demo --mvs ./share                              # or the .
 minipeek import-mvs ./share --api https://api.mixpeek.com             # into Mixpeek, from the files alone
 ```
 
+### Compare extractor pipelines
+
+Open **Experiments** to follow each iteration, filter misses and check held-out scores. The
+[extractor trial](docs/extractor-trials.md) runs locally on nine synthetic rows. An optional Cloud run
+deploys the same manifest and compares every held-out result. Use `minipeek trial` to compare your own
+namespaces against a frozen set of labels.
+
 ### Move it to Mixpeek in one command
 
 `minipeek push NAMESPACE` takes a namespace that works here to Mixpeek and checks that it answers there. An agent can

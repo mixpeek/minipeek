@@ -23,7 +23,9 @@ from __future__ import annotations
 
 from . import defaults
 
+import hashlib
 import json
+import math
 import os
 import re
 import time
@@ -374,7 +376,10 @@ def push(svc, ns_name: str, api: str = "https://api.mixpeek.com", *, target: str
                       f"no quote ({code}): {_err(q).get('message', '')[:160]}") +
              (" if Mixpeek extracts the objects; --documents carries the vectors, so the extraction part is not "
               "run" if documents and code == 200 else ""))
-    if max_usd is not None and index_usd is not None and index_usd > max_usd:
+    if max_usd is not None and (not math.isfinite(max_usd) or max_usd < 0 or type(index_usd) not in (int, float)
+                                or not math.isfinite(index_usd) or index_usd < 0 or mq.get("unpriced_collections")):
+        return finish(REFUSED, "incomplete_quote", next="obtain a complete indexing quote before applying with --max-usd")
+    if max_usd is not None and index_usd > max_usd:
         return finish(REFUSED, "over_budget", next=f"the quote ${index_usd} is above --max-usd {max_usd}")
 
     # 4. activate: validate is the probe; a pending signup answers 403 until its person is done
@@ -430,6 +435,7 @@ def push(svc, ns_name: str, api: str = "https://api.mixpeek.com", *, target: str
     seed_bad = [b for b in seeds if str(b.get("status", "")).upper() not in ("COMPLETED", "")]
     ok = code == 200 and a.get("success", True) is not False and not seed_bad
     run.step("apply", ok, t0, dry_run=dry_run, resources=res, created=a.get("created_count"), seed_batches=seeds,
+             manifest_sha256=hashlib.sha256(text.encode()).hexdigest(), revision=(a.get("revisions") or {}).get(tname),
              errors=a.get("errors") or ([] if ok else [_err(a)]), warnings=a.get("warnings") or [],
              summary=("would create " if dry_run else "created ") +
              (", ".join(f"{x['type']} {x['name']}" for x in res if x["status"] in ("created", "would_create"))
@@ -496,3 +502,59 @@ def push(svc, ns_name: str, api: str = "https://api.mixpeek.com", *, target: str
         reach["key"] = f"saved in {_creds_path(root)} under {_api_id(api)}"
     ok = all(s["ok"] for s in run.steps if s["step"] in ("apply", "documents", "verify"))
     return finish(DONE if ok else ERROR, "pushed" if ok else "pushed_with_problems", reach=reach)
+
+
+def replay_heldout(svc, ns_name: str, retriever: str, dataset: dict, *, k: int = 5,
+                   target: str | None = None, api: str = "https://api.mixpeek.com") -> dict:
+    """Compare held-out top-k identities and F2 after a push. Only query inputs go to the remote retriever.
+
+    Indexing mints new document ids. Require a stable result field and fail closed on malformed, partial or
+    degraded responses, including for a query that should return nothing.
+    """
+    from urllib.parse import quote
+
+    from .evaluate import heldout_ids, score_query
+    from .filters import get
+
+    field = dataset.get("relevance_field")
+    queries = dataset.get("queries") or []
+    ids = [q["query_id"] for q in queries]
+    if not field or k < 1 or not ids or len(set(ids)) != len(ids):
+        raise ValueError("supply a relevance_field, unique query ids, at least one query and k >= 1")
+    key, _ = resolve_key(svc.store.root, api)
+    if not key:
+        raise ValueError("set MIXPEEK_API_KEY or use a saved key")
+    held = heldout_ids(dataset.get("dataset_name", "dataset"), ids)
+    ns = svc.ns(ns_name)
+    rows = []
+
+    def rank(response):
+        if (not isinstance(response, dict) or response.get("success") is False or response.get("partial")
+                or response.get("degraded") or response.get("error") or response.get("errors")):
+            raise ValueError("failed or degraded execution")
+        docs = response.get("documents", response.get("results"))
+        if not isinstance(docs, list) or not all(isinstance(d, dict) for d in docs):
+            raise ValueError("missing document list")
+        values = [get(d, field) for d in docs[:k]]
+        if any(not isinstance(v, (str, int, float)) or v == "" for v in values):
+            raise ValueError("missing relevance field")
+        return values
+
+    for q in queries:
+        if q["query_id"] not in held:
+            continue
+        body = {"inputs": q["query_input"], "limit": k}
+        local = svc.execute(ns, retriever, body)
+        status, remote = _http(api, "POST", f"/v1/retrievers/{quote(retriever, safe='')}/execute", key,
+                               body, ns=target or ns_name, timeout=120)
+        row = {"query_id": q["query_id"], "same": False, "http_status": status}
+        try:
+            if status != 200:
+                raise ValueError("Cloud execution failed")
+            lo, cl = rank(local), rank(remote)
+            truth = set(q["relevant_documents"])
+            row.update(same=lo == cl, local_f2=score_query(lo, truth, k)["f2"], cloud_f2=score_query(cl, truth, k)["f2"])
+        except ValueError as error:
+            row["error"] = str(error)
+        rows.append(row)
+    return {"k": k, "same": all(r["same"] for r in rows), "queries": rows}

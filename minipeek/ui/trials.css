@@ -1,0 +1,109 @@
+/* Experiment detail. Tables scroll inside the pane on compact screens. */
+#exp { overflow: auto; }
+#exp-list li { display: block; line-height: 1.5; padding: 12px; overflow-wrap: anywhere; }
+#exp-list .muted, .trial small, .trial time, #exp-list small { font-size: 12px; color: var(--muted); }
+#exp-list small, .trial-top small { display: block; font-weight: 650; font-size: 10px; letter-spacing: .09em; color: var(--accent); margin-bottom: 4px; }
+.trial { width: min(100%, 1260px); margin: 0 auto; padding: clamp(16px, 2.5vw, 38px); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+  --good: color-mix(in srgb, var(--collection) 70%, var(--text)); --bad: color-mix(in srgb, var(--retriever) 75%, var(--text)); }
+.trial h2 { font-size: clamp(20px, 2vw, 28px); line-height: 1.2; margin: 5px 0; letter-spacing: -.035em; }
+.trial h3 { font-size: 16px; margin: 0; letter-spacing: -.015em; }
+.trial-top, .trial-controls, .trial-label { display: flex; align-items: center; justify-content: space-between; gap: 8px 15px; flex-wrap: wrap; }
+.trial-status { display: inline-flex; align-items: center; gap: 7px; border-radius: 18px; border: 1px solid currentColor; padding: 5px 11px; font-size: 12px; }
+.trial-status::before { content: ''; width: 7px; height: 7px; border-radius: 8px; background: currentColor; }
+.trial [data-state=complete], .trial .same { color: var(--good); }
+.trial [data-state=running] { color: var(--accent); }
+.trial [data-state=failed], .trial [data-state=stopped], .trial .diff { color: var(--bad); }
+.trial-flow { display: flex; margin: 26px 0; list-style: none; padding: 0; color: var(--muted); font-size: 12px; }
+.trial-flow li { display: flex; align-items: center; gap: 6px; flex: 1; }
+.trial-flow li:not(:last-child)::after { content: ''; flex: 1; height: 1px; background: var(--line); margin: 0 8px 0 2px; }
+.trial-flow li:last-child { flex: 0 0 auto; }
+.trial-flow i { font-size: 12px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid currentColor; font-style: normal; flex-shrink: 0; }
+.trial-stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.trial-stats div { padding: 17px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.trial-stats div + div { border-left: 1px solid var(--line); }
+.trial-stats strong { display: block; font-weight: 600; font-size: clamp(22px, 2vw, 28px); color: var(--text); letter-spacing: -.03em; }
+.trial-note, .trial-meta { margin: 10px 0; color: var(--muted); font-size: 13px; }
+.trial-label { margin: 26px 0 12px; font-size: 12px; }
+.trial-scroll { overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.trial table { width: 100%; border-collapse: collapse; min-width: 620px; text-align: right; font-size: 13px; }
+.trial td, .trial th { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.trial tr:last-child td { border-bottom: 0; }
+.trial th { font-size: 12px; color: var(--muted); background: var(--panel); font-weight: 560; white-space: nowrap; }
+.trial td:first-child, .trial th:first-child { text-align: left; }
+.trial td button { padding: 4px 0; font-weight: 560; text-align: left; border: none; background: none; }
+.trial td button span { margin-right: 8px; color: var(--muted); }
+.trial td button b, .trial td button small { margin-left: 6px; font-size: 11px; padding: 2px 6px; }
+.trial td button b { color: var(--accent); }
+.trial tr:has([aria-pressed=true]) { background: var(--best); box-shadow: inset 3px 0 var(--accent); }
+.trial tbody tr:has(button):hover { background: var(--hover); }
+.trial-meter { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
+.trial meter { width: min(7vw, 120px); height: 10px; }
+.trial meter::-webkit-meter-bar { border: none; background: var(--track); }
+.trial meter::-webkit-meter-optimum-value { border-radius: 10px; background: var(--accent); }
+.trial-controls { margin: 16px 0 10px; color: var(--muted); font-size: 12px; }
+.trial-controls input { vertical-align: middle; accent-color: var(--accent); }
+.trial-controls button { font-size: 12px; background: transparent; margin-right: 5px; }
+.trial-controls button[aria-pressed=true] { background: var(--hover); border-color: var(--accent); }
+.trial-controls button:disabled { opacity: .55; cursor: default; }
+.trial-log { margin: 19px 0; font-size: 13px; }
+.trial-log summary { color: var(--accent); font-weight: 560; cursor: pointer; }
+.trial-log time { display: inline-block; min-width: 180px; }
+@media(max-width:1100px) {
+  .trial-flow { display: grid; gap: 10px; grid-template-columns: repeat(3,1fr); }
+  .trial-flow li:not(:last-child)::after { display: none; }
+  .trial-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .trial-stats div:nth-child(3) { border-left: 0; }
+  .trial-stats div { padding: 12px; }
+  header { flex-wrap: wrap; gap: 10px; }
+  header nav { order: 3; width: 100%; overflow-x: auto; }
+  header .right { flex-wrap: wrap; max-width: 100%; }
+  header .right select { max-width: 40vw; }
+}
+@media(max-width:800px) {
+  #explore .split { flex-direction: column; }
+  #explore .pane.narrow { flex: 0 0 auto; max-height: 105px; border-bottom: 1px solid var(--line); }
+  #exp-list { display: flex; gap: 4px; flex-shrink: 0; overflow: auto; }
+  #exp-list li { min-width: 220px; padding: 7px 10px; }
+  #explore .pane.narrow .bar, #explore .small-help { display: none; }
+  .trial-flow { grid-template-columns: repeat(2,1fr); margin: 16px 0; }
+  header .right { font-size: 11px; }
+  header nav a { font-size: 13px; padding: 5px 8px; }
+}
+@media(max-width:640px) {
+  header { flex-shrink: 0; position: relative; z-index: 2; }
+  #designer .pane { min-height: 0; overflow: auto; }
+  .trial > .trial-scroll table, .trial > .trial-scroll tbody { display: block; min-width: 0; }
+  .trial > .trial-scroll thead { display: none; }
+  .trial > .trial-scroll tr { display: grid; grid-template-columns: repeat(3,1fr); padding: 6px 12px; }
+  .trial > .trial-scroll tr + tr { border-top: 1px solid var(--line); }
+  .trial > .trial-scroll td { padding: 3px; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .trial > .trial-scroll td:first-child { grid-column: 1/-1; }
+  .trial > .trial-scroll td:not(:first-child)::before { display: block; color: var(--muted); font: 11px system-ui; }
+  .trial > .trial-scroll td:nth-child(2)::before { content: 'Tuning'; }
+  .trial > .trial-scroll td:nth-child(3)::before { content: 'Held out'; }
+  .trial > .trial-scroll td:nth-child(4)::before { content: 'p95 query'; }
+  .trial-meter { display: block; }
+  .trial-meter meter { display: none; }
+  .trial td button { white-space: normal; }
+}
+.progress-view .trial-stats { margin-top: 20px; }
+.progress-view .trial-controls input { flex: 1; min-width: 120px; }
+.trial-items { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.trial-items details + details { border-top: 1px solid var(--line); }
+.trial-items summary { display: grid; grid-template-columns: 10px minmax(0,1.35fr) minmax(0,1fr) 90px; align-items: center; gap: 15px; padding: 13px 16px; cursor: pointer; }
+.trial-items summary:hover, .trial-items details[open] summary { background: var(--hover); }
+.trial-items summary::before { content: '›'; font-size: 19px; color: var(--muted); }
+.trial-items details[open] summary::before { transform: rotate(90deg); }
+.trial-items summary code, .trial-items summary span:nth-child(2) { display: block; color: var(--muted); font-size: 12px; }
+.trial-items summary code { margin-top: 4px; }
+.trial-items summary span:last-child { text-align: right; font-size: 13px; text-transform: capitalize; }
+.task-history { padding: 0 20px 12px 39px; font-size: 13px; line-height: 1.5; }
+.task-history article { border-top: 1px solid var(--line); padding: 10px 0; }
+.task-history h4 { margin: 4px 0; }
+.task-history div { margin-top: 4px; }
+.task-history a { color: var(--accent); }
+@media(max-width:700px) {
+  .trial-items summary { grid-template-columns: 8px 1fr auto; gap: 8px; }
+  .trial-items summary span:nth-child(2) { grid-area: 2 / 2 / 3 / 4; }
+  .task-history { padding-left: 22px; }
+}

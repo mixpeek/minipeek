@@ -252,15 +252,20 @@ const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const f3 = (x) => (x == null ? '–' : Number(x).toFixed(3));
 async function loadExperiments(id) {
   const { results } = await api('GET', '/ui/experiments');
+  if (!location.hash.startsWith('#/explore')) return;
   const ul = $('#exp-list'); ul.innerHTML = '';
+  const pick = id || EXP || results[0]?.id;
   for (const r of results) {
-    const li = el('li', { class: r.id === (id || EXP) ? 'on' : '' },
+    const trial = r.kind === 'extractor';
+    const label = r.metric === 'progress' ? `${r.variants} tasks · ${r.status}` : trial ? `${r.status} · ${r.variants} iterations${r.score == null ? '' : ' · ' + r.metric.toUpperCase() + ' ' + f3(r.score)}` : null;
+    const li = el('li', { class: r.id === pick ? 'on' : '', tabindex: '0', role: 'link' },
+      trial ? el('small', {}, 'EXTRACTOR · ' + new Date(r.created_at).toLocaleDateString()) : '',
       el('div', {}, r.goal || r.id),
-      el('div', { class: 'muted' }, `${r.status === 'running' ? '● running' : r.status} · ${r.variants} tried · best F2 ${f3(r.f2)}`));
+      el('div', { class: 'muted' }, label || `${r.status === 'running' ? '● running' : r.status} · ${r.variants} tried · best F2 ${f3(r.f2)}`));
     li.onclick = () => { location.hash = '#/explore/' + r.id; };
+    li.onkeydown = e => { if (e.key === 'Enter') li.click(); };
     ul.append(li);
   }
-  const pick = id || EXP || results[0]?.id;
   if (pick) await showExperiment(pick); else $('#exp').innerHTML = '<div class="pad muted">No experiment yet. Ask your agent to explore your samples with minipeek.</div>';
 }
 function roundChart(r) {
@@ -280,7 +285,14 @@ function roundChart(r) {
 async function showExperiment(id) {
   EXP = id;
   let r; try { r = await api('GET', '/ui/experiments/' + encodeURIComponent(id)); } catch (e) { $('#exp').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  if (EXP !== id || !location.hash.startsWith('#/explore')) return;
+  clearTimeout(EXP_TIMER);
   const run = r.status === 'running';
+  if (r.kind === 'extractor') {
+    if (r.metric === 'progress') showExtractorProgress(r); else showExtractorTrial(r);
+    if (run) EXP_TIMER = setTimeout(() => loadExperiments(id), r.metric === 'progress' ? 5000 : 1200);
+    return;
+  }
   const samples = Object.entries(r.samples || {}).map(([k, v]) => `${v} ${k}`).join(', ');
   const rows = (r.variants || []).map((v) => {
     const s = v.score || {};
@@ -343,7 +355,7 @@ function feedLine(e) {
     eval: () => `eval ${e.retriever} [${e.split}]: F2 ${e.f2} NDCG@10 ${e.ndcg10} (n=${e.n})`,
     candidate: () => `${e.retriever} r${e.round} ${e.candidate}: F2 ${e.f2}${e.f2_se != null ? ' ± ' + e.f2_se : ''}${e.best ? '  ← best so far' : ''}`,
     explore: () => e.phase === 'variant' ? `explore ${e.namespace}: r${e.round} ${e.variant} F2 ${e.f2 ?? 'failed'}${e.best ? '  ← best so far' : ''}` : `explore ${e.namespace}: ${e.phase}${e.winner ? ' → ' + e.winner + ' (F2 ' + e.f2 + ')' : ''}`,
-    decision: () => `${e.retriever}: picked ${e.picked} (held-out F2 ${e.heldout_picked} vs ${e.heldout_baseline}) ${e.accepted ? 'accepted' : 'kept baseline'}`,
+    decision: () => e.experiment ? `${e.retriever} · ${e.picked} (${e.accepted ? 'accepted' : 'kept baseline'})` : `${e.retriever}: picked ${e.picked} (held-out F2 ${e.heldout_picked} vs ${e.heldout_baseline}) ${e.accepted ? 'accepted' : 'kept baseline'}`,
   }[e.kind];
   const li = el('li', { class: 'k-' + e.kind + (e.best ? ' best' : '') }, el('span', { class: 't' }, t), el('span', { class: 'k' }, e.kind), s ? s() : JSON.stringify(e));
   const f = $('#feed'); f.prepend(li); while (f.children.length > 300) f.lastChild.remove();
@@ -446,6 +458,7 @@ async function applyFromLink() {
 }
 
 async function route() {
+  clearTimeout(EXP_TIMER);
   const v = (location.hash.match(/#\/(\w+)/) || [, 'designer'])[1];
   document.querySelectorAll('.view').forEach((x) => x.classList.toggle('on', x.id === v));
   document.querySelectorAll('nav a').forEach((x) => x.classList.toggle('on', x.dataset.view === v));

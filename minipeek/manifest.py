@@ -828,7 +828,8 @@ def export(svc, ns, seed: bool = True, manifest_name: str | None = None) -> str:
 
     fes = []
     for c in ns.list("collections"):
-        if is_system(c) or (c.get("source") or {}).get("type") == "direct":  # Mixpeek makes its own
+        # A retriever-built collection uses a local placeholder. Only its retriever travels to Cloud.
+        if is_system(c) or c.get("retriever_transform") or (c.get("source") or {}).get("type") == "direct":
             continue
         fe = c.get("feature_extractor") or {}
         key = {"name": fe.get("feature_extractor_name"), "version": fe.get("version", "v1")}
