@@ -594,7 +594,8 @@ def neighbors(cfg: dict, objs) -> list[dict]:
     return out
 
 
-def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: str) -> str:
+def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: str, *,
+             retriever: str = "search", seed: bool = True) -> str:
     props = {"texts": {"text": {"type": "text", "required": True}},
              "images": {"image": {"type": "image", "required": True}, "description": {"type": "text"}},
              "videos": {"video": {"type": "video", "required": True}, "description": {"type": "text"}},
@@ -626,7 +627,7 @@ def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: 
                          "source": {"type": "collection", "collection": l["parent"]} if l["parent"] else {"type": "bucket", "bucket": l["bucket"]},
                          "feature_extractor": l["fe"]} for l in variant["layers"]],
         "retrievers": [{
-            "name": "search", "namespace": "${{ params.namespace }}", "description": f"{goal[:150]} (each sample once)",
+            "name": retriever, "namespace": "${{ params.namespace }}", "description": f"{goal[:150]} (each sample once)",
             "collections": searched,
             "input_schema": {"query": {"type": "text", "required": True}},
             "stages": [{"stage_name": "find", "stage_id": "feature_search", "stage_type": "filter",
@@ -644,8 +645,10 @@ def manifest(ns: str, objs: dict[str, list[dict]], variant: dict, k: int, goal: 
                        {"stage_name": "each_sample_once", "stage_id": "group_by", "stage_type": "reduce",
                         "parameters": {"group_by_field": "source", "max_per_group": 1, "output_mode": "first"}},
                        {"stage_name": "top", "stage_id": "limit", "stage_type": "reduce", "parameters": {"limit": k}}]}],
-        "seed": [],
     }
+    if not seed:
+        return yamlio.dump(m, sort_keys=False, allow_unicode=True)
+    m["seed"] = []
     blob = {"images": "image", "videos": "video", "audios": "audio"}
     for b in used:
         objs_b = []
@@ -1223,7 +1226,6 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     events.emit("explore", name, phase="start", experiment=exp_id, goal=goal, samples=rec["samples"], queries=len(ds["queries"]))
     held = (heldout_ids(name, ids0) & {q["query_id"] for q in ds["queries"]}) if len(ids0) >= 9 else set()
     tuning = {**ds, "queries": [q for q in ds["queries"] if q["query_id"] not in held]}
-    texts: dict[str, str] = {}
     variants: dict[str, dict] = {}
     emb_rate: list[float] = []
     ce_rate: list[float] = []
@@ -1315,7 +1317,6 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                 rec["variants"].append(row)
                 return row
         vns = f"{name}--{slug(key, 30)}"
-        texts[key] = manifest(vns, objs, variant, cand if probe else k, goal)  # the variant as its own manifest, for export and the winner
         variants[key] = variant
         retr = f"r-{slug(key, 48)}"
         row: dict[str, Any] = {"id": key, "round": rnd, "why": describe(cfg, objs), "config": cfg, **({"probe": True} if probe else {}),
@@ -1327,14 +1328,12 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
         try:
             # one working namespace for the whole run: a layer is built once and every variant that uses it reuses it;
             # a variant that changes only the retriever (fusion, BM25, rerank) builds nothing
-            m = yamlio.load(manifest(work, objs, variant, k, goal))
-            m["retrievers"][0]["name"] = retr
             new = [l for l in variant["layers"] if l["name"] not in built]
             first = not built
-            if not first:
-                m.pop("seed", None)
+            # Seed once. Reuse the sample rows already stored in the working namespace on later iterations.
+            text = manifest(work, objs, variant, k, goal, retriever=retr, seed=first)
             with profile.phase("apply"):
-                r = svc.apply_manifest(yamlio.dump(m, sort_keys=False, allow_unicode=True), mode="upsert" if first else "create_missing")
+                r = svc.apply_manifest(text, mode="upsert" if first else "create_missing")
                 if r.get("failed_count"):
                     raise RuntimeError("; ".join(str(x.get("error")) for x in r.get("resources", []) if x.get("status") == "failed")[:500])
                 wns = svc.ns(work)
@@ -1584,11 +1583,9 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
     if svc.store.find_namespace(name):
         svc.store.delete_namespace(name)
     sampled = objs is not all_objs
-    if sampled:  # the climb ran on a sample: the winner is built on everything
-        final_text = manifest(name, all_objs, variants[best["id"]], k, goal)
-    else:
-        final_text = texts[best["id"]].replace(f"default: {best['namespace']}", f"default: {name}", 1).replace(
-            f"name: {best['namespace']}", f"name: {name}", 1)
+    # Materialize the complete winner on all inputs once. Caching every candidate's seeded YAML grows
+    # with the product of the dataset size and iteration count.
+    final_text = manifest(name, all_objs, variants[best["id"]], k, goal)
     with profile.phase("save_winner"):
         svc.apply_manifest(final_text)
     ns = svc.ns(name)
