@@ -65,6 +65,13 @@ def create(ns, body: dict) -> dict:
         qs.append({"query_id": q.get("query_id") or f"q{i + 1}", "query_input": q["query_input"],
                    "relevant_documents": list(q["relevant_documents"]),
                    **({"relevance_scores": q["relevance_scores"]} if q.get("relevance_scores") else {})})
+    if meta.get("heldout_ids") is not None:  # a split fixed with the dataset, before any trial (evaluate.held_of)
+        from .evaluate import check_split
+
+        try:
+            check_split(meta["heldout_ids"], [q["query_id"] for q in qs])
+        except ValueError as e:
+            raise DatasetError(f"metadata.{e}") from None
     now = time.time()
     did = f"ds_{secrets.token_hex(6)}"
     rec = {"dataset_id": did, "dataset_name": name, "description": body.get("description"), "queries": qs,

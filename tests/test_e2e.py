@@ -362,7 +362,7 @@ def pytest_importorskip(name):
     return pytest.importorskip(name)
 
 
-def test_explore_iterates_until_f2_stops_improving(home, tmp_path):
+def test_explore_iterates_until_f2_stops_improving(home, tmp_path, monkeypatch):
     """explore() on text samples with examples: rounds until no change gains, a saved winner, a record the UI reads."""
     import minipeek.explore as ex
 
@@ -375,7 +375,19 @@ def test_explore_iterates_until_f2_stops_improving(home, tmp_path):
     (d / "examples.json").write_text(json.dumps([{"query": q["query_input"]["query"], "expect": [f"{x}.txt" for x in q["relevant_documents"]]}
                                                  for q in lab["queries"]]))
     svc = minipeek.local()
+    seeded = []
+    build = ex.manifest
+
+    def record_manifest(*args, **kwargs):
+        text = build(*args, **kwargs)
+        doc = yaml.safe_load(text)
+        if doc.get("seed"):
+            seeded.append((doc["metadata"]["name"], len(doc["seed"][0]["objects"])))
+        return text
+
+    monkeypatch.setattr(ex, "manifest", record_manifest)
     rec = ex.explore(svc, "answer questions about my notes", str(d))
+    assert seeded == [(rec["namespace"] + "--work", 12), (rec["namespace"], 12)]
     assert rec["status"] == "done" and rec["namespace"] == "answer-questions-about-notes"
     assert rec["examples_from"].endswith("examples.json") and rec["samples"] == {"texts": 12}
     ids = [v["id"] for v in rec["variants"]]

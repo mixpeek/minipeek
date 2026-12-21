@@ -127,6 +127,10 @@ def mount(app: FastAPI, svc: Service) -> None:
                 r = json.loads(f.read_text())
             except ValueError:
                 continue
+            if r.get("kind") == "extractor":
+                out.append({k: r.get(k) for k in ("id", "goal", "kind", "status", "created_at", "metric", "k")} |
+                           {"variants": len(r["candidates"]), "score": (r.get("winner_score") or {}).get(r["metric"])})
+                continue
             best = max((v["score"]["f2"] for v in r.get("variants", []) if "score" in v), default=None)
             out.append({"id": r["id"], "goal": r.get("goal"), "status": r.get("status"), "winner": r.get("winner"),
                         "f2": best, "samples": r.get("samples"), "created_at": r.get("created_at"), "variants": len(r.get("variants", []))})

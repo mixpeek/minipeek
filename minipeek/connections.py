@@ -52,6 +52,9 @@ def _save(store, rows: dict) -> None:
 def _public(c: dict) -> dict:
     """The record as Mixpeek answers it: secrets in provider_config.credentials are masked."""
     out = json.loads(json.dumps(c))
+    # The local runtime starts syncs on demand. It has no polling service or live SQL provider.
+    supported = c["provider_type"] in (*S3_LIKE, "http_api")
+    out["capabilities"] = {"bucket_sync": ["trigger"] if supported else [], "live_read": None}
     cred = (out.get("provider_config") or {}).get("credentials") or {}
     for k in ("secret_access_key", "session_token", "private_key", "password", "client_secret", "api_key"):
         if cred.get(k):

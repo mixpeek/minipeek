@@ -209,6 +209,7 @@ def test_a_retriever_builds_a_collection_and_the_next_one_reads_it(home):
     out = yaml.safe_load(svc.export_manifest(ns))
     spec = next(c for c in out["collections"] if c["name"] == "view")
     assert spec["retriever_transform"]["retriever_id"] == "roll" and "feature_extractor" not in spec
+    assert out["namespaces"][0]["feature_extractors"] == [{"name": "passthrough_extractor", "version": "v1"}]
 
     missing = GROUPED.replace("NS", "tm").replace("retriever_id: roll", "retriever_id: nobody")
     assert not Service().apply_manifest(missing)["success"]

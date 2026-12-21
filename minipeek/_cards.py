@@ -643,3 +643,89 @@ def extractor_cards(extractors: list[dict[str, Any]], models: list[dict[str, Any
             (table.get("extractor_notes") or {}).get(e["name"], ""))
     finish(cards, [])
     return [cards[f"extractor:{e['name']}@{e['version']}"] for e in extractors]
+
+
+# ---- plugins and templates -------------------------------------------------------------------------------------------
+# VISION 3.2 (Ethan, 2026-12-19): namespaces, templates and the model and plugin registry are searchable through the
+# same marketplace retriever. A plugin record and a namespace template each get a card of the same flat shape.
+
+#: Where a plugin record is documented, until a record has a page of its own.
+PLUGIN_PAGE = "https://mixpeek.com/docs/extract/extractors"
+
+
+def plugin_card(r: dict[str, Any], local: str = "yes", runnable: bool = True) -> dict[str, Any]:
+    """A plugin record as a card, before search_text.
+
+    ``r`` is the record read flat (card_use.plugin_input): name, version, visibility, description, reads (input name to
+    media types, "video|audio"), writes (field to type), pieces, models (refs), code (bool) and tools (programs).
+    ``use`` is the manifest's extractor entry that runs it, as one line of JSON."""
+    name, ver = r["name"], r["version"]
+    inputs = list(dict.fromkeys(t for v in (r.get("reads") or {}).values() for t in str(v).split("|") if t))
+    writes = r.get("writes") or {}
+    vector = any(t == "vector" for t in writes.values())
+    models = list(r.get("models") or [])
+    how = "runs its own code in a container with no network" if r.get("code") else (
+        "embeds with its model" if vector else "runs on the platform")
+    limits = [how, LOCAL_WORDS.get(local, ""), "" if runnable else "not on mixpeek cloud yet",
+              ("one document per piece" if r.get("pieces") else ""),
+              ("uses " + ", ".join(r.get("tools") or [])) if r.get("tools") else ""]
+    use = compact({"extractor": {"name": name, "version": ver, "source": {"marketplace": name}}})
+    return {"key": f"plugin:{name}@{ver}", "kind": "plugin", "subject_id": f"{name}@{ver}", "name": f"{name}@{ver}",
+            "task": f"plugin: {', '.join(inputs)} to {', '.join(writes) or 'fields'}", "family": f"plugin:{name}",
+            "use": use, "local": local, "availability": "plugin", "runnable": runnable,
+            "category": "embedding" if vector else "plugin", "visibility": r.get("visibility") or "public",
+            "modalities_in": inputs, "modalities_out": ["vector"] if vector else ["structured"], "license": "",
+            "commercial_use": True, "size_mb": None, "params_m": None, "cpu_ok": True, "recommended": False,
+            "summary": _first_sentence(r.get("description") or ""),
+            "function_reads": ", ".join(f"{k}: {v}" for k, v in (r.get("reads") or {}).items()),
+            "function_writes": ", ".join(f"{k}: {v}" for k, v in writes.items()),
+            "function_pieces": bool(r.get("pieces")),
+            "name_text": f"{name} {name.replace('_', ' ')} {name.replace('_', ' ')} {ver} plugin",
+            "task_text": " ".join(["plugin", r.get("description") or "",
+                                   "in: " + " ".join(MOD_WORDS.get(x, x) for x in inputs),
+                                   "out: " + " ".join(k.replace("_", " ") for k in writes)]),
+            "use_text": "", "limits_text": " ".join(x for x in limits if x), "evidence_text": "", "measured_text": "",
+            "params_text": " ".join(f"{k} {v}" for k, v in (r.get("parameters") or {}).items()),
+            "runs": 0, "wins": 0, "losses": 0, "url": PLUGIN_PAGE, "detail": "/v1/discovery/extractors?view=card",
+            "models": models, "fits": [f"extract:{x}" for x in inputs]}
+
+
+def plugin_cards(records: list[dict[str, Any]], table: dict[str, Any] | None = None,
+                 runnable: bool = True) -> list[dict[str, Any]]:
+    """Every public plugin record's card, in the order given. ``runnable`` is whether this deployment runs plugins for
+    every organization. ``table`` is minipeek_local.json: a record it names
+    under ``plugins`` takes that value, any other runs in minipeek, which loads every record from the registry."""
+    local = (table or {}).get("plugins") or {}
+    cards = {f"plugin:{r['name']}@{r['version']}": plugin_card(r, local.get(r["name"], "yes"), runnable)
+             for r in records if (r.get("visibility") or "public") == "public"}
+    finish(cards, [])
+    return list(cards.values())
+
+
+def template_card(t: dict[str, Any]) -> dict[str, Any]:
+    """A published namespace template as a card, before search_text. ``t`` is its catalogue entry
+    (generated/templates.json): slug, name, tagline, category, page, models and extractors. ``use`` is the manifest
+    URL, which Studio's /manifests/apply?url= and POST /v1/manifest/apply both take."""
+    slug = t["slug"]
+    models = [m["id"] if isinstance(m, dict) else str(m) for m in t.get("models") or []]
+    extractors = [e.get("name", "") if isinstance(e, dict) else str(e) for e in t.get("extractors") or []]
+    return {"key": f"template:{slug}", "kind": "template", "subject_id": slug, "name": t.get("name") or slug,
+            "task": f"namespace template: {t.get('category') or 'general'}", "family": f"template:{slug}",
+            "use": f"https://mixpeek.com/templates/{slug}.namespace.yaml", "local": "", "availability": "template",
+            "runnable": True, "category": t.get("category") or "", "license": "", "commercial_use": True,
+            "size_mb": None, "params_m": None, "cpu_ok": True, "recommended": False,
+            "summary": _first_sentence(t.get("tagline") or t.get("name") or slug),
+            "name_text": f"{slug.replace('-', ' ')} {t.get('name') or ''} namespace template",
+            "task_text": " ".join(["namespace template ready manifest one click", t.get("category") or "",
+                                   t.get("tagline") or ""]),
+            "use_text": " ".join(models + extractors).replace("_", " ").replace("-", " "), "limits_text": "",
+            "evidence_text": "", "measured_text": "", "params_text": "", "runs": 0, "wins": 0, "losses": 0,
+            "url": t.get("page") or f"https://mixpeek.com/templates/{slug}",
+            "detail": f"/v1/public/templates/namespaces/{slug}", "models": models, "fits": []}
+
+
+def template_cards(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every published (non-draft) template's card, in the order given."""
+    cards = {f"template:{t['slug']}": template_card(t) for t in entries if not t.get("draft")}
+    finish(cards, [])
+    return list(cards.values())
