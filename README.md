@@ -263,6 +263,7 @@ objects:
 ```
 
 ```bash
+minipeek measure --freeze cuts.key.yaml    # the answers are final; a change after this needs a new version
 minipeek apply trial.yaml                  # each apply is a numbered revision of the namespace
 minipeek measure cuts.key.yaml --namespace trial --collection scenes --match video_id --split tuning
 # when no change helps, once, on the objects no trial saw, against what it has to beat:
@@ -270,11 +271,15 @@ minipeek measure cuts.key.yaml mine.json --baseline today=today.json --split hel
 minipeek measure --check result.json       # computes every score again from the inputs the result kept
 minipeek measure cuts.key.yaml mine.json --baseline today=today.json --split heldout \
     --evidence record.yaml --source evals/result.json      # the score goes into the registry record
+minipeek measure cuts.key.yaml mine.json --baseline today=today.json --baseline paper=paper.json --split heldout \
+    --rerun mine-again.json --facts facts.yaml --score-report score.yaml     # what Mixpeek reads before it publishes
 ```
 
-A tie is not a win. An output that cannot be scored (a span past the end, two that overlap) is refused by name and
+A candidate wins only when it is better object by object, by more than which files happened to be held out could explain;
+a higher total alone is a tie. An output that cannot be scored (a span past the end, two that overlap) is refused by name and
 costs its object. Evidence is refused unless it is held out, nothing was refused and a person or the source itself
-gave the answers. `POST /v1/manifest/diff?against_revision=N` says what a trial changed. Every measure is defined in
+gave the answers. `score.yaml` holds every candidate's score on every held-out object, and Mixpeek's check decides from
+those. `POST /v1/manifest/diff?against_revision=N` says what a trial changed. Every measure is defined in
 `python -m pydoc minipeek.measure`.
 
 ### Route, release, backtest
