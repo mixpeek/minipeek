@@ -3,7 +3,8 @@
 Every process that writes the store appends here: the HTTP API, the CLI, the MCP server an agent drives, a tuning
 run. The UI follows the file over server-sent events (GET /ui/events), so it shows an agent's work live even when
 the agent runs in another process. Kinds: resource (created, updated, deleted), batch, apply, execute, eval,
-candidate (a tuning candidate scored), decision (a tuning run picked or kept).
+candidate (a tuning candidate scored), decision (a tuning run picked or kept), measure (an extractor scored against an
+answer key).
 """
 
 from __future__ import annotations

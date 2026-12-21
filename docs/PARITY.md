@@ -134,6 +134,9 @@ nightly scoreboard (scripts/overnight_scoreboard.sh); a customer's training run 
 | 12-09 | seed order across taxonomies | seed batches index synchronously, in manifest order | a later seed's taxonomy can run before an earlier seed's collection is searchable, and nothing re-runs it | Cloud orders or re-runs; meanwhile seed the searched collections first |
 | 12-09 | shared core in one process | minipeek's mvs-format `mvs` and Mixpeek's server `mvs` are both top-level packages; with the shared core on, Mixpeek's shadows minipeek's | one `mvs` | run the shared core in its own process under Mixpeek's venv (scripts/shared_core/); closes when the core is packaged under one name |
 | 12-09 | manifest extractors[].source.huggingface: task, max_tokens, prompt (f8d5c2e, 12-09) | accepted: a Hub cross-encoder declared with task: score runs as a rerank model | Mixpeek's HuggingFaceSourceSpec has repo, revision, framework, token_secret and extra=forbid, so apply refuses these fields | Mixpeek's any-model-kind spec lands the fields on Mixpeek; minipeek renames to them then. Until then a manifest using them does not push |
+| 12-21 | manifest revisions | each apply stores the next revision of every namespace it declares and answers `revisions`; diff takes `against_revision` | the same; the body is Mixpeek's parsed model, so its defaults are written out | closed; a diff here lists only fields the manifests write |
+| 12-21 | measures of an extractor's output (`minipeek measure`) | a command and a module, on no route | POST /v1/evaluations/score takes sets of strings with precision, recall, f1, f2 | Mixpeek takes the same measure names; until then a route here refuses them |
+| 12-21 | a dataset's own held-out ids (`metadata.heldout_ids`) | tune and eval use them in place of the hash's third; ids the dataset lacks are refused | metadata is stored and not read | Mixpeek's builder reads the same key |
 
 ## Work state
 

@@ -245,6 +245,38 @@ calls `POST /v1/retrievers/{retriever_id}/evaluations`, runs in the request, and
 as Mixpeek computes it), which shows how much a small dataset's scores depend on which queries it holds. Labels can be corrected
 later with `PATCH /v1/annotations/{annotation_id}`; every change mints a version you can read back. With `MINIPEEK_JUDGE_TASKS=<tasks.json>` the page judges a fixed task file instead.
 
+### Improve one extractor
+
+The commands above score a search. `measure` scores what an extractor writes (spans, labels, values, whether something
+is there) against an answer key with one entry per object. The key names the task's measures, so the same loop serves
+any extractor:
+
+```yaml
+# cuts.key.yaml
+dataset: scene-cuts
+version: 1
+truth: person              # person, source (a fact read from the file) or model
+primary: cut_f1            # what a winner is picked on, named before the first trial
+heldout_ids: [v7, v8]      # optional; without it a hash holds out a third
+objects:
+  v1: {length: 31.2, spans: [{start: 0, end: 4.1, label: intro}, {start: 4.1, end: 31.2, label: body}]}
+```
+
+```bash
+minipeek apply trial.yaml                  # each apply is a numbered revision of the namespace
+minipeek measure cuts.key.yaml --namespace trial --collection scenes --match video_id --split tuning
+# when no change helps, once, on the objects no trial saw, against what it has to beat:
+minipeek measure cuts.key.yaml mine.json --baseline today=today.json --split heldout -o result.json
+minipeek measure --check result.json       # computes every score again from the inputs the result kept
+minipeek measure cuts.key.yaml mine.json --baseline today=today.json --split heldout \
+    --evidence record.yaml --source evals/result.json      # the score goes into the registry record
+```
+
+A tie is not a win. An output that cannot be scored (a span past the end, two that overlap) is refused by name and
+costs its object. Evidence is refused unless it is held out, nothing was refused and a person or the source itself
+gave the answers. `POST /v1/manifest/diff?against_revision=N` says what a trial changed. Every measure is defined in
+`python -m pydoc minipeek.measure`.
+
 ### Route, release, backtest
 
 A retriever's `planner` block runs as on Mixpeek. With `adaptation: on`, each execute call is served by the cheapest

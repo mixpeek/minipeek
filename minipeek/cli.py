@@ -106,6 +106,53 @@ def _seeded(text: str, folder: str) -> str:
     return _yaml.safe_dump(m, sort_keys=False)
 
 
+def _measure(svc, a) -> int:
+    from . import events, measure, revisions
+
+    read = lambda p: json.load(open(p))  # noqa: E731
+    try:
+        if a.check:
+            wrong = measure.check(read(a.check))
+            print(f"differs: {', '.join(wrong)}" if wrong else "the same")
+            return 1 if wrong else 0
+        if not a.key or bool(a.predicted) == bool(a.collection):
+            print("measure needs KEY and either PREDICTED or --namespace, --collection and --match", file=sys.stderr)
+            return 2
+        if a.evidence and not a.source:
+            print("--evidence needs --source: where the committed result can be read", file=sys.stderr)
+            return 2
+        key, rev = measure.load_key(a.key), None
+        if a.collection:
+            if not (a.namespace and a.match):
+                print("--collection needs --namespace and --match", file=sys.stderr)
+                return 2
+            ns = svc.ns(a.namespace)
+            rows = ns.rows("collections", ns.get("collections", a.collection)["collection_id"])
+            pred = measure.from_documents(rows, a.match, a.start_field, a.end_field, a.label_field, a.value_field)
+            rev = revisions.latest(svc.store.root, ns.name)
+        else:
+            pred = read(a.predicted)
+        base = {}
+        for b in a.baseline:
+            name, eq, path = b.partition("=")
+            if not eq:
+                print("--baseline is NAME=predictions.json", file=sys.stderr)
+                return 2
+            base[name] = read(path)
+        r = measure.run(key, pred, base, a.primary, a.split, a.name, rev)
+        if a.out:
+            Path(a.out).write_text(json.dumps(r, indent=1, default=str) + "\n")
+        if a.evidence:
+            measure.add_evidence(a.evidence, measure.evidence(json.loads(json.dumps(r)), a.source))
+    except ValueError as e:
+        print(f"measure: {e}", file=sys.stderr)
+        return 2
+    events.emit("measure", a.namespace, candidate=a.name, dataset=f"{r['dataset']}@{r['version']}", split=a.split,
+                revision=rev, best=r["verdict"]["wins"], n=r["objects"], **r["measures"])
+    print(json.dumps({k: r[k] for k in ("measures", "objects", "missing", "refused", "verdict", "revision")}, indent=1))
+    return 0
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["language"]:  # its own parser, so `minipeek language --help` prints its options
@@ -227,8 +274,28 @@ def main(argv=None) -> int:
     s.add_argument("dataset")
     s.add_argument("-k", type=int, default=10)
     s.add_argument("--rounds", type=int, default=2)
+    s.add_argument("--patience", type=int, help="stop after this many variants in a row that each gain less than --min-gain")
+    s.add_argument("--min-gain", type=float, default=0.0, help="the gain that counts, in points of the objective (0.01 is one point)")
     s.add_argument("--save-as", help="save the accepted winner as a new retriever with this name")
     s.add_argument("--out", help="write the full search record (every candidate's scores) as JSON")
+    s = sub.add_parser("measure", help="score what an extractor wrote against an answer key, and against baselines")
+    s.add_argument("key", nargs="?", help="the answer key, YAML or JSON (its format: python -m pydoc minipeek.measure)")
+    s.add_argument("predicted", nargs="?", help="predictions JSON; or --namespace and --collection for what a run wrote")
+    s.add_argument("--namespace")
+    s.add_argument("--collection")
+    s.add_argument("--match", help="the document field that holds the key's object id")
+    s.add_argument("--label-field")
+    s.add_argument("--value-field", action="append", default=[])
+    s.add_argument("--start-field", default="start_time")
+    s.add_argument("--end-field", default="end_time")
+    s.add_argument("--baseline", action="append", default=[], help="NAME=predictions.json, repeatable")
+    s.add_argument("--primary", help="the measure a winner is picked on (default: the key's)")
+    s.add_argument("--split", default="all", choices=["all", "tuning", "heldout"])
+    s.add_argument("--name", default="candidate", help="what to call this candidate")
+    s.add_argument("-o", "--out", help="write the result, with all it was computed from")
+    s.add_argument("--evidence", metavar="RECORD", help="add the held-out score to this registry record's evidence")
+    s.add_argument("--source", help="with --evidence: where the committed result can be read")
+    s.add_argument("--check", metavar="RESULT", help="compute a saved result again; exit 1 when it differs")
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8088)
@@ -471,6 +538,8 @@ def main(argv=None) -> int:
                 for k, v in (r.get("reach") or {}).items():
                     print(f"  {k:<12} {v}")
             return code
+        if a.cmd == "measure":
+            return _measure(svc, a)
         if a.cmd in ("eval", "tune"):
             from .evaluate import evaluate, tune
 
@@ -480,14 +549,14 @@ def main(argv=None) -> int:
                 r = evaluate(svc, ns, a.retriever, ds, a.k, a.split)
                 print(json.dumps({"overall": r["overall"], "families": r["families"]}, indent=1))
                 return 0
-            r = tune(svc, ns, a.retriever, ds, a.k, a.rounds)
+            r = tune(svc, ns, a.retriever, ds, a.k, a.rounds, patience=a.patience, min_gain=a.min_gain)
             if a.out:
                 json.dump(r, open(a.out, "w"), indent=1, default=str)
             if a.save_as and r["accepted"]:
                 svc.create_retriever(ns, {**r["body"], "retriever_name": a.save_as,
                                           "description": f"{a.retriever}, tuned by minipeek ({r['picked']})"})
                 print(f"saved as {a.save_as}; `minipeek export {a.namespace}` writes it into the manifest")
-            print(json.dumps({k: r[k] for k in ("picked", "accepted", "heldout", "worse_families")}, indent=1))
+            print(json.dumps({k: r[k] for k in ("picked", "accepted", "heldout", "worse_families", "stopped")}, indent=1))
             return 0
         if a.cmd == "trial":
             from .experiments import ExtractorTrial
