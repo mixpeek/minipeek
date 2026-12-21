@@ -410,6 +410,19 @@ def main(argv=None) -> int:
     s.add_argument("--dataset", required=True)
     s.add_argument("--version", type=int, default=1)
     s.add_argument("--heldout", nargs="*", help="the file stems kept for confirming, named before the first trial")
+    s = sub.add_parser("dataset", help="any dataset (rows in jsonl/json/csv, or a Hugging Face id) into an answer key, "
+                                       "its licence recorded; a non-commercial or unknown licence needs --explore-only")
+    s.add_argument("source")
+    s.add_argument("--key", required=True)
+    s.add_argument("--dataset", required=True)
+    s.add_argument("--truth", required=True, choices=["person", "source", "model"])
+    s.add_argument("--id", required=True, help="the field naming each object")
+    s.add_argument("--licence", help="the data's licence (SPDX id); a hub dataset's card is read when this is left out")
+    s.add_argument("--explore-only", action="store_true", help="import data that may not score a publication")
+    s.add_argument("--split", default="test", help="a hub dataset's split")
+    s.add_argument("--text"), s.add_argument("--spans"), s.add_argument("--length"), s.add_argument("--media")
+    s.add_argument("--value", action="append", default=[], metavar="NAME=FIELD")
+    s.add_argument("--heldout-share", type=float, default=1 / 3)
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -506,6 +519,23 @@ def main(argv=None) -> int:
                        add_help=False)
     s.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
+    if a.cmd == "dataset":  # needs no store
+        from . import datasets
+
+        try:
+            key, side = datasets.key(a.source, dataset=a.dataset, truth=a.truth, id_field=a.id, licence=a.licence,
+                                     explore_only=a.explore_only, split=a.split, text=a.text, spans=a.spans,
+                                     length=a.length, media=a.media, heldout_share=a.heldout_share,
+                                     values=dict(v.split("=", 1) for v in a.value))
+        except (datasets.DatasetError, OSError, ValueError) as e:
+            ap.error(str(e))
+        if os.path.exists(a.key):
+            ap.error(f"{a.key} exists: a key is never rewritten, give the new one a new version")
+        Path(a.key).write_text(yaml.safe_dump(key, sort_keys=False, allow_unicode=True))
+        Path(a.key + ".sources.json").write_text(json.dumps(side, indent=1))
+        print(json.dumps({"key": a.key, "objects": len(key["objects"]), "heldout": len(key.get("heldout_ids") or []),
+                          "use": key["use"], "licence": key["licence"]}))
+        return 0
     if a.cmd == "facts":  # needs no store
         from . import facts
 

@@ -18,7 +18,10 @@ answer key entry per object. The key says what to measure, so nothing here knows
     tolerance_s: 0.5              # how far a cut may be from the key's
     number_tolerance: 0.0         # relative
     # an object may add within: {value name: absolute tolerance}, e.g. half of its own frame in seconds
-    allow_overlap: false          # true when the task's spans may overlap (speakers, objects)
+    allow_overlap: false          # true when the task's spans may overlap (speakers, objects); across_labels: only spans of
+                                  # different labels may overlap, two of one label may not
+    use: publish                  # explore when the data's licence forbids commercial use: it can never feed score.yaml
+    licence: cc-by-4.0            # the data's licence, as `minipeek dataset` recorded it
     objects:
       v1: {length: 31.2, spans: [{start: 0, end: 4.1, label: intro}, ...]}
       v2: {length: 12.0, windows: [{start: 1, end: 3, present: true}], values: {beats: 5}}
@@ -73,7 +76,7 @@ MEASURES = (*SPAN, *LABEL, "value_accuracy", "presence_f1", "word_accuracy")
 TRUTHS = ("person", "source", "model")
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
 KEY_FIELDS = {"dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
-              "number_tolerance", "allow_overlap", "objects", "description"}
+              "number_tolerance", "allow_overlap", "objects", "description", "use", "licence"}
 
 
 class MeasureError(ValueError):
@@ -99,10 +102,15 @@ def problems(pred: dict, length: float | None = None, allow_overlap: bool = Fals
             out.append(f"span {a}-{b} is not inside 0 <= start < end" + (f" <= {length}" if length is not None else ""))
         else:
             good.append(s)
-    if not allow_overlap:
-        good = _by_start(good)
-        out += [f"spans {a['start']}-{a['end']} and {b['start']}-{b['end']} overlap"
-                for a, b in zip(good, good[1:]) if a["end"] > b["start"] + EPS]
+    if allow_overlap is not True:
+        kinds: dict = {}
+        for s in good:
+            kinds.setdefault(s.get("label") if allow_overlap == "across_labels" else None, []).append(s)
+        for group in kinds.values():
+            group = _by_start(group)
+            out += [f"spans {a['start']}-{a['end']} and {b['start']}-{b['end']} overlap"
+                    + (f" (both {a.get('label')})" if allow_overlap == "across_labels" else "")
+                    for a, b in zip(group, group[1:]) if a["end"] > b["start"] + EPS]
     return out
 
 
@@ -119,6 +127,10 @@ def load_key(source: str | Path | dict) -> dict:
             raise MeasureError(f"the answer key needs {f}")
     if key["truth"] not in TRUTHS:
         raise MeasureError(f"truth is one of {', '.join(TRUTHS)}: who made the answers")
+    if key.get("use", "publish") not in ("publish", "explore"):
+        raise MeasureError("use is publish, or explore for data whose licence forbids commercial use")
+    if key.get("allow_overlap", False) not in (True, False, "across_labels"):
+        raise MeasureError("allow_overlap is true, false or across_labels")
     key = {"iou": 0.5, "tolerance_s": 0.5, "number_tolerance": 0.0, "allow_overlap": False, **key,
            "objects": {str(k): v or {} for k, v in key["objects"].items()}}
     for oid, o in key["objects"].items():
@@ -448,7 +460,8 @@ def run(key: dict, predicted: dict, baselines: dict[str, dict] | None = None, pr
     if candidate in baselines:
         raise MeasureError(f"a baseline is also named {candidate!r}")
     mine, theirs = score(key, predicted, split), {n: score(key, p, split) for n, p in baselines.items()}
-    return {"dataset": key["dataset"], "version": key["version"], "truth": key["truth"], "split": split,
+    return {"dataset": key["dataset"], "version": key["version"], "truth": key["truth"], "use": key.get("use", "publish"),
+            "split": split,
             "candidate": candidate, "revision": revision, "date": dt.date.today().isoformat(), **mine,
             "baselines": theirs, "verdict": verdict(key, primary, mine, theirs), "key_sha256": _sha(key),
             "inputs": {"key": key, "predicted": predicted, "baselines": baselines}}
@@ -573,6 +586,10 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
     and never filled in."""
     if result["split"] != "heldout":
         raise MeasureError("score.yaml holds held-out scores: measure with --split heldout")
+    if result.get("use") == "explore" or result["inputs"]["key"].get("use") == "explore":
+        raise MeasureError("this key is for exploring only (its data's licence forbids commercial use): it cannot score a publication")
+    if result["truth"] == "model":
+        raise MeasureError("a model's labels may train, never score a publication: the truth is a person's or the source's")
     lost, extra = sorted(FACTS - {"kinds"} - set(facts)), sorted(set(facts) - FACTS)
     if lost or extra:
         raise MeasureError("the facts file " + "; ".join([f"needs {', '.join(lost)}"] * bool(lost)
