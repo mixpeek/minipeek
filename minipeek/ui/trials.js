@@ -129,7 +129,7 @@ function showExtractorProgress(r) {
       const badge = {running: 'running', verified: 'complete', blocked: 'failed'}[t.status] || 'pending';
       const link = t.experiment && /^[a-zA-Z0-9_-]+$/.test(t.experiment) ?
         `<a href="#/explore/${esc(t.experiment)}">Inspect experiment →</a>` : '';
-      return `<details data-task="${esc(id)}" ${open.has(id) || (!previous && t.status === 'running') ? 'open' : ''}>
+      return `<details data-task="${esc(id)}" ${open.has(id) || (!previous && (tasks.length === 1 || t.status === 'running')) ? 'open' : ''}>
         <summary><span><b>${esc(t.name || id)}</b><code>${esc(id)}</code></span>
         <span>${latest ? esc([latest.metric, latest.after, latest.basis].filter(v => v != null).join(' · ')) : 'Unscored'}</span>
         <span data-state="${badge}">${esc(t.status.replaceAll('_',' '))}</span></summary>

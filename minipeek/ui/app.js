@@ -257,7 +257,9 @@ async function loadExperiments(id) {
   const pick = id || EXP || results[0]?.id;
   for (const r of results) {
     const trial = r.kind === 'extractor';
-    const label = r.metric === 'progress' ? `${r.variants} tasks · ${r.status}` : trial ? `${r.status} · ${r.variants} iterations${r.score == null ? '' : ' · ' + r.metric.toUpperCase() + ' ' + f3(r.score)}` : null;
+    const countLabel = noun => r.variants + ' ' + noun + (r.variants === 1 ? '' : 's');
+    const label = r.metric === 'progress' ? countLabel('task') + (r.status === 'running' ? ' · running' : '')
+      : trial ? `${r.status} · ${countLabel('iteration')}${r.score == null ? '' : ' · ' + r.metric.toUpperCase() + ' ' + f3(r.score)}` : null;
     const li = el('li', { class: r.id === pick ? 'on' : '', tabindex: '0', role: 'link' },
       trial ? el('small', {}, 'EXTRACTOR · ' + new Date(r.created_at).toLocaleDateString()) : '',
       el('div', {}, r.goal || r.id),
