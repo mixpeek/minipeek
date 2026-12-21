@@ -119,6 +119,15 @@ class Plane:
                 return n
         raise FormatError(f"namespace {ns}: could not claim a commit number after 64 tries")
 
+    def commit_at(self, ns: str, n: int, ops: list[tuple]) -> bool:
+        """Create commit `n` only if no writer has: False when the number is taken. A writer that read up to n - 1
+        and wins n knows nothing came between (a compare-and-set on the head)."""
+        if not (self.prefix(ns) / "exists.json").exists():
+            self.create(ns)
+        if n > 1 and not (self.prefix(ns) / "wal" / f"{desc(n - 1)}.wal").exists():
+            raise FormatError(f"namespace {ns}: commit {n - 1} is missing below {n}")
+        return _create_only(self.prefix(ns) / "wal" / f"{desc(n)}.wal", encode_commit(n, ops, self.writer))
+
     def drop(self, ns: str) -> None:
         import shutil
 
