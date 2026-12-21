@@ -19,6 +19,7 @@
     <a href="#/run" data-view="run">Run</a>
     <a href="#/browse" data-view="browse">Browse</a>
     <a href="#/upload" data-view="upload">Upload</a>
+    <a href="#/walkthrough" data-view="walkthrough" hidden>Walkthrough</a>
   </nav>
   <div class="right">
     <label>Namespace <select id="ns"></select></label>
@@ -113,6 +114,18 @@
       <div class="pane"><div class="bar"><span class="title" id="coll-title">Documents</span><span class="grow"></span>
         <input id="doc-filter" placeholder='filter, e.g. asset_id = A' size="28"></div>
         <div id="docs" class="table-wrap"></div></div>
+    </div>
+  </section>
+
+  <section id="walkthrough" class="view">
+    <div class="split">
+      <div class="pane narrow"><div class="bar"><span class="title" id="walk-title">Walkthrough</span></div><ol id="walk-steps" class="list"></ol></div>
+      <div class="pane">
+        <div class="bar"><span class="title" id="walk-step-title"></span><span class="grow"></span>
+          <button id="walk-prev">Previous</button><button id="walk-next" class="primary">Next</button></div>
+        <p id="walk-says" class="pad walk-says"></p>
+        <div id="walk-body" class="walk-body"></div>
+      </div>
     </div>
   </section>
 </main>

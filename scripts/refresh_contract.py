@@ -24,7 +24,7 @@ app = create_app(Store(tempfile.mkdtemp()))
 routes = sorted({(m, r.path) for r in app.routes if getattr(r, "path", "").startswith("/v1/") for m in (getattr(r, "methods", None) or []) if m not in ("HEAD", "OPTIONS")})
 manifests = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "examples").glob("*.manifest.yaml"))
 out = {"routes": [list(r) for r in routes], "manifests": manifests,
-       "note": "Checked by Mixpeek CI: every route must exist in Mixpeek's OpenAPI spec and every manifest must validate as a MixpeekManifest."}
+       "note": "Checked by Mixpeek CI: every manifest must validate as a MixpeekManifest."}
 (ROOT / "minipeek" / "contract" / "contract.json").write_text(json.dumps(out, indent=1) + "\n")
 print(f"{len(routes)} routes, {len(manifests)} manifests")
 

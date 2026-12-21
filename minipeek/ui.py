@@ -85,6 +85,44 @@ def graph(text: str) -> dict:
     return {"nodes": nodes, "edges": edges, "counts": counts}
 
 
+#: a walkthrough step's view -> the keys that name a resource, and the kind each one names
+WALK_VIEWS = {"browse": {"collection": "collections"}, "run": {"retriever": "retrievers", "also_run": "retrievers"},
+              "taxonomy": {"taxonomy": "taxonomies"}, "graph": {}}
+WALK_KIND = {"collections": "collection", "retrievers": "retriever", "taxonomies": "taxonomy"}
+
+
+def walkthrough(svc: Service, path: str | None) -> dict:
+    """The walkthrough file (YAML or JSON) at `path`, each step checked against its namespace:
+    {"namespace": ..., "title": ..., "steps": [{"title", "says", "view": browse | run | taxonomy | graph, ...}]}.
+    A step that names a collection, retriever or taxonomy the namespace lacks carries the reason in its `errors`."""
+    if not path:
+        return {"steps": []}
+    try:
+        w = yaml.safe_load(Path(path).expanduser().read_text())
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        return {"steps": [], "error": f"could not read the walkthrough at {path}: {e}".splitlines()[0]}
+    if not isinstance(w, dict) or not isinstance(w.get("steps") or [], list):
+        return {"steps": [], "error": f"the walkthrough at {path} is not a mapping with a list of steps"}
+    name = str(w.get("namespace") or "")
+    ns = svc.store.find_namespace(name) if name else None
+    out = {**w, "steps": []}
+    if ns is None:
+        out["error"] = f"no namespace {name!r}: apply its manifest first" if name else "the walkthrough names no namespace"
+    for s in w.get("steps") or []:
+        s = dict(s) if isinstance(s, dict) else {"title": str(s)}
+        view, errors = s.get("view"), []
+        if view not in WALK_VIEWS:
+            errors.append(f"view {view!r} is not one of {', '.join(WALK_VIEWS)}")
+        for key, kind in WALK_VIEWS.get(view, {}).items():
+            if not s.get(key):
+                if key != "also_run":
+                    errors.append(f"a {view} step needs `{key}`")
+            elif ns is not None and ns.find(kind, str(s[key])) is None:
+                errors.append(f"no {WALK_KIND[kind]} named {s[key]!r} in {name}")
+        out["steps"].append({**s, "errors": errors})
+    return out
+
+
 def mount(app: FastAPI, svc: Service) -> None:
     app.mount("/ui/static", StaticFiles(directory=UI), name="ui-static")
 
@@ -175,6 +213,11 @@ def mount(app: FastAPI, svc: Service) -> None:
             raise HTTPException(404, "no judge tasks: start minipeek with MINIPEEK_JUDGE_TASKS=<tasks.json>")
         return json.loads(Path(path).read_text())
 
+    @app.get("/ui/walkthrough/steps", include_in_schema=False)
+    def walkthrough_steps():
+        """The steps the Walkthrough view shows, from the file named by MINIPEEK_WALKTHROUGH; no file, no steps."""
+        return walkthrough(svc, os.environ.get("MINIPEEK_WALKTHROUGH"))
+
     @app.get("/ui/app.js", include_in_schema=False)
     def js():
         return FileResponse(UI / "app.js", media_type="text/javascript")
@@ -237,4 +280,4 @@ def mount(app: FastAPI, svc: Service) -> None:
         return FileResponse(media.local_path(ref))
 
 
-__all__ = ["graph", "mount", "json"]
+__all__ = ["graph", "mount", "walkthrough", "json"]

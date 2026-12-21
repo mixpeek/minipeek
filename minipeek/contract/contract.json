@@ -880,7 +880,8 @@
  "manifests": [
   "examples/ads.manifest.yaml",
   "examples/lifecycle.manifest.yaml",
-  "examples/notes.manifest.yaml"
+  "examples/notes.manifest.yaml",
+  "examples/talks.manifest.yaml"
  ],
- "note": "Checked by Mixpeek CI: every route must exist in Mixpeek's OpenAPI spec and every manifest must validate as a MixpeekManifest."
+ "note": "Checked by Mixpeek CI: every manifest must validate as a MixpeekManifest."
 }

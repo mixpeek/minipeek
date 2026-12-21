@@ -45,14 +45,15 @@ yaml.addEventListener('scroll', () => { $('#gutter').scrollTop = yaml.scrollTop;
 
 let LAST_SPECS = {};
 let GHOSTS = {}; // retriever -> [{label, f2, best, collections, stages}]
-async function drawGraph(flash = false) {
-  const svg = $('#graph');
+// Draws into the Designer's graph, or into another svg (the walkthrough's) whose wrapper is followed by an inspector.
+async function drawGraph(flash = false, svg = $('#graph'), text = yaml.value) {
+  const own = svg.id === 'graph', meta = own ? $('#graph-meta') : {};
   let g;
-  try { g = await api('POST', '/ui/graph', { yaml: yaml.value }); } catch (e) { $('#graph-meta').textContent = e.message; return; }
-  if (g.error) { $('#graph-meta').textContent = g.error; return; }
+  try { g = await api('POST', '/ui/graph', { yaml: text }); } catch (e) { meta.textContent = e.message; return; }
+  if (g.error) { meta.textContent = g.error; return; }
   const changed = {};
   for (const n of g.nodes) { if (flash && !(n.id in LAST_SPECS)) changed[n.id] = 'flash-new'; else if (flash && LAST_SPECS[n.id] !== n.spec) changed[n.id] = 'flash-changed'; }
-  LAST_SPECS = Object.fromEntries(g.nodes.map((n) => [n.id, n.spec]));
+  if (own) LAST_SPECS = Object.fromEntries(g.nodes.map((n) => [n.id, n.spec]));
   const gcol = Math.max(0, ...g.nodes.map((n) => n.col)) + 1;
   for (const [ret, list] of Object.entries(GHOSTS)) {
     const keep = [...list.filter((c) => c.best), ...list.filter((c) => !c.best).sort((a, b) => (b.f2 ?? 0) - (a.f2 ?? 0))].slice(0, 6);
@@ -63,7 +64,7 @@ async function drawGraph(flash = false) {
       if (!(c.collections || []).length) g.edges.push({ from: 'r:' + ret, to: id, color: '#a78bfa', dash: '4 3', label: '' });
     }
   }
-  $('#graph-meta').textContent = Object.entries(g.counts).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(' · ');
+  meta.textContent = Object.entries(g.counts).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(' · ');
   const colW = 230, rowH = 74, nodeW = 190, nodeH = 50, pad = 28;
   const cols = {};
   for (const n of g.nodes) (cols[n.col] ??= []).push(n);
@@ -74,7 +75,7 @@ async function drawGraph(flash = false) {
     maxRows = Math.max(maxRows, ns.length);
   }
   const W = pad * 2 + (Math.max(...Object.keys(cols).map(Number), 0) + 1) * colW, H = pad * 2 + maxRows * rowH;
-  const fit = Math.max(0.5, Math.min(1, ($('#graph-wrap').clientWidth - 8) / W));
+  const fit = Math.max(0.5, Math.min(1, (svg.parentElement.clientWidth - 8) / W));
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', Math.round(W * fit)); svg.setAttribute('height', Math.round(H * fit)); svg.innerHTML = '';
   const NSV = 'http://www.w3.org/2000/svg';
   const mk = (tag, a) => { const e = document.createElementNS(NSV, tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
@@ -94,7 +95,7 @@ async function drawGraph(flash = false) {
     const t1 = mk('text', { x: 14, y: 21 }); t1.textContent = n.label.length > 24 ? n.label.slice(0, 23) + '…' : n.label;
     const t2 = mk('text', { x: 14, y: 38, class: 'sub' }); t2.textContent = n.sub || n.type;
     grp.append(t1, t2);
-    grp.onclick = () => { $('#inspector').textContent = n.type.toUpperCase() + ' ' + n.label + '\n\n' + n.spec; };
+    grp.onclick = () => { svg.parentElement.nextElementSibling.textContent = n.type.toUpperCase() + ' ' + n.label + '\n\n' + n.spec; };
     svg.append(grp);
   }
 }
@@ -127,9 +128,18 @@ async function loadRun() {
   RETRIEVERS = (await api('GET', '/v1/retrievers')).results;
   const s = $('#retriever'); s.innerHTML = '';
   for (const r of RETRIEVERS) s.append(el('option', { value: r.retriever_name }, r.retriever_name));
-  const want = localStorage.getItem('minipeek.ret.' + NS);
+  const want = hashName('run') || localStorage.getItem('minipeek.ret.' + NS);  // #/run/<retriever> opens on it
   if (want && RETRIEVERS.find((r) => r.retriever_name === want)) s.value = want;
   showRetriever();
+}
+function stageChips(r, stats, p) {
+  p.innerHTML = '';
+  r.stages.forEach((s, i) => {
+    const st = stats?.[s.stage_name || s.stage_id];
+    if (i) p.append(el('span', { class: 'arrow' }, '→'));
+    p.append(el('div', { class: 'stage' }, el('b', {}, s.stage_name || s.stage_id), el('span', {}, s.stage_id),
+      st ? el('span', {}, ' · ', el('span', { class: 'n' }, `${st.input_count}→${st.output_count}`), ` · ${st.duration_ms} ms`) : ''));
+  });
 }
 $('#retriever').onchange = () => { localStorage.setItem('minipeek.ret.' + NS, $('#retriever').value); showRetriever(); };
 function showRetriever(stats) {
@@ -137,12 +147,7 @@ function showRetriever(stats) {
   const p = $('#pipeline'); p.innerHTML = ''; const f = $('#inputs');
   if (!r) { $('#ret-desc').textContent = 'No retrievers in this namespace yet. Apply a manifest in the Designer.'; f.innerHTML = ''; return; }
   $('#ret-desc').textContent = r.description || '';
-  r.stages.forEach((s, i) => {
-    const st = stats?.[s.stage_name || s.stage_id];
-    if (i) p.append(el('span', { class: 'arrow' }, '→'));
-    p.append(el('div', { class: 'stage' }, el('b', {}, s.stage_name || s.stage_id), el('span', {}, s.stage_id),
-      st ? el('span', {}, ' · ', el('span', { class: 'n' }, `${st.input_count}→${st.output_count}`), ` · ${st.duration_ms} ms`) : ''));
-  });
+  stageChips(r, stats, p);
   if (stats) return;
   f.innerHTML = '';
   const schema = r.input_schema || {};
@@ -196,9 +201,12 @@ async function run() {
   showRetriever(r.stage_statistics.stages);
   res.innerHTML = '';
   if ($('#raw').checked) { res.append(el('div', { class: 'raw' }, JSON.stringify(r, null, 2))); return; }
-  if (!r.documents.length) { res.append(el('div', { class: 'empty' }, 'No results. Each stage above shows how many documents went in and came out.')); return; }
-  const max = Math.max(...r.documents.map((d) => d.score || 0), 1e-9);
-  r.documents.forEach((d, i) => {
+  resultCards(r.documents, res);
+}
+function resultCards(docs, res) {
+  if (!docs.length) { res.append(el('div', { class: 'empty' }, 'No results. Each stage above shows how many documents went in and came out.')); return; }
+  const max = Math.max(...docs.map((d) => d.score || 0), 1e-9);
+  docs.forEach((d, i) => {
     const fields = Object.entries(d).filter(([k, v]) => !k.startsWith('_') && !['score', 'document_id', 'collection_id', 'video_segment_url', 'source_video_url', 'image_url'].includes(k) && v !== null && typeof v !== 'object').slice(0, 9);
     const nested = Object.entries(d).filter(([k, v]) => !k.startsWith('_') && v && typeof v === 'object').slice(0, 3);
     const ev = d._evidence || [];
@@ -223,7 +231,9 @@ async function loadBrowse() {
     li.onclick = () => { [...ul.children].forEach((x) => x.classList.remove('on')); li.classList.add('on'); showDocs(c.collection_name); };
     ul.append(li);
   }
-  if (ul.firstChild) ul.firstChild.click();
+  const want = hashName('browse');  // #/browse/<collection> opens on it
+  const first = [...ul.children].find((li) => li.firstChild.textContent === want) || ul.firstChild;
+  if (first) first.click();
 }
 let CURRENT = null;
 $('#doc-filter').addEventListener('keydown', (e) => { if (e.key === 'Enter' && CURRENT) showDocs(CURRENT); });
@@ -235,14 +245,91 @@ async function showDocs(name) {
     if (f.startsWith('{')) body.filters = JSON.parse(f);
     else { const m = f.match(/^([\w.]+)\s*(=|!=|>=|<=|>|<)\s*(.+)$/); if (m) { const op = { '=': 'eq', '!=': 'ne', '>': 'gt', '>=': 'gte', '<': 'lt', '<=': 'lte' }[m[2]]; let v = m[3].trim(); if (!isNaN(+v)) v = +v; body.filters = { AND: [{ field: m[1], operator: op, value: v }] }; } }
   }
-  const box = $('#docs');
+  await docsTable(name, body.filters, $('#docs'));
+}
+// A collection's documents as a table in `box`. With `keep`, only the first few documents it accepts.
+async function docsTable(name, filters, box, keep) {
+  const body = { limit: 200 };
+  if (filters) body.filters = filters;
   try {
     const r = await api('POST', `/v1/collections/${encodeURIComponent(name)}/documents/list`, body);
-    const cols = [...new Set(r.results.flatMap((d) => Object.keys(d)))].filter((k) => k !== '_internal');
+    const rows = keep ? r.results.filter(keep).slice(0, 5) : r.results;
+    const cols = [...new Set(rows.flatMap((d) => Object.keys(d)))].filter((k) => k !== '_internal');
     const t = el('table', {}, el('tr', {}, cols.map((c) => el('th', {}, c))));
-    for (const d of r.results) t.append(el('tr', {}, cols.map((c) => el('td', { title: JSON.stringify(d[c] ?? '') }, typeof d[c] === 'object' && d[c] !== null ? JSON.stringify(d[c]) : String(d[c] ?? '')))));
-    box.innerHTML = ''; box.append(el('div', { class: 'pad muted' }, `${r.pagination.total} documents`), t);
+    for (const d of rows) t.append(el('tr', {}, cols.map((c) => el('td', { title: JSON.stringify(d[c] ?? '') }, typeof d[c] === 'object' && d[c] !== null ? JSON.stringify(d[c]) : String(d[c] ?? '')))));
+    box.innerHTML = ''; box.append(el('div', { class: 'pad muted' }, keep ? `${rows.length} documents of ${name}` : `${r.pagination.total} documents`), t);
   } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
+// ---- walkthrough: a namespace's story in a few steps, from the file named by MINIPEEK_WALKTHROUGH --------------
+const walkSteps = () => api('GET', '/ui/walkthrough/steps');
+async function loadWalk(n) {
+  const w = await walkSteps(), steps = w.steps || [];
+  if (w.namespace && NS !== w.namespace) { await loadNamespaces(w.namespace); follow(); }
+  const i = Math.min(Math.max(n || 1, 1), steps.length || 1) - 1, s = steps[i];
+  const go = (j) => { location.hash = '#/walkthrough/' + (j + 1); };
+  $('#walk-title').textContent = w.title || 'Walkthrough';
+  const ol = $('#walk-steps'); ol.innerHTML = '';
+  steps.forEach((x, j) => {
+    const li = el('li', { class: j === i ? 'on' : '' }, el('span', {}, `${j + 1}. ${x.title || x.view}`), x.errors.length ? el('span', { class: 'err' }, '!') : '');
+    li.onclick = () => go(j); ol.append(li);
+  });
+  $('#walk-step-title').textContent = s ? `${i + 1} of ${steps.length} · ${s.title || s.view}` : '';
+  $('#walk-says').textContent = s?.says || '';
+  $('#walk-prev').disabled = i < 1; $('#walk-prev').onclick = () => go(i - 1);
+  $('#walk-next').disabled = i >= steps.length - 1; $('#walk-next').onclick = () => go(i + 1);
+  // each visit draws into a box of its own, so a slow step that finishes late cannot write into the next one
+  const box = el('div', { class: 'walk-box' }); $('#walk-body').innerHTML = ''; $('#walk-body').append(box);
+  const errors = w.error ? [w.error] : s ? s.errors : ['This walkthrough has no steps.'];
+  if (errors.length) { box.append(errors.map((e) => el('div', { class: 'err' }, e))); return; }
+  try {
+    if (s.view === 'browse') await docsTable(s.collection, s.filter?.field ? { AND: [{ field: s.filter.field, operator: s.filter.operator || 'eq', value: s.filter.value }] } : s.filter, box);
+    if (s.view === 'run') await walkRun(s, box);
+    if (s.view === 'taxonomy') await walkTaxonomy(s.taxonomy, box);
+    if (s.view === 'graph') {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      box.append(el('div', { class: 'walk-graph' }, svg), el('div', { class: 'inspector' }));
+      await drawGraph(false, svg, await api('GET', '/v1/manifest/export?seed=false'));
+    }
+  } catch (e) { box.append(el('div', { class: 'err' }, e.message)); }
+}
+// The step's retriever with its stage counts and results; `also_run` beside it, on the same inputs.
+async function walkRun(s, box) {
+  RETRIEVERS = (await api('GET', '/v1/retrievers')).results;
+  const cols = el('div', { class: 'walk-cols' });
+  box.append(el('div', { class: 'pad kv' }, Object.entries(s.inputs || {}).map(([k, v]) => el('div', {}, el('b', {}, k), ' ', typeof v === 'object' ? JSON.stringify(v) : String(v)))), cols);
+  await Promise.all([s.retriever, s.also_run].filter(Boolean).map(async (name) => {
+    const r = RETRIEVERS.find((x) => x.retriever_name === name);
+    const pipe = el('div', { class: 'pipeline' }), meta = el('span', { class: 'muted' }), res = el('div', { class: 'cards' }, el('div', { class: 'empty' }, 'Running…'));
+    cols.append(el('div', { class: 'walk-col' }, el('div', { class: 'bar small' }, el('a', { class: 'title', href: '#/run/' + encodeURIComponent(name) }, name), el('span', { class: 'grow' }), meta),
+      el('p', { class: 'muted pad' }, r.description || ''), pipe, res));
+    stageChips(r, null, pipe);
+    try {
+      const out = await api('POST', `/v1/retrievers/${encodeURIComponent(name)}/execute`, { inputs: s.inputs || {} });
+      meta.textContent = `${out.documents.length} results · ${out.stage_statistics.total_duration_ms} ms in the engine`;
+      stageChips(r, out.stage_statistics.stages, pipe);
+      res.innerHTML = ''; resultCards(out.documents, res);
+    } catch (e) { res.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  }));
+}
+// A taxonomy from the API's own records: its list, its lookup retriever, where it is applied and what it writes.
+async function walkTaxonomy(name, box) {
+  const t = await api('GET', '/v1/taxonomies/' + encodeURIComponent(name));
+  const cols = (await api('GET', '/v1/collections')).results, rets = (await api('GET', '/v1/retrievers')).results;
+  const cfg = t.config || {}, sc = cfg.source_collection || {};
+  const src = cols.find((c) => c.collection_id === sc.collection_id), lookup = rets.find((r) => r.retriever_id === cfg.retriever_id);
+  const fields = (sc.enrichment_fields || []).map((f) => (typeof f === 'string' ? f : f.target_field || f.field_path));
+  const applied = cols.filter((c) => (c.taxonomy_applications || []).some((a) => a.taxonomy_id === t.taxonomy_id)).map((c) => c.collection_name);
+  const row = (k, v) => el('div', {}, el('b', {}, k), ' ', v || 'none');
+  box.append(el('div', { class: 'pad kv' }, row('taxonomy', t.taxonomy_name), row('labels come from', src?.collection_name),
+    row('lookup retriever', lookup?.retriever_name), row('applied to', applied.join(', ')), row('writes', fields.join(', '))));
+  const list = el('div', {}), docs = el('div', {});
+  box.append(el('div', { class: 'bar small' }, el('span', { class: 'title' }, 'The list')), list);
+  if (src) await docsTable(src.collection_name, null, list);
+  else list.append(el('div', { class: 'kv pad' }, (t.nodes || []).map((x) => el('div', {}, el('b', {}, x.label), ' ', x.description || ''))));
+  if (!applied.length || !fields.length) return;
+  box.append(el('div', { class: 'bar small' }, el('span', { class: 'title' }, `Documents of ${applied[0]} with ${fields[0]}`)), docs);
+  await docsTable(applied[0], null, docs, (d) => d[fields[0]] != null);
 }
 
 
@@ -539,6 +626,8 @@ async function applyFromLink() {
   return true;
 }
 
+// The name after a view in the address: #/run/<retriever>, #/browse/<collection>.
+const hashName = (view) => decodeURIComponent((location.hash.match(new RegExp(`^#/${view}/(.+)`)) || [])[1] || '');
 async function route() {
   clearTimeout(EXP_TIMER);
   const v = (location.hash.match(/#\/(\w+)/) || [, 'designer'])[1];
@@ -549,6 +638,7 @@ async function route() {
   if (v === 'explore') await loadExperiments((location.hash.match(/#\/explore\/(.+)/) || [])[1]);
   if (v === 'browse') await loadBrowse();
   if (v === 'upload') await loadUpload();
+  if (v === 'walkthrough') await loadWalk(+hashName('walkthrough'));
 }
 window.addEventListener('hashchange', route);
 window.addEventListener('resize', () => { clearTimeout(window._rz); window._rz = setTimeout(() => drawGraph(), 150); });
@@ -558,5 +648,7 @@ window.addEventListener('resize', () => { clearTimeout(window._rz); window._rz =
   if (NS && $('#live').checked) { try { yaml.value = await api('GET', '/v1/manifest/export?seed=false'); } catch {} }
   if (!yaml.value && !NS && $('#live').checked) yaml.value = '# Live: waiting for a namespace.\n# Apply a manifest here, or let an agent build one over MCP, and it appears as it is made.\n';
   if (!yaml.value) yaml.value = localStorage.getItem('minipeek.yaml') || (await api('GET', '/ui/example'));
+  // the Walkthrough link shows only when a file is configured, and the page then opens on it
+  try { if ((await walkSteps()).steps.length) { $('nav a[data-view="walkthrough"]').hidden = false; if (!location.hash) location.hash = '#/walkthrough'; } } catch {}
   gutter(); drawGraph(); follow(); route();
 })();

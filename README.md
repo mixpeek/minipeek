@@ -690,6 +690,16 @@ minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpe
   appears beside the retrievers with its F2, and the activity feed lists every decision. The run page executes a
   retriever with a form built from its input schema, and shows each stage's counts and timing, the results with video
   clips at their time range, scores and evidence. Light and dark.
+- **Walkthrough**: a small YAML or JSON file that shows a namespace in a few steps. Each step has a title, a sentence
+  or two (`says`) and a view: `browse` (a collection's documents, with an optional `filter`), `run` (a retriever on
+  given `inputs`, and `also_run` for a second retriever beside it, such as the first stage alone), `taxonomy` (its
+  list, its lookup retriever, where it is applied and the field it writes) or `graph`. Start the server with
+  `MINIPEEK_WALKTHROUGH=<file>` and a Walkthrough link appears; `#/walkthrough/2` opens step 2. A step that names
+  something the namespace lacks says so on the page. Try it:
+  `minipeek apply examples/talks.manifest.yaml`, then
+  `MINIPEEK_WALKTHROUGH=examples/talks.walkthrough.yaml minipeek serve`
+  ([the file](examples/talks.walkthrough.yaml)). `#/run/<retriever>` and `#/browse/<collection>` open those pages on
+  one retriever or collection.
 - **API** under `/v1`. Where Mixpeek has the same call, minipeek uses its path, body and `X-Namespace` header. Point a Mixpeek client at
   `http://127.0.0.1:8088`. The OpenAPI spec is at `/openapi.json`.
 - **MCP**: `claude mcp add minipeek -- minipeek mcp`. Tools: `apply_manifest`, `describe_namespace`,

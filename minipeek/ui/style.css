@@ -163,3 +163,14 @@ pre.cmd { background: var(--code); border: 1px solid var(--line); border-radius:
 tr.pickable { cursor: pointer; } tr.pickable:hover, tr.pickable.shown { background: var(--hover); }
 .chip.warn { background: var(--chip-ev); color: var(--text); }
 #board hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
+
+/* walkthrough */
+.walk-says { font-size: 15px; line-height: 1.5; max-width: 820px; }
+.walk-says:empty { display: none; }
+.walk-body { flex: 1; min-height: 0; overflow: auto; background: var(--panel2); }
+.walk-cols { display: flex; align-items: flex-start; }
+.walk-col { flex: 1; min-width: 0; border-right: 1px solid var(--line); }
+.walk-col a.title { color: var(--text); }
+.walk-graph { overflow: auto; } .walk-graph svg { display: block; }
+.cards { padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; align-content: start; }
+#walkthrough button:disabled { opacity: .45; cursor: default; }

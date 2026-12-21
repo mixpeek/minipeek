@@ -1,0 +1,24 @@
+# A walkthrough of examples/talks.manifest.yaml. Apply the manifest, then start the server with this file:
+#   minipeek apply examples/talks.manifest.yaml
+#   MINIPEEK_WALKTHROUGH=examples/talks.walkthrough.yaml minipeek serve
+namespace: talks
+title: A talk, cut up and searchable
+steps:
+  - title: One talk, in pieces
+    says: Each talk is stored whole and as segments of two sentences. These are the segments of the bread talk.
+    view: browse
+    collection: segments
+    filter: {field: talk_id, value: t02}
+  - title: Search the pieces, get the talk
+    says: The search finds the closest segments, then returns each talk they belong to once. The second column is the first stage alone.
+    view: run
+    retriever: talks_by_text
+    inputs: {query: how do I fix a flat tyre}
+    also_run: segments_by_text
+  - title: Labels from a list
+    says: Every segment gets the closest topic from a short list. Change the list and the labels follow.
+    view: taxonomy
+    taxonomy: topic
+  - title: How it fits together
+    says: One bucket feeds two collections, the topic list labels the segments, and both searches read the segments.
+    view: graph
