@@ -7,6 +7,7 @@ from minipeek import cli, trials
 from minipeek.measure import MeasureError, load_key, run
 from minipeek.server import create_app
 from minipeek.service import Service
+from minipeek.store import Store
 
 N = 24
 
@@ -64,7 +65,7 @@ def test_a_refused_trial_is_kept_and_never_the_best(tmp_path):
 def test_the_command_scores_a_retriever_in_the_same_trial_and_the_page_shows_it(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path))
     monkeypatch.setenv("MINIPEEK_EMBEDDER", "hash")
-    svc = Service(tmp_path)
+    svc = Service(Store(tmp_path))  # the store the command opens from MINIPEEK_HOME
     svc.apply_manifest(open("examples/notes.manifest.yaml").read())
     p = lambda n, x: (tmp_path / n).write_text(json.dumps(x)) and str(tmp_path / n)  # noqa: E731
     k = {x: v for x, v in key().items() if x != "heldout_ids"}
@@ -74,7 +75,7 @@ def test_the_command_scores_a_retriever_in_the_same_trial_and_the_page_shows_it(
     assert cli.main([*args, "--searches", "examples/notes.labels.json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["trial"] == 1 and out["search"]["n"] > 0
-    c = TestClient(create_app(svc))
+    c = TestClient(create_app(svc.store))
     assert c.get("/ui/trials").json()["results"][0]["dataset"] == "a/cuts"
     b = c.get("/ui/trials/board", params={"dataset": "a/cuts", "by": "search_ndcg10"}).json()
     row = b["tables"][0]["trials"][0]
