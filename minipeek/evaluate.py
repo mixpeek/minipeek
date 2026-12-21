@@ -234,8 +234,15 @@ def objective(s: dict) -> float:
     return s["f2"] - 0.5 * s.get("f2_se", 0.0)
 
 
-def tune(svc, ns, retriever: str, dataset: dict, k: int = 10, rounds: int = 2, log=print) -> dict:
-    """Search variants for `rounds` rounds (each round extends the best so far), confirm on held-out."""
+def tune(svc, ns, retriever: str, dataset: dict, k: int = 10, rounds: int = 2, log=print,
+         patience: int | None = None, min_gain: float = 0.0) -> dict:
+    """Search variants for `rounds` rounds (each round extends the best so far), confirm on held-out.
+
+    The search ends when a round finds nothing better, or, with `patience`, once that many variants in a row each gain
+    less than `min_gain` (of the objective) over the best before them. `stopped` says which ended it. A smaller gain
+    is still kept; it only does not reset the count."""
+    if patience is not None and patience < 1:
+        raise ValueError("patience is 1 or more")
     from . import events
 
     base = _body(svc, ns, retriever)
@@ -245,6 +252,7 @@ def tune(svc, ns, retriever: str, dataset: dict, k: int = 10, rounds: int = 2, l
     log(f"baseline {retriever}: tuning F2 {base_t['overall']['f2']} (n={base_t['overall']['n']})")
     best_name, best, best_s = "baseline", base, base_t["overall"]
     tried = [{"candidate": "baseline", "round": 0, **base_t["overall"]}]
+    flat, stopped = 0, f"rounds: {rounds} done"
     for rnd in range(1, rounds + 1):
         improved = False
         for name, body in candidates(svc, ns, best, _cutoffs(svc, ns, best, dataset)):
@@ -256,13 +264,21 @@ def tune(svc, ns, retriever: str, dataset: dict, k: int = 10, rounds: int = 2, l
                 continue
             tried.append({"candidate": label, "round": rnd, **s})
             log(f"  round {rnd} {label}: F2 {s['f2']} ± {s['f2_se']}  NDCG@10 {s['ndcg10']}")
-            wins = objective(s) > objective(best_s) + 1e-9
+            gain = objective(s) - objective(best_s)
+            wins = gain > 1e-9
+            flat = 0 if wins and gain >= min_gain else flat + 1
             if wins:
                 best_name, best, best_s, improved = label, body, s, True
             events.emit("candidate", ns.name, retriever=retriever, candidate=label, round=rnd, best=wins,
                         stages=[x["stage_id"] for x in body["stages"]], collections=body.get("collection_identifiers"), body=body,
                         **{m: s.get(m) for m in ("f2", "f2_se", "ndcg10", "n")})
+            if patience is not None and flat >= patience:
+                break
+        if patience is not None and flat >= patience:
+            stopped = f"patience: {flat} variants in a row gained less than {min_gain}"
+            break
         if not improved:
+            stopped = f"no change helped in round {rnd}"
             break
     base_h = evaluate(svc, ns, base, dataset, k, "heldout")
     win_h = evaluate(svc, ns, best, dataset, k, "heldout") if best_name != "baseline" else base_h
@@ -276,7 +292,7 @@ def tune(svc, ns, retriever: str, dataset: dict, k: int = 10, rounds: int = 2, l
     return {"retriever": retriever, "picked": best_name, "accepted": accepted, "tuning": best_s,
             "heldout": {"baseline": base_h["overall"], "picked": win_h["overall"]},
             "families": {"baseline": base_h["families"], "picked": win_h["families"]}, "worse_families": worse,
-            "body": best, "tried": tried}
+            "body": best, "tried": tried, "stopped": stopped}
 
 
 def _cutoffs(svc, ns, body: dict, dataset: dict) -> dict[int, float]:
