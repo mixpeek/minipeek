@@ -712,7 +712,7 @@ changed:
 ~/.minipeek/mvs/ns/<namespace_id>/
   exists.json                     {"format": 1, "created_by": "minipeek 0.1.0"}
   wal/<desc(n)>.wal               commit n: MVS2WAL1 header, the ops, an xxh3-64 footer
-~/.minipeek/namespaces/<name>/    the configuration Mixpeek keeps in its database: buckets, collections, retrievers
+~/.minipeek/state/ns/<table>/     minipeek's own state, also MVS (below)
 ```
 
 A document is one point, as on Mixpeek: its id is the `document_id`, its vectors are named by vector index, and its
@@ -731,6 +731,45 @@ writes becomes the data Mixpeek serves, with nothing translated.
 minipeek's commits are also checked against Mixpeek's own code: `tests/fixtures/mvs-shard/` holds commit objects the MVS
 shard's encoder wrote, and the tests require minipeek to decode each one to the same ops and to encode the same ops
 to the same bytes.
+
+### What minipeek keeps, and where
+
+Everything minipeek keeps for itself is MVS too. Each state table is an MVS namespace in a second plane,
+`~/.minipeek/state`, so it never shows up as a data namespace. A row is a point: its id is the row's key and its
+payload is the row. One write is one commit, so a resource and the batch written with it land together.
+
+| table | rows |
+|---|---|
+| `store` | `namespace:<id>`: each namespace's record |
+| `ns-<namespace_id>` | `resource:<kind>:<id>`, `batch:<id>`, `upload:<id>`, `adapter:<bucket_id>`, `taxonomy_run:<id>` |
+| `trials` | `trial:<dataset>:<n>`: every `minipeek measure` run |
+| `keys` | `key:<dataset>@<version>`: when an answer key was frozen and first tried |
+| `revisions` | `revision:<namespace>:<n>`: every applied manifest |
+| `experiments` | `experiment:<id>`: explore runs and extractor trials |
+
+`minipeek inspect` lists every table and namespace with its rows and head. `minipeek inspect trials` prints one's rows
+as JSON lines (vectors as their lengths; add `--vectors` for the values). mvs-format's reader reads the state plane
+like any other. A store an older minipeek wrote as JSON files is imported the first time it opens, and each file it
+read is renamed to `<name>.imported`.
+
+These stay files, and why:
+
+- **Uploaded media** (`namespaces/<name>/uploads/<id>/<file>`) and uploaded model archives (`models/<namespace_id>/`):
+  they are the bytes themselves.
+- **Files you name on the command line**: answer keys and their `.sources.json`, `--out` and `--score-report`
+  reports, records you add evidence to, exports (`export --mvs`, integrity manifests), a trial's work directory, a
+  `--record` call log, a trained model's folder.
+- **The winner's manifest of an explore run** (`experiments/<id>.manifest.yaml`): an exported manifest, made to be
+  read and applied.
+- **Snapshots** (`snapshots/<namespace_id>/<id>/`): a copy of a namespace whose record names the sha256 of each
+  file beside it. They are restored and cloned from as a set.
+- **Credentials** (`cloud.json`, `connections.json`): API keys and secrets, kept in files only you can read (mode
+  0600). A log anyone can inspect is the wrong place for them.
+- **Caches** that can be thrown away and made again: downloaded media, clips and transcripts, model weights and
+  registry listings, function environments and their results, kept LLM and judge answers (`llm-answers.json`,
+  `language-judgements.json`).
+- **The activity feed** (`events.jsonl`): the UI follows it as it grows, and it is trimmed to its newest half past
+  20 MB. Nothing reads it back as the truth about the store.
 
 ### SQL engines
 

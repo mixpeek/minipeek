@@ -30,7 +30,7 @@ The second command uses existing local namespaces in the current Minipeek home. 
 
 Minipeek scores every iteration on tuning queries. A tie keeps the earlier candidate. Only a tuning winner that beats the baseline is evaluated on the held-out set alongside the baseline. The winner must improve the held-out score, meet the minimum and avoid a regression on any held-out case. A tie on tuning leaves the holdout untouched. Inspect `accepted` in the result before promoting. These are retrieval metrics. An extractor with a separate timing, geometry or classification contract also needs a direct measure of that output.
 
-The new output directory contains the dataset, exported manifests with seeds, and `trial.json`. Keep them private. The UI reads a summary in the existing `experiments/` directory. The full dataset and Cloud push receipts remain outside that summary. Local query IDs and change descriptions are visible to local UI users.
+The new output directory contains the dataset, exported manifests with seeds, and `trial.json`. Keep them private. The UI reads a summary from the store's `experiments` table. The full dataset and Cloud push receipts remain outside that summary. Local query IDs and change descriptions are visible to local UI users.
 
 ## Register a passing version privately
 

@@ -122,7 +122,7 @@ def _measure(svc, a) -> int:
             print(f"differs: {', '.join(wrong)}" if wrong else "the same")
             return 1 if wrong else 0
         if a.freeze:
-            print(json.dumps(measure.freeze(a.freeze), indent=1))
+            print(json.dumps(measure.freeze(a.freeze, svc.store.root), indent=1))
             return 0
         if a.score_report and not (a.rerun and a.facts):
             print("--score-report needs --rerun and --facts", file=sys.stderr)
@@ -158,7 +158,7 @@ def _measure(svc, a) -> int:
                 print("--baseline is NAME=predictions.json", file=sys.stderr)
                 return 2
             base[name] = read(path)
-        when = measure.trial(a.key, key)
+        when = measure.trial(a.key, key, svc.store.root)
         r = measure.run(key, pred, base, a.primary, a.split, a.name, rev)
         if a.out:
             Path(a.out).write_text(json.dumps(r, indent=1, default=str) + "\n")
@@ -235,6 +235,28 @@ def _trials(svc, a) -> int:
             is_ = [w for w in ("best", "cheapest", "fastest") if t[w] == r["n"]]
             print(f"  {r['n']:>3}  {num(r['score'])}  ${num(r['cost_usd'], '{:.5f}')}  {num(r['seconds'], '{:.2f}')} s  {r['name']}"
                   f"{' [' + ', '.join(is_) + ']' if is_ else ''}{'  refused ' + str(r['refused']) if r['refused'] else ''}  {r['note'] or ''}")
+    return 0
+
+
+def _inspect(store, a) -> int:
+    from . import state
+
+    if a.name:
+        try:
+            for r in state.rows_of(store.root, a.name, vectors=a.vectors):
+                print(json.dumps(r, default=str, ensure_ascii=False))
+        except KeyError as e:
+            print(f"inspect: {e.args[0]}", file=sys.stderr)
+            return 2
+        return 0
+    rows = state.listing(store.root)
+    if a.json:
+        print(json.dumps(rows, indent=1))
+        return 0
+    print(f"store {store.root}")
+    for r in rows:
+        label = r["name"] if r["name"] == r["id"] else f"{r['name']} ({r['id']})"
+        print(f"  {r['kind']:<6} {label:<48} {r['rows']:>7} rows  head {r['head']}")
     return 0
 
 
@@ -480,6 +502,11 @@ def main(argv=None) -> int:
     s = sub.add_parser("tree", help="a namespace's levels as a tree: each collection under the one it reads, with its "
                                     "document count and depth")
     s.add_argument("namespace")
+    s = sub.add_parser("inspect", help="what the store keeps: every state table and namespace (rows, head), or one's rows as "
+                       "JSON lines. All of it is in the MVS format")
+    s.add_argument("name", nargs="?", help="a state table (store, trials, ns-<id>, ...) or a namespace, by name or id")
+    s.add_argument("--json", action="store_true", help="the listing as JSON")
+    s.add_argument("--vectors", action="store_true", help="print vectors' values, not only their lengths")
     s = sub.add_parser("ls")
     s.add_argument("namespace", nargs="?")
     s = sub.add_parser("export")
@@ -684,6 +711,8 @@ def main(argv=None) -> int:
 
         serve(Store(a.home))
         return 0
+    if a.cmd == "inspect":  # needs only the store
+        return _inspect(Store(a.home), a)
     plugins.load()
     svc = Service(Store(a.home))
     try:
