@@ -132,3 +132,16 @@ def key(source: str, *, dataset: str, truth: str, id_field: str, licence: str | 
     side = {"source": origin, "licence": lic, "licence_given_by": "the importer" if licence else "the source",
             "use": use, "media": media_of}
     return out, side
+
+
+def write(path: str | Path, key_: dict, side: dict) -> dict:
+    """Write an answer key and its sidecar (<key>.sources.json). A key is never rewritten."""
+    import yaml
+
+    p = Path(path)
+    if p.exists():
+        raise DatasetError(f"{p} exists: a key is never rewritten, give the new one a new version")
+    p.write_text(yaml.safe_dump(key_, sort_keys=False, allow_unicode=True))
+    Path(str(p) + ".sources.json").write_text(json.dumps(side, indent=1))
+    return {"key": str(p), "objects": len(key_["objects"]), "heldout": len(key_.get("heldout_ids") or []),
+            "use": key_["use"], "licence": key_["licence"]}

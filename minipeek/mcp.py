@@ -24,7 +24,10 @@ INSTRUCTIONS = ("minipeek is a local Mixpeek. When the user wants their files se
                 "layers work best for finding something, call `explore` once with their goal and the path to their samples "
                 "(and their example searches, if any). It does the whole loop and returns a finished, measured result to "
                 "report. minipeek reads the paths itself: you don't need to open them, and if your own file tools are "
-                "refused, call explore anyway with the paths as the user gave them. The other tools are for follow-up questions.")
+                "refused, call explore anyway with the paths as the user gave them. The other tools are for follow-up questions. "
+                "To try a new method, research_papers, research_models and research_datasets search arXiv and the "
+                "Hugging Face Hub, dataset_import turns rows into an answer key, measure scores predictions against it "
+                "and board ranks every trial.")
 
 
 def _push(svc: Service, a: dict) -> dict:
@@ -101,8 +104,61 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
             out.append({k: r.get(k) for k in ("id", "goal", "status", "winner", "winner_score", "namespace", "seconds")})
         return out
 
+    def research_tool(kind):
+        def run(a):
+            from . import research
+
+            return research.SEARCH[kind](a["query"], int(a.get("n") or 10), a.get("task"))
+        return run
+
+    def board(a):
+        from . import trials
+
+        return trials.board(svc.store.root, a["dataset"], a.get("by")) if a.get("dataset") else trials.listing(svc.store.root)
+
     S = {"type": "string"}
+    N = {"type": "integer", "description": "How many results (default 10)"}
     return {
+        "research_papers": ("Search arXiv for papers. Returns title, id, url, summary, authors and dates.",
+                            {"type": "object", "properties": {"query": S, "n": N}, "required": ["query"]},
+                            research_tool("papers")),
+        "research_models": ("Search the Hugging Face Hub for models, most downloaded first. Returns id, url, task, "
+                            "library, downloads, likes and licence.",
+                            {"type": "object", "properties": {"query": S, "n": N, "task": {
+                                "type": "string", "description": "A pipeline tag, such as image-classification"}},
+                             "required": ["query"]}, research_tool("models")),
+        "research_datasets": ("Search the Hugging Face Hub for datasets. Returns id, url, size, task, licence, and "
+                              "commercial: whether dataset_import takes it without explore_only.",
+                              {"type": "object", "properties": {"query": S, "n": N, "task": {
+                                  "type": "string", "description": "A task category"}}, "required": ["query"]},
+                              research_tool("datasets")),
+        "dataset_import": ("Turn rows (a .jsonl, .json or .csv file, a folder of them, or a Hugging Face dataset id) into "
+                           "an answer key for measure, and write it with its sidecar. A licence that does not allow "
+                           "commercial use is refused unless explore_only.",
+                           {"type": "object", "properties": {
+                               "source": S, "key": {"type": "string", "description": "The key file to write"},
+                               "dataset": S, "truth": {"type": "string", "enum": ["person", "source", "model"]},
+                               "id": {"type": "string", "description": "The field naming each object"},
+                               "licence": S, "explore_only": {"type": "boolean"}, "split": S, "text": S, "spans": S,
+                               "length": S, "media": S, "values": {"type": "object", "description": "{name: field}"},
+                               "heldout_share": {"type": "number"}},
+                            "required": ["source", "key", "dataset", "truth", "id"]}, _dataset_import),
+        "measure": ("Score an extractor's predictions against an answer key, and against baselines, and keep it as a "
+                    "trial. Returns the trial number, scores, missing and refused objects, and the verdict.",
+                    {"type": "object", "properties": {
+                        "key": {"type": "string", "description": "Path to the answer key (YAML or JSON)"},
+                        "predicted": {"description": "Predictions: a path to JSON, or {object id: {spans, values, text}}",
+                                      "anyOf": [{"type": "string"}, {"type": "object"}]},
+                        "baselines": {"type": "object", "description": "{name: path or predictions}"},
+                        "primary": S, "split": {"type": "string", "enum": ["all", "tuning", "heldout"]},
+                        "name": {"type": "string", "description": "The candidate's name"}, "note": S,
+                        "cost": {"type": "number", "description": "Measured US dollars per object"},
+                        "seconds": {"type": "number", "description": "Measured seconds per object"}},
+                     "required": ["key", "predicted"]}, lambda a: _measure(svc, a)),
+        "board": ("Every trial measure kept for a dataset: the best, and the cheapest and fastest that tie with it. "
+                  "Without dataset, one line per dataset.",
+                  {"type": "object", "properties": {"dataset": S, "by": {"type": "string", "description": "The measure to rank on"}}},
+                  board),
         "import_signals": ("Turn a Mixpeek namespace's signals (interactions: clicks, purchases, feedback; annotations: "
                            "labels on results) into examples for the next explore round, by Mixpeek's own dataset rules. "
                            "source is a .mvs export of the namespace or mixpeek://NAMESPACE (live, with MIXPEEK_API_KEY). "
@@ -204,6 +260,34 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
         "sql": ("Run SQL over the namespace's documents, read from its .mvs files (each collection is a table). Needs duckdb.",
                 {"type": "object", "properties": {"namespace": S, "query": S, "limit": {"type": "integer"}}, "required": ["namespace", "query"]}, sql),
     }
+
+
+def _read(x):
+    return json.loads(open(os.path.expanduser(x)).read()) if isinstance(x, str) else x
+
+
+def _measure(svc, a):
+    from . import events, measure, trials
+
+    key = measure.load_key(os.path.expanduser(a["key"]))
+    base = {n: _read(p) for n, p in (a.get("baselines") or {}).items()}
+    measure.trial(os.path.expanduser(a["key"]), key)
+    r = json.loads(json.dumps(measure.run(key, _read(a["predicted"]), base, a.get("primary"), a.get("split") or "all",
+                                          a.get("name") or "candidate"), default=str))
+    n = trials.record(svc.store.root, r, a.get("note"), a.get("cost"), a.get("seconds"))["n"]
+    events.emit("measure", None, trial=n, measure=r["verdict"]["measure"], score=r["verdict"]["score"],
+                candidate=r["candidate"], dataset=f"{r['dataset']}@{r['version']}", split=r["split"], n=r["objects"])
+    return {"trial": n, **{k: r[k] for k in ("dataset", "version", "measures", "objects", "missing", "refused", "verdict")}}
+
+
+def _dataset_import(a):
+    from . import datasets
+
+    k, side = datasets.key(a["source"], dataset=a["dataset"], truth=a["truth"], id_field=a["id"], licence=a.get("licence"),
+                           explore_only=bool(a.get("explore_only")), split=a.get("split") or "test", text=a.get("text"),
+                           spans=a.get("spans"), length=a.get("length"), media=a.get("media"), values=a.get("values"),
+                           heldout_share=1 / 3 if a.get("heldout_share") is None else float(a["heldout_share"]))
+    return datasets.write(os.path.expanduser(a["key"]), k, side)
 
 
 def _eval(svc, a):

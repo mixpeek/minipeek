@@ -55,6 +55,15 @@ you try, each trial is recorded with its score. Three things stay fixed:
   dataset it depends on, and anything trained on research-only data stays private until it is cleared.
 - The publishing check stands: `minipeek publish` sends nothing that fails it.
 
+**Research.** minipeek searches arXiv and the Hugging Face Hub for you. The same searches are MCP tools
+(`research_papers`, `research_models`, `research_datasets`), next to `dataset_import`, `measure` and `board`.
+
+```bash
+minipeek research papers "shot boundary detection" -n 5
+minipeek research models "scene classification" --task image-classification
+minipeek research datasets "video cuts" --json   # commercial: true means `minipeek dataset` takes it as is
+```
+
 **2. Try things.** Each `measure` run is a trial. It keeps the hypothesis, the score on every file, what it cost and how
 long it took.
 

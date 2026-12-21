@@ -7,6 +7,7 @@
     minipeek eval NS RETRIEVER labels.json        # F1, F2, NDCG@10, per family
     minipeek trial RETRIEVER labels.json BASE NEXT --minimum 0.9 --out RUN
     minipeek tune NS RETRIEVER labels.json --save-as better   # search variants, confirm on held-out
+    minipeek research papers|models|datasets "a query" [-n 10] [--task T] [--json]   # arXiv and the Hugging Face Hub
     minipeek serve [--host 127.0.0.1] [--port 8088]
     minipeek apply manifest.yaml [--param namespace=my-ns] [--mode upsert|create_missing|create] [--dry-run]
     minipeek search NAMESPACE RETRIEVER "a query" [--input key=value ...] [--limit 10]
@@ -423,6 +424,13 @@ def main(argv=None) -> int:
     s.add_argument("--text"), s.add_argument("--spans"), s.add_argument("--length"), s.add_argument("--media")
     s.add_argument("--value", action="append", default=[], metavar="NAME=FIELD")
     s.add_argument("--heldout-share", type=float, default=1 / 3)
+    s = sub.add_parser("research", help="find papers on arXiv, or models and datasets on the Hugging Face Hub, to try "
+                                        "against an answer key; a dataset says if its licence allows publishing")
+    s.add_argument("kind", choices=("papers", "models", "datasets"))
+    s.add_argument("query")
+    s.add_argument("-n", type=int, default=10, help="how many results (default 10)")
+    s.add_argument("--task", help="models: a pipeline tag; datasets: a task category")
+    s.add_argument("--json", action="store_true", help="print the results as JSON")
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -527,14 +535,20 @@ def main(argv=None) -> int:
                                      explore_only=a.explore_only, split=a.split, text=a.text, spans=a.spans,
                                      length=a.length, media=a.media, heldout_share=a.heldout_share,
                                      values=dict(v.split("=", 1) for v in a.value))
+            out = datasets.write(a.key, key, side)
         except (datasets.DatasetError, OSError, ValueError) as e:
             ap.error(str(e))
-        if os.path.exists(a.key):
-            ap.error(f"{a.key} exists: a key is never rewritten, give the new one a new version")
-        Path(a.key).write_text(yaml.safe_dump(key, sort_keys=False, allow_unicode=True))
-        Path(a.key + ".sources.json").write_text(json.dumps(side, indent=1))
-        print(json.dumps({"key": a.key, "objects": len(key["objects"]), "heldout": len(key.get("heldout_ids") or []),
-                          "use": key["use"], "licence": key["licence"]}))
+        print(json.dumps(out))
+        return 0
+    if a.cmd == "research":  # needs no store
+        from . import research
+
+        try:
+            rows = research.SEARCH[a.kind](a.query, a.n, a.task)
+        except research.ResearchError as e:
+            print(f"research: {e}", file=sys.stderr)
+            return 1
+        print(json.dumps(rows, indent=1) if a.json else research.table(a.kind, rows))
         return 0
     if a.cmd == "facts":  # needs no store
         from . import facts
