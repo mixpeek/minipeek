@@ -135,6 +135,16 @@
         "source_video_url": "gs://a-bucket/objects/ad_1.mp4"
       },
       "expect": {"field": "video", "type": "video"}
+    },
+    {
+      "name": "a read named for a media type has that type",
+      "source_writes": {},
+      "reads": {"audio": "video|audio"},
+      "mapping": {},
+      "document": {
+        "audio": "gs://a-bucket/objects/voice_over.wav"
+      },
+      "expect": {"field": "audio", "type": "audio"}
     }
   ]
 }
