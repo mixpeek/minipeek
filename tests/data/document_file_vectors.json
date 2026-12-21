@@ -1,0 +1,104 @@
+{
+  "about": "Which field a code record reads its file from, on a document of another collection. Every runtime that runs a record gives these answers (the server's rule is shared/plugins/records.py document_file). source_writes is the writes block of the nearest record above the document that writes a file, through collections that only store fields; it is empty when there is none. reads is the reading record's reads block and mapping is the collection's input mapping. expect.field is the field read and expect.type the type it is read as; expect.missing is the mapped field the document is refused for.",
+  "file_field": {"image": "thumbnail_url", "audio": "audio_url", "video": "video_segment_url"},
+  "root_field": "source_video_url",
+  "cases": [
+    {
+      "name": "the voice stem of an ad reads its own sound, not the ad it carries",
+      "source_writes": {"stem": "text", "audio": "audio"},
+      "reads": {"video": "video|audio"},
+      "mapping": {},
+      "document": {
+        "stem": "vocals",
+        "audio_url": "gs://a-bucket/stems/ad_1/vocals.wav",
+        "video": "gs://a-bucket/objects/ad_1.mp4",
+        "video_segment_url": "gs://a-bucket/objects/ad_1.mp4"
+      },
+      "expect": {"field": "audio_url", "type": "audio"}
+    },
+    {
+      "name": "the other stem of the same ad reads its own sound too",
+      "source_writes": {"stem": "text", "audio": "audio"},
+      "reads": {"video": "video|audio"},
+      "mapping": {},
+      "document": {
+        "stem": "no_vocals",
+        "audio_url": "gs://a-bucket/stems/ad_1/no_vocals.wav",
+        "video": "gs://a-bucket/objects/ad_1.mp4",
+        "video_segment_url": "gs://a-bucket/objects/ad_1.mp4"
+      },
+      "expect": {"field": "audio_url", "type": "audio"}
+    },
+    {
+      "name": "a read named audio that accepts a video reads the stem's sound",
+      "source_writes": {"stem": "text", "audio": "audio"},
+      "reads": {"audio": "video|audio"},
+      "mapping": {},
+      "document": {
+        "audio_url": "gs://a-bucket/stems/ad_1/vocals.wav",
+        "video": "gs://a-bucket/objects/ad_1.mp4",
+        "video_segment_url": "gs://a-bucket/objects/ad_1.mp4"
+      },
+      "expect": {"field": "audio_url", "type": "audio"}
+    },
+    {
+      "name": "a read that accepts no sound does not take the stem's sound",
+      "source_writes": {"stem": "text", "audio": "audio"},
+      "reads": {"video": "video"},
+      "mapping": {},
+      "document": {
+        "audio_url": "gs://a-bucket/stems/ad_1/vocals.wav",
+        "video": "gs://a-bucket/objects/ad_1.mp4"
+      },
+      "expect": {"field": "video", "type": "video"}
+    },
+    {
+      "name": "a sound no record above wrote is not put first",
+      "source_writes": {},
+      "reads": {"video": "video|audio"},
+      "mapping": {},
+      "document": {
+        "audio_url": "gs://a-bucket/objects/ad_1.wav",
+        "video": "gs://a-bucket/objects/ad_1.mp4"
+      },
+      "expect": {"field": "video", "type": "video"}
+    },
+    {
+      "name": "a mapped field the document carries is read ahead of its own file",
+      "source_writes": {"stem": "text", "audio": "audio"},
+      "reads": {"video": "video|audio"},
+      "mapping": {"video": "clip"},
+      "document": {
+        "clip": "gs://a-bucket/clips/ad_1.mp4",
+        "audio_url": "gs://a-bucket/stems/ad_1/vocals.wav",
+        "video": "gs://a-bucket/objects/ad_1.mp4"
+      },
+      "expect": {"field": "clip", "type": "video"}
+    },
+    {
+      "name": "a mapped field with no address refuses the document by name",
+      "source_writes": {"stem": "text", "audio": "audio"},
+      "reads": {"video": "video|audio"},
+      "mapping": {"video": "clip"},
+      "document": {
+        "clip": null,
+        "audio_url": "gs://a-bucket/stems/ad_1/vocals.wav",
+        "video": "gs://a-bucket/objects/ad_1.mp4"
+      },
+      "expect": {"missing": "clip"}
+    },
+    {
+      "name": "a piece with a span reads the file it is a part of, mapped clip or not",
+      "source_writes": {},
+      "reads": {"video": "video|audio"},
+      "mapping": {"video": "clip"},
+      "document": {
+        "clip": null,
+        "start_time": 2.0,
+        "end_time": 4.5,
+        "source_video_url": "gs://a-bucket/objects/ad_1.mp4"
+      },
+      "expect": {"field": "source_video_url", "type": "video"}
+    }
+  ]
+}

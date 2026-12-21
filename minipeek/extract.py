@@ -369,7 +369,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
     name = fe.get("feature_extractor_name")
     plug = plugins.resolve(name, fe.get("version", "v1"))
     if plug and plug["kind"] == "python":
-        return _python_plugin(plug, fe, coll, rows, from_collection)
+        return _python_plugin(plug, fe, coll, rows, from_collection, ns.list("collections") if plug.get("card") else None)
     if plug:  # a declarative plugin runs the built-in it extends, with its input field and model
         uri_out = embed.parse_uri(feature_uris(fe)[0])[2] if feature_uris(fe) else None
         fe = {**fe, "feature_extractor_name": plug["base"], "version": plug["base_version"],
@@ -590,16 +590,17 @@ class PluginContext:
     embed = embed
     llm = llm
 
-    def __init__(self, coll: dict):
+    def __init__(self, coll: dict, collections: list[dict] | None = None):
         self.collection = coll
+        self.collections = collections or []  # the namespace's collections: a registry function's source chain
 
 
 _AGAIN_ALONE = object()   # a row whose function ran out of memory beside the others
 
 
-def _python_plugin(plug, fe, coll, rows, from_collection) -> list[dict]:
+def _python_plugin(plug, fe, coll, rows, from_collection, collections=None) -> list[dict]:
     docs = []
-    ctx = PluginContext(coll)
+    ctx = PluginContext(coll, collections)
     params = fe.get("parameters") or {}
     if plug.get("card") and len(rows) > 1:
         # a registry function runs each row in its own process: rows run side by side, results kept in row order

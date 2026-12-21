@@ -475,20 +475,143 @@ def _field() -> dict:
     return declared.by_type()  # the registry's published rule (file_fields), one source with Mixpeek
 
 
-def _span(row: dict, reads: list[str]) -> tuple[str, float | None, float | None, float]:
+class MappedFileMissing(CardError):
+    """A collection maps a function's file to a field and the document holds nothing there."""
+
+    def __init__(self, read: str, field: str) -> None:
+        self.read, self.field = read, field
+        super().__init__(f"the function reads {read} from the field {field!r}, which the collection maps, and this "
+                         "document holds no file there")
+
+
+_MEDIA = ("video", "audio", "image")
+
+
+def _media_reads(reads) -> list[tuple[list[str], list[str]]]:
+    """A contract's reads as [(the read's names, the file types it accepts)], reads of no file left out. A registry
+    function lists its reads with no names (["video|audio"]), so each type it accepts stands as its name; a plugin
+    record names them ({"video": "video|audio"})."""
+    out = []
+    for key, kind in (reads.items() if isinstance(reads, dict) else [(None, r) for r in reads or []]):
+        types = [t for t in dict.fromkeys(str(kind).split("|")) if t in _MEDIA]
+        if types:
+            out.append(([key] if key else list(types), types))
+    return out
+
+
+def _mapped(mapping) -> dict:
+    """A collection's input_mappings as {the read: the document's field}."""
+    out = {}
+    for k, m in (mapping.items() if isinstance(mapping, dict) else []):
+        if isinstance(m, dict):
+            m = m.get("path") or m.get("source_path") or m.get("field")
+        if isinstance(m, str) and m:
+            out[k] = m.removeprefix("payload.")
+    return out
+
+
+def _held(v) -> bool:
+    # Mixpeek asks for an address a worker can fetch; a file here is a local path, so any text counts
+    return isinstance(v, str) and bool(v)
+
+
+def source_writes(collection_id: str | None, collections: list[dict]) -> dict:
+    """The writes block of the record that made a collection's documents: the nearest record above that writes a
+    file, walking up only through collections that just store fields (each with one source). {} when there is none:
+    an extractor that is no record, a bucket, or more than one source ends the walk. Mixpeek's source_files."""
+    from . import declared, plugins
+
+    by_id = {c.get("collection_id"): c for c in collections or []}
+    seen: set = set()
+    while collection_id and collection_id not in seen:
+        seen.add(collection_id)
+        coll = by_id.get(collection_id)
+        if coll is None:
+            break
+        fe = coll.get("feature_extractor") or {"feature_extractor_name": "passthrough_extractor"}
+        name, ver = fe.get("feature_extractor_name"), fe.get("version") or "v1"
+        spec = plugins.REGISTRY.get(f"{name}@{ver}")
+        rec = spec if spec and spec.get("card") else declared._record(name, ver)
+        if not (spec and spec.get("card")) and declared._stores_only(name, rec):
+            src = coll.get("source") or {}
+            above = list(src.get("collection_ids") or []) if src.get("type") == "collection" else []
+            if len(above) != 1:
+                break
+            collection_id = above[0]
+            continue
+        return dict((rec or {}).get("writes") or {})
+    return {}
+
+
+def document_file(row: dict, reads, mapping=None, written: dict | None = None) -> tuple[str, str] | None:
+    """The field of a document a function reads its file from, and the type it is read as: one rule with Mixpeek
+    (its document_file), checked against the cases both run (tests/data/document_file_vectors.json).
+
+    1. A field the collection maps to a read is read. When it holds nothing the document is refused by name
+       (MappedFileMissing): another field's file is not the one the collection asked for.
+    2. With no mapping, a file the document's own record wrote is read first, when the read accepts its type.
+       `written` is that record's writes block (source_writes): whose file it is comes from the record, never from
+       the path or the field's name alone.
+    3. Then the read's own name, the file field of each type it accepts, and the root file a piece is a span of.
+
+    A piece with a span (start_time, end_time and a root file) skips 1 and 2. None when no field holds a file."""
+    from . import declared
+
+    ff = declared.file_fields()
+    names, root = ff["by_type"], ff["root"]
+    wanted, inputs = _media_reads(reads), _mapped(mapping)
+    if not wanted:
+        return None
+    piece = row.get("start_time") is not None and row.get("end_time") is not None and _held(row.get(root))
+    mapped = []
+    for keys, types in wanted:
+        k = next((k for k in keys if inputs.get(k)), None)
+        if k:
+            mapped.append((k, inputs[k], types[0]))
+    if not piece:
+        for _, field, kind in mapped:
+            if _held(row.get(field)):
+                return field, kind
+        if mapped:
+            raise MappedFileMissing(mapped[0][0], mapped[0][1])
+        own = {names[t] for t in (written or {}).values() if t in names}
+        for _, types in wanted:
+            for t in types:
+                if names.get(t) in own and _held(row.get(names[t])):
+                    return names[t], t
+    found = [(field, kind) for _, field, kind in mapped]
+    for keys, types in wanted:
+        # a named read is read as the first type it accepts; an unnamed one's names are its types
+        found += [(k, k if k in types else types[0]) for k in keys]
+        found += [(names[t], t) for t in types if t in names]
+    found.append((root, "video"))
+    for field, kind in found:
+        if _held(row.get(field)):
+            return field, kind
+    return None
+
+
+def _span(row: dict, reads, mapping=None, written: dict | None = None) -> tuple[str, float | None, float | None, float]:
     """The file a function reads for this row, the span of it, and where that file sits on the root's clock."""
-    # a function that reads sound gets a row's own sound file as its path, the one key Mixpeek gives a record its
-    # media under; a record that takes video or audio ("video|audio") reads a separated source's stem this way too
-    wants_audio = any("audio" in r.split("|") for r in reads)
-    if wants_audio and row.get("audio_url"):  # a sound with its own file (a separated source): read all of it
-        return str(media.local_path(row["audio_url"])), None, None, float(row.get("start_time") or 0.0)
-    src = row.get("source_video_url") or row.get("video") or row.get("audio")
-    if not src:
+    from . import declared
+
+    got = document_file(row, reads, mapping, written)
+    if got is None:
         raise CardError("the row has no video or audio to read")
-    path = str(media.local_path(src))
-    if row.get("start_time") is not None and row.get("end_time") is not None:
+    field = got[0]
+    ff = declared.file_fields()
+    root = ff["root"]
+    spanned = row.get("start_time") is not None and row.get("end_time") is not None
+    if spanned and field == ff["by_type"]["video"] and _held(row.get(root)):
+        field = root  # a piece's clip is its span of the root: read there, so times stay on the root's clock
+    path = str(media.local_path(row[field]))
+    names = {k for keys, _ in _media_reads(reads) for k in keys}
+    if spanned and (field == root or field in names):
         return path, float(row["start_time"]), float(row["end_time"]), 0.0
-    return path, None, None, 0.0
+    if field == root or field in names:
+        return path, None, None, 0.0
+    # a file of the document's own (a separated source's sound, a mapped clip): read all of it
+    return path, None, None, float(row.get("start_time") or 0.0)
 
 
 def register_card(name: str, version: str, card_id: str) -> dict:
@@ -499,7 +622,10 @@ def register_card(name: str, version: str, card_id: str) -> dict:
     c = rec["function"]["contract"]
 
     def run(row, params, ctx):
-        path, a, b, offset = _span(row, c["reads"])
+        # which file: the collection's mapping, then the file the row's own record wrote (document_file)
+        coll = getattr(ctx, "collection", None) or {}
+        written = source_writes(row.get("collection_id"), getattr(ctx, "collections", None) or [])
+        path, a, b, offset = _span(row, c["reads"], (coll.get("feature_extractor") or {}).get("input_mappings"), written)
         if a is not None and b is not None and b <= a:
             return []  # an empty span holds nothing for a function to read
         root = row.get("source_video_url") or path
