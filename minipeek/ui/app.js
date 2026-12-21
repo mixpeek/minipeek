@@ -469,23 +469,24 @@ function trialTable(t) {
   const of = (n) => t.trials.find((r) => r.n === n);
   const card = (what, r, big, small) => `<div><div class="muted">${what}</div><div class="big">${r ? esc(r.name) : '–'}</div><div class="muted">${r ? big : small}</div></div>`;
   const best = of(t.best), cheap = of(t.cheapest), fast = of(t.fastest);
+  const searched = t.trials.some((r) => r.search), revised = t.trials.some((r) => r.revision != null);
   const rows = [...t.trials].reverse().map((r) => {
     const marks = ['best', 'cheapest', 'fastest'].filter((w) => t[w] === r.n).map((w) => ` <span class="chip win">${w}</span>`).join('');
     const vs = Object.entries(r.baselines).map(([b, v]) => `${esc(b)} ${f3(v.score)}`).join('<br>');
     const tags = Object.entries(r.tags).map(([k, v]) => `${k}: ${v}`).concat(r.next ? ['next: ' + r.next] : []).map(esc).join(' · ');
     return `<tr class="pickable ${r.n === t.best ? 'winner' : ''} ${r.n === SHOWN ? 'shown' : ''}" data-n="${r.n}" tabindex="0"><td>${r.n}</td>
       <td><b>${esc(r.name)}</b>${marks}${r.refused ? ` <span class="chip">${r.refused} refused</span>` : ''}${r.missing ? ` <span class="chip">${r.missing} missing</span>` : ''}<div>${esc(r.note || '')}</div><div class="muted">${tags}</div></td>
-      <td><b>${f3(r.score)}</b>${r.ties_best && r.n !== t.best ? '<div class="muted">ties the best</div>' : ''}</td><td>${vs || '–'}${vs ? `<div class="muted">${r.wins ? 'beats all' : 'does not beat all'} on ${esc(r.decided_on)}</div>` : ''}</td>
-      <td>${usd(r.cost_usd)}</td><td>${secs(r.seconds)}</td><td>${r.search ? `${f3(r.search.ndcg10)}<div class="muted">${esc(r.search.retriever)}: ${esc((r.search.stages || []).join(' → '))}</div>` : '–'}</td><td>${r.revision ?? '–'}</td></tr>`;
+      <td><b>${f3(r.score)}</b>${r.ties_best && r.n !== t.best ? '<div class="muted">ties the best</div>' : ''}</td><td>${vs || '–'}${vs ? `<div class="muted">${r.refused ? 'not judged: something was refused' : (r.wins ? 'beats all' : 'does not beat all') + ' on ' + esc(r.decided_on)}</div>` : ''}</td>
+      <td>${usd(r.cost_usd)}</td><td>${secs(r.seconds)}</td>${!searched ? '' : `<td>${r.search ? `${f3(r.search.ndcg10)}<div class="muted">${esc(r.search.retriever)}: ${esc((r.search.stages || []).join(' → '))}</div>` : '–'}</td>`}${revised ? `<td>${r.revision ?? '–'}</td>` : ''}</tr>`;
   }).join('');
   return `<div class="chips"><span class="chip">${esc(t.split === 'heldout' ? 'held-out objects' : t.split + ' objects')}</span>
       <span class="chip ${t.truth === 'model' ? 'warn' : ''}">scored against ${esc(t.basis)}</span>${t.setting ? `<span class="chip">${esc(t.setting === 'chained' ? 'chained: from the raw file' : 'isolated: given correct inputs')}</span>` : ''}
       <span class="chip">key version ${esc(t.version)}</span>${t.split === 'heldout' && t.trials.length > 1 ? `<span class="chip">held-out scored ${t.trials.length} times</span>` : ''}</div>
-    <div class="verdict">${card('Best', best, best && `${esc(t.by)} ${f3(best.score)}`, 'every trial had something refused')}
+    <div class="verdict three">${card('Best', best, best && `${esc(t.by)} ${f3(best.score)}`, 'every trial had something refused')}
       ${card('Cheapest that ties with it', cheap, cheap && usd(cheap.cost_usd) + ' an object', 'no cost measured')}
       ${card('Fastest that ties with it', fast, fast && secs(fast.seconds) + ' an object', 'no time measured')}</div>
     ${trialChart(t)}
-    <div class="table-wrap"><table class="exp-table"><thead><tr><th>trial</th><th>what was tried</th><th>${esc(t.by)}</th><th>baselines</th><th>cost an object</th><th>time an object</th><th>search NDCG@10</th><th>revision</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    <div class="table-wrap"><table class="exp-table"><thead><tr><th>trial</th><th>what was tried</th><th>${esc(t.by)}</th><th>baselines</th><th>cost an object</th><th>time an object</th>${searched ? '<th>search NDCG@10</th>' : ''}${revised ? '<th>revision</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 async function showBoard() {
   let b; try { b = await api('GET', `/ui/trials/board?dataset=${encodeURIComponent(BOARD)}${BY ? '&by=' + encodeURIComponent(BY) : ''}`); } catch (e) { $('#board').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }

@@ -162,6 +162,8 @@ pre.cmd { background: var(--code); border: 1px solid var(--line); border-radius:
 /* extractor trials */
 tr.pickable { cursor: pointer; } tr.pickable:hover, tr.pickable.shown { background: var(--hover); }
 .chip.warn { background: var(--chip-ev); color: var(--text); }
+#board { overflow: auto; } #trial-list li { display: block; }
+.verdict.three { grid-template-columns: repeat(3, 1fr); align-items: start; margin-top: 10px; } #board td .err { padding: 2px 0; }
 #board hr { border: 0; border-top: 1px solid var(--line); margin: 22px 0; }
 
 /* walkthrough */

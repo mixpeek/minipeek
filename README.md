@@ -63,6 +63,10 @@ Two trials tie when the difference between them is small enough that it could co
 the set. Cost and time are what you measured; a trial without them is never called cheapest or fastest. The
 **Extractors** page shows the same board as trials come in, with each file's score, worst first.
 
+<p align="center"><img src="docs/extractors-dark.png" alt="The Extractors page: the best trial, the cheapest and fastest that tie with it, the score by trial, and every trial with its baselines, cost and time" width="100%"></p>
+
+(Example data.)
+
 **4. Confirm once, on files no trial saw,** against what it has to beat:
 
 ```bash
