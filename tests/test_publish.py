@@ -1,3 +1,6 @@
+"""Publishing against a stand-in API on this machine: what minipeek sends, and what it refuses to send. These prove
+nothing about Mixpeek Cloud; tests/test_publish_live.py checks public, private and Cloud execution against the real API.
+"""
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
