@@ -99,6 +99,42 @@
         "source_video_url": "gs://a-bucket/objects/ad_1.mp4"
       },
       "expect": {"field": "source_video_url", "type": "video"}
+    },
+    {
+      "name": "a read of a picture takes a piece's own picture before the file it is a span of",
+      "source_writes": {},
+      "reads": {"image": "image"},
+      "mapping": {},
+      "document": {
+        "thumbnail_url": "gs://a-bucket/stills/ad_1/0003.jpg",
+        "start_time": 2.0,
+        "end_time": 4.5,
+        "source_video_url": "gs://a-bucket/objects/ad_1.mp4"
+      },
+      "expect": {"field": "thumbnail_url", "type": "image"}
+    },
+    {
+      "name": "a clip with a span and no root file is read as the clip it is",
+      "source_writes": {},
+      "reads": {"video": "video"},
+      "mapping": {},
+      "document": {
+        "video_segment_url": "gs://a-bucket/clips/ad_1/0003.mp4",
+        "start_time": 2.0,
+        "end_time": 4.5
+      },
+      "expect": {"field": "video_segment_url", "type": "video"}
+    },
+    {
+      "name": "the read's own name is read before the root file the document names",
+      "source_writes": {},
+      "reads": {"video": "video|audio"},
+      "mapping": {},
+      "document": {
+        "video": "gs://a-bucket/objects/ad_1_cut.mp4",
+        "source_video_url": "gs://a-bucket/objects/ad_1.mp4"
+      },
+      "expect": {"field": "video", "type": "video"}
     }
   ]
 }
