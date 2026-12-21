@@ -45,6 +45,16 @@ objects:
 It scores spans, cuts, labels, extracted values, transcripts, and whether something is there. Every measure is defined
 in `python -m pydoc minipeek.measure`.
 
+**Any method is fair game.** To improve a function you may train or fine-tune a model, tune one, implement a method
+from a paper, pull any model or dataset from Hugging Face, or combine them. Reach for a prompt to an LLM last. Whatever
+you try, each trial is recorded with its score. Three things stay fixed:
+
+- The truth is a person's labels or a fact read from the source. A model may learn from a teacher's labels, and it is
+  scored only on a person's.
+- What you publish must be usable commercially without paying. The record names the licence of every weight and
+  dataset it depends on, and anything trained on research-only data stays private until it is cleared.
+- The publishing check stands: `minipeek publish` sends nothing that fails it.
+
 **2. Try things.** Each `measure` run is a trial. It keeps the hypothesis, the score on every file, what it cost and how
 long it took.
 

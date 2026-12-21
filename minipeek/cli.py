@@ -26,8 +26,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
+
+import yaml
 
 from . import __version__, defaults, plugins
 from .service import ApiError, Service
@@ -242,7 +245,8 @@ def main(argv=None) -> int:
     ap.add_argument("--home", help="store directory (MINIPEEK_HOME, default ~/.minipeek)")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd")
-    s = sub.add_parser("explore", help="goal + sample files -> the best decomposition, iterated until F1/F2 stop improving")
+    s = sub.add_parser("explore", help="goal + sample files -> the best decomposition, iterated until F1/F2 stop improving."
+                                       " Any method is open: train, fine-tune, implement a paper, pull any model or dataset; an LLM prompt is the last resort. Scored only on a person's labels or the source's facts.")
     s.add_argument("goal", help="what you want to find, in your words")
     s.add_argument("samples", nargs="+", help="a folder or files: text, images, videos, or .jsonl/.json/.csv rows")
     s.add_argument("--example", action="append", default=[], help='a search and the files it should find: "a red sofa => sofa1.jpg, sofa2.jpg"')
@@ -271,7 +275,8 @@ def main(argv=None) -> int:
     s.add_argument("--annotate", action="store_true", help="also annotate every shown result relevant or irrelevant")
     s.add_argument("--judge", metavar="CRITERIA", help="an LLM decides relevance (bills the configured provider)")
     s = sub.add_parser("train", help="teacher to student: --flag fits the no-match flag on a collection's taxonomy features "
-                                     "(docs/TRAINING.md); otherwise a judge grades a retriever's results and students are gated")
+                                     "(docs/TRAINING.md); otherwise a judge grades a retriever's results and students are gated."
+                                     " Any method is open: train, fine-tune, implement a paper, pull any model or dataset; an LLM prompt is the last resort. Scored only on a person's labels or the source's facts. A student may learn from teacher labels; what publishes names every weight and dataset licence.")
     s.add_argument("namespace")
     s.add_argument("target", help="--flag: the collection of queries (articles); otherwise: the retriever")
     s.add_argument("--flag", action="store_true")
@@ -347,7 +352,8 @@ def main(argv=None) -> int:
                    "to your private Mixpeek registry for validation (can incur charges)")
     s.add_argument("--api", default=os.environ.get("MIXPEEK_API_URL") or "https://api.mixpeek.com",
                    help="Mixpeek API for --register")
-    s = sub.add_parser("tune", help="search variants of a retriever, confirm on held-out, keep the winner")
+    s = sub.add_parser("tune", help="search variants of a retriever, confirm on held-out, keep the winner."
+                                      " Any method is open: train, fine-tune, implement a paper, pull any model or dataset; an LLM prompt is the last resort. Scored only on a person's labels or the source's facts.")
     s.add_argument("namespace")
     s.add_argument("retriever")
     s.add_argument("dataset")
@@ -397,6 +403,13 @@ def main(argv=None) -> int:
     s.add_argument("--dry-run", action="store_true", help="say what would be sent, and send nothing")
     s.add_argument("--wait", type=float, default=0, metavar="SECONDS",
                    help="with --public: follow checking, landing, building and published for this long")
+    s = sub.add_parser("facts", help="an answer key of media files' running time and frame, read by decoding them "
+                                     "(truth: source), for measure to score any extractor against")
+    s.add_argument("files", nargs="+")
+    s.add_argument("--key", required=True, help="the answer key to write (its digests go beside it, <key>.sources.json)")
+    s.add_argument("--dataset", required=True)
+    s.add_argument("--version", type=int, default=1)
+    s.add_argument("--heldout", nargs="*", help="the file stems kept for confirming, named before the first trial")
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -493,6 +506,19 @@ def main(argv=None) -> int:
                        add_help=False)
     s.add_argument("rest", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
+    if a.cmd == "facts":  # needs no store
+        from . import facts
+
+        try:
+            key, digests = facts.key(a.files, a.dataset, a.version, a.heldout)
+        except (facts.FactsError, OSError, subprocess.SubprocessError) as e:
+            ap.error(str(e))
+        if os.path.exists(a.key):
+            ap.error(f"{a.key} exists: a key is never rewritten, give the new one a new version")
+        Path(a.key).write_text(yaml.safe_dump(key, sort_keys=False))
+        Path(a.key + ".sources.json").write_text(json.dumps(digests, indent=1))
+        print(json.dumps({"key": a.key, "objects": len(key["objects"]), "heldout": len(a.heldout or [])}))
+        return 0
     if a.cmd == "watermark":  # needs no store
 
         from . import watermark as wm

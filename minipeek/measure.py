@@ -17,6 +17,7 @@ answer key entry per object. The key says what to measure, so nothing here knows
     iou: 0.5                      # overlap over union at which two spans match
     tolerance_s: 0.5              # how far a cut may be from the key's
     number_tolerance: 0.0         # relative
+    # an object may add within: {value name: absolute tolerance}, e.g. half of its own frame in seconds
     allow_overlap: false          # true when the task's spans may overlap (speakers, objects)
     objects:
       v1: {length: 31.2, spans: [{start: 0, end: 4.1, label: intro}, ...]}
@@ -121,7 +122,7 @@ def load_key(source: str | Path | dict) -> dict:
     key = {"iou": 0.5, "tolerance_s": 0.5, "number_tolerance": 0.0, "allow_overlap": False, **key,
            "objects": {str(k): v or {} for k, v in key["objects"].items()}}
     for oid, o in key["objects"].items():
-        extra = sorted(set(o) - {"length", "spans", "windows", "values", "text", "source"})
+        extra = sorted(set(o) - {"length", "spans", "windows", "values", "within", "text", "source"})
         if extra:
             raise MeasureError(f"object {oid}: unknown field(s) {', '.join(extra)}")
         if o.get("length") is not None and not (_num(o["length"]) and o["length"] > 0):
@@ -131,6 +132,9 @@ def load_key(source: str | Path | dict) -> dict:
             raise MeasureError(f"object {oid}: the key itself cannot be scored against: {'; '.join(bad[:3])}")
         if any(not isinstance(w.get("present"), bool) for w in o.get("windows") or []):
             raise MeasureError(f"object {oid}: each window says present: true or false")
+        within = o.get("within") or {}
+        if not isinstance(within, dict) or any(n not in (o.get("values") or {}) or not _num(t) or t < 0 for n, t in within.items()):
+            raise MeasureError(f"object {oid}: within maps a value it has to a tolerance of 0 or more")
         if o.get("text") is not None and not isinstance(o["text"], str):
             raise MeasureError(f"object {oid}: text is a string")
         if "/" in str(o.get("source") or oid):
@@ -275,7 +279,8 @@ def _compute(key: dict, ids: list[str], preds: dict) -> dict[str, float]:
                 l_ok += best is not None and _overlap(t, best) > 0 and best.get("label") == t["label"]
         for name, v in (o.get("values") or {}).items():
             v_n += 1
-            v_ok += _same((p.get("values") or {}).get(name), v, key["number_tolerance"])
+            got_v, near = (p.get("values") or {}).get(name), (o.get("within") or {}).get(name)
+            v_ok += (_num(got_v) and abs(got_v - v) <= near + 1e-9) if near is not None else _same(got_v, v, key["number_tolerance"])
         for w in o.get("windows") or []:
             seen = any(_overlap(w, g) > 0 for g in got)
             w_p, w_t, w_tp = w_p + seen, w_t + w["present"], w_tp + (seen and w["present"])
