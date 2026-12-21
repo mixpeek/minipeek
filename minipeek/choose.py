@@ -29,7 +29,7 @@ RECORD/choice.json, and `minipeek publish` refuses a folder whose choice.json is
 
 State lives in the store's `choices` state table (state.py): run:<id> (the declaration, each trial, the verdict),
 lock:<id> (the one writer), trial:<hash> (each trial's result by the hash of its inputs: code, params, key and split)
-and heldout:<id>:<dataset>@<version>. A run that was stopped resumes where it was: finished trials are not run again.
+and heldout:<extractor>:<dataset>@<version>, one per extractor and key version whatever the run. A run that was stopped resumes where it was: finished trials are not run again.
 A second writer on a live run is refused. A trial whose inputs were already scored returns the recorded result.
 """
 from __future__ import annotations
@@ -168,7 +168,9 @@ def run_trial(root: str | Path, fn: Callable, code: str, key: dict, paths: dict,
     """(the trial's record, whether it was reused). A trial whose inputs were scored before is not run again."""
     t = state.table(root, TABLE)
     h = trial_hash(code, cand["params"], key, "tuning")
-    if rec := t.get(f"trial:{h}"):
+    # a trial where an object raised is run again: what failed may be the environment (a missing package), which the
+    # hash does not see, so a cached failure would outlive its fix
+    if (rec := t.get(f"trial:{h}")) and not rec.get("errors"):
         return {**rec, "name": cand["name"]}, True
     got = te.score_params(fn, key, paths, ids, cand["params"], root, name=cand["name"], held=held,
                           tags={**tags, "params": cand["params"], "candidate": cand["name"], "input_hash": h})
@@ -179,19 +181,29 @@ def run_trial(root: str | Path, fn: Callable, code: str, key: dict, paths: dict,
     return rec, False
 
 
+def heldout_id(extractor: str, key: dict) -> str:
+    """One held-out read per extractor and key version, whatever the run: a new run id (a changed record, a fixed
+    import) does not buy a second look. Read it again only on a newly frozen key version."""
+    return f"heldout:{extractor}:{key['dataset']}@{key['version']}"
+
+
 def score_heldout(root: str | Path, run_id: str, key: dict, fn: Callable, paths: dict, finalist: dict,
-                  baseline: dict, metric: str) -> dict:
-    """Run the finalist and the baseline on the held-out objects and score them in one trial. Once per run and key
-    version: the row is claimed first, so a second call is refused and names the first."""
+                  baseline: dict, metric: str, extractor: str = "") -> dict:
+    """Run the finalist and the baseline on the held-out objects and score them in one trial. Once per extractor and
+    key version: the row is claimed first, so a second call is refused and names the first. The one exception is a
+    read where every object raised: nothing was scored, so it may be tried again, and every attempt is kept."""
     t = state.table(root, TABLE)
-    hid = f"heldout:{run_id}:{key['dataset']}@{key['version']}"
-    mark = {"run": run_id, "status": "started", "at": _now(), "finalist": finalist["name"]}
+    hid = heldout_id(extractor, key)
+    mark = {"run": run_id, "status": "started", "at": _now(), "finalist": finalist["name"], "attempts": []}
 
     def take(tb):
         if first := tb.get(hid):
-            what = f"board trial {first['board']}" if first.get("board") else f"a read started {first['at']} that did not finish"
-            raise Refused(f"held-out of {key['dataset']}@{key['version']} was already scored for run {run_id}: {what}; "
-                          "it is scored once per run")
+            if first.get("status") != "raised":
+                what = (f"board trial {first['board']}" if first.get("board")
+                        else f"a read started {first['at']} that did not finish")
+                raise Refused(f"held-out of {key['dataset']}@{key['version']} was already read for {extractor or 'this extractor'} "
+                              f"(run {first['run']}): {what}; it is read once. Freeze a new key version to look again")
+            mark["attempts"] = [*first.get("attempts", []), {k: first[k] for k in ("run", "at", "finalist", "status")}]
         return {hid: mark}
     t.update(take)
     ids = measure.split_ids(key, "heldout")
@@ -205,7 +217,8 @@ def score_heldout(root: str | Path, run_id: str, key: dict, fn: Callable, paths:
                                 "baseline": baseline["name"]})
     r = got["result"]
     if r is None:
-        raise ChooseError("every held-out object raised for the finalist; nothing was scored")
+        t.put({hid: {**mark, "status": "raised", "first_error": str(next(iter(got["errors"].values()), ""))[:500] if isinstance(got["errors"], dict) else str((got["errors"] or [""])[0])[:500]}})
+        raise ChooseError("every held-out object raised for the finalist; nothing was scored, so it may be tried again")
     v = r["verdict"]
     out = {**mark, "status": "scored", "board": got["board"], "finalist_score": r["measures"].get(metric),
            "baseline_score": r["baselines"][bname]["measures"].get(metric),
@@ -316,7 +329,7 @@ def choose(fn: Callable, extractor: str, code: str, key_path: str | Path, candid
 
         def one(cand):
             rec, reused = run_trial(root, fn, code, key, tuning_paths, ids, set(held_ids), cand, metric, tags)
-            if not reused:
+            if not reused and not rec["errors"]:
                 _write(root, run_id, token, {f"trial:{rec['hash']}": {k: v for k, v in rec.items() if k != "name"}})
             return rec, reused
 
@@ -355,13 +368,12 @@ def choose(fn: Callable, extractor: str, code: str, key_path: str | Path, candid
         fin = verdict(row, None)["tuning_finalist"]
         held = None
         if fin:
-            hid = f"heldout:{run_id}:{key['dataset']}@{key['version']}"
-            done = t.get(hid)
-            if done and done.get("status") == "scored":  # scored, then stopped before the verdict was written
+            done = t.get(heldout_id(extractor, key))
+            if done and done.get("status") == "scored" and done.get("run") == run_id:  # scored, then stopped before the verdict was written
                 held = done
             else:
                 held_paths = {i: every[i] for i in held_ids if i in every}
-                held = score_heldout(root, run_id, key, fn, held_paths, fin, baseline, metric)
+                held = score_heldout(root, run_id, key, fn, held_paths, fin, baseline, metric, extractor)
         final = verdict(row, held)
         row.update(status="done", final=final, elapsed_s=elapsed())
         _write(root, run_id, token, {rid: row})

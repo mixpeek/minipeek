@@ -70,7 +70,9 @@ def test_a_candidate_is_kept_only_by_the_margin(tmp_path, key):
     # the same candidates under a margin above what held-out gives: the finalist is not kept
     out2 = go(tmp_path, key, counting([]), margin=0.6)
     assert out2["tuning_finalist"] is None and not out2["kept"] and out2["outcome"] == "no_win_keep_baseline"
-    out3 = go(tmp_path, key, counting([]), margin=0.4)  # tuning gain 0.5 >= 0.4; held-out gain 0.5 >= 0.4
+    with pytest.raises(ch.Refused, match="read once"):  # the same store: held-out of this key was read already
+        go(tmp_path, key, counting([]), margin=0.4)
+    out3 = go(tmp_path / "fresh", key, counting([]), margin=0.4)  # a fresh store: tuning gain 0.5 >= 0.4; held-out too
     assert out3["kept"] and out3["heldout"]["gain"] == 0.5
 
 
@@ -137,10 +139,11 @@ def test_a_repeated_trial_returns_the_recorded_result(tmp_path, key):
     again = next(x for x in row["trials"] if x["name"] == "t5-again")
     first = next(x for x in row["trials"] if x["name"] == "t5")
     assert again["reused"] and again["board"] == first["board"] and again["hash"] == first["hash"]
-    # another run (a new margin) over the same inputs runs nothing on tuning
+    # another run (a new margin) over the same inputs runs nothing on tuning, and may not read held-out again
     calls2 = []
-    go(tmp_path, key, counting(calls2), margin=0.1)
-    assert tuning_calls(calls2) == []
+    with pytest.raises(ch.Refused, match="read once"):
+        go(tmp_path, key, counting(calls2), margin=0.1)
+    assert calls2 == []
     k = yaml.safe_load(key.read_text())
     assert ch.trial_hash("code-1", {"threshold": 5}, k, "tuning") != ch.trial_hash("code-2", {"threshold": 5}, k, "tuning")
 
@@ -157,8 +160,50 @@ def test_held_out_is_scored_once(tmp_path, key):
     k = measure.load_key(key)
     with pytest.raises(ch.Refused, match=f"board trial {out['heldout']['board']}"):
         ch.score_heldout(tmp_path / "home", out["run"], k, counting([]), {}, {"name": "t5", "params": {"threshold": 5}},
-                         BASE, "value_accuracy")
+                         BASE, "value_accuracy", "loud-fn")
     assert len(trials.load(tmp_path / "home", "loud")) == n
+
+
+def test_a_new_run_of_the_same_extractor_does_not_read_held_out_again(tmp_path, key):
+    """A changed record (here a new code hash) is a new run, and still gets no second look at held-out."""
+    go(tmp_path, key, counting([]))
+    calls = []
+    with pytest.raises(ch.Refused, match="read once.*Freeze a new key version"):
+        ch.choose(counting(calls), "loud-fn", "code-2", key, CANDS, BASE, 0.02, tmp_path / "home")
+    assert not [c for c in calls if c[0].startswith("h")]
+
+
+def test_a_trial_that_raised_is_run_again_after_the_fix(tmp_path, key):
+    """The failure was the environment (an import), which the input hash cannot see: the trial is not cached."""
+    from minipeek import measure
+
+    k, home = measure.load_key(key), tmp_path / "home"
+    paths = {o: str(tmp_path / "media" / f"{o}.txt") for o in LEVELS}
+    ids = measure.split_ids(k, "tuning")
+
+    def broken(item, params):
+        raise ImportError("no module named the_dependency")
+    rec, reused = ch.run_trial(home, broken, "code-1", k, paths, ids, set(HELD), CANDS[1], "value_accuracy", {})
+    assert rec["errors"] == len(ids) and rec["score"] is None and not reused
+    calls = []
+    rec, reused = ch.run_trial(home, counting(calls), "code-1", k, paths, ids, set(HELD), CANDS[1], "value_accuracy", {})
+    assert not reused and len(calls) == len(ids) and rec["score"] == 1.0
+
+
+def test_held_out_where_every_object_raised_may_be_read_again_and_both_attempts_are_kept(tmp_path, key):
+    fixed = {"yes": False}
+
+    def run(item, params):
+        if item["id"].startswith("h") and not fixed["yes"]:
+            raise ImportError("no module named the_dependency")
+        return [{"loud": float(open(item["path"]).read()) > params["threshold"]}]
+    with pytest.raises(ch.ChooseError, match="may be tried again"):
+        go(tmp_path, key, run)
+    fixed["yes"] = True
+    out = go(tmp_path, key, run)
+    assert out["heldout"]["finalist"] == 1.0
+    row = state.table(tmp_path / "home", ch.TABLE).get("heldout:loud-fn:loud@1")
+    assert row["status"] == "scored" and [a["status"] for a in row["attempts"]] == ["raised"]
 
 
 def test_patience_stops_early(tmp_path, key):

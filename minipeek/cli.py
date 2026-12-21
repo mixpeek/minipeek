@@ -474,7 +474,7 @@ def main(argv=None) -> int:
     s.add_argument("--name", help="what to call the candidate on the board (default: the record's name)")
     s.add_argument("--out", help="write the best params, the score and every trial as JSON")
     s = sub.add_parser("choose", help="try a list of extractor candidates against a baseline, keep one only when it beats "
-                                      "the baseline by a declared margin on held-out, scored once; resumes after a stop")
+                                      "the baseline by a declared margin on held-out, read once per extractor and key version; resumes after a stop")
     s.add_argument("record", nargs="?", help="the record folder: plugin.yaml and run.py with run(item, params)")
     s.add_argument("--callable", metavar="MODULE:FUNCTION", help="a function run(item, params), instead of a record")
     s.add_argument("--key", required=True, help="the answer key")

@@ -88,7 +88,7 @@ A key changed after that is refused. Held-out objects are never run while you bu
 | `minipeek measure KEY PRED.json [--split heldout] [--baseline B]` | value accuracy, span F1 and F2, presence F2, against baselines. Every run is a trial |
 | `minipeek eval` | a retriever against labels: F1, F2, NDCG@10 |
 | `minipeek board` | every trial kept: the best, and the cheapest and fastest that tie with it |
-| `minipeek choose RECORD --key K --candidates C.yaml --baseline B --margin M` | the promotion decision: keep a candidate only if it beats the baseline by the declared margin on held-out, scored once |
+| `minipeek choose RECORD --key K --candidates C.yaml --baseline B --margin M` | the promotion decision: keep a candidate only if it beats the baseline by the declared margin on held-out. Held-out is read once per extractor and key version, across runs; a read where every object raised may be retried |
 
 The promotion rule is in the package. A frozen tuning finalist is not a held-out win. The chooser's record carries both
 results, keeps a candidate only on a held-out win, and counts a tie as a loss. A key marked `use: proxy` or `fixture`,
