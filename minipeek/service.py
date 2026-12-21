@@ -631,27 +631,7 @@ class Service:
     def _source_fields(self, ns: Namespace, src: dict, depth: int = 0) -> dict | None:
         """The fields a collection's source declares: its buckets' schema, or what its source collections declare
         (declared.py), or None where minipeek cannot say."""
-        if depth > 32:
-            return None
-        if src.get("type", "bucket") == "bucket":
-            props: dict = {}
-            for bid in src.get("bucket_ids") or []:
-                b = ns.find("buckets", bid) or {}
-                props.update(((b.get("bucket_schema") or {}).get("properties")) or {})
-            return props
-        if src.get("type") != "collection":
-            return None
-        out: dict = {}
-        for cid in src.get("collection_ids") or []:
-            c = ns.find("collections", cid)
-            if c is None:
-                return None
-            up = self._source_fields(ns, c.get("source") or {}, depth + 1)
-            mine = declared.collection_properties(c, up) if up is not None else None
-            if mine is None:
-                return None
-            out.update(mine)
-        return out
+        return declared.source_fields(ns, src, depth)
 
     def collection_view(self, ns: Namespace, rec: dict, created: bool = False) -> dict:
         """A collection as Cloud's answer carries it (matched against Cloud's answers, replay probe 12-10): counts,
@@ -1049,6 +1029,18 @@ class Service:
         kids = any(c["source"]["type"] == "collection" and cid in c["source"].get("collection_ids", []) for c in ns.list("collections"))
         spec = {**coll, "_has_children": kids}
         failed: list[tuple[str, str]] = []
+        why: dict = {}
+        if todo and not coll.get("retriever_transform"):
+            # A row with nothing at its mapped input fails by name and gets no document: an empty document in its
+            # place made an index of nothing read as an index (extract.missing_input).
+            seen: dict = {}
+            why = {id(r): m for r in todo for m in [extract.missing_input(ns, spec, r, from_coll, seen)] if m}
+            if len(why) == len(todo):
+                first = why[id(todo[0])]
+                raise extract.MappedInputMissing(first if len(todo) == 1 else
+                                                 f"{first} ({len(why)} of {len(todo)} rows of this run have no input)")
+            failed.extend((r.get(src_key), f"MappedInputMissing: {why[id(r)]}") for r in todo if id(r) in why)
+            todo = [r for r in todo if id(r) not in why]
         try:
             new_docs = built.build(self, ns, coll) if coll.get("retriever_transform") else \
                 extract.run(ns, spec, todo, from_coll)
@@ -1062,7 +1054,7 @@ class Service:
                     new_docs.extend(extract.run(ns, spec, [row], from_coll))
                 except (extract.ExtractError, ValueError, OSError) as e:
                     failed.append((row.get(src_key), f"{type(e).__name__}: {e}"))
-            if len(failed) == len(todo):
+            if len(failed) - len(why) == len(todo):
                 raise
             todo = [r for r in todo if r.get(src_key) not in {f[0] for f in failed}]
         if dedup != "skip":

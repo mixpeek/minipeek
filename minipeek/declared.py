@@ -134,17 +134,8 @@ def _schema_fields(schema) -> dict:
     return {k: {"type": _type(v) if _type(v) in _KNOWN else "string"} for k, v in props.items() if isinstance(k, str) and k}
 
 
-def output_properties(fe: dict, source: dict) -> dict | None:
-    """The fields a collection running feature_extractor fe over a source with these fields declares, or None when
-    minipeek cannot describe its extractor."""
-    from .service import _extractor_outputs
-
-    name, ver = fe.get("feature_extractor_name") or fe.get("name"), fe.get("version") or "v1"
-    params = fe.get("parameters") or {}
-    rec = _record(name, ver)
-    known = _extractor_outputs().get(name or "")
-    if rec is None and not known and name != "passthrough_extractor":
-        return None
+def _carried(fe: dict, source: dict, name: str | None, rec: dict | None) -> dict:
+    """The source's fields a collection carries: every field, or the ones field_passthrough names."""
     carried: dict = {}
     include_all = fe.get("include_all_source_fields")
     if include_all is None and _stores_only(name, rec) and not fe.get("field_passthrough"):
@@ -156,6 +147,98 @@ def output_properties(fe: dict, source: dict) -> dict | None:
         src, tgt = fp.get("source_path"), fp.get("target_path") or fp.get("source_path")
         if isinstance(tgt, str) and tgt:
             carried[tgt] = source.get(src) or {"type": "string"}
+    return carried
+
+
+def stored_file_fill(fe: dict, source: dict | None) -> dict:
+    """{conventional name: the field to copy it from} for the documents of a collection that only stores fields:
+    the names output_properties declares for it, so a document holds every file field its schema says it has.
+    {} for any other collection, and where the source's fields are not known."""
+    if not source:
+        return {}
+    name = fe.get("feature_extractor_name") or fe.get("name") or "passthrough_extractor"
+    rec = _record(name, fe.get("version") or "v1")
+    if not _stores_only(name, rec):
+        return {}
+    return stored_file_fields(_carried(fe, source, name, rec))
+
+
+def source_fields(ns, src: dict, depth: int = 0) -> dict | None:
+    """The fields a collection's source declares: its buckets' schema, or what its source collections declare, or
+    None where minipeek cannot say."""
+    if depth > 32:
+        return None
+    if src.get("type", "bucket") == "bucket":
+        props: dict = {}
+        for bid in src.get("bucket_ids") or []:
+            b = ns.find("buckets", bid) or {}
+            props.update(((b.get("bucket_schema") or {}).get("properties")) or {})
+        return props
+    if src.get("type") != "collection":
+        return None
+    out: dict = {}
+    for cid in src.get("collection_ids") or []:
+        c = ns.find("collections", cid)
+        if c is None:
+            return None
+        up = source_fields(ns, c.get("source") or {}, depth + 1)
+        mine = collection_properties(c, up) if up is not None else None
+        if mine is None:
+            return None
+        out.update(mine)
+    return out
+
+
+def optional_field(ns, src: dict, field: str, depth: int = 0) -> bool:
+    """Whether a field of this source may hold nothing by design: it comes from a bucket whose schema declares it
+    and does not require it, carried unchanged through every collection between (or stored there under the name for
+    its type). A field a collection's own extractor writes is not optional, and neither is one nothing declares."""
+    if depth > 32 or not isinstance(field, str):
+        return False
+    if src.get("type", "bucket") == "bucket":
+        specs = [((ns.find("buckets", b) or {}).get("bucket_schema") or {}).get("properties") or {} for b in src.get("bucket_ids") or []]
+        held = [p[field] for p in specs if field in p]
+        return bool(held) and not any(isinstance(h, dict) and h.get("required") for h in held)
+    if src.get("type") != "collection" or not src.get("collection_ids"):
+        return False
+    for cid in src["collection_ids"]:
+        c = ns.find("collections", cid)
+        if c is None or isinstance(c.get("retriever_transform"), dict):
+            return False
+        up = source_fields(ns, c.get("source") or {}, depth + 1)
+        fe = c.get("feature_extractor") or {}
+        if up is None or (output_properties(fe, up) or {}).get(field) is None:
+            return False
+        name = fe.get("feature_extractor_name") or fe.get("name")
+        carried = _carried(fe, up, name, _record(name, fe.get("version") or "v1"))
+        above = field
+        if field not in carried:
+            above = stored_file_fill(fe, up).get(field)  # a stored file's name for its type: as optional as the file
+            if above is None:
+                return False
+        elif output_properties(fe, up)[field] is not carried[field]:
+            return False  # the extractor writes this name itself
+        for fp in fe.get("field_passthrough") or []:
+            fp = fp if isinstance(fp, dict) else {"source_path": fp}
+            if (fp.get("target_path") or fp.get("source_path")) == above:
+                above = fp.get("source_path")
+        if not optional_field(ns, c.get("source") or {}, above, depth + 1):
+            return False
+    return True
+
+
+def output_properties(fe: dict, source: dict) -> dict | None:
+    """The fields a collection running feature_extractor fe over a source with these fields declares, or None when
+    minipeek cannot describe its extractor."""
+    from .service import _extractor_outputs
+
+    name, ver = fe.get("feature_extractor_name") or fe.get("name"), fe.get("version") or "v1"
+    params = fe.get("parameters") or {}
+    rec = _record(name, ver)
+    known = _extractor_outputs().get(name or "")
+    if rec is None and not known and name != "passthrough_extractor":
+        return None
+    carried = _carried(fe, source, name, rec)
     if _stores_only(name, rec):
         for n, f in stored_file_fields(carried).items():
             carried.setdefault(n, {k: v for k, v in carried[f].items() if k != "required"} if isinstance(carried[f], dict) else carried[f])

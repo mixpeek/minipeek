@@ -10,13 +10,15 @@ Supported, with Mixpeek's names and parameters:
     embedding_frames N, the mean of up to N frames spread across the segment (one a second).
                           run_multimodal_embedding embeds each segment's middle frame; run_video_description with
                           description_prompt (and response_shape) asks a model about the segment.
-- passthrough_extractor@v1 one document per row, its fields only
+- passthrough_extractor@v1 one document per row, its fields only; a file it stores is also written under the name
+                          for its type (video_segment_url, thumbnail_url, audio_url) where its schema declares it
 
 A source is a bucket (rows are objects) or another collection (rows are its documents, so layers chain: scenes of
 an ad, then hooks of a scene). Every document keeps lineage to the object it came from.
 
 An extractor or parameter minipeek can't run raises ExtractError naming it. The batch records it; nothing is
-skipped quietly.
+skipped quietly. A row with nothing at its mapped input fails the same way (MappedInputMissing, naming the
+collection, the mapped field and the source) and no document is written for it.
 """
 
 from __future__ import annotations
@@ -363,14 +365,13 @@ def split_text(text: str, p: dict) -> list[str]:
     return out or [text]
 
 
-def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> list[dict]:
-    """Documents for these source rows."""
+def _resolve(coll: dict) -> tuple[dict | None, dict, str | None]:
+    """(plugin, feature_extractor, name) a collection runs: a declarative plugin runs the built-in it extends, with
+    its input field and model; a Python plugin keeps its own."""
     fe = coll.get("feature_extractor") or {"feature_extractor_name": "passthrough_extractor"}
     name = fe.get("feature_extractor_name")
     plug = plugins.resolve(name, fe.get("version", "v1"))
-    if plug and plug["kind"] == "python":
-        return _python_plugin(plug, fe, coll, rows, from_collection, ns.list("collections") if plug.get("card") else None)
-    if plug:  # a declarative plugin runs the built-in it extends, with its input field and model
+    if plug and plug["kind"] != "python":
         uri_out = embed.parse_uri(feature_uris(fe)[0])[2] if feature_uris(fe) else None
         fe = {**fe, "feature_extractor_name": plug["base"], "version": plug["base_version"],
               "parameters": {**(fe.get("parameters") or {}), **({"model": uri_out} if uri_out else {})}}
@@ -378,6 +379,95 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             key = {"text_extractor": "text", "image_extractor": "image"}.get(plug["base"], "video")
             fe["input_mappings"] = {key: plug["input_field"]}
         name = plug["base"]
+    return plug, fe, name
+
+
+# The inputs each built-in reads: a row with a value at any one of them has an input.
+_READS = {"text_extractor": ("text",), "image_extractor": ("image", "text"), "document_graph_extractor": ("pdf",),
+          "audio_fingerprint_extractor": ("audio", "video"), "face_identity_extractor": ("image", "video"),
+          "multimodal_extractor": ("video", "image", "text")}
+# The built-ins that read a piece's span of its source video when the piece has no clip of its own.
+_READS_SPAN = ("audio_fingerprint_extractor", "face_identity_extractor", "multimodal_extractor")
+
+
+class MappedInputMissing(ExtractError):
+    """A row with nothing at any input its collection maps. The row fails by name: an empty document in its place
+    would make an index look built when it holds nothing."""
+
+
+def _source_label(ns: Namespace | None, coll: dict) -> str:
+    src = coll.get("source") or {}
+    kind = "collection" if src.get("type") == "collection" else "bucket"
+    names = []
+    for i in src.get(f"{kind}_ids") or []:
+        rec = ns.find(f"{kind}s", i) if ns is not None else None
+        names.append((rec or {}).get(f"{kind}_name") or i)
+    return f"{kind} {', '.join(repr(n) for n in names)}" if names else kind
+
+
+def missing_input(ns: Namespace | None, coll: dict, row: dict, from_collection: bool, seen: dict | None = None) -> str | None:
+    """Why a row cannot be extracted for lack of input, or None when it is to be extracted as it is.
+
+    A row has an input when any input the extractor reads holds a value at its mapped field, or the row is a piece
+    with a span of its source video and the extractor reads spans. A row without one fails, unless every field the
+    collection maps is one the bucket's schema leaves optional (declared.optional_field): an object may leave such a
+    field out, and that row keeps its document with a warning. A field a collection above declares it writes is
+    never optional: one that holds nothing there was promised and not filled.
+
+    A collection that only stores fields, and one a function runs, read no mapped input here (a function refuses a
+    missing mapped file itself). `seen` keeps the answer per mapped field across the rows of one run."""
+    plug, fe, name = _resolve(coll)
+    reads = _READS.get(name or "")
+    if (plug and plug["kind"] == "python") or not reads:
+        return None
+    if any(_input(row, fe, k) for k in reads):
+        return None
+    if from_collection and name in _READS_SPAN and row.get("source_video_url") and (
+            row.get("start_time") is not None or name == "multimodal_extractor"):
+        return None
+    if from_collection and name == "multimodal_extractor" and row.get("video_segment_url"):
+        return None
+    mapped = {k: m for k in reads for m in [_mapped_field(fe, k)] if m}
+    if mapped and ns is not None:
+        from . import declared
+
+        seen = seen if seen is not None else {}
+        for m in mapped.values():
+            if m not in seen:
+                seen[m] = declared.optional_field(ns, coll.get("source") or {}, m.removeprefix("payload.").split(".", 1)[0])
+        if all(seen[m] for m in mapped.values()):
+            return None
+    what = (f"nothing at the mapped input {', '.join(f'{k} → {m!r}' for k, m in mapped.items())}" if mapped
+            else f"no input mapped (it reads {' or '.join(reads)})")
+    rid = row.get("document_id" if from_collection else "object_id")
+    return (f"collection {coll.get('collection_name')!r}: {what} on {'document' if from_collection else 'object'} "
+            f"{rid} of {_source_label(ns, coll)}; no document was written for it")
+
+
+def _mapped_field(fe: dict, key: str) -> str | None:
+    m = (fe.get("input_mappings") or {}).get(key)
+    if isinstance(m, dict):
+        m = m.get("path") or m.get("source_path") or m.get("field")
+    return m if isinstance(m, str) and m else None
+
+
+def _absent(ns, coll: dict, row: dict, from_collection: bool, unreadable: str = "") -> None:
+    """Fail a row that has no input (missing_input); return for one whose mapped field is optional, which the caller
+    writes as a document with a warning. `unreadable` fails a row whose field holds a value that is not the input."""
+    msg = missing_input(ns, coll, row, from_collection)
+    if msg is None and unreadable and any(_input(row, _resolve(coll)[1], k) for k in _READS.get(_resolve(coll)[2] or "", ())):
+        rid = row.get("document_id" if from_collection else "object_id")
+        msg = (f"collection {coll.get('collection_name')!r}: {unreadable} on {'document' if from_collection else 'object'} "
+               f"{rid} of {_source_label(ns, coll)}; no document was written for it")
+    if msg is not None:
+        raise MappedInputMissing(msg)
+
+
+def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> list[dict]:
+    """Documents for these source rows."""
+    plug, fe, name = _resolve(coll)
+    if plug and plug["kind"] == "python":
+        return _python_plugin(plug, fe, coll, rows, from_collection, ns.list("collections") if plug.get("card") else None)
     if name not in SUPPORTED:
         raise ExtractError(f"extractor {name!r} has no local implementation; minipeek runs {', '.join(SUPPORTED)}")
     p = fe.get("parameters") or {}
@@ -394,6 +484,14 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
             emb.text([c for v in vals for c in split_text(str(v), p)])
         elif vals:
             emb.image([media.read_bytes(v) for v in vals])
+    fill: dict = {}
+    if name == "passthrough_extractor" and ns is not None:
+        # A collection that only stores fields declares each file it stores under the name for its type
+        # (declared.py); its documents carry what it declares, so a collection reading one finds the file there.
+        from . import declared
+
+        fill = declared.stored_file_fill(coll.get("feature_extractor") or {"feature_extractor_name": name},
+                                         declared.source_fields(ns, coll.get("source") or {}))
     docs: list[dict] = []
     for row in rows:
         if name == "passthrough_extractor":
@@ -403,9 +501,14 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                                                                    "collection_id", "status", "last_batch_id",
                                                                    "updated_at", "lifecycle_state"):
                     d.setdefault(k, v)
+            for conventional, held in fill.items():
+                if d.get(conventional) in (None, "") and d.get(held) not in (None, ""):
+                    d[conventional] = d[held]
             docs.append(d)
         elif name == "text_extractor":
             text = _input(row, fe, "text")
+            if not text:
+                _absent(ns, coll, row, from_collection)
             article, why = (_html_article(text, p) if html and text else (None, None))
             if html:
                 text = article["text"] if article else None
@@ -489,12 +592,16 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                     d["_vectors"] = {out_name: emb.text([blk["text_raw"]])[0].tolist()}
                     d["_internal"]["embedder"] = emb.name
                 docs.append(d)
+            if not ref:
+                _absent(ns, coll, row, from_collection)
             if not blocks:
                 d = _base(row, coll, from_collection)
                 _warn(d, "no PDF at the mapped input" if not ref else "the PDF has no text blocks")
                 docs.append(d)
         elif name == "image_extractor":
             ref = _input(row, fe, "image")
+            if not ref and not _input(row, fe, "text"):
+                _absent(ns, coll, row, from_collection)
             d = _base(row, coll, from_collection)
             if ref:
                 d["image_url"] = ref
@@ -522,6 +629,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                 if span is not None:
                     ref, lo, hi = span
             if not ref:
+                _absent(ns, coll, row, from_collection)
                 d = _base(row, coll, from_collection)
                 _warn(d, "no audio at the mapped input")
                 docs.append(d)
@@ -550,6 +658,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                     docs.append(d)
                 continue
             if not ref:
+                _absent(ns, coll, row, from_collection, "the mapped video input does not hold a video")
                 d = _base(row, coll, from_collection)
                 _warn(d, "no image or video at the mapped input")
                 docs.append(d)
@@ -562,7 +671,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
                 d["_internal"]["embedder"] = fx.embedder_name(p)
                 docs.append(d)
     if name == "multimodal_extractor":
-        docs.extend(_multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb))
+        docs.extend(_multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb, ns))
     if name == "video_compose":  # one composed document per row of pieces (video_compose.py)
         from .video_compose import rows_to_docs
 
@@ -650,7 +759,7 @@ def _workers() -> int:
     return max(1, int(os.environ.get("MINIPEEK_WORKERS") or 4))
 
 
-def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[dict]:
+def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb, ns=None) -> list[dict]:
     """All rows of one batch at once: plan every segment, then read each source video's frames in one pass (videos
     in parallel), embed every frame in one call, and cut a clip file only when a model needs it.
 
@@ -667,6 +776,8 @@ def _multimodal_rows(rows, coll, fe, p, from_collection, out_name, emb) -> list[
             if row.get("source_video_url") and row.get("start_time") is not None:
                 window = (float(row["start_time"]), float(row.get("end_time") or row["start_time"]))
         if not video:
+            if not _input(row, fe, "image") and not _input(row, fe, "text"):
+                _absent(ns, coll, row, from_collection)
             out_by_row[idx] = _multimodal_still(row, coll, fe, p, from_collection, out_name, emb)
             continue
         plans.append((idx, row, video, window))
