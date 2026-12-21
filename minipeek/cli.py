@@ -217,6 +217,10 @@ def main(argv=None) -> int:
     s.add_argument("--minimum", required=True, type=float, help="held-out score required, between 0 and 1")
     s.add_argument("--metric", choices=["f2", "f1", "precision", "recall", "ndcg10", "mrr"], default="f2")
     s.add_argument("-k", type=int, default=1)
+    s.add_argument("--register", metavar="NAME@VERSION", help="on a passing trial, send the named winning plugin YAML "
+                   "to your private Mixpeek registry for validation (can incur charges)")
+    s.add_argument("--api", default=os.environ.get("MIXPEEK_API_URL") or "https://api.mixpeek.com",
+                   help="Mixpeek API for --register")
     s = sub.add_parser("tune", help="search variants of a retriever, confirm on held-out, keep the winner")
     s.add_argument("namespace")
     s.add_argument("retriever")
@@ -500,9 +504,14 @@ def main(argv=None) -> int:
                                        minimum=a.minimum, k=a.k, metric=a.metric)
                 for n, change in zip(a.namespaces, changes):
                     trial.score(n, change)
-                trial.confirm()
-                print(json.dumps({k: trial.report[k] for k in ("id", "winner", "accepted", "decision", "winner_score")}, indent=1))
-                return 0
+                winner = trial.confirm()
+                result = {k: trial.report[k] for k in ("id", "winner", "accepted", "decision", "winner_score")}
+                if a.register and winner:
+                    from .registration import register
+
+                    result["registry"] = register(trial, a.register, api=a.api)
+                print(json.dumps(result, indent=1))
+                return 2 if a.register and not winner else 0
             except (ValueError, OSError, KeyError) as e:
                 ap.error(str(e))
         if a.cmd == "import-mvs":
