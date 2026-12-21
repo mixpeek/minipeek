@@ -82,7 +82,10 @@ def test_register_only_yaml_then_recheck(scored, monkeypatch):
     monkeypatch.setattr(cloud, "_http", lambda *a, **kw: (503, {}))
     with pytest.raises(ValueError, match="503"):
         registration.register(scored, REF)
-    assert "registry" not in scored.report and scored.report["status"] == "failed"
+    assert "registry" not in scored.report and scored.report["status"] == "local"
+    assert scored.report["progress"][-1]["phase"] == "Registry" and scored.report["progress"][-1]["state"] == "failed"
+    monkeypatch.setattr(cloud, "_http", http)  # the registry is back: the same trial registers
+    assert registration.register(scored, REF) == receipt
 
 
 @pytest.mark.parametrize("change", ["quality", "dataset", "manifest", "file", "plugin", "other"])
@@ -136,7 +139,7 @@ def test_reject_incomplete_or_different_records(scored, monkeypatch, case):
     monkeypatch.setattr(cloud, "_http", http)
     with pytest.raises(ValueError):
         registration.register(scored, REF, timeout=0)
-    assert scored.report["status"] == "failed" and "registry" not in scored.report
+    assert scored.report["progress"][-1]["state"] == "failed" and "registry" not in scored.report
 
 
 def test_reject_unexpected_storage():

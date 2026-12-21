@@ -151,7 +151,8 @@ def register(trial: ExtractorTrial, ref: str, *, api: str = "https://api.mixpeek
                 or (dim is not None and validation.get("embedding_dim") != dim)):
             raise ValueError("approved record differs from the scored plugin or lacks validation evidence")
     except Exception as exc:
-        trial.save("Registry", "failed", type(exc).__name__, status="failed")
+        # The trial still passed: a registry error is recorded on its own step, so a later run can try again.
+        trial.save("Registry", "failed", type(exc).__name__, status=previous)
         raise
     receipt = {k: row.get(k) for k in ("extractor_name", "version", "submission_id", "extractor_id",
                                         "status", "reviewed_at", "code_hash")}
