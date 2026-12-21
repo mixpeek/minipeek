@@ -90,6 +90,13 @@ class ExtractorTrial:
         if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", namespace) or namespace in r["candidates"]:
             raise ValueError("supply a distinct namespace name")
         ns = self.svc.ns(namespace)
+        # a stage or extractor that could not run leaves its collection short or empty, and the batch records why;
+        # scoring that namespace would compare what failed to build (12-21: a missing template library tied two
+        # candidates at 0.25), so refuse it before any score, naming the first error
+        failed = [e for bt in (getattr(ns, "batches", None) or {}).values() for e in bt.get("errors") or []]
+        if failed:
+            self.save("Iterations", "failed", "build failed", status="failed")
+            raise ValueError(f"{namespace} did not build: {len(failed)} error(s); first: {failed[0].get('error')}")
         text = self.svc.export_manifest(ns)
         with (self.out / f"{namespace}.yaml").open("x") as f:
             f.write(text)

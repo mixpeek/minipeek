@@ -1,6 +1,6 @@
 """minipeek: a local, single-process Mixpeek. Same API, same manifests, .mvs on disk."""
 
-__version__ = "0.2.1"
+__version__ = "0.2.2"
 
 from .plugins import extractor  # noqa: E402,F401
 

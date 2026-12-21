@@ -62,6 +62,18 @@ def test_trial_offline_and_roundtrip(home, monkeypatch):
         trial.run(out)
 
 
+def test_a_candidate_whose_stage_cannot_run_is_refused_before_scoring(home, monkeypatch):
+    """Without the template library the retriever that builds the second collection cannot run. Both candidates
+    used to score the same empty collection and tie at 0.25; now the first one is refused, naming the stage."""
+    monkeypatch.setattr(cloud, "_http", lambda *a, **k: pytest.fail("a local trial tried to call Cloud"))
+    monkeypatch.setitem(sys.modules, "jinja2", None)  # `import jinja2` now raises ImportError
+    out = home / "trial"
+    with pytest.raises(ValueError, match="did not build.*jinja2"):
+        trial.run(out)
+    report = json.loads((out / "trial.json").read_text())
+    assert report["status"] == "failed" and not any("tuning" in c for c in report["candidates"].values())
+
+
 def test_gate():
     def result(scores):
         return {"overall": {"f2": sum(scores) / len(scores)},

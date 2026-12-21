@@ -124,3 +124,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: matrix-ci, path: matrix-ci.json}
+  clean-wheel:
+    # the base wheel alone, in an isolated interpreter with no extras: the synthetic extractor trial must run its
+    # stages and accept the winner (12-21: the base wheel lacked jinja2, both candidates scored 0.25 and tied)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install build && python -m build --wheel --outdir dist
+      - run: python -m venv /tmp/w && /tmp/w/bin/pip install dist/*.whl
+      - name: the synthetic extractor trial on the base wheel, isolated from this checkout
+        run: |
+          cp scripts/extractor_trial.py "$RUNNER_TEMP/" && cd "$RUNNER_TEMP"
+          /tmp/w/bin/python -I extractor_trial.py --out "$RUNNER_TEMP/trial"
+          /tmp/w/bin/python -I -c "import json,sys; r=json.load(open(sys.argv[1])); print(r['decision']); sys.exit(0 if r['accepted'] else 1)" "$RUNNER_TEMP/trial/trial.json"

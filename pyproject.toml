@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "minipeek"
-version = "0.2.1"
+version = "0.2.2"
 description = "Iterate fast, then scale with Mixpeek: a local, single-process Mixpeek to decompose, cluster, classify and search multimodal data with the same API, manifests and .mvs files."
 readme = "README.md"
 license = "LicenseRef-MIT-with-Commons-Clause"
@@ -25,7 +25,7 @@ classifiers = [
 # opentelemetry-api<1.46: fastapi 0.160+ telemetry calls _logs.get_logger with arguments 1.46 refuses (TypeError on every request)
 dependencies = ["numpy>=1.24", "pyyaml>=6", "msgpack>=1.0", "xxhash>=3.0", "zstandard>=0.21",
                 "fastapi>=0.110", "opentelemetry-api<1.46", "uvicorn>=0.27", "python-multipart>=0.0.9",
-                "jsonschema>=4"]
+                "jsonschema>=4", "jinja2>=3.1"]  # jinja2: json_transform and template stages run on the base install
 
 [project.optional-dependencies]
 server = []  # kept so `minipeek[server]` still resolves; the server's dependencies are core since 0.1.1
@@ -35,7 +35,7 @@ torch = ["sentence-transformers>=2.6", "transformers>=4.40", "torch>=2.1", "pill
 sql = ["duckdb>=1.0", "pyarrow>=14"]
 datasets = ["datasets>=2.18", "huggingface_hub>=0.20"]  # minipeek dataset HUB_ID: rows and the card's licence
 html = ["trafilatura>=1.6"]  # text_extractor source_type html, as Mixpeek extracts it
-templates = ["jinja2>=3.1"]
+templates = []  # kept so `minipeek[templates]` still resolves; jinja2 is core since 0.2.2
 tune = ["optuna>=3.5"]  # minipeek tune-extractor searches with TPE; without it, a seeded random search
 # the optional extractors and stages: face_identity_extractor, audio_fingerprint_extractor + audio_match,
 # llm_filter provider mlx (Apple silicon), and TrustMark watermarks
