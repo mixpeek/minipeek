@@ -168,7 +168,8 @@ minipeek import-mvs ./share --api https://api.mixpeek.com             # into Mix
 Open **Experiments** to follow each iteration, filter misses and check held-out scores. The
 [extractor trial](docs/extractor-trials.md) runs locally on nine synthetic rows. An optional Cloud run
 deploys the same manifest and compares every held-out result. Use `minipeek trial` to compare your own
-namespaces against a frozen set of labels.
+namespaces against a frozen set of labels. Add `--register NAME@VERSION` to submit a passing declarative
+extractor to your private Mixpeek registry and verify the returned version and hashes.
 
 ### Move it to Mixpeek in one command
 

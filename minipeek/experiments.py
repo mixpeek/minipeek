@@ -94,6 +94,11 @@ class ExtractorTrial:
         with (self.out / f"{namespace}.yaml").open("x") as f:
             f.write(text)
         entry = {"change": change, "manifest_sha256": digest(text), "started": _now()}
+        # A manifest pins the name and version. Also pin the bytes of any local YAML behind them.
+        from .registration import fingerprints
+
+        if hashes := fingerprints(text):
+            entry["plugins"] = hashes
         r["candidates"][namespace] = entry
         self.save("Iterations", "running", change)
         try:

@@ -31,6 +31,7 @@ Two forms, both read from the plugin directory (MINIPEEK_PLUGINS, default <MINIP
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -85,7 +86,8 @@ def load(directory: str | Path | None = None) -> list[str]:
     before = set(REGISTRY)
     for f in sorted(d.rglob("*")):
         if f.suffix in (".yaml", ".yml"):
-            spec = yaml.safe_load(f.read_text()) or {}
+            raw = f.read_bytes()
+            spec = yaml.safe_load(raw) or {}
             if not spec.get("extends"):
                 continue
             base, _, base_ver = str(spec["extends"]).partition("/")
@@ -93,7 +95,7 @@ def load(directory: str | Path | None = None) -> list[str]:
                 "kind": "declarative", "base": base, "base_version": base_ver or "v1",
                 "input_field": (spec.get("input") or {}).get("field"),
                 "model": ((spec.get("output") or {}).get("vector_index") or {}).get("model"),
-                "description": spec.get("description", ""), "file": str(f)}
+                "description": spec.get("description", ""), "file": str(f), "sha256": hashlib.sha256(raw).hexdigest()}
         elif f.suffix == ".py" and not f.name.startswith("_"):
             mod = importlib.util.spec_from_file_location(f"minipeek_plugin_{f.stem}", f)
             m = importlib.util.module_from_spec(mod)

@@ -6,6 +6,8 @@ Issues and pull requests are welcome.
 
 minipeek runs on your machine, on files you give it. It sends your work to one place, and only when you ask:
 `minipeek push` takes the manifest and its .mvs export to Mixpeek Cloud.
+`minipeek trial --register NAME@VERSION` submits one named YAML extension to your private Mixpeek registry
+after the local quality checks pass. Ordinary trials stay local.
 
 The features that already read from outside when you configure them stay: bucket and web API syncs, the web and API
 stages, your own model provider's key, model downloads, the registry search, and reading labels and evaluations from

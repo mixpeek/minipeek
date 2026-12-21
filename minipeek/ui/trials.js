@@ -12,9 +12,10 @@ function showExtractorTrial(r) {
   const matches = r.replay?.queries.filter(q => q.same).length;
   const latest = new Map(r.progress.map(e => [e.phase, e]));
   const phases = ['Dataset', 'Iterations', 'Held-out', 'Cloud plan', 'Deploy', 'Replay'];
+  if (latest.has('Registry')) phases.splice(3, 0, 'Registry');
   const stage = r.progress[r.progress.length - 1];
   const time = stamp => new Date(stamp).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'medium'});
-  const status = {matched: 'Cloud matched', planned: 'Plan ready', local: 'Local checks passed',
+  const status = {matched: 'Cloud matched', planned: 'Plan ready', local: r.registry?.status === 'approved' ? 'Registry approved' : 'Local checks passed',
     running: 'In progress', failed: 'Failed', mismatch: 'Replay mismatch', 'kept baseline': 'Baseline kept'};
   const panel = document.createElement('div');
   panel.className = 'trial';

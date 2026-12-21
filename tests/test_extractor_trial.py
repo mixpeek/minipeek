@@ -214,6 +214,17 @@ def test_trial_cli_and_ui_share_the_experiment(home, capsys):
         assert client.get("/ui/static/trials.js").is_success
 
 
+def test_registration_stops_on_tuning_tie(home, monkeypatch):
+    svc = Service(Store(home / "store"))
+    for name in ("base", "equal"):
+        assert svc.apply_manifest(trial.manifest(name, True))["success"]
+    labels = home / "labels.json"
+    labels.write_text(json.dumps(trial.dataset()))
+    monkeypatch.setattr(cloud, "_http", lambda *a, **kw: pytest.fail("unexpected registry request"))
+    assert cli.main(["trial", "by_code", str(labels), "base", "equal", "--minimum", "0.9",
+                     "--out", str(home / "report"), "--register", "short_text@v1"]) == 2
+
+
 def test_tie_keeps_baseline_and_never_looks_at_holdout(home):
     from minipeek.experiments import ExtractorTrial
 

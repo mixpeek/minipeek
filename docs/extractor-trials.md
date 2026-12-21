@@ -32,6 +32,38 @@ Minipeek scores every iteration on tuning queries. A tie keeps the earlier candi
 
 The new output directory contains the dataset, exported manifests with seeds, and `trial.json`. Keep them private. The UI reads a summary in the existing `experiments/` directory. The full dataset and Cloud push receipts remain outside that summary. Local query IDs and change descriptions are visible to local UI users.
 
+## Register a passing version privately
+
+Load your declarative plugin files from `MINIPEEK_PLUGINS` and build the baseline and candidate namespaces
+from the same inputs. Rebuild the namespace after changing a plugin. Minipeek fingerprints the loaded file
+when scoring. It cannot identify the original file behind documents you indexed in a previous process.
+
+With `MIXPEEK_API_KEY` set or a saved Cloud key, use the name and version in your candidate collection.
+
+```sh
+minipeek trial find_text labels.json compact multilingual \
+  --metric recall -k 1 --minimum 0.85 --out ./search-run \
+  --register multilingual_passage@v1
+```
+
+The flag opts in to sending the entire named YAML file, including comments, and its identifying metadata.
+Keep private data and credentials out of the file. The archive contains only `plugin.yaml`. Labels, scores,
+seed objects, Python files and sibling files stay local during registration. Cloud validation can incur charges.
+
+A failed quality check exits with code 2 before registration. A winning collection must use the requested
+declarative extension. Minipeek reads the organization's submission history and submits a new version only
+when the name and version are absent. An incomplete history, a conflict, a rejection, pending review or
+a timeout stops the operation. Use a new version for changed content.
+
+The registry API owns approval. Minipeek reads the submission by ID, verifies the archive and plugin
+SHA-256 values, and checks the output dimensions when specified. The result contains a dated receipt and
+registry resource path. A later run checks the live record again. The private approval covers the submitted
+extractor. Public marketplace listing, uploading measured scores and deploying seed data are separate operations.
+
+Use `minipeek push` with the winning namespace to deploy the manifest. For a Python workflow, call
+`minipeek.registration.register(trial, "multilingual_passage@v1")` after a successful
+`trial.confirm(deploy=True)` and before `cloud.push`. See the replay example below.
+
 ## Follow a batch of experiments
 
 A worker can call `minipeek.experiments.save_progress(home, run_id, goal, items)` after each journal update. Each item has an `id`, a display `name` and a `status` such as `queued`, `running`, `blocked` or `verified`. An optional `blocker` explains a delay. An `experiment` ID links to a full trial. The `history` list accepts display fields `at`, `kind`, `change`, `metric`, `before`, `after`, `basis` and `run`. Supply the whole current snapshot with sanitized text. Keep the append-only source journal separately. The group is searchable and filterable in Experiments.
