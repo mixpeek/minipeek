@@ -163,6 +163,28 @@ ones that only declare how to read and write. A private extractor that brings co
 or a price is stored and listed for your organization, and a manifest that uses it is refused there by name. minipeek
 runs both.
 
+### Train or fine-tune
+
+`minipeek fit` trains a model on the tuning split of an answer key. Held-out objects are never read. The weights go into
+their own MVS namespace in your store, `model-<name>-<version>`, with a card that records the learner, its settings, the
+seed, the features, the key and every training id. A version is written once and never overwritten. Each fit is a
+trial on the board.
+
+```bash
+minipeek fit topics.key.yaml --target topic --embed text --name topics --version 1
+minipeek predict --model topics@1 --key topics.key.yaml --split heldout -o preds.json
+minipeek measure topics.key.yaml preds.json --split heldout --baseline majority=majority.json
+minipeek fit --model topics@1 --export-record topics/v1     # a record tune-extractor, measure and publish can use
+```
+
+`--target` is a value name in the key, or `labels`. Features come from `--embed text|image` (minipeek's embedder over
+each object's media) or `--features` (a record folder or `module:function` that returns numbers). `--learner` is
+`linear` (numpy, no extra dependency), `sklearn-logistic`, `mlp` (torch) or `finetune`, which fine-tunes the model you
+name with `--base MODEL` (transformers, with LoRA when peft is installed). The last three need `pip install
+minipeek[train]`. A key labelled by a model may train, and the card says so, but it can never score a publication.
+`python scripts/fit_demo.py` runs the whole loop offline: a real weight update, a clean restart that reads the model
+from MVS alone, and a held-out score on labels a person made, against the majority class.
+
 ### Tell an agent what you want, get the best decomposition
 
 Point an agent at a folder of samples and say what you want to find. minipeek's `explore` tool does the rest in

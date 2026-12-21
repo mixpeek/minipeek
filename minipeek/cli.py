@@ -470,6 +470,9 @@ def main(argv=None) -> int:
                    help="auto uses Optuna when it is installed, else a seeded random search")
     s.add_argument("--name", help="what to call the candidate on the board (default: the record's name)")
     s.add_argument("--out", help="write the best params, the score and every trial as JSON")
+    from . import fit as _fit
+
+    _fit.add_parsers(sub)
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -601,6 +604,10 @@ def main(argv=None) -> int:
             return 1
         print(json.dumps(rows, indent=1) if a.json else research.table(a.kind, rows))
         return 0
+    if a.cmd in ("fit", "predict"):  # needs the store's plane and trial log, not the service
+        from . import fit
+
+        return fit.main_fit(a) if a.cmd == "fit" else fit.main_predict(a)
     if a.cmd == "tune-extractor":  # needs the store's trial log, not the service
         from . import tune_extractor
 

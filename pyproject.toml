@@ -36,6 +36,9 @@ sql = ["duckdb>=1.0", "pyarrow>=14"]
 datasets = ["datasets>=2.18", "huggingface_hub>=0.20"]  # minipeek dataset HUB_ID: rows and the card's licence
 html = ["trafilatura>=1.6"]  # text_extractor source_type html, as Mixpeek extracts it
 templates = []  # kept so `minipeek[templates]` still resolves; jinja2 is core since 0.2.2
+# minipeek fit: linear needs nothing more; sklearn-logistic, mlp and finetune (LoRA with peft) use these.
+# `minipeek train`'s reranker student needs torch and transformers too
+train = ["torch>=2.1", "transformers>=4.40", "peft>=0.10", "scikit-learn>=1.3", "pillow>=10"]
 tune = ["optuna>=3.5"]  # minipeek tune-extractor searches with TPE; without it, a seeded random search
 # the optional extractors and stages: face_identity_extractor, audio_fingerprint_extractor + audio_match,
 # llm_filter provider mlx (Apple silicon), and TrustMark watermarks
