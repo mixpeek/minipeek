@@ -32,3 +32,20 @@ def test_a_model_with_no_external_data_is_used_where_it_is(tmp_path, monkeypatch
     f = tmp_path / "model.onnx"
     f.write_bytes(b"graph")
     assert embed._real_files(str(f)) == str(f)
+
+
+def test_the_weights_kept_apart_are_fetched_beside_the_model(monkeypatch):
+    """A card lists onnx/model.onnx only; its weights in onnx/model.onnx_data must come down too."""
+    held = {"onnx/model.onnx", "onnx/model.onnx_data"}
+    fetched = []
+
+    def hub(repo, f):
+        if f not in held:
+            raise FileNotFoundError(f)
+        fetched.append(f)
+        return f"/cache/{f}"
+
+    monkeypatch.setattr(embed, "_hub", hub)
+    assert embed._external_data("org/model", "onnx/model.onnx") == "/cache/onnx/model.onnx_data"
+    assert fetched == ["onnx/model.onnx_data"]
+    assert embed._external_data("org/model", "tokenizer.json") is None  # only an ONNX model has weights apart

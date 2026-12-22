@@ -248,6 +248,33 @@ def _hub(repo: str, f: str) -> str:
     return hf_hub_download(repo, f)
 
 
+EXTERNAL_DATA_SUFFIXES = ("_data", ".data")  # the names the ONNX exporters give a model's weights kept apart
+
+
+def _external_data(repo: str, f: str) -> str | None:
+    """The file holding an ONNX model's weights when its export keeps them apart (model.onnx_data), fetched beside the
+    model; None when the repo has none. A card lists the model file only, so a model exported this way loaded with no
+    weights (nightly-picks, 12-22)."""
+    if not f.endswith(".onnx") or os.path.isdir(repo):
+        return None
+    from huggingface_hub import HfApi
+
+    rev = REVISION.get(repo)
+    for suffix in EXTERNAL_DATA_SUFFIXES:
+        try:
+            return _hub(repo, f + suffix)
+        except Exception:  # noqa: BLE001 - absent from the cache and from the repo: try the other name
+            continue
+    try:  # neither name answered: say so if the repo does hold one, rather than fail later inside onnxruntime
+        names = set(HfApi().list_repo_files(repo, revision=rev))
+    except Exception:  # noqa: BLE001 - offline: the session says what is missing
+        return None
+    held = [f + x for x in EXTERNAL_DATA_SUFFIXES if f + x in names]
+    if held:
+        raise RuntimeError(f"{repo} keeps {f}'s weights in {held[0]}, which could not be fetched")
+    return None
+
+
 @lru_cache(maxsize=None)
 def _session(path: str):
     from . import profile
@@ -309,6 +336,8 @@ class OnnxEmbedder:
         self.traits = traits(self.repo)
         self.two_tower = bool(self.traits.get("image"))
         self.files = [_hub(self.repo, f) for f in files]
+        for f in files:  # an export with its weights apart: the session reads them from beside the model
+            _external_data(self.repo, f)
         spec = json.loads(open(_hub(self.repo, tok), encoding="utf-8").read())
         if self.traits.get("byte_fallback") and spec.get("model", {}).get("type") == "Unigram":
             spec["model"]["byte_fallback"] = True  # as the family's own tokenizer does for characters outside its vocab
@@ -396,6 +425,8 @@ class OnnxReranker:
         self.repo, files, tok, self.max_len = RERANKERS[name]
         self.name = f"{self.repo} (onnx)"
         self.files = [_hub(self.repo, f) for f in files]
+        for f in files:
+            _external_data(self.repo, f)
         self.tok = Tokenizer.from_file(_hub(self.repo, tok))
         self.tok.enable_truncation(self.max_len, strategy="only_second")
         self.tok.enable_padding(pad_id=self.tok.token_to_id("<pad>") or 1)
