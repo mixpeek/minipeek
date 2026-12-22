@@ -1,0 +1,28 @@
+name: nightly-picks
+# Every text model explore can pick (built-in, catalog, harvested from the live listing) is searchable from a new
+# process, with real weights; and a real explore's winner is too. Nightly because it downloads each model.
+# tests/nightly/test_every_pick_searches.py says why. To reproduce one pick locally:
+#   MINIPEEK_NIGHTLY=1 MINIPEEK_NIGHTLY_ONLY=<id> pytest -q tests/nightly
+on:
+  schedule: [{cron: "41 7 * * *"}]
+  workflow_dispatch:
+    inputs:
+      only: {description: "comma-separated pick ids (empty: every pick)", required: false, default: ""}
+permissions: {contents: read}
+env:
+  MIXPEEK_TRAFFIC: internal
+  MIXPEEK_LANE: minipeek-ci
+  MINIPEEK_REGISTRY_TIMEOUT_S: "30"
+jobs:
+  picks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install -e '.[models]' pytest
+      - run: pytest -q -s tests/nightly
+        env:
+          MINIPEEK_NIGHTLY: "1"
+          MINIPEEK_NIGHTLY_ONLY: ${{ github.event.inputs.only }}
