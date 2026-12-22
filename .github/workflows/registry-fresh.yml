@@ -1,13 +1,16 @@
 name: registry-fresh
-# Red when a registry card no longer matches Mixpeek's model catalog (the live discovery API): the catalog changed and
-# the hosted cards did not. Fix: registry/marketplace/catalog.py, then sync.py. tests/test_registry_fresh.py says how.
+# The registry's cards follow Mixpeek's live discovery API. Mixpeek edits a stage's or model's text without any minipeek
+# commit, so a daily run rebuilds the cards (registry/marketplace/catalog.py), commits them when they changed, and
+# then checks them against the live API (MINIPEEK_LIVE_REGISTRY=1). Per-commit CI skips the live check (12-22: it failed
+# three unrelated pushes in one day). Red here means the rebuild could not match the API; the hosted cards still need
+# sync.py with a key.
 on:
   schedule: [{cron: "23 9 * * *"}]
   workflow_dispatch:
   push:
     branches: [main]
     paths: ["registry/marketplace/**", "tests/test_registry_fresh.py"]
-permissions: {contents: read}
+permissions: {contents: write}
 jobs:
   fresh:
     runs-on: ubuntu-latest
@@ -16,4 +19,13 @@ jobs:
       - uses: actions/setup-python@v6
         with: {python-version: "3.12"}
       - run: pip install -e . pytest
+      - name: rebuild the cards from the live API, and commit them when they changed
+        if: github.event_name != 'push'
+        run: |
+          python registry/marketplace/catalog.py
+          if ! git diff --quiet -- registry/marketplace/cards.jsonl; then
+            git -c user.name=minipeek -c user.email=noreply@mixpeek.com commit -m "registry: rebuild cards from Mixpeek's live discovery API (daily)" -- registry/marketplace/cards.jsonl
+            git pull --rebase -q origin main && git push -q origin HEAD:main
+          fi
       - run: pytest -q tests/test_registry_fresh.py
+        env: {MINIPEEK_LIVE_REGISTRY: "1"}

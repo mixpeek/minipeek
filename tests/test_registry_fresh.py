@@ -51,6 +51,9 @@ def _stale(built: list[dict], kinds: set[str]) -> list[str]:
     return out
 
 
+@pytest.mark.skipif(os.environ.get("MINIPEEK_LIVE_REGISTRY") != "1",
+                    reason="the live API moves when Mixpeek edits a stage, which no minipeek commit causes: "
+                           "registry-fresh.yml rebuilds the cards daily and runs this with MINIPEEK_LIVE_REGISTRY=1")
 def test_cards_match_live_discovery_api():
     try:
         models, stages = catalog.load(None)
