@@ -151,7 +151,7 @@ HARVESTED: dict[str, dict] = {}  # repo -> the runtime a harvested card gave (ru
 
 
 def runtime_for_hub(repo: str, revision: str | None = None) -> dict | None:
-    got = HARVESTED.get(repo)
+    got = _harvested(repo)
     if got and (not revision or not got.get("hub_revision") or got.get("hub_revision") == revision):
         return {**got, "revision": got.get("hub_revision")}
     recs = [m for m in catalog() if (m.get("identity") or {}).get("hub_id") == repo]
@@ -184,7 +184,42 @@ def runtime_from_card(x: dict) -> dict | None:
             "hub_id": repo, "hub_revision": commit, "category": x.get("category"), "size_mb": x.get("size_mb"),
             "license": x.get("license")}
     HARVESTED[repo] = out  # a manifest declaring this repo with source.huggingface resolves to it (runtime_for_hub)
+    _keep_harvested(repo, out)
     return out
+
+
+def _harvested_file():
+    return _cache_dir() / "harvested.json"
+
+
+def _keep_harvested(repo: str, rt: dict) -> None:
+    """Keep a harvested card's runtime beside the cached catalog: a namespace explore built with it is re-declared by a
+    later process (Service.ns), which has only what is on disk."""
+    f = _harvested_file()
+    try:
+        kept = json.loads(f.read_text()) if f.exists() else {}
+    except ValueError:
+        kept = {}
+    if kept.get(repo) == rt:
+        return
+    kept[repo] = rt
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(kept, indent=1, sort_keys=True))
+    os.replace(tmp, f)
+
+
+def _harvested(repo: str) -> dict | None:
+    if repo in HARVESTED:
+        return HARVESTED[repo]
+    f = _harvested_file()
+    try:
+        got = (json.loads(f.read_text()) if f.exists() else {}).get(repo)
+    except ValueError:
+        return None
+    if got:
+        HARVESTED[repo] = got
+    return got
 
 
 def candidates(items: list[dict], need: str) -> list[dict]:
