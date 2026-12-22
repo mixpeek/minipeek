@@ -3,6 +3,7 @@ namespace, bucket, collection, object and document id differs, so the replay has
 every answer equal. A changed answer on the second host is counted and located."""
 import importlib.util
 import json
+import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -25,7 +26,13 @@ def _session(c):
                                                                            "field_passthrough": [{"source_path": "text"}]}}).json()
     o = c.post(f"/v1/buckets/{b['bucket_id']}/objects", headers=H, json={"text": "first note"}).json()
     bt = c.post(f"/v1/buckets/{b['bucket_id']}/batches", headers=H, json={"object_ids": [o["object_id"]]}).json()
-    c.post(f"/v1/buckets/{b['bucket_id']}/batches/{bt['batch_id']}/submit", headers=H, json={})
+    task = c.post(f"/v1/buckets/{b['bucket_id']}/batches/{bt['batch_id']}/submit", headers=H, json={}).json()["task_id"]
+    # the submit answers at once and the batch runs behind it, as on Mixpeek: a client waits for the task before it
+    # reads the documents (reading at once raced the batch's thread and found none, 2 runs in about 10)
+    for _ in range(600):
+        if c.get(f"/v1/tasks/{task}", headers=H).json().get("status") in ("COMPLETED", "COMPLETED_WITH_ERRORS", "FAILED"):
+            break
+        time.sleep(0.05)
     docs = c.post(f"/v1/collections/{col['collection_id']}/documents/list", headers=H, json={}).json()
     d = docs["results"][0]["document_id"]
     c.get(f"/v1/collections/{col['collection_id']}/documents/{d}", headers=H)
@@ -34,6 +41,14 @@ def _session(c):
 
 
 def test_a_recording_replays_equal_on_another_store(tmp_path, monkeypatch):
+    from minipeek.service import Service
+
+    slow = Service.submit_batch
+
+    def late(self, *a, **k):  # the batch's thread starts late, as on a loaded machine: a reader that does not wait
+        time.sleep(0.3)        # for the task finds no documents, every time
+        return slow(self, *a, **k)
+    monkeypatch.setattr(Service, "submit_batch", late)
     rec = tmp_path / "calls.jsonl"
     monkeypatch.setenv("MINIPEEK_RECORD_CALLS", str(rec))
     _session(TestClient(create_app(Store(tmp_path / "a"))))
@@ -45,11 +60,11 @@ def test_a_recording_replays_equal_on_another_store(tmp_path, monkeypatch):
     def send(method, path, query, ns, body):
         r = hosts["now"].request(method, path + (f"?{query}" if query else ""), json=body, headers={"X-Namespace": ns} if ns else {})
         return r.status_code, (r.json() if r.content else None)
-    res = replay.replay(calls, send)
-    assert res["calls"] == len(calls) and res["equal"] == res["calls"], res["mismatches"]
+    res = replay.replay(calls, send, sleep=lambda s: time.sleep(min(s, 0.05)))
+    assert res["calls"] == len(replay.collapse_polls(calls)) and res["equal"] == res["calls"], res["mismatches"]
     calls[-2]["response"]["values"][0]["count"] = 7  # a changed answer is counted and located
     hosts["now"] = TestClient(create_app(Store(tmp_path / "c")))
-    res = replay.replay(calls, send)
+    res = replay.replay(calls, send, sleep=lambda s: time.sleep(min(s, 0.05)))
     assert res["equal"] == res["calls"] - 1 and "count" in res["mismatches"][0]["diff"]
 
 
