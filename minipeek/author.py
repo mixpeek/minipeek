@@ -63,7 +63,8 @@ import yaml
 from . import measure, trials
 from . import tune_extractor as te
 
-STATE = ".author.json"        # in the workspace: the harness's own record of it (goal, rounds, trial ids)
+# The harness's own record of a workspace (goal, key path, rounds, trials) lives in minipeek's store, outside the
+# workspace: it names the full key, and an agent reads every file in its workspace.
 def agents() -> dict[str, list[str]]:
     """The coding agents known by name, as data (contract/local.json, agents): each one's command for one round."""
     from . import defaults
@@ -247,24 +248,31 @@ class RecordRunner:
 
 
 # ---- the workspace ------------------------------------------------------------------------------------------------
+def _state_file(ws: Path) -> Path:
+    home = Path(os.environ.get("MINIPEEK_HOME") or Path.home() / ".minipeek")
+    return home / "author" / (hashlib.sha256(str(Path(ws).resolve()).encode()).hexdigest()[:20] + ".json")
+
+
 def _state(ws: Path) -> dict:
-    f = ws / STATE
+    f = _state_file(ws)
     if not f.is_file():
         raise AuthorError(f"{ws} is not an author workspace: run `minipeek author init` first")
     return json.loads(f.read_text())
 
 
 def _save(ws: Path, st: dict) -> None:
-    tmp = ws / (STATE + ".tmp")
+    f = _state_file(ws)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
     tmp.write_text(json.dumps(st, indent=1, default=str) + "\n")
-    tmp.replace(ws / STATE)
+    tmp.replace(f)
 
 
 def init(ws: str | Path, goal: str, key_path: str | Path, *, record: str | Path | None = None,
          baseline: str | Path | None = None, media: str | Path | None = None, name: str | None = None) -> dict:
     """Make a workspace: the record to edit, the tuning media and answers, and the goal. The held-out objects stay out."""
     ws, key_path = Path(ws).resolve(), Path(key_path).resolve()
-    if (ws / STATE).exists():
+    if _state_file(ws).exists():
         raise AuthorError(f"{ws} is already a workspace")
     key = measure.load_key(key_path)
     ids, held = measure.split_ids(key, "tuning"), measure.split_ids(key, "heldout")

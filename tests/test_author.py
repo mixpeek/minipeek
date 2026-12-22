@@ -52,10 +52,10 @@ def test_the_workspace_holds_the_tuning_objects_only(tmp_path, key):
     assert sorted(p.stem for p in (ws / "media").iterdir()) == ["o1", "o2", "o3", "o4", "o5", "o6"]
     answers = yaml.safe_load((ws / "answers.tuning.yaml").read_text())
     assert sorted(answers["objects"]) == ["o1", "o2", "o3", "o4", "o5", "o6"] and "heldout_ids" not in answers
-    for f in ws.rglob("*"):  # no held-out id, answer or path anywhere the agent reads
-        if f.is_file() and f.name != author.STATE:
+    for f in ws.rglob("*"):  # no held-out id, answer, or the full key's path anywhere the agent reads
+        if f.is_file():
             text = f.read_text()
-            assert not any(h in text for h in HELD), f
+            assert not any(h in text for h in HELD) and str(key) not in text and "loud.key.yaml" not in text, f
     assert "4 more objects are held out" in (ws / "GOAL.md").read_text()
     with pytest.raises(author.AuthorError, match="already"):
         author.init(ws, "again", key)
