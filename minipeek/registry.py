@@ -53,6 +53,7 @@ def catalog() -> list[dict]:
     else the last cached copy. [] when none can be read."""
     import time
 
+    _UNREAD.pop("catalog", None)
     path = os.environ.get("MINIPEEK_REGISTRY_CATALOG")
     if path:
         return json.load(open(path, encoding="utf-8")).get("models") or []
@@ -67,8 +68,18 @@ def catalog() -> list[dict]:
         d.mkdir(parents=True, exist_ok=True)
         f.write_bytes(body)
         return json.loads(body).get("models") or []
-    except Exception:
+    except Exception as e:
+        if not f.exists():  # no copy at all: say so, so "no such record" is never the answer to "couldn't look"
+            _UNREAD["catalog"] = f"{API} answered {type(e).__name__}: {e}; no cached copy at {f}"
         return json.loads(f.read_text()).get("models") or [] if f.exists() else []
+
+
+_UNREAD: dict = {}
+
+
+def unreadable() -> str | None:
+    """Why the last catalog() read found no registry at all (no file, no cache, the discovery API failed), else None."""
+    return _UNREAD.get("catalog")
 
 
 def _catalog_file() -> dict:

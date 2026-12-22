@@ -118,7 +118,10 @@ def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
         if market and not card:  # a plugin record, by its own name: its code, its model, or the fields it stores
             plug = registry.plugin(str(market), ver)
             if plug is None:
-                out.append((name, "skipped", f"no plugin record {market}@{ver} in the registry minipeek reads; Mixpeek applies it"))
+                unread = registry.unreadable()
+                out.append((name, "failed", f"the model registry could not be read ({unread}), so plugin record {market}@{ver} is unknown")
+                           if unread else
+                           (name, "skipped", f"no plugin record {market}@{ver} in the registry minipeek reads; Mixpeek applies it"))
                 continue
             if plug.get("record"):
                 card = plug["record"]
@@ -319,9 +322,12 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         for item in m.get(sec) or []:
             res(sec.rstrip("s"), item.get("name") or item.get("bucket") or "?", item.get("namespace"), "skipped",
                 error=f"minipeek doesn't run {sec}; Mixpeek applies them from the same manifest")
+    not_declared: dict = {}  # an extractor minipeek could not declare: a collection that uses it fails naming why
     if not dry_run:
-        for name, status, err in declare_extractors(m.get("extractors") or []):
+        for x, (name, status, err) in zip(m.get("extractors") or [], declare_extractors(m.get("extractors") or [])):
             res("extractor", name, None, status, error=err)
+            if status in ("skipped", "failed"):
+                not_declared[(name, x.get("version", "v1"))] = f"{status}: {err}"
     if dry_run:
         default_ns_dry = (m.get("namespaces") or [{}])[0].get("name")
         for kind in ("namespaces", "buckets", "taxonomies", "collections", "retrievers", "clusters", "triggers"):
@@ -398,7 +404,11 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
                 uris = [v.get("feature_uri") for v in rec.get("vector_indexes") or [] if v.get("feature_uri")]
                 results[-1]["feature_uris"] = uris or None
         except (ApiError, Conflict, ValueError, KeyError) as e:
-            res(label, item["name"], ns.name, "failed", error=getattr(e, "message", str(e)))
+            err = getattr(e, "message", str(e))
+            fe = item.get("feature_extractor") or {} if kind == "collections" else {}
+            why = not_declared.get((fe.get("name") or fe.get("feature_extractor_name"), fe.get("version", "v1")))
+            res(label, item["name"], ns.name, "failed",
+                error=f"{err}. The manifest's extractors entry for it was {why}" if why else err)
         made_for = re.match(r"Generated for taxonomy '(.+)'", str(item.get("description") or ""))
         if made_for:  # a resource a taxonomy's inline labels generated names that taxonomy
             results[-1]["generated_for"] = made_for.group(1)
