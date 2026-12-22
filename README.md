@@ -284,6 +284,9 @@ The promotion rule:
 - `kept` is true only when the finalist beats the baseline on held-out by at least the margin. A tie is a loss.
 - On a key marked `use: proxy`, `fixture` or `explore`, or with `truth: model`, a win is at most `win_on_proxy`. It is
   never promotable.
+- A key marked `use: built_test` holds inputs built so their answers are known (a clip cut at a set second, lists
+  written to test a rule). Its `score.yaml` names the basis `built_test` ("a test built so its answers are known, not
+  real data"), the word Mixpeek's publishing check reads, and never calls it a fact from the source.
 - A key a model labelled may declare it with `labelling:` (the model, its family, the prompt version, two or more
   independent passes and their agreement per label list). A win on it is `win_on_model_labels`. Its `score.yaml`
   names the basis `model_labels` ("labelled by a model, not checked by a person") with the labelling beside it, the

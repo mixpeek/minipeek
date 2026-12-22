@@ -95,7 +95,11 @@ LABELLING = {"model", "family", "prompt_version", "prompt_sha256", "passes", "ag
 #: frozen, multi-pass labels; the labelling detail goes beside it in test.labelling
 MODEL_BASIS = "model_labels"
 MODEL_BASIS_WORDS = "labelled by a model, not checked by a person"
-USES = ("publish", "explore", "proxy", "fixture")  # only publish may score a publication
+USES = ("publish", "explore", "proxy", "fixture", "built_test")  # only publish and built_test may score a publication
+#: a key whose inputs were built so their answers are known (a clip cut at a set second, a list written to test a
+#: rule): it scores a publication under its own basis, the word Mixpeek's publishing check reads, never as a source fact
+BUILT_BASIS = "built_test"
+BUILT_BASIS_WORDS = "a test built so its answers are known, not real data"
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
 KEY_FIELDS = {"dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
               "number_tolerance", "allow_overlap", "objects", "description", "use", "licence", "labelled_by", "labelling"}
@@ -167,6 +171,8 @@ def basis_words(key: dict) -> str:
         agree = ", ".join(f"{k} {v:.2f}" for k, v in lab["agreement"].items())
         return (f"labels the model {lab['model']} made in {lab['passes']} independent passes (prompt {lab['prompt_version']}; "
                 f"agreement {agree}), not a person's")
+    if key.get("use") == "built_test":
+        return BUILT_BASIS_WORDS
     return {"person": "a person's labels", "source": "a fact in the source",
             "model": "a model's labels, a stand-in for truth"}[key["truth"]]
 
@@ -188,7 +194,10 @@ def load_key(source: str | Path | dict) -> dict:
         _check_labelling(key)
     if key.get("use", "publish") not in USES:
         raise MeasureError("use is publish, explore for data whose licence forbids commercial use, proxy for answers "
-                           "that stand in for the real ones, or fixture for made-up test data")
+                           "that stand in for the real ones, fixture for made-up test data, or built_test for inputs "
+                           "built so their answers are known")
+    if key.get("use") == "built_test" and key["truth"] == "model":
+        raise MeasureError("a built test's answers are known by how it was built: its truth is source or person")
     if key.get("allow_overlap", False) not in (True, False, "across_labels"):
         raise MeasureError("allow_overlap is true, false or across_labels")
     key = {"iou": 0.5, "tolerance_s": 0.5, "number_tolerance": 0.0, "allow_overlap": False, **key,
@@ -680,7 +689,8 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
         raise MeasureError("score.yaml holds held-out scores: measure with --split heldout")
     if result.get("use") == "explore" or result["inputs"]["key"].get("use") == "explore":
         raise MeasureError("this key is for exploring only (its data's licence forbids commercial use): it cannot score a publication")
-    if (use := result["inputs"]["key"].get("use", "publish")) != "publish":
+    built = result["inputs"]["key"].get("use") == "built_test"
+    if (use := result["inputs"]["key"].get("use", "publish")) not in ("publish", "built_test"):
         raise MeasureError(f"this key is marked use: {use}: its answers stand in for real ones and cannot score a publication")
     labelled = model_labelled(result["inputs"]["key"])
     if result["truth"] == "model" and not labelled:
@@ -736,6 +746,8 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
             "frozen_at": when["frozen_at"], "first_trial_at": when["first_trial_at"]}
     if labelled:
         test.update(basis=MODEL_BASIS, basis_words=MODEL_BASIS_WORDS, labelling=lab)
+    elif built:
+        test.update(basis=BUILT_BASIS, basis_words=BUILT_BASIS_WORDS)
     return {"code_hash": facts["code_hash"], "commit": facts["commit"], "date": result["date"],
             "cost_per_item_usd": facts["cost_per_item_usd"],
             "test": test,
