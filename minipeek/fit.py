@@ -726,6 +726,10 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
             if kind == "classify" and len(set(y[in_idx].tolist())) < 2:
                 raise FitError(f"without source {g} the training objects hold one class; there is nothing to learn")
             t_, _, net_ = train(in_idx)
+            from . import progress
+
+            progress.note("fit fold", root, extractor=f"{name}@{version}", fold=g, of=len(groups),
+                          held_out_objects=len(out_idx))
             for j, a in zip(out_idx, held_answers(t_, net_, out_idx)):
                 oof[ids[j]] = tune_prediction(Model({"target": target}, {}), order[ids[j]], a)
         say(f"out of fold by source: {len(groups)} folds over {len(ids)} objects")

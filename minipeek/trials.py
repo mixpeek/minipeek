@@ -69,6 +69,14 @@ def record(root: str | Path, result: dict, note: str | None = None, cost_usd: fl
         got["row"] = json.loads(json.dumps({"n": got["n"], **t}, default=str))
         return {_rid(ds, got["n"]): got["row"]}
     _log(root).update(next_number)
+    from . import progress
+
+    tg = tags or {}
+    progress.note("trial", root, dataset=f"{ds}@{result.get('version')}", split=result.get("split"),
+                  extractor=tg.get("judge") or tg.get("model") or tg.get("extractor"),
+                  candidate=tg.get("candidate") or result.get("candidate"), note=note, trial=got["n"],
+                  score={m: v for m, v in (result.get("measures") or {}).items() if isinstance(v, (int, float))},
+                  seconds=seconds)
     return got["row"]
 
 

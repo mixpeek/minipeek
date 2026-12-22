@@ -295,8 +295,11 @@ def confirm_command(key_path: str, name: str, params: dict) -> str:
 
 def predict(fn: Callable, paths: dict[str, str], ids: list[str], params: dict) -> tuple[dict, dict, float]:
     """(predictions, errors, seconds per object) of fn over `ids`. An object that raises has no prediction."""
+    from . import progress
+
     preds, errors, t0 = {}, {}, time.monotonic()
-    for oid in ids:
+    for k_, oid in enumerate(ids):
+        progress.note("object", None, extractor=getattr(fn, "name", None), object=oid, n=k_ + 1, of=len(ids))
         try:
             item, own = item_of(paths[oid], oid)
             preds[oid] = prediction(fn(item, {**params, **own}))
