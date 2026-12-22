@@ -13,12 +13,14 @@ Each line names the code and the tests that show it. "Offline" means the test pa
 | Freeze a key and score against it (value accuracy, span F1 and F2, presence F2) | `measure.py` | `minipeek measure` (`--freeze`, `--baseline`, `--check`) | `test_measure.py` |
 | Keep every trial | `trials.py` | `minipeek board` | `test_trials.py` |
 | Tune an extractor on the tuning split | `tune_extractor.py` | `minipeek tune-extractor` (`--candidates`, `--minutes`, `--patience`) | `test_tune_extractor.py` |
+| A coding agent writes an extractor; minipeek runs, scores and seals | `author.py` | `minipeek author init\|trial\|run\|choose\|status`, MCP `author_*` | `test_author.py` |
 | Choose a candidate by a declared margin, held-out once | `choose.py` | `minipeek choose` | `test_choose.py` |
 | Train or fine-tune, weights kept in MVS | `fit.py`, `train.py` | `minipeek fit`, `minipeek predict` | `test_fit.py`, `scripts/fit_demo.py` |
 | Layered extractors (tiers, trees) | `explore.py`, `compose.py` | `minipeek explore` | `test_tree.py`, `test_e2e.py` |
 | Retriever pipelines from Mixpeek's stages | `stages_all.py`, `stages.py` | `minipeek serve`, the API | `test_stages.py` and the stage table below |
 | All state readable in MVS | `state.py`, `mvs.py`, `store.py` | `minipeek inspect` | `test_state.py`, `test_mvs.py` |
-| Agents | `mcp.py` | `minipeek mcp` | `test_e2e.py`, `test_research.py` |
+| Agents | `mcp.py` | `minipeek mcp` | `test_e2e.py`, `test_research.py`, `test_author.py` |
+| No modelling choice made for the agent | every module | [AUDIT-MODELLING-CHOICES.md](AUDIT-MODELLING-CHOICES.md) | `test_audit_choices.py` |
 | Publish to Mixpeek's registry | `publish.py` | `minipeek publish [--public]` | `test_publish.py` (stand-in API), `test_publish_live.py` (real API) |
 | Export a manifest and run it on Mixpeek | `manifest.py`, `push.py`, `cloud.py` | `minipeek push` | `test_cloud_push.py`, `test_manifest_*.py` |
 

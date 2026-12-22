@@ -22,10 +22,25 @@ def data() -> dict:
         return json.load(f)
 
 
-@lru_cache(maxsize=1)
-def _prompts() -> dict:
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+@lru_cache(maxsize=4)
+def _prompts_from(override: str | None) -> dict:
     with open(os.path.join(os.path.dirname(__file__), "contract", "prompts.json"), encoding="utf-8") as f:
-        return json.load(f)
+        base = json.load(f)
+    if override:  # the caller's own words replace minipeek's, entry by entry
+        with open(override, encoding="utf-8") as f:
+            base = _merge(base, json.load(f))
+    return base
+
+
+def _prompts() -> dict:
+    return _prompts_from(os.environ.get("MINIPEEK_PROMPTS") or None)
 
 
 def get(path: str, default: Any = None) -> Any:

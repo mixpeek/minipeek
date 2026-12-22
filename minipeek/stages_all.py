@@ -741,21 +741,18 @@ def rerank(docs, p, ctx):
             _, parsed = model_call(ask, {**p, "model_name": p.get("decision_model")}, schema={"type": "object", "properties": {"score": {"type": "number"}}}, text=t)
             scores.append(float((parsed or {}).get("score") or 0.0))
     else:
-        try:
-            if embed.mode() == "hash":  # the dependency-free mode never downloads a model
-                raise ImportError("hash mode")
-            if iname in embed.RERANKERS and embed._onnx_ok() and embed.mode() in ("auto", "onnx"):
-                scores = embed.reranker(iname).score(q, texts, int(p.get("batch_size") or 32))
-            else:
-                from sentence_transformers import CrossEncoder
-
-                if name not in _CE:
-                    _CE[name] = CrossEncoder(name if "/" in name else RERANK["repo"])
-                scores = [float(x) for x in _CE[name].predict([(q, t) for t in texts], batch_size=int(p.get("batch_size") or 32))]
-        except Exception:  # no cross-encoder, or one that won't load: say so and rank by word overlap
+        if embed.mode() == "hash":  # the dependency-free mode, asked for: word overlap, and the result says so
             qt = set(re.findall(r"\w+", q.lower()))
             scores = [len(qt & set(re.findall(r"\w+", t.lower()))) / (len(qt) or 1) for t in texts]
-            ctx.warnings.append("rerank: no cross-encoder installed (pip install minipeek[models]); used word overlap")
+            ctx.warnings.append("rerank: MINIPEEK_EMBEDDINGS=hash, so ranked by word overlap")
+        elif iname in embed.RERANKERS and embed._onnx_ok() and embed.mode() in ("auto", "onnx"):
+            scores = embed.reranker(iname).score(q, texts, int(p.get("batch_size") or 32))
+        else:  # a cross-encoder that will not load raises: the stage never ranks by something else it was not given
+            from sentence_transformers import CrossEncoder
+
+            if name not in _CE:
+                _CE[name] = CrossEncoder(name if "/" in name else RERANK["repo"])
+            scores = [float(x) for x in _CE[name].predict([(q, t) for t in texts], batch_size=int(p.get("batch_size") or 32))]
     sf = p.get("score_field") or "scores.rerank"
     scored = []
     for d, s in zip(head, scores):

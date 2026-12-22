@@ -1,5 +1,5 @@
 {
- "about": "The words minipeek hands a model where a manifest or a caller gives none. Data, read by minipeek/defaults.py (prompt): the package's code writes no prompt. {blanks} are filled by the code that asks.",
+ "about": "The words minipeek hands a model where a manifest or a caller gives none. Data, read by minipeek/defaults.py (prompt): the package's code writes no prompt. {blanks} are filled by the code that asks. MINIPEEK_PROMPTS names a JSON file of the same shape whose entries replace these.",
  "stages": {
   "attribute_filter": "Turn this request into a filter over documents. Answer JSON {{\"conditions\": {{\"AND\": [{{\"field\", \"operator\", \"value\"}}]}}}} using only these fields{hints}. If it names no condition, answer {{\"conditions\": {{}}}}.\n\nRequest: {request}",
   "llm_filter": "{criteria}\n\nDoes this document meet the criteria? Answer JSON {{\"keep\": bool, \"reason\": str, \"probability\": number}}.",
@@ -23,5 +23,10 @@
  },
  "teachers": {
   "rubric": "You label training data for a retrieval system. A user has the QUERY below. A candidate is RELEVANT when it\nmeets this standard: {criteria}\nIf no candidate is relevant, say so: returning nothing is better than a wrong result.\n\nAnswer with JSON only, no prose: {{\"best\": \"<candidate id or null>\", \"relevant\": [\"<candidate id>\", ...]}}\n\"best\" is the one candidate the user would most want, or null if none is relevant."
+ },
+ "judge": {
+  "write_queries": "Someone has this goal: {goal}\nWhat they count as a good result: {criteria}\n\nHere are samples of their data:\n{listing}\n\nWrite {n} different searches they would actually type into a search box to find items in this data. Vary them: specific and broad, some naming attributes, some describing what they see. Don't copy titles word for word.",
+  "relevant": "You judge search results.\nThe user's goal: {goal}\nWhat counts as relevant: {criteria}\nSearch: {query}\n\nCandidates:\n{candidates}\n\nList the numbers of the candidates that are relevant to this search under that definition. Judge each by what its pictures show and its words say. An empty list is a fine answer.",
+  "grade": "You grade search results for training a smaller model.\nThe user's goal: {goal}\nWhat counts as relevant: {criteria}\nSearch: {query}\n\nCandidates:\n{candidates}\n\nGrade every candidate on this scale: {scale}. Then say none_fit: true when no candidate here would satisfy the user (they would rather see nothing than any of these), false otherwise."
  }
 }

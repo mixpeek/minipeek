@@ -489,6 +489,25 @@ def main(argv=None) -> int:
     s.add_argument("--run", help="the run's name (default: a hash of what it declares)")
     s.add_argument("--out", help="also write the final record here (a record folder gets it as choice.json)")
     s.add_argument("--json", action="store_true", help="print the final record instead of the one-line verdict")
+    s = sub.add_parser("author", help="the harness for a coding agent (any you bring) that "
+                                      "writes an extractor: tuning objects and answers in a workspace, every trial "
+                                      "scored and kept, held-out sealed until choose")
+    s.add_argument("action", choices=["init", "trial", "run", "choose", "status"])
+    s.add_argument("ws", help="the workspace folder")
+    s.add_argument("--goal", help="init: what the extractor is to do, in words")
+    s.add_argument("--key", help="init: the answer key (frozen)")
+    s.add_argument("--media", help="init: the sidecar with each object's media path (default: KEY.sources.json)")
+    s.add_argument("--record", help="init: a record folder to start from (default: an empty run.py)")
+    s.add_argument("--baseline", help="init: the record to beat, for choose")
+    s.add_argument("--name", help="init: the new record's name (default: authored_extractor)")
+    s.add_argument("--params", help="trial: params as JSON, e.g. a step's method")
+    s.add_argument("--agent", help="run: an agent named in contract/local.json (agents), or a command with {prompt_file}")
+    s.add_argument("--rounds", type=int, default=8, help="run: at most this many rounds")
+    s.add_argument("--minutes", type=float, help="run: start no round after this many minutes")
+    s.add_argument("--patience", type=int, default=3, help="run: stop after this many rounds without a gain")
+    s.add_argument("--round-minutes", type=float, default=30, help="run: one round's time limit for the agent")
+    s.add_argument("--margin", type=float, help="choose: how much the record must beat the baseline by on held-out")
+    s.add_argument("--trial", type=int, help="choose: the trial whose record to choose (default: the best)")
     from . import fit as _fit
 
     _fit.add_parsers(sub)
@@ -631,6 +650,10 @@ def main(argv=None) -> int:
         from . import tune_extractor
 
         return tune_extractor.main(a)
+    if a.cmd == "author":
+        from . import author
+
+        return author.main(a)
     if a.cmd == "choose":  # needs the store's state tables and trial log, not the service
         from . import choose
 

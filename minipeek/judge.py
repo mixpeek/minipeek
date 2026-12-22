@@ -17,7 +17,7 @@ import os
 import sqlite3
 from pathlib import Path
 
-from . import llm
+from . import defaults, llm
 
 
 class Judge:
@@ -84,10 +84,7 @@ class Judge:
                     line += f" Spoken: {said[:300]}"
             lines.append(line)
         listing = "\n".join(lines)
-        prompt = (f"Someone has this goal: {self.goal}\nWhat they count as a good result: {self.criteria}\n\n"
-                  f"Here are samples of their data:\n{listing}\n\nWrite {n} different searches they would actually type "
-                  "into a search box to find items in this data. Vary them: specific and broad, some naming attributes, "
-                  "some describing what they see. Don't copy titles word for word.")
+        prompt = defaults.prompt("judge.write_queries", goal=self.goal, criteria=self.criteria, listing=listing, n=n)
         self.calls += 1
         _, parsed = llm.generate(prompt, schema={"type": "object", "properties": {"queries": {"type": "array", "items": {"type": "string"}}},
                                                  "required": ["queries"]}, temperature=0.4, images=pics or None, image_detail="low")
@@ -143,10 +140,7 @@ class Judge:
                     pics += ims
                     lines.append(f"[{j}] {self._text(s) or s}{tag}" + (f" Spoken: {said}" if said else ""))
                 cands = "\n".join(lines)
-                prompt = (f"You judge search results.\nThe user's goal: {self.goal}\nWhat counts as relevant: {self.criteria}\n"
-                          f"Search: {query}\n\nCandidates:\n{cands}\n\nList the numbers of the candidates that are relevant to "
-                          "this search under that definition. Judge each by what its pictures show and its words say. An empty "
-                          "list is a fine answer.")
+                prompt = defaults.prompt("judge.relevant", goal=self.goal, criteria=self.criteria, query=query, candidates=cands)
                 self.calls += 1
                 plans.append((idx, query, batch, prompt, pics))
         n = workers or int(os.environ.get("MINIPEEK_JUDGE_WORKERS") or 4)
@@ -199,10 +193,8 @@ class Judge:
                 pics += ims
                 lines.append(f"[{j}] {self._text(x) or x}{tag}" + (f" Spoken: {said}" if said else ""))
             scale = "; ".join(f"{k} = {v}" for k, v in self.GRADES.items())
-            prompt = (f"You grade search results for training a smaller model.\nThe user's goal: {self.goal}\n"
-                      f"What counts as relevant: {self.criteria}\nSearch: {query}\n\nCandidates:\n" + "\n".join(lines) +
-                      f"\n\nGrade every candidate on this scale: {scale}. Then say none_fit: true when no candidate here "
-                      "would satisfy the user (they would rather see nothing than any of these), false otherwise.")
+            prompt = defaults.prompt("judge.grade", goal=self.goal, criteria=self.criteria, query=query,
+                                     candidates="\n".join(lines), scale=scale)
             self.calls += 1
             plans.append((idx, query, srcs, nk, prompt, pics))
         n = workers or int(os.environ.get("MINIPEEK_JUDGE_WORKERS") or 4)

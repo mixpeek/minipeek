@@ -545,8 +545,26 @@ def _has_audio(objs: list[dict]) -> bool:
     return False
 
 
-def neighbors(cfg: dict, objs) -> list[dict]:
-    """Every config one change away: a tier added, removed or cut differently; the text model; the search."""
+def allowed(base: dict, x: dict, crit: dict | None) -> bool:
+    """Whether the caller's criteria let explore try x from base: every key it changes is among `moves`, and a text
+    model it switches to is among `text_models`."""
+    if not crit:
+        return True
+    changed = {k for k in set(x) | set(base) if x.get(k) != base.get(k)}
+    if crit.get("moves") is not None and not changed <= set(crit["moves"]):
+        return False
+    if crit.get("text_models") is not None and "text_model" in changed and x.get("text_model") not in crit["text_models"]:
+        return False
+    return True
+
+
+def neighbors(cfg: dict, objs, crit: dict | None = None) -> list[dict]:
+    """Every config one change away that the caller allows: a tier added, removed or cut differently; the text model;
+    the search."""
+    return [x for x in _neighbors(cfg, objs) if allowed(_c(cfg), x, crit)]
+
+
+def _neighbors(cfg: dict, objs) -> list[dict]:
     cfg = _c(cfg)
     has_words = any(o.get("description") for o in objs.get("images", []) + objs.get("videos", []))
     out = []
@@ -725,9 +743,12 @@ def parse_criteria(criteria) -> dict:
     criteria may be a dict {metric, k, max_query_ms, min_gain, judge}, a JSON string, or plain words such as
     "favor recall, top 10, under 50 ms". Unknown keys are refused, so a typo can't silently change nothing."""
     out = {"metric": "f2", "k": None, "max_query_ms": None, "min_gain": 0.005, "judge": None, "max_minutes": None,
-           "audit_labels": True, "models": None, "filters": None,
+           "audit_labels": False, "models": None, "filters": None,
            "apart_families": None,  # models: none only: example families climbed as a second set (explore_zero)
-           "start": None}  # a decomposition to start from (the last round's winner config), scored beside round 0
+           "start": None,  # a decomposition to start from (the last round's winner config), scored beside round 0
+           # the caller's choices: which parts of a decomposition explore may change (config keys such as text_model,
+           # video, ocr, fusion), and which text models it may try. None means every move explore knows
+           "moves": None, "text_models": None, "lookahead": True}
     if not criteria:
         return out
     if isinstance(criteria, str):
@@ -1126,10 +1147,10 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                 crit["judge_note"] = crit.pop("judge_error", None)
     unanswered = None
     if examples and judge is None and not any(parse_example(e)["expect"] for e in examples):
-        # questions with no answers and nothing to judge them: every decomposition would score zero, so rank by the
-        # samples' own words instead, and say so
-        unanswered = len(examples)
-        examples = None
+        # questions with no answers and nothing to judge them: minipeek does not swap in another test for the caller
+        raise ValueError(f"the {len(examples)} examples have no answers (expect) and no judge could run "
+                         f"({crit.get('judge_error') or 'no criteria to judge by'}): give each its expected files, give "
+                         "criteria for a judge, or leave examples out to rank by the samples' own words")
     ds, warn, self_check = labels(objs, examples, name)
     warn[:0] = TYPO_FIXES
     TYPO_FIXES.clear()
@@ -1475,13 +1496,13 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                     out.append((nb, row))
                 return out
 
-            round_rows = try_all(sorted(neighbors(cfg, objs), key=cost))
+            round_rows = try_all(sorted(neighbors(cfg, objs, crit), key=cost))
             for _nb, row in round_rows:
                 if better(row, round_best):
                     round_best = row
             rescore_all()
             both = ok(round_best) and ok(best)
-            if both and not looked and round_best["score"][metric] - best["score"][metric] < min_gain:
+            if both and not looked and crit.get("lookahead", True) and round_best["score"][metric] - best["score"][metric] < min_gain:
                 # one change gained nothing: try two at once (a tier and the cut under it, say) before stopping
                 looked = True
                 top = sorted([(nb, r) for nb, r in round_rows if ok(r)], key=lambda x: -x[1]["score"][metric])[:4]
@@ -1489,8 +1510,8 @@ def _explore(svc, goal, samples, examples, name, k, min_gain, max_rounds, criter
                 # best two near misses open, one level deeper in the tree
                 opened = []
                 for nb, _r in top[:2]:
-                    have = {config_key(x) for x in neighbors(cfg, objs)}
-                    opened += [x for x in neighbors(nb, objs) if config_key(x) not in have and config_key(x) not in scored
+                    have = {config_key(x) for x in neighbors(cfg, objs, crit)}
+                    opened += [x for x in neighbors(nb, objs, crit) if config_key(x) not in have and config_key(x) not in scored
                                and _c(x) != _c(cfg)][:6]
                 pairs = [{**cfg, **{kk: v for kk, v in top[i][0].items() if v != cfg.get(kk)},
                           **{kk: v for kk, v in top[j][0].items() if v != cfg.get(kk)}}

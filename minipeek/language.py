@@ -69,7 +69,6 @@ def _pf() -> dict:
 EXTENT = ("span", "box", "audio", "image")
 # the kinds of query a search takes, and the kinds of piece each reads
 QUERY_READS = {"text": ("text", "image", "audio"), "image": ("image",), "audio": ("audio",)}
-MUTUAL = 2  # a function takes a place only when the place's slot is among this many of the function's closest
 
 
 @dataclass
@@ -134,12 +133,21 @@ class Composer:
         self.indexers = self._indexers()
 
     def _shape(self, test, what: str) -> dict | None:
-        """The one plugin record of a shape, or None with the shape remembered so a manifest that needs it can say so."""
+        """The one plugin record of a shape, or None with the shape remembered so a manifest that needs it can say so.
+        When several fit, minipeek does not pick: the spec's `use:` names one (a record's name), else it is refused."""
         found = [p for p in self.plugs if test(p)]
         if not found:
             self._missing = getattr(self, "_missing", {})
             self._missing[what] = True
-        return found[0] if found else None
+            return None
+        if len(found) > 1:
+            named = set((self.spec.get("use") or {}).values()) if isinstance(self.spec.get("use"), dict) else set(self.spec.get("use") or [])
+            picked = [p for p in found if p.get("name") in named]
+            if len(picked) != 1:
+                raise SystemExit(f"{len(found)} plugin records are {what}: {', '.join(sorted(str(p.get('name')) for p in found))}; "
+                                    "name the one to use in the spec's `use:` list")
+            return picked[0]
+        return found[0]
 
     def _use(self, plug: dict | None, what: str = "") -> tuple[str, str]:
         """Name a plugin record as an extractor of this manifest: (name, version)."""

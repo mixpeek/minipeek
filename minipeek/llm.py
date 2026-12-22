@@ -116,9 +116,13 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
     # a model named for another provider is not this one's: run this provider's own
     mine = spec.get("model_prefix")
     others = [sp["model_prefix"] for n, sp in specs.items() if n != p and sp.get("model_prefix")]
-    if not model or (spec.get("only_own_models") and mine and not model.startswith(mine)) or any(model.startswith(o) for o in others
-                                                                                             if not spec.get("takes_any_model")):
+    if not model:  # nothing named: the provider's own default, which the caller can override with MINIPEEK_LLM_MODEL
         model = spec["default_model"]
+    elif (spec.get("only_own_models") and mine and not model.startswith(mine)) or any(
+            model.startswith(o) for o in others if not spec.get("takes_any_model")):
+        # a model named for another provider: minipeek does not pick a different model for the caller
+        raise LLMUnavailable(f"{model} is not a {p} model; set MINIPEEK_LLM to its provider, or MINIPEEK_LLM_MODEL to "
+                             f"the {p} model to use instead")
     ask = prompt + (("\n\n" + text) if text else "")
     proto = spec["protocol"]
     usage = (0, 0)

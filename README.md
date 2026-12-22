@@ -26,18 +26,37 @@ pip install minipeek
 minipeek up --example       # API, UI and MCP on http://127.0.0.1:8088, with a small example namespace
 ```
 
+## What minipeek is
+
+minipeek does two jobs, and leaves the rest to the model.
+
+1. **Tools a coding agent calls.** Research (arXiv, Hugging Face), datasets and answer keys, `measure`, the trials
+   board, `tune-extractor`, `choose`, `fit`, a pinned environment per record, MVS storage, the registry, `publish`,
+   `push` and manifest export.
+2. **Making the output conform.** The record's shape (`plugin.yaml` and `run.py`), the frozen key and the held-out
+   rules, the publish gate, and Mixpeek's manifest and plugin contracts.
+
+The model decides everything else: which models, code, libraries, prompts, decomposition and steps to use. Where
+minipeek used to decide one of those for you, it now either refuses and asks, takes your choice as an argument, or
+offers its old choice as an optional tool you may call. [docs/AUDIT-MODELLING-CHOICES.md](docs/AUDIT-MODELLING-CHOICES.md)
+lists every such place and what was done with it.
+
 ## From research to promotion, command by command
 
 Every step below is a `minipeek` command, runs on your machine with no outside service (research and publishing go
 out to the web or Mixpeek when you ask them to), and keeps what it does in the MVS format under `~/.minipeek`, where
 `minipeek inspect` reads it back.
 
+The author is a coding agent you bring (Claude Code, Codex, Gemini CLI or your own). minipeek is its harness.
+
 ```
-research ─► dataset / facts / annotate ─► measure --freeze ─► explore / trial / apply
-   │                                                               │
-   │        ┌──────────── tune-extractor · fit · train · tune ◄────┘
-   │        ▼
-   └──► measure ─► board ─► choose ─► export ─► publish ─► push ─► Mixpeek Cloud
+research ─► dataset / facts / annotate ─► measure --freeze ─► author init
+                                                                  │
+            ┌──── the agent writes record/run.py (any code) ◄─────┤
+            │                                                     │
+            └──► author trial: tuning objects only, scored, kept ─┘
+                                                                  │
+                     author choose (held-out, read once) ─► publish ─► push ─► Mixpeek Cloud
 ```
 
 **1. Research: what has been tried.**
@@ -61,11 +80,26 @@ research ─► dataset / facts / annotate ─► measure --freeze ─► explor
 **3. Freeze.** `minipeek measure --freeze KEY.yaml` fixes the key and its held-out split before the first trial.
 A key changed after that is refused. Held-out objects are never run while you build or tune.
 
-**4. Build candidates.**
+**4. The agent writes the extractor.** One extractor can be a whole pipeline: models, programs, LLM calls and plain
+code chained in one `run.py`. The agent writes it; the harness runs and scores it.
 
 | command | what it does |
 |---|---|
-| `minipeek explore GOAL SAMPLES` | an agent tries decompositions (layers, models, prompts) until the score stops improving |
+| `minipeek author init WS --goal G --key K [--record R] [--baseline B]` | a workspace: the record to edit, the tuning objects' media and answers, and GOAL.md. Held-out objects, their answers and scores stay out |
+| `minipeek author trial WS` | run the record on the tuning objects in its own pinned environment (its `requirements.lock` or `requires`), score it, keep the trial, and write LAST.md: the score, what each object missed, what raised, and each declared step's output where it missed |
+| `minipeek author run WS --agent NAME` | rounds of: the agent edits the record, then a trial. Stops on `--rounds`, `--minutes` or `--patience`; an agent that fails without changing the record stops it at once |
+| `minipeek author choose WS --margin M` | the agent's best trial against the baseline record through `choose`: held-out read once, kept only on a held-out win, and a win is copied to `WS/chosen` for `publish` |
+
+A record may declare its steps in `plugin.yaml` (each step's name, the forms it reads and writes, and its methods).
+`trace(name, value)` and `method(params, name)` from `minipeek_steps` then show which step lost an answer, and a
+candidate can swap one step's method. It is still one plugin to Mixpeek. Over MCP the same harness is `author_init`,
+`author_trial`, `author_status` and `author_choose`, so an agent's whole session runs from a goal and a key.
+
+**Other ways to build candidates.**
+
+| command | what it does |
+|---|---|
+| `minipeek explore GOAL SAMPLES` | optional: one built-in search strategy over decompositions (layers, models, cuts). You can limit its moves and models (`moves`, `text_models`, `start` in its criteria) |
 | `minipeek trial` | compare extraction pipelines side by side in local namespaces |
 | `minipeek apply MANIFEST` | build a namespace from a Mixpeek manifest: buckets, collections, layered extractors, retrievers |
 | `minipeek tree NS`, `minipeek ls`, `minipeek search NS RETRIEVER QUERY` | see the layers, the resources, and search with any of Mixpeek's 38 retriever stages |
@@ -106,8 +140,8 @@ a model-labelled key or an explore-only key gives at most "win on proxy", and `p
 | `minipeek import-mvs DIR` | import a .mvs namespace into Mixpeek |
 
 **Throughout.** `minipeek up` starts the API, the UI and prints the MCP command; `minipeek serve` the API alone;
-`minipeek mcp` gives an agent the same steps (research, datasets, measure, board, explore, apply, export, push,
-retrievers, SQL). `minipeek inspect` lists every state table and namespace, and `minipeek sql` queries one with DuckDB
+`minipeek mcp` gives an agent the same steps (research, datasets, measure, board, the author harness, apply, export,
+push, retrievers, SQL, and explore as an optional strategy). `minipeek inspect` lists every state table and namespace, and `minipeek sql` queries one with DuckDB
 or PostgreSQL. [docs/INVENTORY.md](docs/INVENTORY.md) maps each step to its code and tests.
 
 A worked example of steps 2 to 6, offline: `python scripts/fit_demo.py` labels 60 texts, trains, restarts from MVS

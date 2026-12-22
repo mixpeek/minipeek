@@ -623,8 +623,11 @@ def _embedder(output: str):
         own = plugins.query_embedder(output)
         if own is not None:
             return PluginEmbedder(output, *own)
-    if mode() == "hash" or output not in MODELS:
+    if mode() == "hash":  # the caller asked for the dependency-free embedder
         return HashEmbedder()
+    if output not in MODELS:
+        raise ValueError(f"no model serves {output!r}: name one minipeek knows (contract/embeddings.json), a plugin "
+                         "record's own output, or set MINIPEEK_EMBEDDINGS=hash to use the hashing embedder on purpose")
     kind, model = MODELS[output]
     try:
         if kind != "hfimage" and (mode() == "onnx" or (mode() == "auto" and _onnx_ok())):
@@ -632,14 +635,9 @@ def _embedder(output: str):
         if kind == "hfimage":  # a declared Hub image model: its own image and text towers
             return TwoTowerEmbedder(model)
         return STEmbedder(model) if kind == "st" else TwoTowerEmbedder(model)
-    except Exception as e:  # a missing or broken model install (an old torch, a NumPy mismatch) must not stop a run
-        if mode() == "auto":
-            import warnings
-
-            warnings.warn(f"minipeek: {model} could not load ({type(e).__name__}: {str(e)[:160]}); using the hash embedder. "
-                          "Every document records which embedder made it.", stacklevel=2)
-            return HashEmbedder()
-        raise
+    except Exception as e:  # a missing or broken install: say which model and why, never swap in another embedder
+        raise RuntimeError(f"{model} could not load ({type(e).__name__}: {str(e)[:200]}); install it (pip install "
+                           "minipeek[models]) or set MINIPEEK_EMBEDDINGS=hash to use the hashing embedder on purpose") from e
 
 
 def parse_uri(uri: str) -> tuple[str, str, str]:

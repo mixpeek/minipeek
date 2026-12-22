@@ -342,5 +342,32 @@
    "prompt",
    "output_schema"
   ]
+ },
+ "agents": {
+  "_about": "Coding agents `minipeek author run --agent NAME` knows by name: the command that runs one round, with {prompt} and {store} filled. Any other command can be given whole, with {prompt_file}.",
+  "claude": [
+   "claude",
+   "-p",
+   "{prompt}",
+   "--dangerously-skip-permissions"
+  ],
+  "codex": [
+   "codex",
+   "exec",
+   "-s",
+   "workspace-write",
+   "--add-dir",
+   "{store}",
+   "-c",
+   "sandbox_workspace_write.network_access=true",
+   "--skip-git-repo-check",
+   "{prompt}"
+  ],
+  "gemini": [
+   "gemini",
+   "--yolo",
+   "-p",
+   "{prompt}"
+  ]
  }
 }

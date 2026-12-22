@@ -20,14 +20,15 @@ from .service import ApiError, Service
 from .store import Store
 
 PROTOCOL = "2024-11-05"
-INSTRUCTIONS = ("minipeek is a local Mixpeek. When the user wants their files searchable, or asks what decomposition, model or "
-                "layers work best for finding something, call `explore` once with their goal and the path to their samples "
-                "(and their example searches, if any). It does the whole loop and returns a finished, measured result to "
-                "report. minipeek reads the paths itself: you don't need to open them, and if your own file tools are "
-                "refused, call explore anyway with the paths as the user gave them. The other tools are for follow-up questions. "
-                "To try a new method, research_papers, research_models and research_datasets search arXiv and the "
-                "Hugging Face Hub, dataset_import turns rows into an answer key, measure scores predictions against it "
-                "and board ranks every trial.")
+INSTRUCTIONS = ("minipeek is a local Mixpeek and a set of research tools. You decide the approach: which models, code, "
+                "decomposition and steps to use. minipeek gives you tools and makes the output conform to Mixpeek. Tools: "
+                "research_papers, research_models and research_datasets search arXiv and the Hugging Face Hub; "
+                "dataset_import turns rows into an answer key; measure scores predictions against a frozen key and board "
+                "ranks every trial. To write an extractor, call author_init with a goal and a key, edit the record it "
+                "makes (any code), call author_trial as often as you like (tuning objects only), and author_choose once "
+                "when you are done (held-out, read once). apply_manifest, execute_retriever and the rest run Mixpeek's "
+                "API locally. explore is one optional, built-in search strategy with fixed moves; call it only when you "
+                "want that strategy. minipeek reads the paths you pass itself.")
 
 
 def _push(svc: Service, a: dict) -> dict:
@@ -168,10 +169,9 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
         "experiments": ("List recent explore experiments, or read one in full by id (every decomposition, its scores "
                         "and its profile).", {"type": "object", "properties": {"id": S}}, experiments),
         "explore": (
-            "START HERE whenever the user describes what they want to find in their files. Call it directly: it reads the "
-            "files itself, so don't list or open them first (and don't stop if your own file tools can't reach them: "
-            "minipeek's server can). One call does the whole job: "
-            "it reads the samples, builds decompositions as trees of tiers (videos cut into scenes, scenes into frames, the "
+            "Optional: one built-in search strategy, with moves minipeek fixed in advance. Use it when you want that "
+            "strategy; for your own approach use the other tools. It reads the files itself. One call "
+            "reads the samples, builds decompositions as trees of tiers (videos cut into scenes, scenes into frames, the "
             "text read from frames and images, speech transcribed, documents split into passages or pages; models; how "
             "tiers are fused and reranked), scores each one, keeps changing one thing at a time (two when one alone gains "
             "nothing) until the metric stops improving, tunes the winner, checks it on held-out examples, and saves it "
@@ -181,7 +181,7 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
             "media file's same-name .txt or .json is read as its description). If the user said what they would search "
             "for and which files should come back, pass those as examples. If they gave searches without answers, pass "
             "them with empty expect and put what makes a result right in criteria (an LLM judges). Otherwise leave "
-            "examples out and minipeek checks each sample against its own words. Reply to the user with the summary it returns.",
+            "examples out and minipeek checks each sample against its own words. It returns a summary of what it tried.",
             {"type": "object", "properties": {
                 "goal": {"type": "string", "description": "What the user wants to find, in their words"},
                 "samples": {"type": "string", "description": "Path to a folder (or one file) of sample data"},
@@ -256,6 +256,18 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
                            {"type": "object", "properties": {"namespace": S, "retriever": S, "dataset": {"type": "object"}, "k": {"type": "integer"},
                                                              "rounds": {"type": "integer"}, "save_as": S}, "required": ["namespace", "retriever", "dataset"]},
                            lambda a: _tune(svc, a)),
+        "author_init": ("Start writing an extractor: make a workspace holding a record to edit (plugin.yaml, run.py), the tuning objects' media and answers, and GOAL.md. The key's held-out objects stay out of it. Optional: record (a folder to start from), baseline (the record to beat), name.",
+                        {"type": "object", "properties": {"workspace": S, "goal": S, "key": S, "media": S, "record": S, "baseline": S, "name": S},
+                         "required": ["workspace", "goal", "key"]},
+                        lambda a: _author("init", svc, a)),
+        "author_trial": ("Run the workspace's record on the tuning objects in its own environment, score it, keep the trial on the board, and answer the score with what each object missed, what raised, and each declared step's output where it missed. params may pick a step's method: {\"steps\": {\"name\": \"method\"}}.",
+                         {"type": "object", "properties": {"workspace": S, "params": {"type": "object"}}, "required": ["workspace"]},
+                         lambda a: _author("trial", svc, a)),
+        "author_status": ("The workspace's goal, trials, rounds, best trial and choice.", {"type": "object", "properties": {"workspace": S}, "required": ["workspace"]},
+                          lambda a: _author("status", svc, a)),
+        "author_choose": ("Score the best trial's record (or trial n) and the baseline on the held-out objects, once per extractor and key version, and keep it only when it beats the baseline there by margin. Writes choice.json; a win is copied to WORKSPACE/chosen, which publish accepts. Declare the margin before you call it: there is no second read.",
+                          {"type": "object", "properties": {"workspace": S, "margin": {"type": "number"}, "trial": {"type": "integer"}}, "required": ["workspace", "margin"]},
+                          lambda a: _author("choose", svc, a)),
         "sql": ("Run SQL over the namespace's documents, read from its .mvs files (each collection is a table). Needs duckdb.",
                 {"type": "object", "properties": {"namespace": S, "query": S, "limit": {"type": "integer"}}, "required": ["namespace", "query"]}, sql),
     }
@@ -287,6 +299,26 @@ def _dataset_import(a):
                            spans=a.get("spans"), length=a.get("length"), media=a.get("media"), values=a.get("values"),
                            heldout_share=1 / 3 if a.get("heldout_share") is None else float(a["heldout_share"]))
     return datasets.write(os.path.expanduser(a["key"]), k, side)
+
+
+def _author(action, svc, a):
+    from . import author
+
+    ws = os.path.expanduser(a["workspace"])
+    if action == "init":
+        st = author.init(ws, a["goal"], os.path.expanduser(a["key"]), record=a.get("record"), baseline=a.get("baseline"),
+                         media=a.get("media"), name=a.get("name"))
+        return {"workspace": ws, "tuning": len(st["tuning"]), "heldout": st["heldout_count"], "brief": open(os.path.join(ws, "GOAL.md")).read()}
+    if action == "trial":
+        rec = author.trial(ws, svc.store.root, params=a.get("params"))
+        return {"trial": rec["n"], "score": rec["score"], "metric": rec["metric"], "errors": rec["errors"],
+                "report": open(os.path.join(ws, "LAST.md")).read()}
+    if action == "choose":
+        from .choose import line
+
+        final = author.choose(ws, svc.store.root, float(a["margin"]), trial_n=a.get("trial"))
+        return {"verdict": line(final), "outcome": final.get("outcome"), "promotable": final.get("promotable"), "heldout": final.get("heldout")}
+    return author.status(ws)
 
 
 def _eval(svc, a):

@@ -188,7 +188,7 @@ def heldout_id(extractor: str, key: dict) -> str:
 
 
 def score_heldout(root: str | Path, run_id: str, key: dict, fn: Callable, paths: dict, finalist: dict,
-                  baseline: dict, metric: str, extractor: str = "") -> dict:
+                  baseline: dict, metric: str, extractor: str = "", baseline_fn: Callable | None = None) -> dict:
     """Run the finalist and the baseline on the held-out objects and score them in one trial. Once per extractor and
     key version: the row is claimed first, so a second call is refused and names the first. The one exception is a
     read where every object raised: nothing was scored, so it may be tried again, and every attempt is kept."""
@@ -209,7 +209,7 @@ def score_heldout(root: str | Path, run_id: str, key: dict, fn: Callable, paths:
     ids = measure.split_ids(key, "heldout")
     if lost := [i for i in ids if i not in paths]:
         raise ChooseError(f"no media for {len(lost)} held-out object(s): {', '.join(lost[:5])}")
-    base_preds, _, _ = te.predict(fn, paths, ids, baseline["params"])
+    base_preds, _, _ = te.predict(baseline_fn or fn, paths, ids, baseline["params"])
     bname = baseline["name"] if baseline["name"] != finalist["name"] else f"{baseline['name']}-baseline"
     got = te.score_params(fn, key, paths, ids, finalist["params"], root, name=finalist["name"], split="heldout",
                           baselines={bname: base_preds}, primary=None if metric in measure.LOWER else metric,
@@ -274,8 +274,24 @@ def verdict(row: dict, held: dict | None) -> dict:
 def choose(fn: Callable, extractor: str, code: str, key_path: str | Path, candidates: list[dict], baseline: dict,
            margin: float, root: str | Path, *, metric: str | None = None, minutes: float | None = None,
            patience: int | None = None, media: str | Path | None = None, run: str | None = None,
-           say: Callable[[str], None] = lambda s: None, clock: Callable[[], float] = time.monotonic) -> dict:
-    """Run (or resume) a choice and answer its final record."""
+           say: Callable[[str], None] = lambda s: None, clock: Callable[[], float] = time.monotonic,
+           fns: dict[str, tuple[Callable, str]] | None = None) -> dict:
+    """Run (or resume) a choice and answer its final record.
+
+    A candidate (or the baseline) may name a `record` of its own: then `fns[record]` is its (function, code hash), and
+    it runs that code in place of `fn`. That is how two different records are compared, such as an authored extractor
+    against the one it would replace."""
+    fns = fns or {}
+
+    def fn_of(c: dict) -> tuple[Callable, str]:
+        if c.get("record"):
+            if c["record"] not in fns:
+                raise ChooseError(f"candidate {c['name']} names record {c['record']}, which was not loaded")
+            return fns[c["record"]]
+        return fn, code
+
+    def declared(c: dict) -> dict:  # a record is declared by its code, not by where its folder sits
+        return {k: v for k, v in c.items() if k != "record"} | ({"code_hash": fn_of(c)[1]} if c.get("record") else {})
     if not margin >= 0:
         raise ChooseError("--margin is 0 or more")
     if minutes is not None and minutes <= 0:
@@ -301,7 +317,7 @@ def choose(fn: Callable, extractor: str, code: str, key_path: str | Path, candid
     decl = {"extractor": extractor, "code_hash": code, "key": f"{key['dataset']}@{key['version']}",
             "key_sha256": measure._sha(key), "truth": key["truth"], "use": key.get("use", "publish"),
             "basis": basis(key), "metric": metric, "direction": "max" if maximize else "min", "margin": margin,
-            "baseline": baseline, "candidates": candidates}
+            "baseline": declared(baseline), "candidates": [declared(c) for c in candidates]}
     run_id = run or "c" + _sha(decl)[:12]
     rid, token = f"run:{run_id}", secrets.token_hex(8)
     t = state.table(root, TABLE)
@@ -328,7 +344,8 @@ def choose(fn: Callable, extractor: str, code: str, key_path: str | Path, candid
         tags = {"run": run_id, "search": "choose"}
 
         def one(cand):
-            rec, reused = run_trial(root, fn, code, key, tuning_paths, ids, set(held_ids), cand, metric, tags)
+            cfn, ccode = fn_of(cand)
+            rec, reused = run_trial(root, cfn, ccode, key, tuning_paths, ids, set(held_ids), cand, metric, tags)
             if not reused and not rec["errors"]:
                 _write(root, run_id, token, {f"trial:{rec['hash']}": {k: v for k, v in rec.items() if k != "name"}})
             return rec, reused
@@ -368,12 +385,15 @@ def choose(fn: Callable, extractor: str, code: str, key_path: str | Path, candid
         fin = verdict(row, None)["tuning_finalist"]
         held = None
         if fin:
+            fin_cand = next((c for c in candidates if c["name"] == fin["name"]), {})
+            fin_fn = fn_of(fin_cand)[0] if fin_cand else fn
             done = t.get(heldout_id(extractor, key))
             if done and done.get("status") == "scored" and done.get("run") == run_id:  # scored, then stopped before the verdict was written
                 held = done
             else:
                 held_paths = {i: every[i] for i in held_ids if i in every}
-                held = score_heldout(root, run_id, key, fn, held_paths, fin, baseline, metric, extractor)
+                held = score_heldout(root, run_id, key, fin_fn, held_paths, fin, baseline, metric, extractor,
+                                     baseline_fn=fn_of(baseline)[0])
         final = verdict(row, held)
         row.update(status="done", final=final, elapsed_s=elapsed())
         _write(root, run_id, token, {rid: row})
