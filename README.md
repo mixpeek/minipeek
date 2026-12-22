@@ -114,6 +114,7 @@ candidate can swap one step's method. It is still one plugin to Mixpeek. Over MC
 | `minipeek tune-extractor RECORD --key K --space S` | search an extractor's parameters (Optuna when installed), within `--minutes` and `--patience`; `--candidates` takes an explicit list |
 | `minipeek fit KEY --target T --name N --version V` | train a model (linear, sklearn, a torch MLP) or fine-tune one (LoRA). The weights go to MVS, a version is never overwritten, and `--export-record` turns it into an extractor |
 | `minipeek predict --model N@V --key K --split heldout` | load a model from MVS in a fresh process and predict |
+| `minipeek predict --record DIR --key K --split heldout` | run a record folder over a split in its own environment; run it twice for `measure --rerun` |
 | `minipeek train` | teacher to student; a student may learn from a model's labels, but only a person's labels or the source's facts score it |
 | `minipeek tune` | search variants of a retriever and confirm on held-out |
 

@@ -824,16 +824,45 @@ def main_fit(a) -> int:
     return 0
 
 
-def main_predict(a) -> int:
+def predict_record(folder: str | Path, key_path: str | Path, split: str = "heldout", media: str | None = None,
+                   params: dict | None = None) -> tuple[dict, dict]:
+    """(predictions, errors) of a record folder's run(item, params) over an answer key's split, in the record's own
+    environment: how a held-out read, and its rerun, are made without a script outside minipeek."""
+    from . import measure
+    from .author import RecordRunner
+    from .tune_extractor import media_of, predict as run_over
+
+    key = measure.load_key(key_path)
+    ids = list(key["objects"]) if split == "all" else measure.split_ids(key, split)
+    if not ids:
+        raise ValueError(f"the key has no objects in the {split} split")
+    every = media_of(media or f"{key_path}.sources.json")
+    if lost := [i for i in ids if i not in every]:
+        raise ValueError(f"no media for {len(lost)} object(s): {', '.join(lost[:5])}")
+    runner = RecordRunner(folder)
     try:
-        preds, errors = predict(a.model, a.key, a.split, a.home, a.media)
+        preds, errors, _ = run_over(runner, every, ids, dict(params or {}))
+    finally:
+        getattr(runner, "close", lambda: None)()
+    return preds, errors
+
+
+def main_predict(a) -> int:
+    if bool(a.model) == bool(a.record):
+        print("predict: name one of --model NAME@VERSION or --record DIR", file=sys.stderr)
+        return 2
+    try:
+        if a.record:
+            preds, errors = predict_record(a.record, a.key, a.split, a.media, json.loads(a.params) if a.params else None)
+        else:
+            preds, errors = predict(a.model, a.key, a.split, a.home, a.media)
     except (ValueError, OSError, ImportError) as e:
         print(f"predict: {e}", file=sys.stderr)
         return 2
     text = json.dumps(preds, indent=1, default=str) + "\n"
     if a.out:
         Path(a.out).write_text(text)
-        print(json.dumps({"model": a.model, "split": a.split, "objects": len(preds), "no_prediction": errors}))
+        print(json.dumps({"model": a.model or a.record, "split": a.split, "objects": len(preds), "no_prediction": errors}))
     else:
         sys.stdout.write(text)
     if errors:
@@ -864,8 +893,11 @@ def add_parsers(sub) -> None:
     s.add_argument("--export-record", dest="export_record", metavar="DIR",
                    help="also write a record folder whose run() loads the weights from MVS")
     s.add_argument("--model", metavar="NAME@VERSION", help="with --export-record: export a stored model, no training")
-    s = sub.add_parser("predict", help="load a model from MVS and predict an answer key's split, for measure")
-    s.add_argument("--model", required=True, metavar="NAME@VERSION")
+    s = sub.add_parser("predict", help="predict an answer key's split, for measure: a model from MVS, or a record folder "
+                                       "run in its own environment (run it twice for --rerun)")
+    s.add_argument("--model", metavar="NAME@VERSION")
+    s.add_argument("--record", metavar="DIR", help="a record folder (plugin.yaml, run.py) instead of a stored model")
+    s.add_argument("--params", help="with --record: the parameters as JSON (each object's own sidecar params win)")
     s.add_argument("--key", required=True)
     s.add_argument("--split", choices=["heldout", "tuning", "all"], default="heldout")
     s.add_argument("--media", help="the sidecar with each object's media path (default: KEY.sources.json)")
