@@ -34,13 +34,17 @@ from pathlib import Path
 from typing import Iterator
 
 
-# The codec is mvs-format's own (github.com/mixpeek/mvs-format, python/mvs/wal.py), carried here verbatim as
-# _mvs_wal.py so minipeek, Mixpeek's collection export and the open format encode commits with one implementation.
-# _mvs_wal.UPSTREAM names the mvs-format commit it was copied from; CI fails when the copy differs from mvs-format.
-from ._mvs_wal import (  # noqa: E402,F401
-    CRC_FLAG, FOOTER, HEADER, KIND_OF, KINDS, MAGIC, MAX_OPS, RAW_LIMIT, U64, VERSION, ZSTD, MvsError, decode_commit,
-    decode_op, desc, encode_commit, encode_op, json_bytes as _json_bytes, undesc,
-)
+# The codec is mvs-format's own (github.com/mixpeek/mvs-format, python/mvs/wal.py), a pinned dependency loaded
+# through fmt.lib(), so minipeek, Mixpeek's collection export and the open format encode commits with one
+# implementation and a new format release reaches minipeek by bumping the pin.
+from .fmt import wal as _wal  # noqa: E402
+
+_W = _wal()
+CRC_FLAG, FOOTER, HEADER, KIND_OF, KINDS, MAGIC, MAX_OPS, RAW_LIMIT, U64, VERSION, ZSTD = (
+    _W.CRC_FLAG, _W.FOOTER, _W.HEADER, _W.KIND_OF, _W.KINDS, _W.MAGIC, _W.MAX_OPS, _W.RAW_LIMIT, _W.U64, _W.VERSION,
+    _W.ZSTD)
+MvsError, decode_commit, decode_op, desc, encode_commit, encode_op, _json_bytes, undesc = (
+    _W.MvsError, _W.decode_commit, _W.decode_op, _W.desc, _W.encode_commit, _W.encode_op, _W.json_bytes, _W.undesc)
 
 CALLS = 2
 class FormatError(MvsError):

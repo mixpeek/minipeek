@@ -10,7 +10,7 @@
 
 Steps (each reads committed files or a public endpoint; nothing here needs a secret except the GitHub read in 1):
 1. drift-mixpeek: the latest nightly "minipeek in step with this repo" job on mixpeek/mixpeek passed.
-2. drift-mvs: minipeek/_mvs_wal.py is byte-for-byte mvs-format main's python/mvs/wal.py.
+2. drift-mvs: minipeek's pinned mvs-format range admits the latest mvs-format release on PyPI.
 3. agents: the newest docs/agent-trials-*.json has a one-shot trial (first minipeek call is explore, and it finished
    with a winner not worse than round 0) for each of claude, gemini and codex.
 4. matrix: every entry-point matrix row finishes in one explore call (the matrix checker named by
@@ -73,12 +73,21 @@ def drift_mixpeek():
 
 
 def drift_mvs():
-    up = _get("https://raw.githubusercontent.com/mixpeek/mvs-format/main/python/mvs/wal.py")
-    mine = (ROOT / "minipeek" / "_mvs_wal.py").read_bytes()
-    pin = (ROOT / "minipeek" / "_mvs_wal.UPSTREAM").read_text()
-    body = mine.split(b"\n", 1)[1] if mine.startswith(b"#") and b"vendored" in mine.split(b"\n", 1)[0].lower() else mine
-    same = hashlib.sha256(up).hexdigest() in (hashlib.sha256(mine).hexdigest(), hashlib.sha256(body).hexdigest())
-    return same, "wal.py matches mvs-format main" if same else f"wal.py differs from mvs-format main (pinned {pin.split()[3][:10] if len(pin.split()) > 3 else '?'})"
+    import json as _json
+    import re as _re
+
+    latest = _json.loads(_get("https://pypi.org/pypi/mvs-format/json"))["info"]["version"]
+    pin = _re.search(r'"mvs-format([^"]*)"', (ROOT / "pyproject.toml").read_text())
+    if not pin:
+        return False, "pyproject.toml does not depend on mvs-format"
+    spec = pin.group(1)
+    try:
+        from packaging.specifiers import SpecifierSet
+
+        ok = latest in SpecifierSet(spec)
+    except ImportError:
+        ok = latest.split(".")[:2] == _re.findall(r"\d+", spec)[:2]
+    return ok, f"mvs-format {latest} on PyPI is {'inside' if ok else 'outside'} the pin {spec}"
 
 
 def agents():

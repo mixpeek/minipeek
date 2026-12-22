@@ -52,10 +52,9 @@ def main() -> int:
     ns.write_rows("collections", gone["collection_id"], [{**x, "document_id": "g" + x["document_id"], "collection_id": gone["collection_id"]} for x in rows[:3]])
     ns.delete("collections", gone["collection_id"])
     bad = 0
-    try:  # the open format's own Python reader, when installed: the same documents, byte for byte in payload
-        import mvs as mvsf
-    except ImportError:
-        mvsf = None
+    from minipeek import fmt  # the open format's own Python reader (a minipeek dependency): the same documents
+
+    mvsf = fmt.lib()
     for nid in svc.store.plane.namespaces():
         if mvsf is not None:
             theirs = mvsf.open(home / "mvs").namespace(nid).documents()

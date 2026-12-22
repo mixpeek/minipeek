@@ -190,6 +190,20 @@ def feature_search(docs, p, ctx):
         # index written by documents/upsert, searched with a vector query (standalone MVS namespaces)
         fu = s["feature_uri"]
         out = embed.parse_uri(fu)[2] if str(fu).startswith("mixpeek://") else str(fu)
+        pool = pool_all
+        if s.get("collection_identifiers"):
+            ids = {ctx.collection_id(c) for c in s["collection_identifiers"]}
+            pool = [d for d in pool if d.get("collection_id") in ids]
+        if s.get("filters"):
+            pool = [d for d in pool if matches(d, s["filters"])]
+        kind = _field_kind(pool, out)
+        if kind in ("multi", "sparse"):  # the format's other vector kinds: exhaustive MaxSim, or a sparse dot product
+            hits = _search_kind(kind, pool, out, s, q, ctx)
+            lists.append(hits)
+            sc_ = [h[1] for h in hits] or [0.0]
+            spread.append((float(np.mean(sc_)), float(np.std(sc_)) or 1.0))
+            weights.append(float(s.get("weight") or 1.0))
+            continue
         from .stages import _query_vec
         from .audio import AudioError
         from .faces import FaceError
@@ -419,6 +433,72 @@ def _scope_spread(ctx, out: str, qv, p: dict, s: dict) -> tuple[float, float] | 
     return float(sc.mean()), float(sc.std()) or 1.0
 
 
+def _field_kind(pool, out: str) -> str | None:
+    """The format's vector kind (dense, sparse, multi) a field holds in these documents, from the first that has it."""
+    from .mvs_provider import kind_of
+
+    for d in pool:
+        v = (d.get("_vectors") or {}).get(out)
+        if v is not None:
+            return kind_of(v)
+    return None
+
+
+def _query_kind(kind: str, out: str, s: dict, q: dict, ctx):
+    """The query side of a multi or sparse search: the vectors the request carries (input_mode vector, or the search's
+    query_vectors / query_sparse). Text is embedded only for a multi field whose model minipeek has a query encoder
+    for; otherwise the search says what it needs."""
+    given = s.get("query_vectors") if kind == "multi" else s.get("query_sparse")
+    if given is None and (q.get("input_mode") == "vector" or isinstance(q.get("value"), (list, dict))):
+        v = q.get("value")
+        given = ctx.inputs.get(v[2:-2].strip().removeprefix("INPUT.")) if isinstance(v, str) and v.startswith("{{") else v
+    if kind == "sparse":
+        if not (isinstance(given, dict) and "indices" in given and "values" in given):
+            raise StageError(f"{out} holds sparse vectors: the query is a sparse vector {{indices, values}} "
+                             "(input_mode vector, or query_sparse)")
+        return dict(zip((int(i) for i in given["indices"]), (float(x) for x in given["values"])))
+    if given is not None:
+        Q = np.asarray(given, dtype=np.float32)
+        if Q.ndim != 2:
+            raise StageError(f"{out} holds multi-vectors: the query is a list of token vectors")
+        return Q
+    enc = getattr(embed, "late_interaction_query", None)
+    if enc is not None:
+        got = enc(out, render(str(q.get("value") or ""), ctx.inputs))
+        if got is not None:
+            return np.asarray(got, dtype=np.float32)
+    raise StageError(f"{out} holds multi-vectors and minipeek has no query encoder for it: send the query's token "
+                     "vectors (input_mode vector with a list of vectors, or query_vectors)")
+
+
+def _search_kind(kind: str, pool, out: str, s: dict, q: dict, ctx) -> list[tuple[str, float]]:
+    """Exhaustive MaxSim (each query token's best cosine over a document's tokens, summed; MVS's multi_vector scoring)
+    or a sparse dot product over shared indices, over every document holding the field."""
+    Q = _query_kind(kind, out, s, q, ctx)
+    hits = []
+    if kind == "multi":
+        Q = Q / np.maximum(np.linalg.norm(Q, axis=1, keepdims=True), 1e-8)
+    for d in pool:
+        v = (d.get("_vectors") or {}).get(out)
+        if v is None or not _live(d):
+            continue
+        if kind == "multi":
+            D = np.asarray(v, dtype=np.float32)
+            if D.ndim != 2 or not len(D) or D.shape[1] != Q.shape[1]:
+                continue
+            D = D / np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-8)
+            sc = float((Q @ D.T).max(axis=1).sum())
+        else:
+            shared = [Q[int(i)] * float(x) for i, x in zip(v["indices"], v["values"]) if int(i) in Q]
+            if not shared:
+                continue
+            sc = float(sum(shared))
+        if s.get("min_score") is None or sc >= float(s["min_score"]):
+            hits.append((d["document_id"], sc))
+    hits.sort(key=lambda h: -h[1])
+    return hits[: int(s.get("top_k") or 100)]
+
+
 def _matrix(ctx, out: str):
     """The (documents, vectors) of the retriever's collections for one vector name, kept until a collection's rows
     change: a search is then one matrix product, with nothing rebuilt per query."""
@@ -429,7 +509,8 @@ def _matrix(ctx, out: str):
         if key not in _MATS:
             for k in [k for k in _MATS if k[:3] == key[:3]]:
                 del _MATS[k]
-            cand = [d for d in rows if (d.get("_vectors") or {}).get(out) is not None and _live(d)]
+            cand = [d for d in rows if (d.get("_vectors") or {}).get(out) is not None and _live(d)
+                    and not isinstance(d["_vectors"][out], dict) and np.ndim(d["_vectors"][out]) == 1]
             _MATS[key] = (cand, np.asarray([d["_vectors"][out] for d in cand], dtype=np.float32) if cand else np.zeros((0, 1), np.float32))
         parts.append(_MATS[key])
     cand = [d for c, _ in parts for d in c]

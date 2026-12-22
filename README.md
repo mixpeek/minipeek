@@ -909,6 +909,14 @@ changed:
 ~/.minipeek/state/ns/<table>/     minipeek's own state, also MVS (below)
 ```
 
+minipeek writes and reads through the format's own library, [mvs-format](https://pypi.org/project/mvs-format/), a
+pinned dependency (`minipeek.fmt` loads it as `mvs_format`, so Mixpeek's server package, also named `mvs`, cannot
+stand in for it). Every vector kind the format defines is stored as that kind: dense, sparse (`{indices, values}`)
+and multi-vector (a list of token or patch vectors, searched by exact MaxSim). A search on a sparse or multi-vector
+field takes its query as vectors (`input_mode: vector`). `tests/test_format_structures.py` writes, reads back with the
+format's reader, and searches each kind the pinned release defines, so a release that adds one fails CI by name until
+minipeek handles it.
+
 A document is one point, as on Mixpeek: its id is the `document_id`, its vectors are named by vector index, and its
 payload is the document (`document_id`, `collection_id`, your fields at your paths, `metadata`, `_internal`). A
 bucket's objects are points of its system collection, `mvs_bucket_<bucket_id>`. A write commits only what changed,

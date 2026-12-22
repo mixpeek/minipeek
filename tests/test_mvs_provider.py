@@ -1,3 +1,4 @@
+import numpy as np
 """The local VectorStoreProvider (Mixpeek's storage port over minipeek's .mvs store, DESIGN.md step 3): its core
 methods behave as Mixpeek's product code expects of any provider."""
 import asyncio
@@ -74,6 +75,13 @@ collections:
     assert abs(mv.results[1].score - 2 * 0.70710678) < 1e-5
     assert [p.id for p in run(pv.search_multi(ns.id, "mv", [[1, 0]], candidate_ids=["m2"])).results] == ["m2"]
     assert "_sparse" not in run(pv.get_by_id(ns.id, "m1")).payload
+    # stored as the format's own Sparse and Multi vectors, not payload keys: the format's reader sees them as vectors
+    from minipeek import fmt
+
+    theirs = fmt.lib().open(svc.store.root / "mvs").namespace(ns.id).documents()
+    m1 = next(d for d in theirs.values() if d["payload"].get("document_id") == "m1")
+    assert set(m1["vectors"]) == {"sp", "mv"} and not {"_sparse", "_multi"} & set(m1["payload"])
+    assert np.asarray(m1["vectors"]["mv"]).shape == (2, 2) and list(m1["vectors"]["sp"]["indices"]) == [1, 5]
     assert run(pv.delete(ns.id, ["m1", "m2"])) == 2
     import time as _t
     from datetime import datetime, timezone
@@ -139,7 +147,7 @@ def test_mixpeeks_feature_search_stage_runs_on_the_local_provider():
     p = subprocess.run([str(py), str(script)], capture_output=True, text=True, timeout=600,
                        env={**os.environ, "MIXPEEK_REPO": str(repo)})
     if not p.stdout.strip():
-        if "ModuleNotFoundError" in p.stderr and str(repo) in p.stderr:
+        if ("ModuleNotFoundError" in p.stderr or "ImportError" in p.stderr) and str(repo) in p.stderr.splitlines()[-2]:
             pytest.skip(f"Mixpeek's tree at {repo} does not import (a working tree mid-edit?): {p.stderr.strip().splitlines()[-1]}")
         raise AssertionError(p.stderr[-1500:])
     out = json.loads(p.stdout.strip().splitlines()[-1])

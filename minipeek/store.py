@@ -101,7 +101,9 @@ def _to_row(payload: dict, vectors: dict) -> tuple[tuple[str, str] | None, dict]
     else:
         group = None
     if vectors:
-        row["_vectors"] = vectors
+        # the format's sparse kind decodes as arrays; kept as lists, as it was written, so it compares and serializes
+        row["_vectors"] = {k: ({"indices": [int(i) for i in v["indices"]], "values": [float(x) for x in v["values"]]}
+                               if isinstance(v, dict) else v) for k, v in vectors.items()}
     return group, row
 
 
@@ -112,8 +114,9 @@ def _same_vectors(a: dict, b: dict) -> bool:
         w = b[k]
         if v is w:
             continue
-        if isinstance(v, dict) or isinstance(w, dict):
-            if v != w:
+        if isinstance(v, dict) or isinstance(w, dict):  # sparse: {indices, values}
+            if not (isinstance(v, dict) and isinstance(w, dict)) or v.keys() != w.keys() or any(
+                    not np.array_equal(np.asarray(v[x]), np.asarray(w[x])) for x in v):
                 return False
         elif not np.array_equal(np.asarray(v, np.float32), np.asarray(w, np.float32)):
             return False

@@ -151,6 +151,18 @@ def point_ids(namespace_id: str, document_id: str) -> tuple[str, str]:
 SYSTEM = ("_vectors", "_sparse", "_multi")  # vectors are kept beside the payload, never in it
 
 
+def kind_of(v) -> str:
+    """dense, sparse or multi: the format's vector kind of a stored value (Dense, Sparse, Multi)."""
+    if isinstance(v, dict):
+        return "sparse"
+    a = np.asarray(v) if not isinstance(v, np.ndarray) else v
+    return "multi" if a.ndim == 2 else "dense"
+
+
+def _kind(v, want: str):
+    return v if v is not None and kind_of(v) == want else None
+
+
 class LocalVectorStoreProvider:
     """VectorStoreProvider over a minipeek Store. namespace_id is a minipeek namespace id or name."""
 
@@ -228,16 +240,21 @@ class LocalVectorStoreProvider:
         by_col: dict[str, list[dict]] = {}
         for p in points:
             row = {**(p.payload or {}), "document_id": str(p.id)}
+            # every kind under _vectors, where the format's codec writes it as its own vector kind (Dense, Sparse,
+            # Multi) and any format reader finds it; a name holds one kind
+            vecs: dict = {}
             if p.vectors:
-                row["_vectors"] = {k: list(map(float, v)) for k, v in p.vectors.items()}
+                vecs.update({k: list(map(float, v)) for k, v in p.vectors.items()})
             if getattr(p, "sparse_vectors", None):
                 def _sv(v):  # a SparseVector or its dict form ({"indices", "values"})
                     ind, val = (v["indices"], v["values"]) if isinstance(v, dict) else (v.indices, v.values)
                     return {"indices": [int(i) for i in ind], "values": [float(x) for x in val]}
 
-                row["_sparse"] = {k: _sv(v) for k, v in p.sparse_vectors.items()}
+                vecs.update({k: _sv(v) for k, v in p.sparse_vectors.items()})
             if getattr(p, "multi_vectors", None):
-                row["_multi"] = {k: [list(map(float, t)) for t in v] for k, v in p.multi_vectors.items()}
+                vecs.update({k: [list(map(float, t)) for t in v] for k, v in p.multi_vectors.items()})
+            if vecs:
+                row["_vectors"] = vecs
             by_col.setdefault(self._collection_of(ns, row), []).append(row)
         for cid, rows in by_col.items():
             ns.upsert_rows("collections", cid, rows, "document_id")
@@ -300,7 +317,7 @@ class LocalVectorStoreProvider:
                            top_k: int = 10, filter_: dict | None = None, min_score: float = 0.0,
                            select: list[str] | None = None, cursor: str | None = None, expand=None) -> SearchResult:
         pool = [d for d in self._filtered(self._docs(self._ns(namespace_id)), filter_)
-                if (d.get("_vectors") or {}).get(index_name) is not None]
+                if _kind((d.get("_vectors") or {}).get(index_name), "dense") is not None]
         if not pool:
             return SearchResult(results=[], total=0)
         m = np.asarray([d["_vectors"][index_name] for d in pool], dtype=np.float32)
@@ -323,7 +340,7 @@ class LocalVectorStoreProvider:
         q = dict(zip((int(i) for i in query_indices), (float(v) for v in query_values)))
         hits = []
         for d in self._filtered(self._docs(self._ns(namespace_id)), filter_):
-            sv = (d.get("_sparse") or {}).get(index_name)
+            sv = _kind((d.get("_vectors") or {}).get(index_name), "sparse") or (d.get("_sparse") or {}).get(index_name)
             if not sv:
                 continue
             shared = [q[i] * v for i, v in zip(sv["indices"], sv["values"]) if i in q]
@@ -352,8 +369,10 @@ class LocalVectorStoreProvider:
         for d in docs:
             if named is not None and d["document_id"] not in named:
                 continue
-            toks = (d.get("_multi") or {}).get(index_name)
-            if not toks:
+            toks = _kind((d.get("_vectors") or {}).get(index_name), "multi")
+            if toks is None:
+                toks = (d.get("_multi") or {}).get(index_name)  # written before 12-22, beside the vectors
+            if toks is None or not len(toks):
                 continue
             D = np.asarray(toks, dtype=np.float32)
             D = D / np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-8)

@@ -195,12 +195,10 @@ def test_rows_for_one_collection_cannot_name_another(tmp_path):
     assert ops == ["upsert", "upsert", "delete"]
 
 
-def test_the_codec_is_mvs_formats_own_copy():
-    """minipeek/_mvs_wal.py is mvs-format's python/mvs/wal.py, byte for byte as recorded in _mvs_wal.UPSTREAM."""
-    import hashlib
-    from pathlib import Path
+def test_the_codec_is_the_installed_mvs_format():
+    """minipeek encodes with the pinned mvs-format package itself, loaded under its own name so Mixpeek's server
+    package (also `mvs`) cannot stand in for it."""
+    from minipeek import fmt
 
-    d = Path(mvs.__file__).parent
-    pin = dict(line.split(" ", 1) for line in (d / "_mvs_wal.UPSTREAM").read_text().splitlines()[1:] if " " in line)
-    assert hashlib.sha256((d / "_mvs_wal.py").read_bytes()).hexdigest() == pin["sha256"]
-    assert mvs.encode_commit.__module__.endswith("_mvs_wal")
+    assert mvs.encode_commit is fmt.wal().encode_commit and mvs.encode_commit.__module__ == "mvs_format.wal"
+    assert fmt.version().startswith("0.")
