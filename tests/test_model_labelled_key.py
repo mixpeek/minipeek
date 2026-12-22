@@ -85,7 +85,7 @@ def test_choose_calls_it_a_win_on_model_labels_and_publish_keeps_it_in_the_org(t
     (rec / "plugin.yaml").write_text("name: cut_fn\nversion: v1\n")
     (rec / "run.py").write_text("def run(item, params): ...\n")
     (rec / "choice.json").write_text(json.dumps({"outcome": "win_on_model_labels", "promotable": True, "kept": True,
-                                                 "heldout": {"board": "x"}}))
+                                                 "heldout": {"board": "x", "measure_wins": True}}))
     assert publish.plan(rec)["visibility"] == "private"
     (rec / "plugin.yaml").write_text("name: cut_fn\nversion: v1\nvisibility: public\n")
     with pytest.raises(PushError, match="never public"):
@@ -98,3 +98,18 @@ def test_choose_calls_it_a_win_on_model_labels_and_publish_keeps_it_in_the_org(t
 
 def test_the_trials_board_names_the_declared_basis():
     assert "basis_words" in open(trials.__file__).read()
+
+
+def test_score_yaml_names_no_winner_when_measure_says_no_win(tmp_path, monkeypatch, capsys):
+    key = _key()
+    right = {o: {"spans": v["spans"]} for o, v in key["objects"].items()}
+    monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
+    p = lambda n, x: (tmp_path / n).write_text(json.dumps(x)) and str(tmp_path / n)  # noqa: E731
+    kf, out = p("key.json", key), str(tmp_path / "score.yaml")
+    assert cli.main(["measure", "--freeze", kf]) == 0
+    args = ["measure", kf, p("same.json", right), "--baseline", f"kin={p('kin.json', right)}", "--split", "heldout",
+            "--rerun", p("again.json", right), "--score-report", out,
+            "--facts", p("facts.json", {**FACTS, "families": {"candidate": None, "kin": None}})]
+    assert cli.main(args) == 0, capsys.readouterr().err
+    rep = yaml.safe_load(open(out))
+    assert rep["winner"] is None and rep["measured"] == "candidate" and rep["verdict"]["wins"] is False   # a tie

@@ -11,8 +11,9 @@ from minipeek import choose as ch, cli, publish, state, trials
 from minipeek.push import PushError
 
 # each object's media is a text file holding a level; an object is loud when its level is above 5
-LEVELS = {"o1": 1, "o2": 2, "o3": 3, "o4": 7, "o5": 8, "o6": 9, "h1": 4, "h2": 6, "h3": 5, "h4": 8}
-HELD = ["h1", "h2", "h3", "h4"]
+LEVELS = {"o1": 1, "o2": 2, "o3": 3, "o4": 7, "o5": 8, "o6": 9, "h1": 4, "h2": 6, "h3": 5, "h4": 8,
+          "h5": 2, "h6": 7, "h7": 3, "h8": 9}  # 8 held out: a 4-object win is inside the noise, and measure says so
+HELD = ["h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8"]
 
 
 def make_key(tmp_path, name="loud", truth="source", use=None, levels=LEVELS):
@@ -86,7 +87,7 @@ def test_a_tie_is_a_loss(tmp_path, key):
 
 def test_held_out_tie_is_a_loss(tmp_path):
     # held-out objects are all quiet, so any threshold above 4 answers them all right
-    levels = {**{o: v for o, v in LEVELS.items() if not o.startswith("h")}, "h1": 1, "h2": 2, "h3": 3, "h4": 4}
+    levels = {**{o: v for o, v in LEVELS.items() if not o.startswith("h")}, "h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 1, "h6": 2, "h7": 3, "h8": 4}
     key = make_key(tmp_path, levels=levels)
     out = go(tmp_path, key, counting([]), base={"name": "base", "params": {"threshold": 4.5}}, margin=0.0,
              cands=[{"name": "t5", "params": {"threshold": 5}}])

@@ -118,6 +118,11 @@ def chosen(folder: str | Path, public: bool = False) -> None:
         raise PushError("choice.json is not JSON; run `minipeek choose` again or remove it") from None
     c = c if isinstance(c, dict) else {}
     h = c.get("heldout") or {}
+    low = h.get("interval_lower_end")
+    if c.get("outcome") in ("win", "win_on_model_labels") and h.get("measure_wins") is not True and not (
+            isinstance(low, (int, float)) and low > 0):
+        raise PushError(f"choice.json says {c.get('outcome')} but measure's verdict is no win (the paired interval's "
+                        f"lower end is {low}): run `minipeek choose` again to judge it under the current rule")
     if c.get("outcome") == "win_on_model_labels" and public:
         raise PushError("choice.json is a win on a model's labels: it may be published to your own org, never public")
     if not (c.get("outcome") in ("win", "win_on_model_labels") and c.get("promotable") is True and c.get("kept") is True and h.get("board")):

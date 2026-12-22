@@ -689,7 +689,7 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
         raise MeasureError(f"the result does not compute again ({', '.join(wrong)})")
     if not when.get("frozen_at"):
         raise MeasureError("the answer key was never frozen: run `minipeek measure --freeze KEY` before the first trial")
-    key, m, name = load_key(result["inputs"]["key"]), result["verdict"]["measure"], result["candidate"]
+    key, m, name, v = load_key(result["inputs"]["key"]), result["verdict"]["measure"], result["candidate"], result["verdict"]
     if when["key_sha256"] != result["key_sha256"]:
         raise MeasureError("the result was scored against other answers than the frozen ones")
     kinds = {name: "ours", **{n: "baseline" for n in result["baselines"]}, **(facts.get("kinds") or {})}
@@ -720,6 +720,10 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
     return {"code_hash": facts["code_hash"], "commit": facts["commit"], "date": result["date"],
             "cost_per_item_usd": facts["cost_per_item_usd"],
             "test": test,
-            "winner": name, "candidates": {n: entry(n, s) for n, s in scored.items()},
+            # a winner only when measure's verdict is a win: a reader of score.yaml alone never sees one otherwise
+            "winner": name if v["wins"] else None, "measured": name,
+            "verdict": {"wins": v["wins"], "measure": v["measure"],
+                        "lower_end": {b: x["lower_end"] for b, x in v["baselines"].items()}},
+            "candidates": {n: entry(n, s) for n, s in scored.items()},
             "rerun": items(key, score(key, rerun, "heldout"), m), "not_tried": facts["not_tried"],
             "looked_at": facts["looked_at"]}

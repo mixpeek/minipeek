@@ -20,7 +20,8 @@ What a run does:
 4. The tuning finalist is the best kept candidate. It is a tuning outcome only. The finalist and the baseline are then
    run once on the held-out objects and scored in one `measure` trial. A second held-out score for the same run and key
    version is refused and names the first.
-5. The verdict: kept is true when the finalist beats the baseline on held-out by at least the margin. A tie is a loss.
+5. The verdict: kept is true when the finalist beats the baseline on held-out by at least the margin AND measure's own
+   verdict is a win: the lower end of the paired difference, object by object, is above 0. A tie is a loss.
    On a key marked use: proxy, fixture or explore, or whose truth is model, the best a run can say is win_on_proxy, and
    it is never promotable. A key whose model labels are declared (measure.py's labelling:) says win_on_model_labels,
    promotable to the publisher's own org only. Otherwise a held-out win is a win, and is promotable.
@@ -55,7 +56,8 @@ from . import tune_extractor as te
 TABLE = "choices"
 PROXY_USES = ("proxy", "fixture", "explore")
 OUTCOMES = ("win", "win_on_model_labels", "win_on_proxy", "no_win_keep_baseline")
-RULE = ("kept when the tuning finalist beats the baseline on held-out by at least the margin; a tie is a loss; "
+RULE = ("kept when the tuning finalist beats the baseline on held-out by at least the margin and measure's verdict is a "
+        "win (the paired interval's lower end above 0); a tie is a loss; "
         "a tuning finalist is not a held-out win; a result on a proxy, fixture, explore or model key is at most "
         "win_on_proxy and is never promotable; on a declared model-labelled key a win is win_on_model_labels, "
         "promotable to the publisher's own org and never public")
@@ -226,11 +228,16 @@ def score_heldout(root: str | Path, run_id: str, key: dict, fn: Callable, paths:
     if r is None:
         t.put({hid: {**mark, "status": "raised", "first_error": str(next(iter(got["errors"].values()), ""))[:500] if isinstance(got["errors"], dict) else str((got["errors"] or [""])[0])[:500]}})
         raise ChooseError("every held-out object raised for the finalist; nothing was scored, so it may be tried again")
-    v = r["verdict"]
+    # measure's own rule, on the declared metric in its direction: the lower end of the paired difference, object by
+    # object, is above 0 and nothing was refused. A margin alone never makes a win.
+    up = metric not in measure.LOWER
+    mine, theirs = measure.items(key, r, metric), measure.items(key, r["baselines"][bname], metric)
+    diff = {k: (mine[k] - theirs[k]) if up else (theirs[k] - mine[k]) for k in mine if k in theirs}
+    lower = round(measure.lower_end(diff), 4) if diff else None
     out = {**mark, "status": "scored", "board": got["board"], "finalist_score": r["measures"].get(metric),
            "baseline_score": r["baselines"][bname]["measures"].get(metric),
-           "interval": v["baselines"].get(bname) if v["measure"] == metric else None, "objects": r["objects"],
-           "refused": len(r["refused"]), "missing": len(r["missing"])}
+           "interval": {"lower_end": lower}, "measure_wins": lower is not None and lower > 0 and not r["refused"],
+           "objects": r["objects"], "refused": len(r["refused"]), "missing": len(r["missing"])}
     t.put({hid: out})
     return out
 
@@ -250,18 +257,42 @@ def _streak(row: dict) -> int:
     return n
 
 
-def verdict(row: dict, held: dict | None) -> dict:
-    """The final record: the tuning finalist's result and the held-out result, side by side, and what they decide."""
+def _measure_wins(held: dict) -> bool:
+    """measure's verdict on the held-out read; a read stored before it was kept counts only on a lower end above 0."""
+    if "measure_wins" in held:
+        return bool(held["measure_wins"])
+    low = (held.get("interval") or {}).get("lower_end")
+    return isinstance(low, (int, float)) and low > 0 and not held.get("refused")
+
+
+def _same(a, b) -> bool:
+    return a is not None and b is not None and str(a).strip().lower() == str(b).strip().lower()
+
+
+def verdict(row: dict, held: dict | None, labeller_family: str | None = None) -> dict:
+    """The final record: the tuning finalist's result and the held-out result, side by side, and what they decide.
+    kept needs both the margin and measure's own verdict (the paired interval's lower end above 0). On a model-labelled
+    key it names the comparator's family and whether it is independent of the labeller, and a finalist of the
+    labeller's own family is never promotable."""
     d, maximize = row["declaration"], row["declaration"]["direction"] == "max"
     kept_on_tuning = [x for x in row["trials"] if x["kept"]]
     fin = None
     for x in kept_on_tuning:  # the first of equals wins: the list's order is the tie-break
         if fin is None or gain(x["score"], fin["score"], maximize) > 0:
             fin = x
-    kept = bool(held) and beats(held["finalist_score"], held["baseline_score"], maximize, d["margin"])
+    by_margin = bool(held) and beats(held["finalist_score"], held["baseline_score"], maximize, d["margin"])
+    kept = by_margin and _measure_wins(held)
     outcome = ({"held-out": "win", "model-labelled": "win_on_model_labels"}.get(d["basis"], "win_on_proxy") if kept
                else "no_win_keep_baseline")
-    promotable = outcome in ("win", "win_on_model_labels")
+    fin_decl = next((c for c in d.get("candidates") or [] if fin and c.get("name") == fin["name"]), {})
+    labelled = d["basis"] == "model-labelled"
+    comparator = {"name": d["baseline"]["name"], "family": d["baseline"].get("family"),
+                  "independent": (None if not labelled or d["baseline"].get("family") is None and "family" not in d["baseline"]
+                                  else not _same(d["baseline"].get("family"), labeller_family))}
+    finalist_independent = not (labelled and _same(fin_decl.get("family"), labeller_family))
+    promotable = outcome in ("win", "win_on_model_labels") and finalist_independent
+    why_not = (None if promotable or not kept else
+               f"the finalist is the labeller's own model family ({labeller_family}); its win on those labels is not independent")
     return {
         "run": row["run"], "extractor": d["extractor"], "code_hash": d["code_hash"], "key": d["key"],
         "key_sha256": d["key_sha256"], "basis": d["basis"], "metric": d["metric"], "direction": d["direction"],
@@ -272,8 +303,10 @@ def verdict(row: dict, held: dict | None) -> dict:
         "heldout": held and {"finalist": held["finalist_score"], "baseline": held["baseline_score"],
                              "gain": gain(held["finalist_score"], held["baseline_score"], maximize),
                              "board": held["board"], "objects": held["objects"],
-                             "interval_lower_end": (held.get("interval") or {}).get("lower_end"), "at": held["at"]},
-        "kept": kept, "outcome": outcome, "promotable": promotable,
+                             "interval_lower_end": (held.get("interval") or {}).get("lower_end"),
+                             "beats_by_margin": by_margin, "measure_wins": _measure_wins(held), "at": held["at"],
+                             "comparator": comparator},
+        "kept": kept, "outcome": outcome, "promotable": promotable, **({"not_promotable": why_not} if why_not else {}),
         "chosen": fin["name"] if promotable else d["baseline"]["name"],
         "trials": len(row["trials"]), "stop": row["stop"], "rule": RULE,
     }
@@ -335,9 +368,12 @@ def choose(fn: Callable, extractor: str, code: str, key_path: str | Path, candid
         if row and row["declaration"] != decl:
             raise ChooseError(f"run {run_id} declared another extractor, key, metric, margin, baseline or candidate list; "
                               "a changed declaration is a new run: name another --run")
+        labeller = (key.get("labelling") or {}).get("family")
         if row and row["status"] == "done":
             say(f"run {run_id} is done; nothing to do. Held-out was scored once and is not scored again")
-            return row["final"]
+            done = t.get(heldout_id(extractor, key))  # judged again from the stored read, under today's rule
+            held = done if done and done.get("status") == "scored" and done.get("run") == run_id else None
+            return verdict(row, held, labeller) if held else row["final"]
         if row is None:
             measure.trial(key_path, key, root)
             row = {"run": run_id, "declaration": decl, "declared_at": _now(), "status": "running", "elapsed_s": 0.0,
@@ -402,7 +438,7 @@ def choose(fn: Callable, extractor: str, code: str, key_path: str | Path, candid
                 held_paths = {i: every[i] for i in held_ids if i in every}
                 held = score_heldout(root, run_id, key, fin_fn, held_paths, fin, baseline, metric, extractor,
                                      baseline_fn=fn_of(baseline)[0])
-        final = verdict(row, held)
+        final = verdict(row, held, labeller)
         row.update(status="done", final=final, elapsed_s=elapsed())
         _write(root, run_id, token, {rid: row})
         return final

@@ -1,5 +1,6 @@
 """minipeek author: a coding agent writes the extractor; the harness keeps tuning and held-out apart and scores it."""
 import json
+import re
 import sys
 import textwrap
 
@@ -10,8 +11,9 @@ from minipeek import author, choose as ch, publish
 from minipeek.push import PushError
 
 # each object's media is a text file holding a level; an object is loud when its level is above 5
-LEVELS = {"o1": 1, "o2": 2, "o3": 3, "o4": 7, "o5": 8, "o6": 9, "h1": 4, "h2": 6, "h3": 5, "h4": 8}
-HELD = ["h1", "h2", "h3", "h4"]
+LEVELS = {"o1": 1, "o2": 2, "o3": 3, "o4": 7, "o5": 8, "o6": 9, "h1": 4, "h2": 6, "h3": 5, "h4": 8,
+          "h5": 2, "h6": 7, "h7": 3, "h8": 9}  # 8 held out: a 4-object win is inside the noise, and measure says so
+HELD = ["h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8"]
 
 
 @pytest.fixture(autouse=True)
@@ -55,8 +57,10 @@ def test_the_workspace_holds_the_tuning_objects_only(tmp_path, key):
     for f in ws.rglob("*"):  # no held-out id, answer, or the full key's path anywhere the agent reads
         if f.is_file():
             text = f.read_text()
-            assert not any(h in text for h in HELD) and str(key) not in text and "loud.key.yaml" not in text, f
-    assert "4 more objects are held out" in (ws / "GOAL.md").read_text()
+            # an id as a whole token: a temp folder's random name may hold "h6" inside it
+            assert not any(re.search(rf"(?<![A-Za-z0-9]){h}(?![A-Za-z0-9])", text) for h in HELD), f
+            assert str(key) not in text and "loud.key.yaml" not in text, f
+    assert "8 more objects are held out" in (ws / "GOAL.md").read_text()
     with pytest.raises(author.AuthorError, match="already"):
         author.init(ws, "again", key)
 
@@ -190,7 +194,7 @@ def test_an_agent_session_runs_through_mcp(tmp_path, key, monkeypatch):
     got = session([call(1, "author_init", {"workspace": str(ws), "goal": "loud", "key": str(key), "name": "mcp_loud",
                                            "baseline": str(record(tmp_path / "base", 0.5, name="base"))}),
                    call(2, "author_trial", {"workspace": str(ws)})])
-    assert got[1]["tuning"] == 6 and got[1]["heldout"] == 4 and "held out" in got[1]["brief"]
+    assert got[1]["tuning"] == 6 and got[1]["heldout"] == 8 and "held out" in got[1]["brief"]
     assert got[2]["score"] is not None and "Trial 1" in got[2]["report"]
     (ws / "record" / "run.py").write_text(  # the agent's edit
         "def run(item, params):\n    return [{'loud': float(open(item['path']).read()) > 5}]\n")
