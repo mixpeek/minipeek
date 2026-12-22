@@ -124,6 +124,13 @@ def public_score(folder: str | Path) -> None:
         raise PushError("score.yaml's test.labelling must name the model, two or more independent passes and their "
                         "agreement per label list")
     entry = (rep.get("candidates") or {}).get(win) or {}
+    models = entry.get("models")
+    if not isinstance(models, list) or any(not isinstance(x, str) or not x for x in models):
+        raise PushError(f"{win}'s entry in score.yaml lists no models: it needs models: [every model id it runs], "
+                        "[] stated for a rule, so its independence from the labeller can be checked")
+    if lab["model"].strip().lower() in {x.strip().lower() for x in models}:
+        raise PushError(f"{win} runs the labeller's own model ({lab['model']}): a record is not published on its own "
+                        "model's labels")
     if entry.get("independent") is not True:
         why = ("of the labeller's own model family" if entry.get("independent") is False
                else "not stated as independent of the labeller (the facts file's families: names it)")

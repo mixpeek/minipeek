@@ -56,7 +56,8 @@ def _report(tmp_path, monkeypatch, key, facts):
 
 
 def test_score_yaml_names_the_basis_and_flags_a_candidate_of_the_labellers_family(tmp_path, monkeypatch, capsys):
-    code, out = _report(tmp_path, monkeypatch, _key(), {**FACTS, "families": {"candidate": "fam-b", "kin": "FAM-A"}})
+    code, out = _report(tmp_path, monkeypatch, _key(), {**FACTS, "families": {"candidate": "fam-b", "kin": "FAM-A"},
+                                                        "models": {"candidate": [], "kin": ["kin-model"]}})
     assert code == 0, capsys.readouterr().err
     rep = yaml.safe_load(open(out))
     assert rep["test"]["truth"] == "model" and rep["test"]["basis"] == "model_labels"
@@ -65,11 +66,26 @@ def test_score_yaml_names_the_basis_and_flags_a_candidate_of_the_labellers_famil
     assert rep["candidates"]["candidate"]["independent"] is True and rep["candidates"]["candidate"]["family"] == "fam-b"
     kin = rep["candidates"]["kin"]
     assert kin["independent"] is False and "fam-a" in kin["not_independent"]
+    assert rep["candidates"]["candidate"]["models"] == [] and kin["models"] == ["kin-model"]   # a rule's [] is stated
 
 
 def test_a_model_labelled_report_needs_every_candidates_family(tmp_path, monkeypatch, capsys):
-    code, _ = _report(tmp_path, monkeypatch, _key(), {**FACTS, "families": {"candidate": None}})
+    code, _ = _report(tmp_path, monkeypatch, _key(), {**FACTS, "families": {"candidate": None},
+                                                      "models": {"candidate": [], "kin": []}})
     assert code == 2 and "missing kin" in capsys.readouterr().err
+
+
+def test_a_model_labelled_report_needs_every_candidates_models_and_one_running_the_labeller_is_not_independent(
+        tmp_path, monkeypatch, capsys):
+    fam = {"candidate": "fam-b", "kin": None}
+    code, _ = _report(tmp_path, monkeypatch, _key(), {**FACTS, "families": fam, "models": {"candidate": []}})
+    assert code == 2 and "missing kin" in capsys.readouterr().err
+    again = tmp_path / "again"
+    again.mkdir()
+    code, out = _report(again, monkeypatch, _key(), {**FACTS, "families": fam, "models": {"candidate": ["Labeller-X"], "kin": []}})
+    assert code == 0, capsys.readouterr().err
+    cand = yaml.safe_load(open(out))["candidates"]["candidate"]
+    assert cand["independent"] is False and "labeller's own model" in cand["not_independent"]
 
 
 def test_an_undeclared_model_key_still_cannot_score_a_publication(tmp_path, monkeypatch, capsys):
@@ -90,15 +106,17 @@ def test_choose_calls_it_a_win_on_model_labels_and_publish_keeps_it_in_the_org(t
     assert publish.plan(rec)["visibility"] == "private"
     (rec / "plugin.yaml").write_text("name: cut_fn\nversion: v1\nvisibility: public\n")
     good = {"winner": "cut", "verdict": {"wins": True}, "rerun": {"a/a": 1.0}, "cost_per_item_usd": 0.0,
-            "looked_at": {"by": "a"}, "candidates": {"cut": {"independent": True}},
+            "looked_at": {"by": "a"}, "candidates": {"cut": {"independent": True, "models": []}},
             "test": {"truth": "model", "basis": "model_labels", "labelling": LAB}}
     (rec / "score.yaml").write_text(yaml.safe_dump(good))
     assert publish.plan(rec, public=True)["visibility"] == "public"
     for bad, says in ((dict(good, test={**good["test"], "basis": "model_drafted"}), "measure it again"),
                       (dict(good, test={**good["test"], "labelling": {**LAB, "passes": 1}}), "two or more"),
                       (dict(good, test={**good["test"], "labelling": {**LAB, "agreement": {}}}), "agreement"),
-                      (dict(good, candidates={"cut": {"independent": False}}), "labeller's own model family"),
-                      (dict(good, candidates={"cut": {}}), "not stated as independent"),
+                      (dict(good, candidates={"cut": {"independent": False, "models": []}}), "labeller's own model family"),
+                      (dict(good, candidates={"cut": {"models": []}}), "not stated as independent"),
+                      (dict(good, candidates={"cut": {"independent": True}}), "lists no models"),
+                      (dict(good, candidates={"cut": {"independent": True, "models": ["labeller-x"]}}), "labeller's own model"),
                       (dict(good, winner=None), "names no winner"),
                       (dict(good, verdict={"wins": False}), "names no winner"),
                       ({k: v for k, v in good.items() if k != "rerun"}, "rerun")):
@@ -120,7 +138,8 @@ def test_score_yaml_names_no_winner_when_measure_says_no_win(tmp_path, monkeypat
     assert cli.main(["measure", "--freeze", kf]) == 0
     args = ["measure", kf, p("same.json", right), "--baseline", f"kin={p('kin.json', right)}", "--split", "heldout",
             "--rerun", p("again.json", right), "--score-report", out,
-            "--facts", p("facts.json", {**FACTS, "families": {"candidate": None, "kin": None}})]
+            "--facts", p("facts.json", {**FACTS, "families": {"candidate": None, "kin": None},
+                                        "models": {"candidate": [], "kin": []}})]
     assert cli.main(args) == 0, capsys.readouterr().err
     rep = yaml.safe_load(open(out))
     assert rep["winner"] is None and rep["measured"] == "candidate" and rep["verdict"]["wins"] is False   # a tie

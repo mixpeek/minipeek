@@ -599,7 +599,7 @@ def add_evidence(record: str | Path, item: dict) -> None:
     os.replace(tmp, p)
 
 
-FACTS = {"code_hash", "commit", "cost_per_item_usd", "not_tried", "looked_at", "kinds", "families"}
+FACTS = {"code_hash", "commit", "cost_per_item_usd", "not_tried", "looked_at", "kinds", "families", "models"}
 
 
 def _sidecar(key_path: str | Path) -> Path:
@@ -687,7 +687,7 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
         raise MeasureError("a model's labels may train, never score a publication, unless the key declares them: add "
                            "labelling: (model, family, prompt_version, passes of 2 or more, agreement per label list) "
                            "before freezing it")
-    lost, extra = sorted(FACTS - {"kinds", "families"} - set(facts)), sorted(set(facts) - FACTS)
+    lost, extra = sorted(FACTS - {"kinds", "families", "models"} - set(facts)), sorted(set(facts) - FACTS)
     if lost or extra:
         raise MeasureError("the facts file " + "; ".join([f"needs {', '.join(lost)}"] * bool(lost)
                                                        + [f"has unknown {', '.join(extra)}"] * bool(extra)))
@@ -709,14 +709,27 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
                                f"family (null for one with no model); missing {', '.join(lost) if isinstance(fam, dict) else 'all'}")
         if odd := sorted(set(fam) - set(scored)):
             raise MeasureError(f"families names candidates that were not scored: {', '.join(odd)}")
+    runs = facts.get("models") or {}
+    if not isinstance(runs, dict) or any(not isinstance(v, list) or any(not isinstance(x, str) or not x for x in v)
+                                         for v in runs.values()):
+        raise MeasureError("the facts file's models: maps each candidate to the list of model ids it runs ([] for a rule)")
+    if odd := sorted(set(runs) - set(scored)):
+        raise MeasureError(f"models names candidates that were not scored: {', '.join(odd)}")
+    if labelled and (lost := sorted(set(scored) - set(runs))):
+        raise MeasureError("a model labelled this key: the facts file's models: lists every model each scored candidate "
+                           f"runs, by id ([] stated for a rule); missing {', '.join(lost)}")
     lab = result["inputs"]["key"].get("labelling") or {}
 
     def entry(n, s):
         out = {"kind": kinds[n], "items": items(key, s, m)}
+        if n in runs:
+            out["models"] = list(runs[n])
         if labelled:
             same = fam.get(n) is not None and str(fam[n]).strip().lower() == lab["family"].strip().lower()
-            out.update(family=fam.get(n), independent=not same,
-                       **({"not_independent": f"the same model family as the labeller ({lab['family']})"} if same else {}))
+            uses = lab["model"].strip().lower() in {x.strip().lower() for x in runs.get(n) or []}
+            why = (f"the same model family as the labeller ({lab['family']})" if same
+                   else f"it runs the labeller's own model ({lab['model']})" if uses else None)
+            out.update(family=fam.get(n), independent=why is None, **({"not_independent": why} if why else {}))
         return out
 
     test = {"name": result["dataset"], "version": result["version"], "measure": m, "truth": result["truth"],

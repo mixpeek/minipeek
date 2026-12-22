@@ -286,8 +286,8 @@ The promotion rule:
 - A key a model labelled may declare it with `labelling:` (the model, its family, the prompt version, two or more
   independent passes and their agreement per label list). A win on it is `win_on_model_labels`. Its `score.yaml`
   names the basis `model_labels` ("labelled by a model, not checked by a person") with the labelling beside it, the
-  facts file's `families:` names each candidate's model family, and a candidate of the labeller's family is marked not
-  independent. `publish --public` takes it only with that labelling, a winner by measure's own verdict that is not of
+  facts file's `families:` names each candidate's model family and `models:` every model id it runs (`[]` stated for
+  a rule), and a candidate of the labeller's family, or running the labeller's model, is marked not independent. `publish --public` takes it only with that labelling, a winner by measure's own verdict that is not of
   the labeller's family, the rerun, the cost and a person's look.
 - The record holds both results, the finalist's on tuning and the one on held-out. It goes to the folder as
   `choice.json`, and `minipeek publish` refuses the folder unless that verdict is a promotable held-out win.
