@@ -45,3 +45,15 @@ def test_a_collection_reads_keys_from_two_branches(home):
     assert both == ["said 1 + shown 1", "said 2 + shown 2"]
     said = ns.find("collections", "said")["collection_id"]
     assert ns.find("collections", "both")["source"]["collection_ids"] == [said]  # read from one branch, joined to the other
+
+
+def test_an_exported_manifest_keeps_the_join(home):
+    import yaml
+
+    from minipeek import manifest
+
+    svc = Service()
+    assert svc.apply_manifest(M)["success"]
+    out = yaml.safe_load(manifest.export(svc, svc.ns("jn"), seed=False))
+    src = next(c for c in out["collections"] if c["name"] == "both")["source"]
+    assert src["join"] == [{"collection": "shown", "fields": ["shown"]}]

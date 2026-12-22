@@ -134,6 +134,7 @@ nightly scoreboard (scripts/overnight_scoreboard.sh); a customer's training run 
 | 12-21 | manifest revisions | each apply stores the next revision of every namespace it declares and answers `revisions`; diff takes `against_revision` | the same; the body is Mixpeek's parsed model, so its defaults are written out | closed; a diff here lists only fields the manifests write |
 | 12-21 | publishing an extractor (`minipeek publish`) | sends `visibility` with the submission and uploads only when the answer repeats it | the field is not read yet | Mixpeek reads it |
 | 12-21 | measures of an extractor's output (`minipeek measure`) | a command and a module, on no route | POST /v1/evaluations/score takes sets of strings with precision, recall, f1, f2 | Mixpeek takes the same measure names; until then a route here refuses them |
+| 12-22 | a collection source's `join` (keys from a sibling collection cut from the same parent) and `gather` (a pieces collection folded back onto its file: `{by: root_object_id \| source_document_id, as, fields, order_by}`) | run, and kept by export | a collection reads one source row; neither field exists, so a manifest using them does not apply | Cloud's collection source takes the same fields (filed with backend 12-22) |
 | 12-21 | a dataset's own held-out ids (`metadata.heldout_ids`) | tune and eval use them in place of the hash's third; ids the dataset lacks are refused | metadata is stored and not read | Mixpeek's builder reads the same key |
 
 ## Work state

@@ -330,6 +330,25 @@ DEFERRED_PARAMS_BY_STAGE = {"external_web_search": ("query",), "sql_lookup": ("p
                             "agentic_enrich": ("system_prompt",)}
 
 
+def gather_config(g) -> dict:
+    """A collection source's gather: {by: root_object_id | source_document_id, as: the list's field (pieces),
+    fields: the piece fields kept (all when none), order_by: start_time}. Anything else is refused."""
+    g = {"as": "pieces"} if g is True else dict(g or {})
+    extra = sorted(set(g) - {"by", "as", "fields", "order_by"})
+    if extra:
+        raise ApiError(422, f"source.gather: unknown field(s) {', '.join(extra)}; it takes by, as, fields, order_by")
+    by = g.get("by", "root_object_id")
+    if by not in ("root_object_id", "source_document_id"):
+        raise ApiError(422, "source.gather.by is root_object_id (one row per file) or source_document_id (per parent)")
+    name = g.get("as", "pieces")
+    if not isinstance(name, str) or not name.isidentifier():
+        raise ApiError(422, "source.gather.as is the field name the pieces go under")
+    fields = g.get("fields") or []
+    if not isinstance(fields, list) or not all(isinstance(f, str) and f for f in fields):
+        raise ApiError(422, "source.gather.fields is a list of field names")
+    return {"by": by, "as": name, "fields": list(fields), "order_by": str(g.get("order_by") or "start_time")}
+
+
 class Service:
     def __init__(self, store: Store | None = None):
         self.store = store or Store()
@@ -587,6 +606,8 @@ class Service:
             if join:  # keys from sibling collections cut from the same parents (see _join_rows)
                 src["join"] = [{"collection_id": self._get(ns, "collections", j.get("collection_id") or j["collection"])["collection_id"],
                                 "fields": list(j.get("fields") or [])} for j in join]
+            if body.get("source", {}).get("gather") is not None:  # the source's pieces, one row per file (_gather_rows)
+                src["gather"] = gather_config(body["source"]["gather"])
         transform = body.get("retriever_transform")
         if transform is not None:  # its feature_extractor is Mixpeek's marker, and the retriever does the building
             try:
@@ -966,6 +987,8 @@ class Service:
                         nxt.append((coll, src_rows, from_coll))  # a joined sibling has not run yet: wait a tier
                         continue
                     src_rows = self._join_rows(ns, join, src_rows)
+                if (coll.get("source") or {}).get("gather"):
+                    src_rows = self._gather_rows(ns, coll, src_rows)
                 try:
                     new_docs, failed = self._extract_into(ns, coll, src_rows, from_coll, bt["dedup_strategy"],
                                                           bt["batch_id"], enrichment)
@@ -1021,6 +1044,38 @@ class Service:
             cluster_triggers._unified(ns)
             bt["triggers_fired"] = triggers.on_batch(self, ns, bt)
         return bt
+
+    @staticmethod
+    def _gather_rows(ns: Namespace, coll: dict, rows: list[dict]) -> list[dict]:
+        """source.gather: the source's pieces (one document per line, shot or box) folded back into one row per file
+        (by root_object_id) or per parent document (by source_document_id), the pieces in order as a list under `as`,
+        so a function can read the whole script of one file. Every piece of a group is read, not only the new ones,
+        and the row carries the fields every piece shares (the file's url, its root), never one piece's span."""
+        g = coll["source"]["gather"]
+        by, order, fields = g["by"], g["order_by"], g["fields"]
+        keys = {r.get(by) for r in rows if r.get(by) is not None}
+        pieces: dict = {}
+        for sc in coll["source"]["collection_ids"]:
+            for d in ns.rows("collections", sc):
+                if d.get(by) in keys and matches(d, coll["source"].get("source_filters")):
+                    pieces.setdefault(d[by], []).append(d)
+        skip = {"document_id", "collection_id", "source_document_id", "level", "span_index", "start_time", "end_time",
+                "_internal", "edges", "depth", "created_at", "updated_at"}
+        out = []
+        for k in sorted(pieces, key=str):
+            group = sorted(pieces[k], key=lambda d: (d.get(order) is None, d.get(order) if d.get(order) is not None else 0,
+                                                     str(d.get("document_id"))))
+            items = [{f: d[f] for f in (fields or [x for x in d if not x.startswith("_") and x not in skip]) if f in d}
+                     for d in group]
+            first = group[0]
+            row = {x: v for x, v in first.items() if x not in skip and x not in (fields or ())
+                   and all(d.get(x) == v for d in group)}
+            row.update({"document_id": str(k), "collection_id": first.get("collection_id"), g["as"]: items,
+                        f"{g['as']}_count": len(items)})
+            if by == "source_document_id":
+                row["source_document_id"] = str(k)
+            out.append(row)
+        return out
 
     @staticmethod
     def _join_rows(ns: Namespace, join: list[dict], rows: list[dict]) -> list[dict]:

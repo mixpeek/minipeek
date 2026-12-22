@@ -428,6 +428,7 @@ def apply(svc, text: str, mode: str = "upsert", dry_run: bool = False, params: d
         source = {"type": "bucket", "bucket_ids": [src["bucket"]]} if src.get("type", "bucket") == "bucket" else \
             {"type": "none"} if src["type"] == "none" else \
             {"type": "collection", "collection_ids": [src["collection"]], **({"join": src["join"]} if src.get("join") else {}),
+             **({"gather": src["gather"]} if src.get("gather") is not None else {}),
              **({"source_filters": src["source_filters"]} if src.get("source_filters") else {})}
         # taxonomy_applications attach in the pass below, once every taxonomy exists
         put("collections", c, svc.create_collection, {"collection_name": c["name"], "description": c.get("description"),
@@ -910,7 +911,10 @@ def export(svc, ns, seed: bool = True, manifest_name: str | None = None) -> str:
         source = {"type": "bucket", "bucket": name("buckets", src["bucket_ids"][0])} if src["type"] == "bucket" else \
             {"type": "none"} if src["type"] == "none" else \
             {"type": "collection", "collection": name("collections", src["collection_ids"][0]),
-             **({"source_filters": src["source_filters"]} if src.get("source_filters") else {})}
+             **({"source_filters": src["source_filters"]} if src.get("source_filters") else {}),
+             **({"join": [{"collection": name("collections", j["collection_id"]), **({"fields": j["fields"]} if j.get("fields") else {})}
+                          for j in src["join"]]} if src.get("join") else {}),
+             **({"gather": src["gather"]} if src.get("gather") else {})}
         spec = {"name": c["collection_name"], "namespace": P, **({"description": c["description"]} if c.get("description") else {}),
                 "source": source, "feature_extractor": c.get("feature_extractor")}
         if c.get("retriever_transform"):  # the build step in place of an extractor, its retriever by name
