@@ -608,8 +608,14 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
         learner: str = "linear", features: str | None = None, embed: str | None = None, embed_output: str | None = None,
         media: str | Path | None = None, task: str = "auto", epochs: int = 300, lr: float | None = None,
         l2: float = 1e-3, seed: int = 0, hidden: int = 32, base: str | None = None, lora: bool = True,
-        say: Callable[[str], None] = lambda s: None) -> dict:
-    """Train on the key's tuning split, write the model to MVS, log the tuning score as a trial. -> a summary."""
+        folds: str | None = None, say: Callable[[str], None] = lambda s: None) -> dict:
+    """Train on the key's tuning split, write the model to MVS, log the tuning score as a trial. -> a summary.
+
+    folds="by-source": the tuning score is out of fold. Each source (an object's `source`, else its id, as measure
+    groups items) is predicted by a model trained on every other source, so the score is never one the model was
+    trained on; the model stored is then trained on all of them."""
+    if folds not in (None, "by-source"):
+        raise FitError("--folds is by-source")
     if learner not in LEARNERS:
         raise FitError(f"--learner is one of {', '.join(LEARNERS)}")
     if epochs < 1:
@@ -661,34 +667,69 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
     else:
         classes, k = None, 1
         yv = np.array([float(by_id[i]) for i in ids])
-        mu, sd = float(yv.mean()), float(yv.std() or 1.0)
-        y = (yv - mu) / sd
+        y = yv
 
     params = {"epochs": epochs, "l2": l2, "seed": seed}
-    tensors: dict[str, np.ndarray] = {}
     if learner == "finetune":
         params.update(lr=lr or 5e-4, base=base, lora=lora)
-        order = {it["id"]: it for it in items}
-        got, history, trained = fit_finetune([order[i] for i in ids], y, k, kind, base=base, modality=embed, epochs=epochs,
-                                    lr=params["lr"], seed=seed, use_lora=lora)
-        tensors.update(got)
-    else:
-        mean = x.mean(axis=0)
-        scale = x.std(axis=0)
+    elif learner == "linear":
+        params["lr"] = lr or 0.5
+    elif learner == "mlp":
+        params.update(lr=lr or 0.01, hidden=hidden)
+    order = {it["id"]: it for it in items}
+
+    def train(sel: np.ndarray):
+        """(tensors, history, the fine-tuned network) from the training objects at `sel`; every statistic the model
+        keeps (feature scale, the numbers' mean) is read from those objects only."""
+        tensors: dict[str, np.ndarray] = {}
+        ys = y[sel]
+        if kind == "regress":
+            mu, sd = float(ys.mean()), float(ys.std() or 1.0)
+            ys = (ys - mu) / sd
+            tensors["y_norm"] = np.array([mu, sd])
+        if learner == "finetune":
+            got, hist, net = fit_finetune([order[ids[j]] for j in sel], ys, k, kind, base=base, modality=embed,
+                                          epochs=epochs, lr=params["lr"], seed=seed, use_lora=lora)
+            tensors.update(got)
+            return tensors, hist, net
+        xs = x[sel]
+        mean = xs.mean(axis=0)
+        scale = xs.std(axis=0)
         scale[scale < 1e-12] = 1.0
-        z = (x - mean) / scale
+        z = (xs - mean) / scale
         tensors.update(mean=mean, scale=scale)
         if learner == "linear":
-            params["lr"] = lr or 0.5
-            got, history = fit_linear(z, y, k, kind, epochs, params["lr"], l2, seed)
+            got, hist = fit_linear(z, ys, k, kind, epochs, params["lr"], l2, seed)
         elif learner == "sklearn-logistic":
-            got, history = fit_sklearn(z, y, k, kind, epochs, l2, seed)
+            got, hist = fit_sklearn(z, ys, k, kind, epochs, l2, seed)
         else:
-            params.update(lr=lr or 0.01, hidden=hidden)
-            got, history = fit_mlp(z, y, k, kind, epochs, params["lr"], l2, seed, hidden)
+            got, hist = fit_mlp(z, ys, k, kind, epochs, params["lr"], l2, seed, hidden)
         tensors.update(got)
-    if kind == "regress":
-        tensors["y_norm"] = np.array([mu, sd])
+        return tensors, hist, None
+
+    def held_answers(tensors, net, sel: np.ndarray) -> list:
+        m = Model({"learner": learner, "task": kind, "classes": classes, "target": target, "features": spec,
+                   "fit": {"base": base}}, {n: np.asarray(v, dtype=np.float32) for n, v in tensors.items()}, str(root))
+        m._features, m._hf = feats, net
+        return m.answers(m.outputs([order[ids[j]] for j in sel], None if x is None else x[sel].astype(np.float32)))
+
+    oof: dict | None = None
+    if folds:
+        src = [str(key["objects"][i].get("source") or i) for i in ids]
+        groups = sorted(set(src))
+        if len(groups) < 2:
+            raise FitError("--folds by-source needs objects from 2 or more sources in the tuning split")
+        oof = {}
+        for g in groups:
+            out_idx = np.array([j for j, s_ in enumerate(src) if s_ == g])
+            in_idx = np.array([j for j, s_ in enumerate(src) if s_ != g])
+            if kind == "classify" and len(set(y[in_idx].tolist())) < 2:
+                raise FitError(f"without source {g} the training objects hold one class; there is nothing to learn")
+            t_, _, net_ = train(in_idx)
+            for j, a in zip(out_idx, held_answers(t_, net_, out_idx)):
+                oof[ids[j]] = tune_prediction(Model({"target": target}, {}), order[ids[j]], a)
+        say(f"out of fold by source: {len(groups)} folds over {len(ids)} objects")
+    tensors, history, trained = train(np.arange(len(ids)))
     say(f"{learner}: loss {history['initial_loss']:.4f} -> {history['final_loss']:.4f}, "
         f"weights moved {history['weights_moved_l2']:.4f}")
 
@@ -700,7 +741,9 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
             "teacher_labels": key["truth"] == "model", "training_ids": ids, "fit": history,
             "created_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")}
     model = Model(card, {n: np.asarray(v, dtype=np.float32) for n, v in tensors.items()}, str(root))
-    if learner != "finetune":
+    if oof is not None:  # the score the board keeps is one no model was trained on
+        preds = oof
+    elif learner != "finetune":
         model._features = feats
         by_item = {it["id"]: it for it in items}
         preds = {i: tune_prediction(model, by_item[i], a)
@@ -712,16 +755,21 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
     if metric not in key["measures"]:
         raise FitError(f"the key does not measure {metric}, so a fit on {target} cannot be scored")
     r = measure.run(key, preds, split="tuning", primary=metric, candidate=f"{name}@{version}")
-    card["metrics"] = {"tuning": r["measures"], "measured_on": metric}
+    card["metrics"] = {"tuning": r["measures"], "measured_on": metric,
+                       "tuning_is": "out_of_fold_by_source" if folds else "in_sample"}
+    if folds:
+        card["folds"] = {"by": "source", "count": len(set(str(key["objects"][i].get("source") or i) for i in ids))}
     if kind == "regress":
         card["metrics"]["tuning_rmse"] = float(np.sqrt(np.mean([
             (preds[i]["values"][target] - float(by_id[i])) ** 2 for i in ids])))
     save(plane, card, tensors)
     note = f"fit {learner} " + json.dumps(params, sort_keys=True, default=str)
     n = trials.record(root, json.loads(json.dumps(r, default=str)), note=note, setting="isolated",
-                      tags={"model": f"{name}@{version}", "namespace": ns, "learner": learner})["n"]
+                      tags={"model": f"{name}@{version}", "namespace": ns, "learner": learner,
+                            "tuning_is": card["metrics"]["tuning_is"]})["n"]
     return {"model": f"{name}@{version}", "namespace": ns, "learner": learner, "task": kind, "trial": n,
             "training_objects": len(ids), "left_out": errors, "tuning": r["measures"], "fit": history,
+            "tuning_is": card["metrics"]["tuning_is"], **({"folds": card["folds"]} if folds else {}),
             "teacher_labels": card["teacher_labels"],
             "confirm": f"minipeek predict --model {name}@{version} --key {key_path} --split heldout -o preds.json"}
 
@@ -813,7 +861,7 @@ def main_fit(a) -> int:
         out = fit(a.key, target=a.target, name=a.name, version=a.version, home=a.home, learner=a.learner,
                   features=a.features, embed=a.embed, embed_output=a.embed_output, media=a.media, task=a.task,
                   epochs=a.epochs, lr=a.lr, l2=a.l2, seed=a.seed, hidden=a.hidden, base=a.base, lora=not a.no_lora,
-                  say=lambda s: print(s, file=sys.stderr, flush=True))
+                  folds=a.folds, say=lambda s: print(s, file=sys.stderr, flush=True))
         if a.export_record:
             out["record"] = str(export_record(out["model"], a.export_record, a.home))
     except (ValueError, OSError, ImportError) as e:
@@ -880,6 +928,8 @@ def add_parsers(sub) -> None:
     s.add_argument("--embed-output", dest="embed_output", help="which vector --embed makes (default: the default one)")
     s.add_argument("--media", help="the sidecar with each object's media path (default: KEY.sources.json)")
     s.add_argument("--learner", choices=LEARNERS, default="linear")
+    s.add_argument("--folds", choices=["by-source"], help="score tuning out of fold: each source predicted by a model "
+                                                         "trained on the others (the stored model trains on all)")
     s.add_argument("--task", choices=["auto", "classify", "regress"], default="auto")
     s.add_argument("--epochs", type=int, default=300, help="gradient steps (linear, mlp) or passes (finetune)")
     s.add_argument("--lr", type=float, help="learning rate (default: 0.5 linear, 0.01 mlp, 0.0005 finetune)")
