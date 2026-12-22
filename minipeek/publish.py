@@ -84,8 +84,14 @@ def plan(folder: str | Path, public: bool = False) -> dict:
     if public and Path("score.yaml") not in files:
         raise PushError("a public extractor needs its held-out scores: write score.yaml with "
                         "`minipeek measure --split heldout --score-report`")
-    if public:
-        public_score(folder)
+    # the target's own rules first (its validator and record loader when reachable, else minipeek's copy of them), and
+    # minipeek's public rules: every reason it would be refused there, before anything is sent
+    from . import preflight
+
+    pre = preflight.record_problems(folder, public)
+    if pre["problems"]:
+        raise PushError("the registry would refuse it (" + "; ".join(pre["validators"]) + "):\n- "
+                        + "\n- ".join(pre["problems"]))
     data = archive(folder, files)
     if len(data) > MAX_BYTES:
         raise PushError(f"the zip is {len(data) / 1e6:.0f} MB; Mixpeek takes up to {MAX_BYTES // 1024 ** 2} MB")

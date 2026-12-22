@@ -8,6 +8,7 @@ from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
+import yaml
 
 from minipeek import cli, publish
 from minipeek.push import PushError
@@ -79,12 +80,24 @@ def test_private_sends_the_folder_and_the_key_stays_with_the_api(folder, cloud):
     assert publish.plan(folder)["archive"] == zipped  # the same files are the same version
 
 
+def target_report(**over) -> dict:
+    """A score.yaml the registry's validator lists: 20 held-out sources, a baseline and a published method beaten."""
+    items = lambda v: {f"s{i}/a": v for i in range(20)}  # noqa: E731
+    rep = {"winner": "a", "verdict": {"wins": True}, "code_hash": "c" * 64, "commit": "0" * 40, "date": "2026-12-22",
+           "cost_per_item_usd": 0.0, "rerun": items(1.0), "not_tried": ["a larger model: no licence"],
+           "looked_at": {"by": "reviewer", "built_by": "builder", "sources": ["s0", "s1", "s2"]},
+           "test": {"name": "cuts", "version": "v1", "measure": "cut_f1", "truth": "person",
+                    "frozen_at": "2026-12-20T09:00:00Z", "first_trial_at": "2026-12-20T10:00:00Z"},
+           "candidates": {"a": {"kind": "ours", "items": items(1.0)}, "pub": {"kind": "published", "items": items(0.5)},
+                          "base": {"kind": "baseline", "items": items(0.1)}}}
+    return {**rep, **over}
+
+
 def test_public_needs_scores_and_the_api_decides_who_may(folder, cloud):
     with pytest.raises(PushError, match="held-out scores"):
         publish.publish(folder, cloud["url"], "admin", public=True)
     assert not cloud["calls"]
-    (folder / "score.yaml").write_text("winner: a\nverdict: {wins: true}\nrerun: {s/a: 1.0}\ncost_per_item_usd: 0.0\n"
-                                      "looked_at: {by: a}\ntest: {truth: person}\n")
+    (folder / "score.yaml").write_text(yaml.safe_dump(target_report()))
     with pytest.raises(PushError, match="403.*private"):
         publish.publish(folder, cloud["url"], "k", public=True)
     assert publish.publish(folder, cloud["url"], "admin", public=True)["visibility"] == "public"

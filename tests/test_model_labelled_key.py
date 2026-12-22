@@ -109,7 +109,11 @@ def test_choose_calls_it_a_win_on_model_labels_and_publish_keeps_it_in_the_org(t
             "looked_at": {"by": "a"}, "candidates": {"cut": {"independent": True, "models": []}},
             "test": {"truth": "model", "basis": "model_labels", "labelling": LAB}}
     (rec / "score.yaml").write_text(yaml.safe_dump(good))
-    assert publish.plan(rec, public=True)["visibility"] == "public"
+    publish.public_score(rec)  # minipeek's own rules for a model-labelled score hold
+    # the registry's validator (Mixpeek bar.py at the commit preflight.TARGET names) lists only a person's labels or a
+    # fact from the source: refused before anything is sent, with the basis kept as measured
+    with pytest.raises(PushError, match="basis 'model_labels' is not one the target accepts"):
+        publish.plan(rec, public=True)
     for bad, says in ((dict(good, test={**good["test"], "basis": "model_drafted"}), "measure it again"),
                       (dict(good, test={**good["test"], "labelling": {**LAB, "passes": 1}}), "two or more"),
                       (dict(good, test={**good["test"], "labelling": {**LAB, "agreement": {}}}), "agreement"),

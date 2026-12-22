@@ -141,6 +141,7 @@ a model-labelled key or an explore-only key gives at most "win on proxy", and `p
 | `minipeek publish RECORD` | send the extractor to Mixpeek's registry, private to your key's organization |
 | `minipeek measure --score-report SCORE.yaml` | write the held-out scores, rerun and looked-at record a public extractor needs |
 | `minipeek publish RECORD --public` | public: needs an admin key and `score.yaml` with the held-out scores |
+| `minipeek preflight RECORD\|--key KEY [--public]` | every reason the registry's validator would refuse it, before anything is sent |
 | `minipeek push NS` | move a namespace to Mixpeek: check, key, quote, apply, documents, verify; rerun to resume |
 | `minipeek import-mvs DIR` | import a .mvs namespace into Mixpeek |
 
@@ -325,7 +326,19 @@ minipeek publish my_extractor/v1 --public --wait 1800    # for everyone: needs a
 ```
 
 A public extractor has to beat every baseline on held-out files, with answers from a person or the source itself.
-Mixpeek works that out again from `score.yaml` before it accepts one. Mixpeek does not take extractors from this command
+Mixpeek works that out again from `score.yaml` before it accepts one. `publish` runs the same check first and sends
+nothing it would refuse; `minipeek preflight` runs it alone:
+
+```bash
+minipeek preflight --key key.yaml --public           # at the start: could a score on this key list at all?
+minipeek preflight my_extractor/v1 --public          # before sending: every reason the registry would refuse it
+```
+
+With a Mixpeek checkout reachable (`MINIPEEK_MIXPEEK_REPO`), preflight runs the registry's own validator on
+`score.yaml`, and its record loader and code hash when Mixpeek's server environment imports. Without one it checks
+minipeek's copy of the validator's rules, at the commit `minipeek/preflight.py` names, and says which ran. A basis the
+registry does not list (today `model_labels` and `synthetic_data`) is reported and kept as measured: such a score
+publishes privately until the registry lists it. Mixpeek does not take extractors from this command
 yet: until it does, `publish` stops before sending any file and says so.
 
 **6. Run it on everything.** `minipeek export trial -o trial.manifest.yaml` writes a manifest that names each extractor

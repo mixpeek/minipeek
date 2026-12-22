@@ -518,6 +518,9 @@ def main(argv=None) -> int:
     from . import ledger as _ledger
 
     _ledger.add_parser(sub)
+    from . import preflight as _pre
+
+    _pre.add_parser(sub)
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -661,6 +664,14 @@ def main(argv=None) -> int:
         from . import author
 
         return author.main(a)
+    if a.cmd == "preflight":  # files and, when reachable, Mixpeek's own validator: no store
+        from . import preflight
+
+        try:
+            return preflight.main(a)
+        except (preflight.PreflightError, OSError) as e:
+            print(f"minipeek preflight: {e}", file=sys.stderr)
+            return 2
     if a.cmd in ("ledger", "key"):  # the held-out ledger and answer-key tools: files only, no store
         from . import ledger
 
