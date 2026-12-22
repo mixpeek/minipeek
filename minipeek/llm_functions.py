@@ -100,6 +100,26 @@ def _video(row):
     return row.get("video_segment_url") or row.get("video") or row.get("source_video_url")
 
 
+def _fits(schema, parsed, raw) -> None:
+    """Raise unless the reply meets the declared output_schema in full (an object of the promised shape, its required
+    fields present, each of its type). No schema: any reply is the answer."""
+    if not schema:
+        return
+    import jsonschema
+
+    if not isinstance(parsed, dict):
+        raise ValueError(f"llm_function: the model's reply is not a JSON object, so it does not fit the declared "
+                         f"output_schema: {str(raw)[:200]!r}")
+    try:
+        jsonschema.Draft7Validator(schema).validate(parsed)
+    except jsonschema.ValidationError as e:
+        at = "/".join(str(p) for p in e.absolute_path) or "the reply"
+        raise ValueError(f"llm_function: the model's reply does not fit the declared output_schema at {at}: "
+                         f"{e.message[:200]}") from None
+    except jsonschema.SchemaError as e:
+        raise ValueError(f"llm_function: the declared output_schema is not a valid JSON Schema: {e.message[:200]}") from None
+
+
 @extractor("llm_function", "v1", description="A prompt, the keys it reads and an output schema")
 def llm_function(row, params, ctx):
     reads = list(params.get("reads") or [])
@@ -108,16 +128,17 @@ def llm_function(row, params, ctx):
     video = str(media.local_path(_video(row))) if "video" in reads and _video(row) else None
     images = [media.read_bytes(row["thumbnail_url"])] if "image" in reads and row.get("thumbnail_url") else None
     key = answer_key(row, params, prompt)
+    schema = params.get("output_schema")
     kept = kept_answer(key)
     if kept is not None:
         raw, parsed = None, kept
+        _fits(schema, parsed, parsed)  # an answer kept before this check, or shipped from elsewhere, meets it too
     else:
-        raw, parsed = llm.generate(prompt, video=video, images=images, schema=params.get("output_schema"), model=params.get("model"),
+        raw, parsed = llm.generate(prompt, video=video, images=images, schema=schema, model=params.get("model"),
                                    temperature=float(params.get("temperature", 0)))
+        _fits(schema, parsed, raw)
         if isinstance(parsed, dict):
             keep_answer(key, parsed)
-    if not isinstance(parsed, dict) and params.get("output_schema"):  # the record promised fields: a free-text reply has none
-        raise ValueError(f"llm_function: the model's reply does not fit the declared output_schema: {str(raw)[:200]!r}")
     doc = dict(parsed) if isinstance(parsed, dict) else {"answer": raw}
     root = row.get("source_video_url") or row.get("video")
     if root:

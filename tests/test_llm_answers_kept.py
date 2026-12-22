@@ -48,3 +48,21 @@ def test_a_reply_that_does_not_fit_the_declared_schema_raises_and_is_not_kept(tm
     assert not (tmp_path / "home" / "llm-answers.json").exists()
     free = {k: v for k, v in PARAMS.items() if k != "output_schema"}
     assert lf.llm_function(_row(tmp_path), free, None)[0]["answer"] == "I cannot tell"   # no schema: the text is the answer
+
+
+def test_an_object_of_the_wrong_shape_raises_and_a_kept_one_is_checked_too(tmp_path, monkeypatch):
+    """An empty {} or an object with other field names passed the first check (is it an object?)."""
+    import pytest
+
+    monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
+    strict = {**PARAMS, "output_schema": {"type": "object", "required": ["says"], "properties": {"says": {"type": "string"}}}}
+    for reply in ({}, {"said": "x"}, {"says": 3}):
+        monkeypatch.setattr(llm, "generate", lambda prompt, r=reply, **k: ("raw", r))
+        with pytest.raises(ValueError, match="output_schema"):
+            lf.llm_function(_row(tmp_path), strict, None)
+    assert not (tmp_path / "home" / "llm-answers.json").exists()      # nothing wrong was kept
+    lf.keep_answer(lf.answer_key(_row(tmp_path), strict, strict["prompt"]), {"said": "kept before the check"})
+    with pytest.raises(ValueError, match="says"):
+        lf.llm_function(_row(tmp_path), strict, None)
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: ("raw", {"says": "fine"}))
+    assert lf.llm_function(_row(tmp_path, "b.mp4", b"b"), strict, None)[0]["says"] == "fine"
