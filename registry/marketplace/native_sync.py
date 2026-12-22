@@ -2,6 +2,7 @@
 
     MIXPEEK_API_KEY=... python3 registry/marketplace/native_sync.py [--namespace mixpeek-operations] [--dry-run]
     MIXPEEK_API_KEY=... python3 registry/marketplace/native_sync.py --status
+    MIXPEEK_API_KEY=... python3 registry/marketplace/native_sync.py --keyless-check     # plugin cards all public
     MIXPEEK_API_KEY=... python3 registry/marketplace/native_sync.py --retire-hand-written   # after the first run
 
 Mixpeek's catalog build writes each model's card (server/shared/inference/catalog/cards.py), and discovery serves
@@ -49,8 +50,44 @@ def syncs(api, key, ns, bucket):
     return d.get("results") or []
 
 
+def ensure_fields(api, key, ns, dry):
+    """The fields the syncs map that the bucket's schema or a listing collection's passthrough lacks are added, so a
+    mapped value has a place to land and reaches the documents the retriever filters on."""
+    bucket = SPEC["bucket"]
+    added = SPEC.get("schema_added_12_22") or {}
+    b, _, _ = publish.call(api, key, "GET", f"/v1/buckets/{bucket}", ns=ns)
+    schema = b.get("bucket_schema") or {"properties": {}}
+    lost = {f: t for f, t in added.items() if f not in (schema.get("properties") or {})}
+    if lost:
+        print("add to the bucket's schema:", ", ".join(lost))
+        if not dry:
+            publish.call(api, key, "PATCH", f"/v1/buckets/{bucket}",
+                         {"bucket_schema": {**schema, "properties": {**schema.get("properties", {}), **lost}}}, ns)
+    for name in SPEC.get("passthrough_collections") or []:
+        c, _, _ = publish.call(api, key, "GET", f"/v1/collections/{name}", ns=ns)
+        fe = c.get("feature_extractor") or {}
+        have = {p.get("source_path") for p in fe.get("field_passthrough") or []}
+        want = [f for f in added if f not in have]
+        if want:
+            print(f"add to {name}'s passthrough:", ", ".join(want))
+            if not dry:
+                fe = {**fe, "field_passthrough": [*(fe.get("field_passthrough") or []), *({"source_path": f} for f in want)]}
+                publish.call(api, key, "PATCH", f"/v1/collections/{name}", {"feature_extractor": fe}, ns)
+
+
+def keyless_check(api, key, ns) -> list[str]:
+    """Every plugin card in the bucket is one the keyless view serves (public, approved). Returns the keys that are not."""
+    served, _, _ = publish.call(api, None, "GET", "/v1/discovery/extractors?view=card")
+    public = {i["key"] for i in served if i.get("kind") == "plugin"}
+    cards = [o for o in objects(api, key, ns, SPEC["bucket"]) if str(o.get("key") or "").startswith("plugin:")]
+    extra = sorted({str(o.get("key")) for o in cards} - public)
+    print(f"{len(cards)} plugin cards in the bucket, {len(public)} served keyless; not served keyless: {extra or 'none'}")
+    return extra
+
+
 def apply(api, key, ns, dry):
     bucket = SPEC["bucket"]
+    ensure_fields(api, key, ns, dry)
     have = {s.get("description"): s for s in syncs(api, key, ns, bucket)}
     for src in SPEC["sources"]:
         conn = find_connection(api, key, src["connection_name"])
@@ -68,7 +105,7 @@ def apply(api, key, ns, dry):
             print("update sync", old.get("sync_config_id"), src["description"])
             if not dry:
                 publish.call(api, key, "PATCH", f"/v1/buckets/{bucket}/syncs/{old['sync_config_id']}",
-                             {k: body[k] for k in ("schema_mapping", "reconcile", "polling_interval_seconds")}, ns)
+                             {k: body[k] for k in ("source_path", "schema_mapping", "reconcile", "polling_interval_seconds")}, ns)
         else:
             print("create sync", src["description"])
             if not dry:
@@ -98,6 +135,7 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--retire-hand-written", action="store_true")
+    ap.add_argument("--keyless-check", action="store_true", help="every plugin card is one the keyless view serves")
     a = ap.parse_args(argv)
     key = os.environ["MIXPEEK_API_KEY"]
     publish.LOOP = os.environ.setdefault("MIXPEEK_LOOP", "minipeek-registry-native-sync")
@@ -108,6 +146,8 @@ def main(argv=None) -> int:
     if served.get("view") != "card":
         print("discovery does not serve view=card yet (the catalog change is not deployed); nothing done")
         return 2
+    if a.keyless_check:
+        return 1 if keyless_check(a.api, key, a.namespace) else 0
     if a.status or a.retire_hand_written:
         objs = objects(a.api, key, a.namespace, SPEC["bucket"])
         by = {"synced": [o for o in objs if synced(o)], "hand": [o for o in objs if not synced(o)]}

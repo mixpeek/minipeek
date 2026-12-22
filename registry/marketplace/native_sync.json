@@ -1,5 +1,5 @@
 {
- "about": "The registry's cards synced from Mixpeek's discovery API into the listing's bucket (native_sync.py). Read by tests/test_registry_no_inference.py: only http_api sources on /v1/discovery, only metadata field mappings, passthrough downstream. 2026-12-15: a third source carries the feature extractors; every source maps use, local, task, family and variants; the bucket is model_registry_cards_v2 (its collection passes the new fields through, which the old collection's field_passthrough cannot).",
+ "about": "The registry's cards synced from Mixpeek's discovery API into the listing's bucket (native_sync.py). Read by tests/test_registry_no_inference.py: only http_api sources on /v1/discovery, only metadata field mappings, passthrough downstream. 2026-12-15: a third source carries the feature extractors; every source maps use, local, task, family and variants; the bucket is model_registry_cards_v2 (its collection passes the new fields through, which the old collection's field_passthrough cannot). 2026-12-22: the extractors source reads view=card and maps every field from the item, so the public plugin records reach the listing; display_name, also_called and visibility are added to the bucket's schema and the collections' passthrough (native_sync.py ensures them), and a sync's PATCH sends its source_path.",
  "api": "https://api.mixpeek.com",
  "bucket": "model_registry_cards_v2",
  "polling_interval_seconds": 86400,
@@ -98,7 +98,7 @@
   {
    "connection_name": "mixpeek-discovery-stage-cards",
    "description": "registry cards: feature extractors (discovery)",
-   "path": "/v1/discovery/extractors",
+   "path": "/v1/discovery/extractors?view=card",
    "provider_config": {
     "items_path": "",
     "item_id_field": "key",
@@ -116,23 +116,37 @@
     "local": "local",
     "task": "task",
     "family": "family",
-    "variants": "variants"
+    "variants": "variants",
+    "key": "key",
+    "kind": "kind",
+    "availability": "availability",
+    "runnable": "runnable",
+    "commercial_use": "commercial_use",
+    "license": "license",
+    "recommended": "recommended",
+    "runs": "runs",
+    "wins": "wins",
+    "losses": "losses",
+    "visibility": "visibility",
+    "display_name": "display_name",
+    "also_called": "also_called"
    },
-   "constants": {
-    "kind": "extractor",
-    "availability": "extractor",
-    "runnable": true,
-    "commercial_use": true,
-    "license": "",
-    "recommended": false,
-    "runs": 0,
-    "wins": 0,
-    "losses": 0
-   },
-   "regex": {
-    "key": "^(.+)\\.json$"
-   },
-   "note": "each item of /v1/discovery/extractors carries its card flat; key comes back from the object name, as for stages. It shares the stage connection: both read a flat list keyed by key, and each sync sets its own URL"
+   "note": "each item of /v1/discovery/extractors?view=card carries its card flat, key included, and every field maps from the item (12-22): built-in extractors and the public plugin records alike. The connection sends no key, so only what the keyless view serves (public, approved) is ever written: an org-private record cannot reach the bucket. It shares the stage connection; each sync sets its own URL"
   }
+ ],
+ "schema_added_12_22": {
+  "display_name": {
+   "type": "string"
+  },
+  "also_called": {
+   "type": "array"
+  },
+  "visibility": {
+   "type": "string"
+  }
+ },
+ "passthrough_collections": [
+  "model_registry_cards_v2",
+  "model_registry_cards_v3"
  ]
 }

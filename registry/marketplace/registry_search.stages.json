@@ -185,9 +185,15 @@
    "stage_type": "filter",
    "stage_id": "attribute_filter",
    "parameters": {
-    "field": "runnable",
-    "operator": "eq",
-    "value": true
+    "conditions": {
+     "OR": [
+      {"field": "runnable", "operator": "eq", "value": true},
+      {"AND": [
+       {"field": "kind", "operator": "eq", "value": "plugin"},
+       {"field": "visibility", "operator": "eq", "value": "public"}
+      ]}
+     ]
+    }
    }
   },
   {
