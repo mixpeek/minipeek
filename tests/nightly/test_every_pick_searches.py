@@ -53,9 +53,10 @@ def _picks() -> list[tuple[str, dict | None]]:
         f = registry.find(registry.lookup_query(q, ["texts"]), kind="model")
         assert f["source"] == "registry", f"the listing did not answer: {f.get('error')}"
         items += f["items"]
+    builtin_ids = {ex.TEXT_MODELS[k]["id"] for k in ex.BUILTIN_TEXT}  # a built-in under its catalog id is the built-in
     for it in items:
         for c in registry.candidates([it], "embed:text"):
-            if c["id"] not in out:
+            if c["id"] not in out and c["id"] not in builtin_ids:
                 out[c["id"]] = it
                 harvested += it.get("source") == "huggingface"
     only = {x for x in os.environ.get("MINIPEEK_NIGHTLY_ONLY", "").split(",") if x}

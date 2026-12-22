@@ -399,13 +399,13 @@ def create_app(store: Store | None = None) -> FastAPI:
         threading.Thread(target=run, name=f"batch-{bid}", daemon=True).start()
         return at_submit
 
-    @app.post("/v1/collections/{cid}/trigger", status_code=202)
-    def trigger_collection(cid: str, body: dict = Body(default={}), x_namespace: str = NS):
+    @app.post("/v1/collections/{collection_identifier}/trigger", status_code=202)
+    def trigger_collection(collection_identifier: str, body: dict = Body(default={}), x_namespace: str = NS):
         """Mixpeek's TriggerCollectionResponse: process a collection's sources through it (the parent's documents
         for a collection over a collection), then the collections it feeds. The batch runs behind the answer."""
         ns = svc.ns(x_namespace)
-        bt = svc.trigger_batch(ns, cid, body or {})
-        coll = svc._get(ns, "collections", cid)
+        bt = svc.trigger_batch(ns, collection_identifier, body or {})
+        coll = svc._get(ns, "collections", collection_identifier)
         src = coll.get("source") or {}
         trig = bt["trigger"]
         count = (sum(len(ns.rows("collections", c)) for c in trig["source_collection_ids"])

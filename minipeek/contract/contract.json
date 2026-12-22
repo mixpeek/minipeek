@@ -610,6 +610,10 @@
   ],
   [
    "POST",
+   "/v1/collections/{collection_identifier}/trigger"
+  ],
+  [
+   "POST",
    "/v1/collections/{c}/apply-taxonomy"
   ],
   [
