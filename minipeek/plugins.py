@@ -146,7 +146,11 @@ def register_record(name: str, version: str, plug: dict) -> dict | None:
         base = paths["by_category"].get(category) or next((paths["by_input"][k] for k in paths["input_order"] if k in reads), None)
         if base is None:
             return None
-    spec = {"kind": "record", "base": base, "base_version": "v1", "model": registry.vector_name(model) if model is not None and has_vector else None,
+    # the vector is stored under the name the record itself writes (Mixpeek's runtime writes that name); a record that
+    # names no one vector takes its model's
+    own = [k for k, v in (plug.get("writes") or {}).items() if v == "vector"]
+    vec = (own[0] if len(own) == 1 else registry.vector_name(model)) if model is not None and has_vector else None
+    spec = {"kind": "record", "base": base, "base_version": "v1", "model": vec,
             "input_field": None, "plugin": plug["name"], "description": plug.get("description")}
     REGISTRY[f"{name}@{version}"] = spec
     return spec

@@ -17,12 +17,15 @@ def _model(i, category, mods, uri=None):
 def catalog(tmp_path, monkeypatch):
     models = [_model("words-model", "embedding", ["text"], "mixpeek://old_text@v1/words_vec"),
               _model("pictures-model", "embedding", ["image", "text"]),
+              _model("sound-model", "embedding", ["audio", "text"]),
               {"id": "cut-shots", "task": {"best_at": "shots"}, "function": {"contract": {"reads": ["video"], "writes": {"span": "spans"}, "pieces": True},
                                                                              "params": {"every": 3}, "source": "x", "sha256": "y"}}]
     plugs = [{"name": "keep", "version": "v1", "reads": {}, "writes": {}, "pieces": False},
-             {"name": "words_index", "version": "v1", "reads": {"text": "text"}, "writes": {"embedding": "vector"}, "models": ["catalog://words-model"]},
-             {"name": "pictures_index", "version": "v2", "reads": {"image": "image", "text": "text"}, "writes": {"embedding": "vector"},
+             {"name": "words_index", "version": "v1", "reads": {"text": "text"}, "writes": {"words_vec": "vector", "chunk": "text"}, "models": ["catalog://words-model"]},
+             {"name": "pictures_index", "version": "v2", "reads": {"image": "image", "text": "text"}, "writes": {"embedding": "vector", "other": "vector"},
               "models": ["catalog://pictures-model"]},
+             {"name": "sound_index", "version": "v1", "reads": {"video": "video|audio"}, "writes": {"org__sound_small": "vector"},
+              "models": ["catalog://sound-model"]},
              {"name": "ask", "version": "v1", "reads": {}, "writes": {}, "parameters": {"prompt": None, "output_schema": None}}]
     f = tmp_path / "models.json"
     f.write_text(json.dumps({"models": models, "plugins": plugs}))
@@ -36,7 +39,8 @@ def catalog(tmp_path, monkeypatch):
 
 def test_the_registry_reads_plugin_records_and_a_model_record_with_code_is_one(catalog):
     by = {(p["name"], p["version"]): p for p in registry.plugins()}
-    assert set(by) == {("keep", "v1"), ("words_index", "v1"), ("pictures_index", "v2"), ("ask", "v1"), ("cut_shots", "v1")}
+    assert set(by) == {("keep", "v1"), ("words_index", "v1"), ("pictures_index", "v2"), ("ask", "v1"), ("cut_shots", "v1"),
+                       ("sound_index", "v1")}
     assert by[("cut_shots", "v1")]["record"] == "cut-shots" and by[("cut_shots", "v1")]["code"]
     assert by[("words_index", "v1")]["reads"] == ["text"] and not by[("words_index", "v1")]["code"]
     assert registry.vector_name(registry.model_of(by[("words_index", "v1")])) == "words_vec"       # the name its vectors already have
@@ -51,6 +55,18 @@ def test_a_record_with_a_model_embeds_through_the_path_that_reads_its_input_and_
     assert (pics["base"], pics["model"]) == ("image_extractor", "pictures_model")   # a picture model reads words too: the picture path
     assert (keep["base"], keep["model"]) == ("passthrough_extractor", None)
     assert plugins.register_record("ask", "v1", registry.plugin("ask", "v1")) is None  # defined by a prompt: not a stored-fields record
+
+
+def test_a_record_stores_its_vector_under_the_name_it_writes_not_its_models_id(catalog):
+    """A sound record whose model names no address wrote under the model's id (sound_model): no model serves that name,
+    and the manifest's own feature_uri (the record's written name) addressed nothing. A face record the same way fell to
+    the default face pack."""
+    from minipeek import extract
+
+    snd = plugins.register_record("sound_index", "v1", registry.plugin("sound_index", "v1"))
+    assert (snd["base"], snd["model"]) == ("audio_fingerprint_extractor", "org__sound_small")
+    assert extract.feature_uris({"feature_extractor_name": "sound_index", "version": "v1"}) == [
+        "mixpeek://sound_index@v1/org__sound_small"]
 
 
 def test_a_manifest_names_a_plugin_record_by_its_name_and_export_writes_the_same(catalog):
@@ -118,3 +134,17 @@ def test_the_record_that_makes_pictures_of_a_video_is_found_in_mixpeeks_rows(tmp
                                                        row("pictures", {"image": "image", "index": "number"})]}))
     monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
     assert Composer({"lists": {}}).frames["name"] == "pictures"
+
+
+def test_a_face_model_minipeek_does_not_serve_raises_where_it_stored_the_default_packs_vectors():
+    """A face record naming a model minipeek has no files for stored the default pack's vectors under the default's
+    name, so a retriever stage naming the record's vector found nothing and nothing said why."""
+    from minipeek import extract, faces
+
+    assert faces.output({}) == faces.OUTPUT and faces.output({"model": faces.OUTPUT}) == faces.OUTPUT
+    for m in faces.models():
+        assert faces.output({"model": m}) == m
+    with pytest.raises(ValueError, match="no face model serves"):
+        faces.output({"model": "not_a_face_model"})
+    with pytest.raises(ValueError, match="no face model serves"):  # at collection create, before any extraction
+        extract.feature_uris({"feature_extractor_name": "face_identity_extractor", "parameters": {"model": "not_a_face_model"}})

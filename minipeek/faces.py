@@ -73,15 +73,26 @@ def models() -> dict:
     return defaults.get("faces.models") or {}
 
 
+def _named(params: dict | None) -> str | None:
+    """The face model a collection names, if it names one other than the default pack. A name minipeek does not serve
+    raises: storing the default pack's vectors under a request for another model would be a silent swap."""
+    m = (params or {}).get("model")
+    if not m or m == OUTPUT:
+        return None
+    if m not in models():
+        raise ValueError(f"no face model serves {m!r}: name one of {sorted(models())} (contract/local.json, "
+                         f"faces.models) or leave model unset for the default pack ({OUTPUT})")
+    return m
+
+
 def output(params: dict | None = None) -> str:
     """The name a face vector is stored under: the model a plugin names, else the default pack's."""
-    m = (params or {}).get("model")
-    return m if m in models() else OUTPUT
+    return _named(params) or OUTPUT
 
 
 def embedder_name(params: dict | None = None) -> str:
-    m = (params or {}).get("model")
-    return models()[m]["embedder_name"] if m in models() else defaults.get("faces.embedder_name")
+    m = _named(params)
+    return models()[m]["embedder_name"] if m else defaults.get("faces.embedder_name")
 
 
 def _file(spec: dict) -> str:
