@@ -94,6 +94,8 @@ A record may declare its steps in `plugin.yaml` (each step's name, the forms it 
 `trace(name, value)` and `method(params, name)` from `minipeek_steps` then show which step lost an answer, and a
 candidate can swap one step's method. It is still one plugin to Mixpeek. Over MCP the same harness is `author_init`,
 `author_trial`, `author_status` and `author_choose`, so an agent's whole session runs from a goal and a key.
+[docs/AUTHOR-PROOF.md](docs/AUTHOR-PROOF.md): Claude Code and Codex each wrote a shot-cut extractor from an empty
+`run.py` and beat the registry's current one on held-out (cut F1 0.961 and 0.956 against 0.660).
 
 **Other ways to build candidates.**
 
