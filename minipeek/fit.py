@@ -240,9 +240,11 @@ def items_of(key: dict, ids: list[str], key_path: str | Path | None, media: str 
         raise FitError(f"{side}: no sidecar with each object's media; point --media at one")
     if need and (lost := [i for i in ids if i not in paths]):
         raise FitError(f"no media for {len(lost)} object(s): {', '.join(lost[:5])}")
+    from .tune_extractor import item_of
+
     out = []
     for i in ids:
-        it = {"id": i, **({"path": paths[i]} if i in paths else {})}
+        it = {"id": i, **((item_of(paths[i], i)[0]) if i in paths else {})}
         if (n := _length(key["objects"][i])) is not None:
             it["length"] = n
         out.append(it)

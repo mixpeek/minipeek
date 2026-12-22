@@ -624,18 +624,27 @@ def register_card(name: str, version: str, card_id: str) -> dict:
     def run(row, params, ctx):
         # which file: the collection's mapping, then the file the row's own record wrote (document_file)
         coll = getattr(ctx, "collection", None) or {}
+        mapping = (coll.get("feature_extractor") or {}).get("input_mappings")
         written = source_writes(row.get("collection_id"), getattr(ctx, "collections", None) or [])
-        path, a, b, offset = _span(row, c["reads"], (coll.get("feature_extractor") or {}).get("input_mappings"), written)
+        if _media_reads(c["reads"]):
+            path, a, b, offset = _span(row, c["reads"], mapping, written)
+        else:  # a function of fields alone (a segment, a box, lists of lines): no file to find, the row's span kept
+            path, offset = None, 0.0
+            a, b = (row.get("start_time"), row.get("end_time")) if row.get("start_time") is not None else (None, None)
         if a is not None and b is not None and b <= a:
             return []  # an empty span holds nothing for a function to read
         root = row.get("source_video_url") or path
         item = {"path": path, "start": a, "end": b}
         if row.get("audio_url"):
             item["audio"] = str(media.local_path(row["audio_url"]))
-        # the piece's own keys the function reads (a box, its text), beside its media
-        for k in {x for r in c["reads"] for x in r.split("|")} | {"text"}:
-            if k not in ("video", "audio", "image") and row.get(k) is not None:
-                item[k] = row[k]
+        # the piece's own keys the function reads (a box, its text), beside its media; a collection's input_mappings
+        # may hand a read a field of another name
+        names = _mapped(mapping)
+        reads = c["reads"].keys() if isinstance(c["reads"], dict) else c["reads"]
+        for k in {x for r in reads for x in str(r).split("|")} | {"text"}:
+            src = names.get(k, k)
+            if k not in ("video", "audio", "image") and row.get(src) is not None:
+                item[k] = row[src]
         # a parameter that names a field of the input document (spans_field) brings that field with it
         for k, v in (params or {}).items():
             if k.endswith("_field") and isinstance(v, str) and row.get(v) is not None:

@@ -298,7 +298,14 @@ def init(ws: str | Path, goal: str, key_path: str | Path, *, record: str | Path 
     md = ws / "media"
     md.mkdir()
     for i in ids:
-        src = Path(every[i])
+        entry = every[i]
+        if isinstance(entry, dict):  # a record that reads fields: the object's fields, and its file when it has one
+            (md / f"{i}.json").write_text(json.dumps({k: v for k, v in entry.items() if k != "path"}, indent=1))
+            if entry.get("path"):
+                src = Path(entry["path"])
+                (md / f"{i}{src.suffix}").symlink_to(src.resolve())
+            continue
+        src = Path(entry)
         (md / f"{i}{src.suffix}").symlink_to(src.resolve())
     answers = {k: key[k] for k in ("dataset", "version", "truth", "measures", "primary", "iou", "tolerance_s",
                                    "number_tolerance", "allow_overlap") if k in key}
@@ -322,7 +329,7 @@ def brief(ws: Path, st: dict, key: dict) -> str:
 ## What you edit
 
 `record/` is one extractor. `record/run.py` defines `run(item, params)`: item is {{"path": a media file, "id": its id}},
-and it answers a list of pieces, each a dict. A piece with start and end (seconds) is a span; any other key is a value.
+or, for an object given by its fields, those fields with its id (media/<id>.json shows them), and it answers a list of pieces, each a dict. A piece with start and end (seconds) is a span; any other key is a value.
 Write any code you like: models, libraries, programs, LLM calls, a chain of several steps. Declare every package in
 `record/plugin.yaml` under `requires` (or pin them in `record/requirements.lock`) and every program under `tools`;
 the record runs in an environment holding only those. Optional: list your steps in plugin.yaml (`steps:`, each with a

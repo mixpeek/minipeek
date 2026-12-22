@@ -121,8 +121,10 @@ def load_function(record: str | Path | None = None, target: str | None = None) -
     return mod.run, f"{name}@{rec['version']}" if rec.get("version") else str(name)
 
 
-def media_of(path: str | Path) -> dict[str, str]:
-    """Each object's media path from a key's sidecar ({"media": {id: path}}). Relative paths are read from the
+def media_of(path: str | Path) -> dict[str, Any]:
+    """Each object's input from a key's sidecar ({"media": {id: path or fields}}). An entry is a media path, or, for a
+    record that reads fields rather than a file, a mapping of the fields it reads (a segment, a box, lists of lines),
+    with an optional "path" beside them and "params" for that object alone. Relative paths are read from the
     sidecar's folder."""
     p = Path(path)
     if not p.is_file():
@@ -131,7 +133,26 @@ def media_of(path: str | Path) -> dict[str, str]:
     m = doc.get("media") if isinstance(doc, dict) else None
     if not isinstance(m, dict) or not m:
         raise TuneError(f"{p} names no media: it needs \"media\": {{object id: path}}")
-    return {str(k): str(v if os.path.isabs(str(v)) else p.parent / str(v)) for k, v in m.items()}
+    def where(v):
+        return str(v if os.path.isabs(str(v)) else p.parent / str(v))
+
+    out: dict[str, Any] = {}
+    for k, v in m.items():
+        if isinstance(v, dict):
+            if "params" in v and not isinstance(v["params"], dict):
+                raise TuneError(f"{p}: object {k}: params is a mapping of that object's own parameters")
+            out[str(k)] = {**v, **({"path": where(v["path"])} if v.get("path") else {})}
+        else:
+            out[str(k)] = where(v)
+    return out
+
+
+def item_of(entry: Any, oid: str) -> tuple[dict, dict]:
+    """(the item run() is given, that object's own parameters) for one sidecar entry: {"path", "id"} for a media
+    path, or the object's fields with its id for a mapping."""
+    if isinstance(entry, dict):
+        return {k: v for k, v in entry.items() if k != "params"} | {"id": oid}, dict(entry.get("params") or {})
+    return {"path": entry, "id": oid}, {}
 
 
 def prediction(out: Any) -> dict:
@@ -277,7 +298,8 @@ def predict(fn: Callable, paths: dict[str, str], ids: list[str], params: dict) -
     preds, errors, t0 = {}, {}, time.monotonic()
     for oid in ids:
         try:
-            preds[oid] = prediction(fn({"path": paths[oid], "id": oid}, dict(params)))
+            item, own = item_of(paths[oid], oid)
+            preds[oid] = prediction(fn(item, {**params, **own}))
         except Exception as e:  # the object scores as failed, the trial goes on
             errors[oid] = f"{type(e).__name__}: {e}"
     return preds, errors, (time.monotonic() - t0) / len(ids)
