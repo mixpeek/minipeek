@@ -264,7 +264,37 @@ def _make_session(path: str):
     o.intra_op_num_threads = int(os.environ.get("MINIPEEK_THREADS") or min(4, os.cpu_count() or 1))
     o.inter_op_num_threads = 1
     o.enable_mem_pattern = False  # one input shape after another: no arena sized for the largest
-    return ort.InferenceSession(path, o, providers=["CPUExecutionProvider"])
+    return ort.InferenceSession(_real_files(path), o, providers=["CPUExecutionProvider"])
+
+
+def _real_files(path: str) -> str:
+    """The model at a path whose external data sits beside it as a real file. The Hub cache keeps each file as a
+    symlink into its blobs folder, and onnxruntime refuses external data (model.onnx_data) that resolves outside the
+    model's folder ("External data path escapes model directory"), so a model exported with its weights apart could
+    be picked and never load. The model and the files named after it are hard-linked (copied across filesystems) into
+    a folder of their own under MINIPEEK_HOME; a model with no symlink is used where it is."""
+    import hashlib
+    import shutil
+    from pathlib import Path
+
+    p = Path(path)
+    mine = [f for f in p.parent.iterdir() if f.name.startswith(p.name) and f.is_file()]
+    if not any(f.is_symlink() for f in mine) or len(mine) < 2:
+        return path
+    d = Path(os.environ.get("MINIPEEK_HOME") or Path.home() / ".minipeek") / "cache" / "onnx" / \
+        hashlib.sha256(str(p.parent.resolve() if not p.parent.is_symlink() else p.parent).encode()).hexdigest()[:20]
+    d.mkdir(parents=True, exist_ok=True)
+    for f in mine:
+        dst, src = d / f.name, f.resolve()
+        if dst.exists() and dst.stat().st_size == src.stat().st_size:
+            continue
+        tmp = d / f".{f.name}.{os.getpid()}.tmp"
+        try:
+            os.link(src, tmp)
+        except OSError:
+            shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+    return str(d / p.name)
 
 
 class OnnxEmbedder:
