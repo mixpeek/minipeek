@@ -34,18 +34,20 @@ def test_a_model_with_no_external_data_is_used_where_it_is(tmp_path, monkeypatch
     assert embed._real_files(str(f)) == str(f)
 
 
-def test_the_weights_kept_apart_are_fetched_beside_the_model(monkeypatch):
-    """A card lists onnx/model.onnx only; its weights in onnx/model.onnx_data must come down too."""
-    held = {"onnx/model.onnx", "onnx/model.onnx_data"}
+def test_the_weights_kept_apart_are_fetched_beside_the_model(monkeypatch, tmp_path):
+    """A card lists onnx/model.onnx only; its weights in onnx/model.onnx_data must come down too. A model that names no
+    data file asks for nothing (no call per load)."""
+    apart, whole = tmp_path / "apart.onnx", tmp_path / "whole.onnx"
+    apart.write_bytes(b"graph ... location\x12\x0fmodel.onnx_data ...")
+    whole.write_bytes(b"graph with its own weights")
     fetched = []
 
     def hub(repo, f):
-        if f not in held:
-            raise FileNotFoundError(f)
         fetched.append(f)
         return f"/cache/{f}"
 
     monkeypatch.setattr(embed, "_hub", hub)
-    assert embed._external_data("org/model", "onnx/model.onnx") == "/cache/onnx/model.onnx_data"
+    assert embed._external_data("org/model", "onnx/model.onnx", str(apart)) == "/cache/onnx/model.onnx_data"
+    assert embed._external_data("org/model", "onnx/model.onnx", str(whole)) is None
+    assert embed._external_data("org/model", "tokenizer.json", str(apart)) is None
     assert fetched == ["onnx/model.onnx_data"]
-    assert embed._external_data("org/model", "tokenizer.json") is None  # only an ONNX model has weights apart
