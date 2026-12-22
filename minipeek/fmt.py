@@ -78,3 +78,29 @@ def vector_kinds() -> list[str]:
     if listed:
         return sorted({(s.get("kind") if isinstance(s, dict) else str(s)) for s in listed})
     return sorted(set(re.findall(r'tag == "(\w+)"', inspect.getsource(wal()._vec))))
+
+
+def multivec():
+    """The format's multi-vector module (MVS_MVF1 objects and the shard's MaxSim), or None on a release without it
+    (mvs-format 0.2.0 on PyPI predates it)."""
+    try:
+        return importlib.import_module(f"{NAME}.multivec") if lib() else None
+    except ModuleNotFoundError:
+        return None
+
+
+def maxsim(query, doc) -> float:
+    """Late-interaction score: per query token the best cosine over the document's tokens, summed (0 for a zero token).
+    The format's own scorer when the installed release has it, which returns the shard's scores bit for bit; else the
+    same sum in numpy, equal to float32 rounding."""
+    mv = multivec()
+    if mv is not None:
+        return mv.maxsim(query, doc)
+    import numpy as np
+
+    q, d = np.asarray(query, dtype=np.float32), np.asarray(doc, dtype=np.float32)
+    nq, nd = np.linalg.norm(q, axis=1), np.linalg.norm(d, axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        cos = (q @ d.T) / (nq[:, None] * nd[None, :])
+    cos = np.where((nq[:, None] * nd[None, :]) == 0, 0.0, cos)
+    return float(np.float32(cos.max(axis=1).sum()))

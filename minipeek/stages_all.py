@@ -476,8 +476,8 @@ def _search_kind(kind: str, pool, out: str, s: dict, q: dict, ctx) -> list[tuple
     or a sparse dot product over shared indices, over every document holding the field."""
     Q = _query_kind(kind, out, s, q, ctx)
     hits = []
-    if kind == "multi":
-        Q = Q / np.maximum(np.linalg.norm(Q, axis=1, keepdims=True), 1e-8)
+    from . import fmt
+
     for d in pool:
         v = (d.get("_vectors") or {}).get(out)
         if v is None or not _live(d):
@@ -486,8 +486,7 @@ def _search_kind(kind: str, pool, out: str, s: dict, q: dict, ctx) -> list[tuple
             D = np.asarray(v, dtype=np.float32)
             if D.ndim != 2 or not len(D) or D.shape[1] != Q.shape[1]:
                 continue
-            D = D / np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-8)
-            sc = float((Q @ D.T).max(axis=1).sum())
+            sc = fmt.maxsim(Q, D)
         else:
             shared = [Q[int(i)] * float(x) for i, x in zip(v["indices"], v["values"]) if int(i) in Q]
             if not shared:
@@ -866,11 +865,14 @@ def maxsim_rerank(docs, p, ctx):
         if v is None:
             missing.append(d)
             continue
-        D = np.asarray(v if isinstance(v[0], list) else [v], dtype=np.float32)
+        D = np.asarray(v, dtype=np.float32)
+        D = D if D.ndim == 2 else D[None, :]
         if D.shape[1] != Q.shape[1]:
             missing.append(d)
             continue
-        scored.append({**d, "score": float((Q @ D.T).max(axis=1).sum())})
+        from . import fmt
+
+        scored.append({**d, "score": fmt.maxsim(Q, D)})  # cosine MaxSim, the format's (and the shard's) score
     scored.sort(key=lambda d: -d["score"])
     return scored + ([] if p.get("missing") == "drop" else missing) + tail
 

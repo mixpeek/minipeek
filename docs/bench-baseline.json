@@ -1,12 +1,16 @@
 {
- "about": "scripts/bench_fixed.py on the fixed set. CI checks `ci` (GitHub ubuntu-latest, run on 8588d17) within 50%. `laptop` is the same set on an Apple Silicon Mac, before (1adf7f2) and after (8588d17).",
+ "about": "scripts/bench_fixed.py on the fixed set. CI checks `ci` (GitHub ubuntu-latest) within 50%: times measured on 8588d17 (12-04); peak_rss_mb re-measured on 2e258a5 (12-22). Peak memory was 70.5 MB at 8588d17 and 101 to 105 MB on every CI run from 12-18 on, as stages, retriever transforms and the format library were added; the old figure left under 2 MB of headroom. `laptop` is the same set on an Apple Silicon Mac, before (1adf7f2) and after (8588d17).",
  "ci": {
   "variants": 27,
   "time_to_first_result_s": 0.823,
   "time_per_iteration_s": 0.356,
   "total_s": 14.01,
   "cpu_s": 13.81,
-  "peak_rss_mb": 70.5
+  "peak_rss_mb": 104.5,
+  "peak_rss_mb_history": {
+   "8588d17 (12-04)": 70.5,
+   "2e258a5 (12-22)": 104.5
+  }
  },
  "laptop": {
   "before": {

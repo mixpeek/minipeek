@@ -353,13 +353,14 @@ class LocalVectorStoreProvider:
     async def search_multi(self, namespace_id: str, index_name: str, query_token_vecs: list[list[float]], *,
                            internal_id: str = "", top_k: int = 10, filter_: dict | None = None,
                            candidate_ids: list[str] | None = None, with_payload: bool = True) -> SearchResult:
-        """MaxSim (ColBERT-style late interaction), as mvs/shard/indexes/multi_vector.py scores it: query and document
-        tokens L2-normalized, each query token's best cosine over the document's tokens, summed. candidate_ids limits
+        """MaxSim (ColBERT-style late interaction) through mvs-format's scorer, which returns the MVS shard's scores:
+        each query token's best cosine over the document's tokens, summed. candidate_ids limits
         the answer to those documents."""
         Q = np.asarray(query_token_vecs, dtype=np.float32)
         if Q.ndim != 2 or not len(Q):
             return SearchResult(results=[], total=0)
-        Q = Q / np.maximum(np.linalg.norm(Q, axis=1, keepdims=True), 1e-8)
+        from . import fmt
+
         ns = self._ns(namespace_id)
         docs = self._filtered(self._docs(ns), filter_)
         # candidates may be document ids or Mixpeek's point ids (the MaxSim stage sends point ids); a hit answers
@@ -375,8 +376,9 @@ class LocalVectorStoreProvider:
             if toks is None or not len(toks):
                 continue
             D = np.asarray(toks, dtype=np.float32)
-            D = D / np.maximum(np.linalg.norm(D, axis=1, keepdims=True), 1e-8)
-            hits.append((float((Q @ D.T).max(axis=1).sum()), d))
+            if D.ndim != 2 or D.shape[1] != Q.shape[1]:
+                continue
+            hits.append((fmt.maxsim(Q, D), d))  # the format's scorer: the shard's scores
         hits.sort(key=lambda x: -x[0])
         return SearchResult(results=[ScoredPoint(id=(named or {}).get(d["document_id"], d["document_id"]), score=sc,
                                                  payload=self._payload(d) if with_payload else {})

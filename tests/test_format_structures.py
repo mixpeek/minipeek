@@ -80,3 +80,17 @@ def test_writing_loads_only_the_codec():
             "print(sorted(m for m in sys.modules if m.startswith('mvs_format')))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "['mvs_format.wal']", out
+
+
+def test_maxsim_is_the_formats_scorer_when_the_release_has_it():
+    """minipeek's MaxSim (feature_search on a multi field, search_multi, maxsim_rerank) is fmt.maxsim: the format's
+    shard-exact scorer when installed, else a numpy sum within float32 rounding of it."""
+    rng = np.random.default_rng(3)
+    q, d = rng.standard_normal((4, 19)).astype(np.float32), rng.standard_normal((7, 19)).astype(np.float32)
+    d[2] = 0
+    qn = q / np.linalg.norm(q, axis=1, keepdims=True)
+    dn = np.where(np.linalg.norm(d, axis=1, keepdims=True) == 0, 0, d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-30))
+    assert abs(fmt.maxsim(q, d) - float((qn @ dn.T).max(axis=1).sum())) < 1e-5
+    mv = fmt.multivec()
+    if mv is not None:
+        assert fmt.maxsim(q, d) == mv.maxsim(q, d)
