@@ -640,8 +640,24 @@ def match_vector(doc: dict, output: str, match_field: str | None = None):
 def local_model(output: str) -> dict:
     """The model minipeek runs for an output and the dimension it writes, read from the tables without loading it:
     the hashing embedder under MINIPEEK_EMBEDDINGS=hash or for an output no model serves, else the model
-    contract/embeddings.json lists for the output."""
+    contract/embeddings.json lists for the output. Audio, face and Python-extractor vectors are named by the embedder
+    _embedder picks for them, in its order (their dimensions are None: only loading the model tells)."""
     output = output.rsplit("/", 1)[-1]
+    if _is_audio_output(output):
+        from .audio import model_for
+
+        return {"model": model_for(output), "dimensions": None}
+    from . import faces as _faces
+
+    if output == defaults.get("outputs.face") or output in _faces.models():
+        return {"model": _faces.embedder_name({"model": output}), "dimensions": None}
+    if output not in MODELS:
+        from . import plugins
+
+        own = plugins.query_embedder(output)
+        if own is not None:
+            key = own[0]
+            return {"model": "@".join(key) if isinstance(key, tuple) else str(key), "dimensions": None}
     if mode() == "hash" or output not in MODELS:
         return {"model": HashEmbedder.name, "dimensions": HASH_DIM}
     import json
