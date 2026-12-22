@@ -1,6 +1,6 @@
 """The fixed benchmark: one deterministic set, explore end to end, and the numbers CI holds minipeek to.
 
-    python scripts/bench_fixed.py [--out bench.json] [--check docs/bench-baseline.json] [--margin 0.3]
+    python scripts/bench_fixed.py [--out bench.json] [--check docs/bench-baseline.json] [--margin 0.3] [--repeat 3]
 
 The set (built under a temp dir, the same bytes every run): 300 text notes on 10 topics, 30 images with a sidecar
 description each, 4 videos of coloured scenes, and 30 example searches with the files they should find. explore runs
@@ -10,6 +10,11 @@ model's speed.
 Recorded: time to first result (the baseline scored), time per iteration (each decomposition after it), total time,
 peak RSS, CPU seconds, and the decompositions tried. --check fails (exit 1) when time to first result, time per
 iteration or peak RSS is worse than the baseline file by more than --margin (a fraction).
+
+--repeat N runs the set N times, each in a process of its own, and holds the fastest run's times to the baseline (the
+largest peak RSS). Shared CI runners differ by 2x in speed from one job to the next (12-22: three runs of one commit
+read 0.37 to 1.6 s to first result, on commits that did not touch that path); a slowdown minipeek causes shows in
+every run, so the fastest of three still catches it.
 """
 
 from __future__ import annotations
@@ -91,7 +96,22 @@ def main() -> int:
     ap.add_argument("--out")
     ap.add_argument("--check")
     ap.add_argument("--margin", type=float, default=0.3)
+    ap.add_argument("--repeat", type=int, default=1)
     a = ap.parse_args()
+    if a.repeat > 1:
+        runs = []
+        for i in range(a.repeat):
+            f = Path(tempfile.mkdtemp(prefix="minipeek-bench-run-")) / "run.json"
+            subprocess.run([sys.executable, __file__, "--out", str(f)], check=True)
+            runs.append(json.loads(f.read_text()))
+        out = min(runs, key=lambda r: r.get("time_to_first_result_s") or float("inf"))
+        out = {**out, "runs": len(runs),
+               **{m: min(r[m] for r in runs if r.get(m) is not None) for m in ("time_to_first_result_s", "time_per_iteration_s")
+                  if any(r.get(m) is not None for r in runs)},
+               "peak_rss_mb": max(r.get("peak_rss_mb") or 0 for r in runs),
+               "every_run": [{m: r.get(m) for m in ("time_to_first_result_s", "time_per_iteration_s", "total_s")} for r in runs]}
+        print(json.dumps(out, indent=1))
+        return _check(a, out)
     work = Path(tempfile.mkdtemp(prefix="minipeek-bench-"))
     os.environ["MINIPEEK_HOME"] = str(work / "home")
     os.environ.setdefault("MINIPEEK_EMBEDDINGS", "hash")
@@ -117,6 +137,10 @@ def main() -> int:
            "total_s": round(total, 2), "cpu_s": round(time.process_time() - c0, 2), "peak_rss_mb": rss_mb(),
            "phases_s": rec.get("profile", {}).get("phases_s")}
     print(json.dumps(out, indent=1))
+    return _check(a, out)
+
+
+def _check(a, out) -> int:
     if a.out:
         Path(a.out).write_text(json.dumps(out, indent=1))
     if a.check:

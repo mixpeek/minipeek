@@ -85,7 +85,7 @@ jobs:
       - name: the fixed set, end to end
         run: |
           if [ -f docs/bench-baseline.json ]; then
-            python scripts/bench_fixed.py --out bench.json --check docs/bench-baseline.json --margin 0.5
+            python scripts/bench_fixed.py --out bench.json --check docs/bench-baseline.json --margin 0.5 --repeat 3
           else
             python scripts/bench_fixed.py --out bench.json
           fi
