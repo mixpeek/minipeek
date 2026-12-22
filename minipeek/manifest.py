@@ -42,28 +42,49 @@ _STAGE_COLLECTION_LIST_KEYS = ("collection_identifiers", "collection_ids", "exam
 _STAGE_COLLECTION_ID_KEYS = ("target_collection_id", "reference_collection_id")
 
 
+def _map_stage_collection_refs(value, fn):
+    """A copy of stage parameters with fn applied to every collection reference in them (Mixpeek's
+    map_stage_collection_refs)."""
+    if isinstance(value, list):
+        return [_map_stage_collection_refs(v, fn) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for k, v in value.items():
+        if k in _STAGE_COLLECTION_LIST_KEYS and isinstance(v, list):
+            out[k] = [fn(x) for x in v]
+        elif k in _STAGE_COLLECTION_ID_KEYS and isinstance(v, str):
+            out[k] = fn(v)
+        elif k == "document_ref" and isinstance(v, dict) and "collection_id" in v:
+            out[k] = {**v, "collection_id": fn(v["collection_id"])}
+        else:
+            out[k] = _map_stage_collection_refs(v, fn)
+    return out
+
+
 def _stage_collection_refs(value, ns):
+    """At apply: each collection a stage names, as its id."""
     def one(ref):
         if not isinstance(ref, str) or not ref or ref.startswith("col_") or "{{" in ref:
             return ref
         have = ns.find("collections", ref)
         return have["collection_id"] if have else ref
 
-    if isinstance(value, list):
-        return [_stage_collection_refs(v, ns) for v in value]
-    if not isinstance(value, dict):
-        return value
-    out = {}
-    for k, v in value.items():
-        if k in _STAGE_COLLECTION_LIST_KEYS and isinstance(v, list):
-            out[k] = [one(x) for x in v]
-        elif k in _STAGE_COLLECTION_ID_KEYS and isinstance(v, str):
-            out[k] = one(v)
-        elif k == "document_ref" and isinstance(v, dict) and "collection_id" in v:
-            out[k] = {**v, "collection_id": one(v["collection_id"])}
-        else:
-            out[k] = _stage_collection_refs(v, ns)
-    return out
+    return _map_stage_collection_refs(value, one)
+
+
+def _stage_collection_names(value, ns):
+    """At export: each collection id a stage holds, as the name apply resolves again (Mixpeek's exporter
+    _collection_refs_as_names). An id stored in a stage would not exist in the namespace the manifest is applied to."""
+    from .stages import scope_name
+
+    def one(ref):
+        if isinstance(ref, str) and ref.startswith("col_") and ns.find("collections", ref):
+            return scope_name(ns, ref)
+        return ref
+
+    return _map_stage_collection_refs(value, one)
+
 
 def _image_model(hf: dict) -> bool:
     """As Cloud's extends_for_source (shared/extractors/org_model_source.py): framework transformers or onnx runs
@@ -897,7 +918,7 @@ def export(svc, ns, seed: bool = True, manifest_name: str | None = None) -> str:
         m["collections"].append(spec)
     m["retrievers"] = [{"name": r["retriever_name"], "namespace": P, **({"description": r["description"]} if r.get("description") else {}),
                         "collections": [scope_name(ns, cid) for cid in r["collection_ids"]],
-                        "input_schema": r.get("input_schema") or {}, "stages": r["stages"],
+                        "input_schema": r.get("input_schema") or {}, "stages": _stage_collection_names(r["stages"], ns),
                         **({"planner": _planner_spec(ns, r["planner"])} if r.get("planner") else {})} for r in ns.list("retrievers")]
     m["clusters"] = [{"name": cl["cluster_name"], "namespace": P, "source_collections": [name("collections", c) for c in cl["collection_ids"]],
                       "feature_uri": cl["vector_config"].get("feature_uri"),
