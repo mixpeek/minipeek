@@ -59,7 +59,8 @@ def test_score_yaml_names_the_basis_and_flags_a_candidate_of_the_labellers_famil
     code, out = _report(tmp_path, monkeypatch, _key(), {**FACTS, "families": {"candidate": "fam-b", "kin": "FAM-A"}})
     assert code == 0, capsys.readouterr().err
     rep = yaml.safe_load(open(out))
-    assert rep["test"]["truth"] == "model" and rep["test"]["basis"] == "model_drafted"
+    assert rep["test"]["truth"] == "model" and rep["test"]["basis"] == "model_labels"
+    assert rep["test"]["basis_words"] == "labelled by a model, not checked by a person"
     assert rep["test"]["labelling"] == LAB
     assert rep["candidates"]["candidate"]["independent"] is True and rep["candidates"]["candidate"]["family"] == "fam-b"
     kin = rep["candidates"]["kin"]
@@ -88,12 +89,22 @@ def test_choose_calls_it_a_win_on_model_labels_and_publish_keeps_it_in_the_org(t
                                                  "heldout": {"board": "x", "measure_wins": True}}))
     assert publish.plan(rec)["visibility"] == "private"
     (rec / "plugin.yaml").write_text("name: cut_fn\nversion: v1\nvisibility: public\n")
-    with pytest.raises(PushError, match="never public"):
-        publish.plan(rec, public=True)
-    (rec / "choice.json").unlink()
-    (rec / "score.yaml").write_text(yaml.safe_dump({"test": {"truth": "model", "basis": "model_drafted"}}))
-    with pytest.raises(PushError, match="model's labels"):
-        publish.plan(rec, public=True)
+    good = {"winner": "cut", "verdict": {"wins": True}, "rerun": {"a/a": 1.0}, "cost_per_item_usd": 0.0,
+            "looked_at": {"by": "a"}, "candidates": {"cut": {"independent": True}},
+            "test": {"truth": "model", "basis": "model_labels", "labelling": LAB}}
+    (rec / "score.yaml").write_text(yaml.safe_dump(good))
+    assert publish.plan(rec, public=True)["visibility"] == "public"
+    for bad, says in ((dict(good, test={**good["test"], "basis": "model_drafted"}), "measure it again"),
+                      (dict(good, test={**good["test"], "labelling": {**LAB, "passes": 1}}), "two or more"),
+                      (dict(good, test={**good["test"], "labelling": {**LAB, "agreement": {}}}), "agreement"),
+                      (dict(good, candidates={"cut": {"independent": False}}), "labeller's own model family"),
+                      (dict(good, candidates={"cut": {}}), "not stated as independent"),
+                      (dict(good, winner=None), "names no winner"),
+                      (dict(good, verdict={"wins": False}), "names no winner"),
+                      ({k: v for k, v in good.items() if k != "rerun"}, "rerun")):
+        (rec / "score.yaml").write_text(yaml.safe_dump(bad))
+        with pytest.raises(PushError, match=says):
+            publish.plan(rec, public=True)
 
 
 def test_the_trials_board_names_the_declared_basis():

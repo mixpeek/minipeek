@@ -83,7 +83,8 @@ def test_public_needs_scores_and_the_api_decides_who_may(folder, cloud):
     with pytest.raises(PushError, match="held-out scores"):
         publish.publish(folder, cloud["url"], "admin", public=True)
     assert not cloud["calls"]
-    (folder / "score.yaml").write_text("winner: a\n")
+    (folder / "score.yaml").write_text("winner: a\nverdict: {wins: true}\nrerun: {s/a: 1.0}\ncost_per_item_usd: 0.0\n"
+                                      "looked_at: {by: a}\ntest: {truth: person}\n")
     with pytest.raises(PushError, match="403.*private"):
         publish.publish(folder, cloud["url"], "k", public=True)
     assert publish.publish(folder, cloud["url"], "admin", public=True)["visibility"] == "public"

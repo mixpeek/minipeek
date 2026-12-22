@@ -84,9 +84,8 @@ def plan(folder: str | Path, public: bool = False) -> dict:
     if public and Path("score.yaml") not in files:
         raise PushError("a public extractor needs its held-out scores: write score.yaml with "
                         "`minipeek measure --split heldout --score-report`")
-    if public and model_scored(folder):
-        raise PushError("score.yaml was measured against a model's labels (test.basis model_drafted): Mixpeek's public "
-                        "catalogue takes a person's labels or a fact of the source; publish it to your own org instead")
+    if public:
+        public_score(folder)
     data = archive(folder, files)
     if len(data) > MAX_BYTES:
         raise PushError(f"the zip is {len(data) / 1e6:.0f} MB; Mixpeek takes up to {MAX_BYTES // 1024 ** 2} MB")
@@ -95,20 +94,46 @@ def plan(folder: str | Path, public: bool = False) -> dict:
             "files": [p.as_posix() for p in files], "archive": data}
 
 
-def model_scored(folder: str | Path) -> bool:
-    """Whether the folder's score.yaml stands on a model's labels."""
-    f = Path(folder) / "score.yaml"
+def public_score(folder: str | Path) -> None:
+    """What a public record's score.yaml must hold before it is sent (Mixpeek's publishing check reads it again):
+    a winner only where measure's own verdict is a win, and on a model's labels the declared basis model_labels, the
+    labelling (model, two or more independent passes, their agreement) and a winner that is not of the labeller's own
+    model family. The rerun, the cost and a person's look are needed whatever the basis."""
     try:
-        test = (yaml.safe_load(f.read_text()) or {}).get("test") or {} if f.is_file() else {}
-    except yaml.YAMLError:
-        return False
-    return isinstance(test, dict) and (test.get("truth") == "model" or test.get("basis") == "model_drafted")
+        rep = yaml.safe_load((Path(folder) / "score.yaml").read_text()) or {}
+    except (OSError, yaml.YAMLError) as e:
+        raise PushError(f"score.yaml cannot be read: {e}") from None
+    rep = rep if isinstance(rep, dict) else {}
+    test, win = rep.get("test") if isinstance(rep.get("test"), dict) else {}, rep.get("winner")
+    verdict = rep.get("verdict")
+    if not win or (isinstance(verdict, dict) and verdict.get("wins") is not True):
+        raise PushError("score.yaml names no winner: measure's verdict on held-out was not a win, and a margin is not one")
+    for f, what in (("rerun", "the winner's second run"), ("cost_per_item_usd", "the measured cost"),
+                    ("looked_at", "who looked at the outputs")):
+        if rep.get(f) in (None, "", [], {}):
+            raise PushError(f"score.yaml lacks {f} ({what})")
+    if test.get("truth") != "model" and test.get("basis") not in ("model_drafted", "model_labels"):
+        return
+    if test.get("basis") != "model_labels":
+        raise PushError(f"score.yaml stands on a model's labels with basis {test.get('basis')!r}: measure it again at "
+                        "this version, which writes model_labels with its labelling")
+    lab = test.get("labelling") if isinstance(test.get("labelling"), dict) else {}
+    passes, agree = lab.get("passes"), lab.get("agreement")
+    if not lab.get("model") or isinstance(passes, bool) or not isinstance(passes, int) or passes < 2 or not (
+            isinstance(agree, dict) and agree and all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in agree.values())):
+        raise PushError("score.yaml's test.labelling must name the model, two or more independent passes and their "
+                        "agreement per label list")
+    entry = (rep.get("candidates") or {}).get(win) or {}
+    if entry.get("independent") is not True:
+        why = ("of the labeller's own model family" if entry.get("independent") is False
+               else "not stated as independent of the labeller (the facts file's families: names it)")
+        raise PushError(f"{win} is {why}: a record is not published on labels its own model family made")
 
 
 def chosen(folder: str | Path, public: bool = False) -> None:
     """A folder that carries a chooser's verdict (choice.json, from `minipeek choose`) is sent only when that verdict is a
     promotable held-out win. A tuning finalist is not a held-out win, and a win on a proxy key is not promotable. A win
-    on a declared model-labelled key goes to the publisher's own org only."""
+    on a declared model-labelled key is published public only through score.yaml's rules (public_score)."""
     f = Path(folder) / "choice.json"
     if not f.is_file():
         return
@@ -123,8 +148,6 @@ def chosen(folder: str | Path, public: bool = False) -> None:
             isinstance(low, (int, float)) and low > 0):
         raise PushError(f"choice.json says {c.get('outcome')} but measure's verdict is no win (the paired interval's "
                         f"lower end is {low}): run `minipeek choose` again to judge it under the current rule")
-    if c.get("outcome") == "win_on_model_labels" and public:
-        raise PushError("choice.json is a win on a model's labels: it may be published to your own org, never public")
     if not (c.get("outcome") in ("win", "win_on_model_labels") and c.get("promotable") is True and c.get("kept") is True and h.get("board")):
         raise PushError(f"choice.json says {c.get('outcome') or 'nothing'} (kept {c.get('kept')}, promotable "
                         f"{c.get('promotable')}): only a held-out win on a key that is not a proxy may be published. "

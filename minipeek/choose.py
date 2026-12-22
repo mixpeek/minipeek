@@ -24,7 +24,8 @@ What a run does:
    verdict is a win: the lower end of the paired difference, object by object, is above 0. A tie is a loss.
    On a key marked use: proxy, fixture or explore, or whose truth is model, the best a run can say is win_on_proxy, and
    it is never promotable. A key whose model labels are declared (measure.py's labelling:) says win_on_model_labels,
-   promotable to the publisher's own org only. Otherwise a held-out win is a win, and is promotable.
+   promotable; publishing it public needs score.yaml's model_labels rules (publish.public_score). Otherwise a held-out
+   win is a win, and is promotable.
 
 The record carries both results: the tuning finalist's and the held-out one. With a record folder it is written to
 RECORD/choice.json, and `minipeek publish` refuses a folder whose choice.json is not a promotable held-out win.
@@ -60,7 +61,7 @@ RULE = ("kept when the tuning finalist beats the baseline on held-out by at leas
         "win (the paired interval's lower end above 0); a tie is a loss; "
         "a tuning finalist is not a held-out win; a result on a proxy, fixture, explore or model key is at most "
         "win_on_proxy and is never promotable; on a declared model-labelled key a win is win_on_model_labels, "
-        "promotable to the publisher's own org and never public")
+        "promotable, and public only through score.yaml's model_labels rules")
 
 
 class ChooseError(ValueError):
@@ -99,8 +100,8 @@ def code_hash(record: str | Path | None = None, fn: Callable | None = None) -> s
 
 
 def basis(key: dict) -> str:
-    """held-out when a win can be promoted, model-labelled when a model's declared labels are the truth (promoted to the
-    publisher's own org only), proxy when its answers stand in for real ones."""
+    """held-out when a win can be promoted, model-labelled when a model's declared labels are the truth, proxy when its
+    answers stand in for real ones."""
     if key.get("use", "publish") in PROXY_USES:
         return "proxy"
     if key["truth"] == "model":

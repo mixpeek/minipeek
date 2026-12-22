@@ -91,9 +91,10 @@ F2 = {"span_f2": "span_f1", "presence_f2": "presence_f1"}
 MEASURES = (*SPAN, *LABEL, "value_accuracy", "presence_f1", "word_accuracy", *F2)
 TRUTHS = ("person", "source", "model")
 LABELLING = {"model", "family", "prompt_version", "prompt_sha256", "passes", "agreement", "resolved_by", "labelled_at"}
-#: the basis a model-labelled key's score.yaml names: Mixpeek's publishing check (shared/plugins/bar.py) knows the
-#: bases by these words and refuses any other, so the two-pass detail goes beside it in test.labelling
-MODEL_BASIS = "model_drafted"
+#: the basis a declared model-labelled key's score.yaml names, the word Mixpeek's publishing check reads for a model's
+#: frozen, multi-pass labels; the labelling detail goes beside it in test.labelling
+MODEL_BASIS = "model_labels"
+MODEL_BASIS_WORDS = "labelled by a model, not checked by a person"
 USES = ("publish", "explore", "proxy", "fixture")  # only publish may score a publication
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
 KEY_FIELDS = {"dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
@@ -716,7 +717,7 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
     test = {"name": result["dataset"], "version": result["version"], "measure": m, "truth": result["truth"],
             "frozen_at": when["frozen_at"], "first_trial_at": when["first_trial_at"]}
     if labelled:
-        test.update(basis=MODEL_BASIS, labelling=lab)
+        test.update(basis=MODEL_BASIS, basis_words=MODEL_BASIS_WORDS, labelling=lab)
     return {"code_hash": facts["code_hash"], "commit": facts["commit"], "date": result["date"],
             "cost_per_item_usd": facts["cost_per_item_usd"],
             "test": test,
