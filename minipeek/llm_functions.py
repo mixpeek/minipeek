@@ -116,6 +116,8 @@ def llm_function(row, params, ctx):
                                    temperature=float(params.get("temperature", 0)))
         if isinstance(parsed, dict):
             keep_answer(key, parsed)
+    if not isinstance(parsed, dict) and params.get("output_schema"):  # the record promised fields: a free-text reply has none
+        raise ValueError(f"llm_function: the model's reply does not fit the declared output_schema: {str(raw)[:200]!r}")
     doc = dict(parsed) if isinstance(parsed, dict) else {"answer": raw}
     root = row.get("source_video_url") or row.get("video")
     if root:

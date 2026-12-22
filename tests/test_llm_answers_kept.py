@@ -35,3 +35,16 @@ def test_an_answer_is_asked_once_and_filed_by_the_media_not_its_path(tmp_path, m
 
     monkeypatch.setenv("MINIPEEK_LLM_FRESH", "1")
     assert fn(_row(tmp_path), PARAMS, None)[0]["says"] == "answer 4"                          # asked again on request
+
+
+def test_a_reply_that_does_not_fit_the_declared_schema_raises_and_is_not_kept(tmp_path, monkeypatch):
+    """A free-text reply used to be stored as {"answer": ...}, so every field the schema promised was silently missing."""
+    import pytest
+
+    monkeypatch.setenv("MINIPEEK_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: ("I cannot tell", None))
+    with pytest.raises(ValueError, match="output_schema"):
+        lf.llm_function(_row(tmp_path), PARAMS, None)
+    assert not (tmp_path / "home" / "llm-answers.json").exists()
+    free = {k: v for k, v in PARAMS.items() if k != "output_schema"}
+    assert lf.llm_function(_row(tmp_path), free, None)[0]["answer"] == "I cannot tell"   # no schema: the text is the answer
