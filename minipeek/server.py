@@ -399,6 +399,26 @@ def create_app(store: Store | None = None) -> FastAPI:
         threading.Thread(target=run, name=f"batch-{bid}", daemon=True).start()
         return at_submit
 
+    @app.post("/v1/collections/{cid}/trigger", status_code=202)
+    def trigger_collection(cid: str, body: dict = Body(default={}), x_namespace: str = NS):
+        """Mixpeek's TriggerCollectionResponse: process a collection's sources through it (the parent's documents
+        for a collection over a collection), then the collections it feeds. The batch runs behind the answer."""
+        ns = svc.ns(x_namespace)
+        bt = svc.trigger_batch(ns, cid, body or {})
+        coll = svc._get(ns, "collections", cid)
+        src = coll.get("source") or {}
+        trig = bt["trigger"]
+        count = (sum(len(ns.rows("collections", c)) for c in trig["source_collection_ids"])
+                 if trig.get("source_collection_ids") is not None else None)
+        view = svc.batch_view(ns, submit_async(ns, bt["bucket_id"], bt["batch_id"]))
+        return {"batch_id": bt["batch_id"], "task_id": view["task_id"], "collection_id": coll["collection_id"],
+                "source_bucket_ids": None if src.get("type") == "collection" else [bt["bucket_id"]],
+                "source_collection_ids": trig.get("source_collection_ids"),
+                "object_count": None if src.get("type") == "collection" else len(bt["object_ids"]),
+                "batch_ids": [bt["batch_id"]], "task_ids": [view["task_id"]], "batch_count": 1,
+                "document_count": count, "total_tiers": view["total_tiers"],
+                "message": f"Processing {coll['collection_name']} and the collections it feeds", "estimate": None}
+
     @app.post("/v1/buckets/{b}/batches/{bid}/submit")
     def submit(b: str, bid: str, x_namespace: str = NS):
         """Mixpeek's TaskResponse for the submit: the batch's own task id (a UUID, not the batch id), PENDING as

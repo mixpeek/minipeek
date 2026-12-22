@@ -793,6 +793,38 @@ class Service:
             return self.submit_batch(ns, bucket_ident, bt["batch_id"])
         return bt
 
+    def trigger_batch(self, ns: Namespace, ident: str, body: dict) -> dict:
+        """Mixpeek's POST /v1/collections/{id}/trigger as a batch: a collection over a bucket processes the bucket's
+        objects (include_buckets, object_ids, source_filters); a collection over collections processes those
+        collections' documents (include_collections, source_filters). Either way the collections it feeds run after
+        it. dedup_strategy skip (the default) leaves a source that already has documents here as it is. The batch is
+        filed under the root bucket of the source chain, as on Mixpeek."""
+        coll = self._get(ns, "collections", ident)
+        src = coll.get("source") or {}
+        root, seen = coll, set()
+        while (root.get("source") or {}).get("type") == "collection" and root["collection_id"] not in seen:
+            seen.add(root["collection_id"])
+            root = ns.get("collections", root["source"]["collection_ids"][0])
+        buckets = (root.get("source") or {}).get("bucket_ids") or []
+        if not buckets:
+            raise ApiError(400, f"collection '{coll['collection_name']}' has no source bucket to trigger from")
+        filters = body.get("source_filters")
+        trigger: dict = {"collection_id": coll["collection_id"], "source_filters": filters}
+        if src.get("type") == "collection":
+            given = [self._get(ns, "collections", c)["collection_id"] for c in body.get("include_collections") or []]
+            trigger["source_collection_ids"] = [c for c in src.get("collection_ids") or [] if not given or c in given]
+            bucket, ids = buckets[0], []
+        else:
+            given = [self._get(ns, "buckets", b)["bucket_id"] for b in body.get("include_buckets") or []]
+            bucket = next((b for b in src.get("bucket_ids") or [] if not given or b in given), buckets[0])
+            ids = body.get("object_ids") or [r["object_id"] for r in ns.rows("buckets", bucket) if matches(r, filters)]
+        bt = {"batch_id": new_id("batches"), "bucket_id": bucket, "object_ids": ids, "collection_ids": [],
+              "dedup_strategy": body.get("dedup_strategy") or "skip", "batch_name": None, "trigger": trigger,
+              "status": "DRAFT", "created_at": now()}
+        ns.batches[bt["batch_id"]] = bt
+        ns.save()
+        return bt
+
     def estimate_batch(self, ns: Namespace, bucket_ident: str, batch_id: str) -> dict:
         bt = self._batch(ns, batch_id)
         return {"batch_id": batch_id, "object_count": len(bt["object_ids"]), "estimated_usd": 0.0, "estimated_credits": 0,
@@ -910,6 +942,17 @@ class Service:
                    and (not bt["collection_ids"] or c["collection_id"] in bt["collection_ids"])]
         tier, done = 0, set()
         frontier = [(c, rows, False) for c in targets]
+        start = bt.get("trigger")
+        if start:  # POST /v1/collections/{id}/trigger: the one collection, from its sources' rows, then its children
+            coll = ns.get("collections", start["collection_id"])
+            if start.get("source_collection_ids"):
+                rows = []
+                src = [d for sc in start["source_collection_ids"] for d in ns.rows("collections", sc)
+                       if matches(d, start.get("source_filters"))]
+                frontier = [(coll, src, True)]
+            else:
+                rows = [r for r in rows if matches(r, start.get("source_filters"))]
+                frontier = [(coll, rows, False)]
         reach = {c["collection_id"] for t in self.batch_tiers(ns, bt) for c in t}
         waited: dict[str, int] = {}
         while frontier:
