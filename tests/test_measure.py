@@ -274,7 +274,9 @@ reads: [video]   # kept
 
 
 @pytest.mark.parametrize("text", [RECORD, "name: cutter   # kept\nreads: [video]\n",
-                                  "name: c   # kept\nevidence:\n  items:\n  - {dataset: d, metric: f1, score: 0.1, date: 2026-01-02}\n"])
+                                  "name: c   # kept\nevidence:\n  items:\n  - {dataset: d, metric: f1, score: 0.1, date: 2026-01-02}\n",
+                                  # Mixpeek's records also write evidence as a bare list: it crashed with 'list' has no .get
+                                  "name: c   # kept\nevidence:\n- {dataset: d, metric: f1, score: 0.1, date: 2026-01-02}\n"])
 def test_evidence_goes_into_a_record_once_and_nothing_else_moves(tmp_path, text):
     f = tmp_path / "r.yaml"
     f.write_text(text)
@@ -282,8 +284,10 @@ def test_evidence_goes_into_a_record_once_and_nothing_else_moves(tmp_path, text)
     measure.add_evidence(f, item)
     measure.add_evidence(f, item)
     doc = yaml.safe_load(f.read_text())
-    assert [json.loads(json.dumps(x, default=str)) for x in doc["evidence"]["items"]].count(item) == 1
-    assert len(doc["evidence"]["items"]) == (2 if "0.1" in text else 1) and "unmeasured" not in doc["evidence"]
+    items = doc["evidence"] if isinstance(doc["evidence"], list) else doc["evidence"]["items"]
+    assert isinstance(doc["evidence"], list) == ("evidence:\n-" in text)                   # the file keeps its shape
+    assert [json.loads(json.dumps(x, default=str)) for x in items].count(item) == 1
+    assert len(items) == (2 if "0.1" in text else 1) and "unmeasured" not in doc["evidence"]
     assert "# kept" in f.read_text() and ("# about the reads" in f.read_text()) == (text is RECORD)
 
 

@@ -570,13 +570,18 @@ def add_evidence(record: str | Path, item: dict) -> None:
     if not isinstance(doc, dict):
         raise MeasureError(f"{p} is not a record")
     have = doc.get("evidence") or {}
-    if item in json.loads(json.dumps(have.get("items") or [], default=str)):
+    # Mixpeek's records write evidence as a bare list as often as {items: [...]}: keep whichever shape the file has
+    flat = isinstance(have, list)
+    if not flat and not isinstance(have, dict):
+        raise MeasureError(f"{p}: evidence is neither a list nor a mapping with items")
+    old_items = json.loads(json.dumps(have if flat else have.get("items") or [], default=str))
+    if item in old_items:
         return
     lines, start = text.splitlines(), None
     for i, ln in enumerate(lines):
         if ln.startswith("evidence:"):
             start = i
-    block = {"evidence": {"items": [*json.loads(json.dumps(have.get("items") or [], default=str)), item]}}
+    block = {"evidence": [*old_items, item] if flat else {"items": [*old_items, item]}}
     new = yaml.safe_dump(block, sort_keys=False, allow_unicode=True, width=1000).splitlines()
     if start is None:
         lines += new
