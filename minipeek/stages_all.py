@@ -488,10 +488,8 @@ def _search_kind(kind: str, pool, out: str, s: dict, q: dict, ctx) -> list[tuple
                 continue
             sc = fmt.maxsim(Q, D)
         else:
-            shared = [Q[int(i)] * float(x) for i, x in zip(v["indices"], v["values"]) if int(i) in Q]
-            if not shared:
-                continue
-            sc = float(sum(shared))
+            # a document sharing no index scores 0 and is still a result, as the format's search_sparse answers
+            sc = float(sum(Q[int(i)] * float(x) for i, x in zip(v["indices"], v["values"]) if int(i) in Q))
         if s.get("min_score") is None or sc >= float(s["min_score"]):
             hits.append((d["document_id"], sc))
     hits.sort(key=lambda h: -h[1])

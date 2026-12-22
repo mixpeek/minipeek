@@ -74,10 +74,16 @@ def version() -> str:
 def vector_kinds() -> list[str]:
     """The vector kinds the installed format defines: its published structure list when it has one, else the tags its
     codec decodes. A kind added to the format shows up here on the next pin bump."""
-    listed = getattr(lib(), "STRUCTURES", None)
+    listed = structures()
     if listed:
-        return sorted({(s.get("kind") if isinstance(s, dict) else str(s)) for s in listed})
+        return sorted({s.get("wal_kind") or s.get("kind") or s.get("name") for s in listed})
     return sorted(set(re.findall(r'tag == "(\w+)"', inspect.getsource(wal()._vec))))
+
+
+def structures() -> list[dict]:
+    """The format's own structure list (mvs-format 0.2.1 and later): each vector kind with a fixture (docs, query,
+    expected order) a consumer round-trips and queries. Empty on a release that predates it."""
+    return [s for s in getattr(lib(), "STRUCTURES", None) or [] if isinstance(s, dict)]
 
 
 def multivec():

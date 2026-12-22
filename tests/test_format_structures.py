@@ -18,6 +18,14 @@ CASES = {
 NOT_YET: dict[str, str] = {}
 
 
+def _cases() -> dict:
+    """kind -> ({doc id: value}, query value, expected ids): the format's own fixtures (STRUCTURES, mvs-format 0.2.1
+    and later), else the cases above for an older release."""
+    got = {s.get("wal_kind") or s.get("name"): (s["fixture"]["docs"], s["fixture"]["query"], s["fixture"]["expected"])
+           for s in fmt.structures() if s.get("fixture")}
+    return got or {k: ({f"d{i}": v for i, v in enumerate(vals)}, q["value"], want) for k, (vals, q, want) in CASES.items()}
+
+
 def _home(home):
     import minipeek
 
@@ -30,16 +38,17 @@ def _home(home):
 def test_each_kind_round_trips_through_the_format_and_is_searchable(kind, home):
     if kind in NOT_YET:
         pytest.xfail(NOT_YET[kind])
-    assert kind in CASES, f"mvs-format defines the vector kind {kind!r}, which minipeek neither handles nor lists in NOT_YET"
-    values, query, want = CASES[kind]
+    cases = _cases()
+    assert kind in cases, f"mvs-format defines the vector kind {kind!r}, which minipeek neither handles nor lists in NOT_YET"
+    docs, qv, want = cases[kind]
     svc, ns = _home(home)
     c = ns.put("collections", {"collection_name": "k"})
     ns.write_rows("collections", c["collection_id"],
-                  [{"document_id": f"d{i}", "collection_id": c["collection_id"], "n": i, "_vectors": {"f": v}}
-                   for i, v in enumerate(values)])
+                  [{"document_id": d, "collection_id": c["collection_id"], "_vectors": {"f": v}} for d, v in docs.items()])
     theirs = fmt.lib().open(svc.store.root / "mvs").namespace(ns.id).documents()
-    for i, v in enumerate(values):
-        doc = theirs[f"d{i}"]
+    query = {"input_mode": "vector", "value": qv}
+    for d, v in docs.items():
+        doc = theirs[d]
         assert "f" in doc["vectors"] and "f" not in doc["payload"], f"{kind}: not stored as the format's vector"
         got = doc["vectors"]["f"]
         if kind == "Sparse":
