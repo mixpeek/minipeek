@@ -511,6 +511,9 @@ def main(argv=None) -> int:
     from . import fit as _fit
 
     _fit.add_parsers(sub)
+    from . import judge as _judge
+
+    _judge.add_parser(sub)
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -654,6 +657,10 @@ def main(argv=None) -> int:
         from . import author
 
         return author.main(a)
+    if a.cmd == "judge":  # prediction files any code made: the store's state tables and trial log only
+        from . import judge
+
+        return judge.main(a)
     if a.cmd == "choose":  # needs the store's state tables and trial log, not the service
         from . import choose
 
