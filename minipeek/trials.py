@@ -27,7 +27,6 @@ from . import measure, state
 
 SEARCH = ("ndcg10", "f2", "f1", "recall", "precision", "mrr")  # evaluate()'s per-query scores, as search_<name>
 SETTINGS = ("isolated", "chained")
-BASIS = {"person": "a person's labels", "source": "a fact in the source", "model": "a model's labels, a stand-in for truth"}
 
 
 def _rid(dataset: str, n: int) -> str:
@@ -129,7 +128,7 @@ def _table(ts: list[dict], by: str) -> dict:
     least = lambda k: min((t for t in ties if t.get(k) is not None), key=lambda t: (t[k], -_score(t, by)), default={}).get("n")  # noqa: E731
     r = ts[0]["result"]
     return {"split": r["split"], "setting": ts[0].get("setting"), "version": r["version"], "key_sha256": r["key_sha256"],
-            "truth": r["truth"], "basis": BASIS[r["truth"]], "by": by, "trials": rows, "best": best and best["n"],
+            "truth": r["truth"], "basis": measure.basis_words((r.get("inputs") or {}).get("key") or {"truth": r["truth"]}), "by": by, "trials": rows, "best": best and best["n"],
             "cheapest": least("cost_usd"), "fastest": least("seconds")}
 
 

@@ -79,11 +79,14 @@ def plan(folder: str | Path, public: bool = False) -> dict:
     if rec.get("visibility", want) != want:
         raise PushError(f"plugin.yaml says visibility: {rec['visibility']} and this would publish it {want}; "
                         + ("add --public, or change the file" if want == "private" else "change the file, or drop --public"))
-    chosen(folder)
+    chosen(folder, public)
     files = files_of(folder)
     if public and Path("score.yaml") not in files:
         raise PushError("a public extractor needs its held-out scores: write score.yaml with "
                         "`minipeek measure --split heldout --score-report`")
+    if public and model_scored(folder):
+        raise PushError("score.yaml was measured against a model's labels (test.basis model_drafted): Mixpeek's public "
+                        "catalogue takes a person's labels or a fact of the source; publish it to your own org instead")
     data = archive(folder, files)
     if len(data) > MAX_BYTES:
         raise PushError(f"the zip is {len(data) / 1e6:.0f} MB; Mixpeek takes up to {MAX_BYTES // 1024 ** 2} MB")
@@ -92,9 +95,20 @@ def plan(folder: str | Path, public: bool = False) -> dict:
             "files": [p.as_posix() for p in files], "archive": data}
 
 
-def chosen(folder: str | Path) -> None:
+def model_scored(folder: str | Path) -> bool:
+    """Whether the folder's score.yaml stands on a model's labels."""
+    f = Path(folder) / "score.yaml"
+    try:
+        test = (yaml.safe_load(f.read_text()) or {}).get("test") or {} if f.is_file() else {}
+    except yaml.YAMLError:
+        return False
+    return isinstance(test, dict) and (test.get("truth") == "model" or test.get("basis") == "model_drafted")
+
+
+def chosen(folder: str | Path, public: bool = False) -> None:
     """A folder that carries a chooser's verdict (choice.json, from `minipeek choose`) is sent only when that verdict is a
-    promotable held-out win. A tuning finalist is not a held-out win, and a win on a proxy key is not promotable."""
+    promotable held-out win. A tuning finalist is not a held-out win, and a win on a proxy key is not promotable. A win
+    on a declared model-labelled key goes to the publisher's own org only."""
     f = Path(folder) / "choice.json"
     if not f.is_file():
         return
@@ -104,7 +118,9 @@ def chosen(folder: str | Path) -> None:
         raise PushError("choice.json is not JSON; run `minipeek choose` again or remove it") from None
     c = c if isinstance(c, dict) else {}
     h = c.get("heldout") or {}
-    if not (c.get("outcome") == "win" and c.get("promotable") is True and c.get("kept") is True and h.get("board")):
+    if c.get("outcome") == "win_on_model_labels" and public:
+        raise PushError("choice.json is a win on a model's labels: it may be published to your own org, never public")
+    if not (c.get("outcome") in ("win", "win_on_model_labels") and c.get("promotable") is True and c.get("kept") is True and h.get("board")):
         raise PushError(f"choice.json says {c.get('outcome') or 'nothing'} (kept {c.get('kept')}, promotable "
                         f"{c.get('promotable')}): only a held-out win on a key that is not a proxy may be published. "
                         "A tuning finalist is not a held-out win")

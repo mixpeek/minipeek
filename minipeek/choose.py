@@ -22,7 +22,8 @@ What a run does:
    version is refused and names the first.
 5. The verdict: kept is true when the finalist beats the baseline on held-out by at least the margin. A tie is a loss.
    On a key marked use: proxy, fixture or explore, or whose truth is model, the best a run can say is win_on_proxy, and
-   it is never promotable. Otherwise a held-out win is a win, and only a win is promotable.
+   it is never promotable. A key whose model labels are declared (measure.py's labelling:) says win_on_model_labels,
+   promotable to the publisher's own org only. Otherwise a held-out win is a win, and is promotable.
 
 The record carries both results: the tuning finalist's and the held-out one. With a record folder it is written to
 RECORD/choice.json, and `minipeek publish` refuses a folder whose choice.json is not a promotable held-out win.
@@ -53,10 +54,11 @@ from . import tune_extractor as te
 
 TABLE = "choices"
 PROXY_USES = ("proxy", "fixture", "explore")
-OUTCOMES = ("win", "win_on_proxy", "no_win_keep_baseline")
+OUTCOMES = ("win", "win_on_model_labels", "win_on_proxy", "no_win_keep_baseline")
 RULE = ("kept when the tuning finalist beats the baseline on held-out by at least the margin; a tie is a loss; "
         "a tuning finalist is not a held-out win; a result on a proxy, fixture, explore or model key is at most "
-        "win_on_proxy and is never promotable")
+        "win_on_proxy and is never promotable; on a declared model-labelled key a win is win_on_model_labels, "
+        "promotable to the publisher's own org and never public")
 
 
 class ChooseError(ValueError):
@@ -95,8 +97,13 @@ def code_hash(record: str | Path | None = None, fn: Callable | None = None) -> s
 
 
 def basis(key: dict) -> str:
-    """held-out when a win can be promoted, proxy when its answers stand in for real ones."""
-    return "proxy" if key.get("use", "publish") in PROXY_USES or key["truth"] == "model" else "held-out"
+    """held-out when a win can be promoted, model-labelled when a model's declared labels are the truth (promoted to the
+    publisher's own org only), proxy when its answers stand in for real ones."""
+    if key.get("use", "publish") in PROXY_USES:
+        return "proxy"
+    if key["truth"] == "model":
+        return "model-labelled" if measure.model_labelled(key) else "proxy"
+    return "held-out"
 
 
 def trial_hash(code: str, params: dict, key: dict, split: str) -> str:
@@ -252,8 +259,9 @@ def verdict(row: dict, held: dict | None) -> dict:
         if fin is None or gain(x["score"], fin["score"], maximize) > 0:
             fin = x
     kept = bool(held) and beats(held["finalist_score"], held["baseline_score"], maximize, d["margin"])
-    outcome = ("win" if d["basis"] == "held-out" else "win_on_proxy") if kept else "no_win_keep_baseline"
-    promotable = outcome == "win"
+    outcome = ({"held-out": "win", "model-labelled": "win_on_model_labels"}.get(d["basis"], "win_on_proxy") if kept
+               else "no_win_keep_baseline")
+    promotable = outcome in ("win", "win_on_model_labels")
     return {
         "run": row["run"], "extractor": d["extractor"], "code_hash": d["code_hash"], "key": d["key"],
         "key_sha256": d["key_sha256"], "basis": d["basis"], "metric": d["metric"], "direction": d["direction"],

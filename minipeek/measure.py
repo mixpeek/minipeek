@@ -12,6 +12,13 @@ answer key entry per object. The key says what to measure, so nothing here knows
     version: 1
     truth: person                 # person (labels someone made), source (a fact read from the file) or model
     labelled_by: reviewer-1       # optional; who made a person's labels (`minipeek annotate` writes it)
+    labelling:                    # truth: model only, and needed before a model's labels may score a publication
+      model: <model id>           # the model that labelled
+      family: <family>            # its family: a candidate of the same family is reported as not independent
+      prompt_version: v3          # the labelling prompt's version (prompt_sha256 optional)
+      passes: 2                   # independent labelling passes, 2 or more
+      agreement: {roles: 0.94}    # the passes' agreement per label list, 0 to 1
+      resolved_by: <how>          # optional: how the passes' disagreements were settled
     measures: [span_f1, boundary_error_mean_s]     # default: every measure the key has answers for
     primary: span_f1              # the one a winner is picked on, named before the first trial; never one in seconds
     heldout_ids: [v7, v8]         # optional; without it the hash's third is held out, as in evaluate.py
@@ -83,10 +90,14 @@ LABEL = ("labelled_span_f1", "label_seconds", "label_accuracy")
 F2 = {"span_f2": "span_f1", "presence_f2": "presence_f1"}
 MEASURES = (*SPAN, *LABEL, "value_accuracy", "presence_f1", "word_accuracy", *F2)
 TRUTHS = ("person", "source", "model")
+LABELLING = {"model", "family", "prompt_version", "prompt_sha256", "passes", "agreement", "resolved_by", "labelled_at"}
+#: the basis a model-labelled key's score.yaml names: Mixpeek's publishing check (shared/plugins/bar.py) knows the
+#: bases by these words and refuses any other, so the two-pass detail goes beside it in test.labelling
+MODEL_BASIS = "model_drafted"
 USES = ("publish", "explore", "proxy", "fixture")  # only publish may score a publication
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
 KEY_FIELDS = {"dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
-              "number_tolerance", "allow_overlap", "objects", "description", "use", "licence", "labelled_by"}
+              "number_tolerance", "allow_overlap", "objects", "description", "use", "licence", "labelled_by", "labelling"}
 
 
 class MeasureError(ValueError):
@@ -124,6 +135,41 @@ def problems(pred: dict, length: float | None = None, allow_overlap: bool = Fals
     return out
 
 
+def _check_labelling(key: dict) -> None:
+    lab = key["labelling"]
+    if key["truth"] != "model":
+        raise MeasureError("labelling: describes a model's labels; this key's truth is " + str(key["truth"]))
+    if not isinstance(lab, dict):
+        raise MeasureError("labelling: is a mapping (model, family, prompt_version, passes, agreement)")
+    if extra := sorted(set(lab) - LABELLING):
+        raise MeasureError(f"labelling: unknown field(s) {', '.join(extra)}")
+    for f in ("model", "family", "prompt_version"):
+        if not isinstance(lab.get(f), str) or not lab[f].strip():
+            raise MeasureError(f"labelling.{f} is needed: the {f.replace('_', ' ')} the labels came from")
+    if isinstance(lab.get("passes"), bool) or not isinstance(lab.get("passes"), int) or lab["passes"] < 2:
+        raise MeasureError("labelling.passes is the number of independent labelling passes, 2 or more")
+    agree = lab.get("agreement")
+    if not isinstance(agree, dict) or not agree or any(not _num(v) or not 0 <= v <= 1 for v in agree.values()):
+        raise MeasureError("labelling.agreement gives the passes' agreement for each label list, a number from 0 to 1")
+
+
+def model_labelled(key: dict) -> bool:
+    """A key whose answers a model labelled, declared: which model, its family, the prompt version, two or more passes and
+    their agreement. Such a key may score a publication, and everything that shows the score says a model labelled it."""
+    return key.get("truth") == "model" and isinstance(key.get("labelling"), dict)
+
+
+def basis_words(key: dict) -> str:
+    """How a listing names a key's truth. A model's labels are never called a person's or exact."""
+    if model_labelled(key):
+        lab = key["labelling"]
+        agree = ", ".join(f"{k} {v:.2f}" for k, v in lab["agreement"].items())
+        return (f"labels the model {lab['model']} made in {lab['passes']} independent passes (prompt {lab['prompt_version']}; "
+                f"agreement {agree}), not a person's")
+    return {"person": "a person's labels", "source": "a fact in the source",
+            "model": "a model's labels, a stand-in for truth"}[key["truth"]]
+
+
 def load_key(source: str | Path | dict) -> dict:
     """An answer key, checked: anything it says that is not understood is refused, never ignored."""
     key = dict(source) if isinstance(source, dict) else yaml.safe_load(Path(source).read_text())
@@ -137,6 +183,8 @@ def load_key(source: str | Path | dict) -> dict:
             raise MeasureError(f"the answer key needs {f}")
     if key["truth"] not in TRUTHS:
         raise MeasureError(f"truth is one of {', '.join(TRUTHS)}: who made the answers")
+    if "labelling" in key:
+        _check_labelling(key)
     if key.get("use", "publish") not in USES:
         raise MeasureError("use is publish, explore for data whose licence forbids commercial use, proxy for answers "
                            "that stand in for the real ones, or fixture for made-up test data")
@@ -495,8 +543,9 @@ def evidence(result: dict, source: str) -> dict:
     record's approval."""
     if result["split"] != "heldout":
         raise MeasureError("a record's evidence is a held-out score: measure with --split heldout")
-    if result["truth"] == "model":
-        raise MeasureError("a model wrote these answers; a record's evidence needs a person's labels or a fact of the source")
+    if result["truth"] == "model":  # a record's evidence item has no field for its basis, so it would read as a person's
+        raise MeasureError("a model wrote these answers; a record's evidence needs a person's labels or a fact of the source "
+                           "(a declared model-labelled key scores a publication through score.yaml, which names its basis)")
     if result["refused"]:
         raise MeasureError(f"{len(result['refused'])} prediction(s) were refused; evidence needs a run with none")
     if wrong := check(result):
@@ -544,7 +593,7 @@ def add_evidence(record: str | Path, item: dict) -> None:
     os.replace(tmp, p)
 
 
-FACTS = {"code_hash", "commit", "cost_per_item_usd", "not_tried", "looked_at", "kinds"}
+FACTS = {"code_hash", "commit", "cost_per_item_usd", "not_tried", "looked_at", "kinds", "families"}
 
 
 def _sidecar(key_path: str | Path) -> Path:
@@ -627,9 +676,12 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
         raise MeasureError("this key is for exploring only (its data's licence forbids commercial use): it cannot score a publication")
     if (use := result["inputs"]["key"].get("use", "publish")) != "publish":
         raise MeasureError(f"this key is marked use: {use}: its answers stand in for real ones and cannot score a publication")
-    if result["truth"] == "model":
-        raise MeasureError("a model's labels may train, never score a publication: the truth is a person's or the source's")
-    lost, extra = sorted(FACTS - {"kinds"} - set(facts)), sorted(set(facts) - FACTS)
+    labelled = model_labelled(result["inputs"]["key"])
+    if result["truth"] == "model" and not labelled:
+        raise MeasureError("a model's labels may train, never score a publication, unless the key declares them: add "
+                           "labelling: (model, family, prompt_version, passes of 2 or more, agreement per label list) "
+                           "before freezing it")
+    lost, extra = sorted(FACTS - {"kinds", "families"} - set(facts)), sorted(set(facts) - FACTS)
     if lost or extra:
         raise MeasureError("the facts file " + "; ".join([f"needs {', '.join(lost)}"] * bool(lost)
                                                        + [f"has unknown {', '.join(extra)}"] * bool(extra)))
@@ -644,10 +696,30 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
     if odd := sorted(set(kinds) - {name, *result["baselines"]}):
         raise MeasureError(f"kinds names candidates that were not scored: {', '.join(odd)}")
     scored = {name: result, **result["baselines"]}
+    fam = facts.get("families") or {}
+    if labelled:  # every candidate says its family, so one the labeller's family favours is never scored silently
+        if not isinstance(fam, dict) or (lost := sorted(set(scored) - set(fam))):
+            raise MeasureError("a model labelled this key: the facts file's families: names each scored candidate's model "
+                               f"family (null for one with no model); missing {', '.join(lost) if isinstance(fam, dict) else 'all'}")
+        if odd := sorted(set(fam) - set(scored)):
+            raise MeasureError(f"families names candidates that were not scored: {', '.join(odd)}")
+    lab = result["inputs"]["key"].get("labelling") or {}
+
+    def entry(n, s):
+        out = {"kind": kinds[n], "items": items(key, s, m)}
+        if labelled:
+            same = fam.get(n) is not None and str(fam[n]).strip().lower() == lab["family"].strip().lower()
+            out.update(family=fam.get(n), independent=not same,
+                       **({"not_independent": f"the same model family as the labeller ({lab['family']})"} if same else {}))
+        return out
+
+    test = {"name": result["dataset"], "version": result["version"], "measure": m, "truth": result["truth"],
+            "frozen_at": when["frozen_at"], "first_trial_at": when["first_trial_at"]}
+    if labelled:
+        test.update(basis=MODEL_BASIS, labelling=lab)
     return {"code_hash": facts["code_hash"], "commit": facts["commit"], "date": result["date"],
             "cost_per_item_usd": facts["cost_per_item_usd"],
-            "test": {"name": result["dataset"], "version": result["version"], "measure": m, "truth": result["truth"],
-                     "frozen_at": when["frozen_at"], "first_trial_at": when["first_trial_at"]},
-            "winner": name, "candidates": {n: {"kind": kinds[n], "items": items(key, s, m)} for n, s in scored.items()},
+            "test": test,
+            "winner": name, "candidates": {n: entry(n, s) for n, s in scored.items()},
             "rerun": items(key, score(key, rerun, "heldout"), m), "not_tried": facts["not_tried"],
             "looked_at": facts["looked_at"]}

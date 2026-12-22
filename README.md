@@ -283,6 +283,10 @@ The promotion rule:
 - `kept` is true only when the finalist beats the baseline on held-out by at least the margin. A tie is a loss.
 - On a key marked `use: proxy`, `fixture` or `explore`, or with `truth: model`, a win is at most `win_on_proxy`. It is
   never promotable.
+- A key a model labelled may declare it with `labelling:` (the model, its family, the prompt version, two or more
+  independent passes and their agreement per label list). A win on it is `win_on_model_labels`: promotable to your own
+  org, never public. Its `score.yaml` names the basis `model_drafted` with the labelling beside it, the facts file's
+  `families:` names each candidate's model family, and a candidate of the labeller's family is marked not independent.
 - The record holds both results, the finalist's on tuning and the one on held-out. It goes to the folder as
   `choice.json`, and `minipeek publish` refuses the folder unless that verdict is a promotable held-out win.
 
@@ -336,7 +340,8 @@ minipeek fit --model topics@1 --export-record topics/v1     # a record tune-extr
 each object's media) or `--features` (a record folder or `module:function` that returns numbers). `--learner` is
 `linear` (numpy, no extra dependency), `sklearn-logistic`, `mlp` (torch) or `finetune`, which fine-tunes the model you
 name with `--base MODEL` (transformers, with LoRA when peft is installed). The last three need `pip install
-minipeek[train]`. A key labelled by a model may train, and the card says so, but it can never score a publication.
+minipeek[train]`. A key labelled by a model may train, and the card says so. It scores a publication only when it declares its labelling (see
+`minipeek choose` above), and then only for your own org.
 `python scripts/fit_demo.py` runs the whole loop offline: a real weight update, a clean restart that reads the model
 from MVS alone, and a held-out score on labels a person made, against the majority class.
 
