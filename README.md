@@ -910,8 +910,7 @@ changed:
 ```
 
 minipeek writes and reads through the format's own library, [mvs-format](https://pypi.org/project/mvs-format/), a
-pinned dependency (`minipeek.fmt` loads it as `mvs_format`, so Mixpeek's server package, also named `mvs`, cannot
-stand in for it). Every vector kind the format defines is stored as that kind: dense, sparse (`{indices, values}`)
+pinned dependency imported as `mvs_format`, a name Mixpeek's server package (`mvs`) cannot shadow. Every vector kind the format defines is stored as that kind: dense, sparse (`{indices, values}`)
 and multi-vector (a list of token or patch vectors, searched by exact MaxSim). A search on a sparse or multi-vector
 field takes its query as vectors (`input_mode: vector`). `tests/test_format_structures.py` writes, reads back with the
 format's reader, and searches each kind the pinned release defines, so a release that adds one fails CI by name until

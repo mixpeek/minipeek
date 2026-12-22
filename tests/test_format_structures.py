@@ -68,3 +68,15 @@ def test_minipeek_loads_the_format_under_its_own_name_even_when_another_mvs_is_i
 
     assert getattr(mvs, "SERVER", False)
     assert fmt.lib().open and fmt.wal().encode_commit
+
+
+def test_writing_loads_only_the_codec():
+    """A process that writes and reads its own namespaces loads the format's codec, not its reader and connectors (the
+    whole package added about 3 MB to the benchmark's peak)."""
+    import subprocess
+    import sys
+
+    code = ("import sys, minipeek.store; "
+            "print(sorted(m for m in sys.modules if m.startswith('mvs_format')))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
+    assert out == "['mvs_format.wal']", out

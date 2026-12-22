@@ -1,69 +1,80 @@
 """The MVS format library (github.com/mixpeek/mvs-format, `pip install mvs-format`), minipeek's store codec and its
 source for which vector structures exist.
 
-The library imports as `mvs`, the name Mixpeek's server package also has, so with Mixpeek's code on the path
-(MINIPEEK_MIXPEEK_REPO) a plain `import mvs` can find the wrong one. lib() loads the installed distribution from its
-own files under the name `mvs_format` (every import inside the library is relative), so minipeek always gets the
-format whatever else is importable. When the library ships `mvs_format` as an import name, lib() takes it directly.
+Since 0.2.0 the library imports as `mvs_format` (`mvs` stays as an alias), a name that cannot clash with Mixpeek's
+server package, which is also `mvs`. wal() loads only the codec, which imports nothing else from the package, so a
+process that writes and reads its own namespaces does not load the format's reader, search and connectors; lib() loads
+the whole library. A process started under another interpreter that lacks the package (Mixpeek's server venv, for the
+shared core) finds it through MINIPEEK_MVS_FORMAT, the package folder, which this module sets.
 """
 from __future__ import annotations
 
 import importlib
 import importlib.util
 import inspect
+import os
 import re
 import sys
 from importlib import metadata
+from pathlib import Path
 
 NAME = "mvs_format"
 
 
-def lib():
-    if NAME in sys.modules:
-        return sys.modules[NAME]
-    try:  # a release that ships the name itself
-        return importlib.import_module(NAME)
-    except ModuleNotFoundError:
-        pass
-    import os
-    from pathlib import Path
+def _folder() -> Path:
+    spec = importlib.util.find_spec(NAME)
+    if spec is not None and spec.submodule_search_locations:
+        return Path(list(spec.submodule_search_locations)[0])
+    if os.environ.get("MINIPEEK_MVS_FORMAT"):
+        return Path(os.environ["MINIPEEK_MVS_FORMAT"])
+    raise ImportError("minipeek stores in the MVS format through the mvs-format package: pip install 'mvs-format>=0.2' "
+                      "(or set MINIPEEK_MVS_FORMAT to an installed copy's mvs_format/ folder)")
 
-    try:
-        init = Path(str(metadata.distribution("mvs-format").locate_file("mvs/__init__.py")))
-    except metadata.PackageNotFoundError:
-        # another interpreter (Mixpeek's server venv, running minipeek for the shared core) names the library's
-        # folder of the interpreter that has it
-        if not os.environ.get("MINIPEEK_MVS_FORMAT"):
-            raise ImportError("minipeek stores in the MVS format through the mvs-format package: pip install mvs-format "
-                              "(or set MINIPEEK_MVS_FORMAT to an installed copy's mvs/ folder)") from None
-        init = Path(os.environ["MINIPEEK_MVS_FORMAT"]) / "__init__.py"
-    # a process minipeek starts under another interpreter (the shared core, a record's own environment) finds it too
-    os.environ.setdefault("MINIPEEK_MVS_FORMAT", str(init.parent))
-    spec = importlib.util.spec_from_file_location(NAME, init, submodule_search_locations=[str(init.parent)])
+
+def _load(name: str, file: Path, package: bool = False):
+    spec = importlib.util.spec_from_file_location(name, file, **({"submodule_search_locations": [str(file.parent)]}
+                                                                  if package else {}))
     mod = importlib.util.module_from_spec(spec)
-    sys.modules[NAME] = mod
+    sys.modules[name] = mod
     try:
         spec.loader.exec_module(mod)
     except BaseException:
-        del sys.modules[NAME]
+        del sys.modules[name]
         raise
     return mod
 
 
 def wal():
-    lib()
-    return importlib.import_module(f"{NAME}.wal")
+    """The format's codec (mvs_format.wal), and nothing else of the library."""
+    if f"{NAME}.wal" in sys.modules:
+        return sys.modules[f"{NAME}.wal"]
+    folder = _folder()
+    os.environ.setdefault("MINIPEEK_MVS_FORMAT", str(folder))
+    return _load(f"{NAME}.wal", folder / "wal.py")  # `import mvs_format` later reuses this same module
+
+
+def lib():
+    """The whole library: its reader (open), search, tables and connectors."""
+    if NAME in sys.modules and hasattr(sys.modules[NAME], "open"):
+        return sys.modules[NAME]
+    wal()
+    try:
+        return importlib.import_module(NAME)
+    except ModuleNotFoundError:  # not installed in this interpreter: the folder another one named
+        return _load(NAME, _folder() / "__init__.py", package=True)
 
 
 def version() -> str:
-    return metadata.version("mvs-format")
+    try:
+        return metadata.version("mvs-format")
+    except metadata.PackageNotFoundError:
+        return "from MINIPEEK_MVS_FORMAT"
 
 
 def vector_kinds() -> list[str]:
     """The vector kinds the installed format defines: its published structure list when it has one, else the tags its
     codec decodes. A kind added to the format shows up here on the next pin bump."""
-    m = lib()
-    listed = getattr(m, "STRUCTURES", None)
+    listed = getattr(lib(), "STRUCTURES", None)
     if listed:
         return sorted({(s.get("kind") if isinstance(s, dict) else str(s)) for s in listed})
     return sorted(set(re.findall(r'tag == "(\w+)"', inspect.getsource(wal()._vec))))

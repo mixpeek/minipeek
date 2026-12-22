@@ -23,7 +23,7 @@ classifiers = [
 ]
 # the server is core: a bare `minipeek` starts it, so `pip install minipeek` must be enough to run it.
 # opentelemetry-api<1.46: fastapi 0.160+ telemetry calls _logs.get_logger with arguments 1.46 refuses (TypeError on every request)
-dependencies = ["mvs-format>=0.1.0,<0.2", "numpy>=1.24", "pyyaml>=6", "msgpack>=1.0", "xxhash>=3.0", "zstandard>=0.21",
+dependencies = ["mvs-format>=0.2.0,<0.3", "numpy>=1.24", "pyyaml>=6", "msgpack>=1.0", "xxhash>=3.0", "zstandard>=0.21",
                 "fastapi>=0.110", "opentelemetry-api<1.46", "uvicorn>=0.27", "python-multipart>=0.0.9",
                 "jsonschema>=4", "jinja2>=3.1"]  # jinja2: json_transform and template stages run on the base install
 
