@@ -362,7 +362,7 @@ def tune(fn: Callable, key_path: str | Path, space: dict, root: str | Path, *, f
     if metric not in key["measures"]:
         raise TuneError(f"{metric} is not one of the key's measures ({', '.join(key['measures'])})")
     maximize = metric not in measure.LOWER
-    held = set(measure.split_ids(key, "heldout"))
+    held = measure.heldout_set(key)
     ids = measure.split_ids(key, "tuning")
     if not ids:
         raise TuneError("the tuning split holds no object")

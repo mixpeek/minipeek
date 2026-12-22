@@ -125,6 +125,9 @@ def key_problems(key_path: str | Path, public: bool = True, repo: str | Path | N
         found.append(f"use: {use}: measure never writes a score report on this key")
     if key.get("development_of"):
         found.append("a development key (minipeek key dev): the official key is the one a score stands on")
+    if measure.no_blind_test(key):
+        found.append("test: null: the key has no blind test, so no score on it can list; development folds only")
+        return {"key": str(key_path), "basis": basis, "validator": r["from"], "problems": found}
     groups = {measure.group_of(key, i) for i in measure.split_ids(key, "heldout")}
     if public and len(groups) < r["min_sources"]:
         found.append(f"{len(groups)} held-out source groups; the target needs at least {r['min_sources']}")

@@ -39,6 +39,19 @@ answer key entry per object. The key says what to measure, so nothing here knows
       v4: {source: film-9-cutdown, family: film-9, ...}  # family: the wider group (footage, project, translation,
                                                       # paraphrase) a source belongs to; groups by it when given
 
+Declared folds and a development-only key (no blind test), as a coordinator freezes them:
+
+    test: null                    # no blind test exists: development folds only; every final-score path refuses
+    links: [[family-05, family-06]]   # families that are one independent group (a shared template, footage, script)
+    objects:
+      a1: {family: family-01, fold: fold-1, ...}
+      a2: {family: family-01, fold: fold-1, retired: true, ...}   # exposed earlier: diagnostic, never trained on
+
+An object's group is its family's linked group, else its family, else its source, else itself: the unit of splitting,
+folding, counting sources and resampling. With folds declared, every object names one, every group sits in one fold,
+and a fitted step scores a fold only with a model trained on the other folds' development objects. A retired object is
+never in training or a final score; `split diagnostic` scores it apart.
+
 Every object of one group (its family, else its source, else itself) sits on one side of the split. A heldout_ids that
 puts a group on both sides is refused, and the hash split holds out whole groups (for a key with no sources or
 families, the same third as before).
@@ -112,7 +125,7 @@ MADE_UP = {"how", "by", "made_at", "generator", "generator_sha256", "represents"
 BUILT_BASIS = "built_test"
 BUILT_BASIS_WORDS = "a test built so its answers are known, not real data"
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
-KEY_FIELDS = {"development_of", "made_up", "dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
+KEY_FIELDS = {"development_of", "links", "test", "made_up", "dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
               "number_tolerance", "allow_overlap", "objects", "description", "use", "licence", "labelled_by", "labelling"}
 
 
@@ -225,7 +238,8 @@ def load_key(source: str | Path | dict) -> dict:
     key = {"iou": 0.5, "tolerance_s": 0.5, "number_tolerance": 0.0, "allow_overlap": False, **key,
            "objects": {str(k): v or {} for k, v in key["objects"].items()}}
     for oid, o in key["objects"].items():
-        extra = sorted(set(o) - {"length", "spans", "windows", "values", "within", "text", "source", "family"})
+        extra = sorted(set(o) - {"length", "spans", "windows", "values", "within", "text", "source", "family", "fold",
+                                 "retired"})
         if extra:
             raise MeasureError(f"object {oid}: unknown field(s) {', '.join(extra)}")
         if o.get("length") is not None and not (_num(o["length"]) and o["length"] > 0):
@@ -255,22 +269,167 @@ def load_key(source: str | Path | dict) -> dict:
     key["measures"] = named if key.get("measures") else [*can, *(m for m in named if m in F2)]
     if any(m in LOWER for m in key["measures"]) and any(o.get("length") is None for o in key["objects"].values() if o.get("spans")):
         raise MeasureError("a boundary error needs each object's length, which is what an object with no cut predicted costs")
+    if "test" in key and key["test"] is not None:
+        raise MeasureError("test is null (no blind test exists) or absent; a blind test is named by heldout_ids")
+    if "test" in key and key.get("heldout_ids"):
+        raise MeasureError("test: null says no blind test exists, and heldout_ids names one: the key contradicts itself")
     if key.get("heldout_ids") is not None:
         key["heldout_ids"] = [str(x) for x in key["heldout_ids"]]
         check_split(key["heldout_ids"], list(key["objects"]))
+    _check_links(key)
+    _check_folds(key)
     check_groups(key)
     return key
 
 
+def no_blind_test(key: dict) -> bool:
+    return "test" in key and key["test"] is None
+
+
+def _check_links(key: dict) -> None:
+    links = key.get("links")
+    if links is None:
+        return
+    fams = {str(o["family"]) for o in key["objects"].values() if o.get("family")}
+    if not isinstance(links, list) or any(not isinstance(g, list) or len(g) < 2 for g in links):
+        raise MeasureError("links is a list of family lists, each naming two or more families that are one group")
+    seen: set[str] = set()
+    for g in links:
+        for f in map(str, g):
+            if f not in fams:
+                raise MeasureError(f"links names family {f}, which no object of the key belongs to")
+            if f in seen:
+                raise MeasureError(f"family {f} is in two links: merge them into one")
+            seen.add(f)
+
+
+def _check_folds(key: dict) -> None:
+    objs = key["objects"]
+    for oid, o in objs.items():
+        if "retired" in o and not isinstance(o["retired"], bool):
+            raise MeasureError(f"object {oid}: retired is true or false")
+        if o.get("fold") is not None and ("/" in str(o["fold"]) or not str(o["fold"]).strip()):
+            raise MeasureError(f"object {oid}: fold is a name with no slash")
+    named = [i for i, o in objs.items() if o.get("fold") is not None]
+    if not named:
+        return
+    if lost := sorted(set(objs) - set(named)):
+        raise MeasureError(f"folds are declared, and {len(lost)} object(s) name none: {', '.join(lost[:10])}")
+    where: dict[str, set[str]] = {}
+    for i in objs:
+        where.setdefault(group_of(key, i), set()).add(str(objs[i]["fold"]))
+    if split := sorted(g for g, f in where.items() if len(f) > 1):
+        raise MeasureError(f"{len(split)} group(s) span more than one fold, so a fold is scored by a model trained on "
+                           f"its siblings: " + "; ".join(f"{g} in {', '.join(sorted(where[g]))}" for g in split[:5]))
+    if len({str(o["fold"]) for o in objs.values()}) < 2:
+        raise MeasureError("folds are declared and every object is in one: nothing could be trained for it")
+    held = heldout_set(key)
+    if bad := sorted(i for i in held if objs[i].get("retired")):
+        raise MeasureError(f"retired object(s) are in the blind test: {', '.join(bad[:10])}; an exposed object is "
+                           "diagnostic only")
+
+
+def fold_of(key: dict, oid: str) -> str | None:
+    f = key["objects"][oid].get("fold")
+    return None if f is None else str(f)
+
+
+def folds(key: dict) -> dict[str, list[str]]:
+    """{fold: its development objects (not retired, not held out)}, when the key declares folds."""
+    held = heldout_set(key)
+    out: dict[str, list[str]] = {}
+    for i in sorted(key["objects"]):
+        o = key["objects"][i]
+        if o.get("fold") is not None and not o.get("retired") and i not in held:
+            out.setdefault(str(o["fold"]), []).append(i)
+    return out
+
+
+def check_training(key: dict, fold: str | None, train_ids) -> None:
+    """Refuse, before anything runs, a training set that is not eligible to score `fold` (or, with fold None, to
+    train at all): an unknown, held-out or retired object, an object of that fold, or one sharing a group with it."""
+    objs, held = key["objects"], heldout_set(key)
+    train = [str(i) for i in train_ids]
+    if unknown := sorted(set(train) - set(objs)):
+        raise MeasureError(f"{len(unknown)} training row(s) are no object of the key: {', '.join(unknown[:5])}")
+    if leak := sorted(set(train) & held):
+        raise MeasureError(f"{len(leak)} training row(s) are in the blind test: {', '.join(leak[:5])}")
+    if old := sorted(i for i in train if objs[i].get("retired")):
+        raise MeasureError(f"{len(old)} training row(s) are retired (exposed, diagnostic only): {', '.join(old[:5])}")
+    if fold is None:
+        return
+    mine = [i for i in objs if fold_of(key, i) == str(fold)]
+    if not mine:
+        raise MeasureError(f"the key has no fold {fold}")
+    if same := sorted(i for i in train if fold_of(key, i) == str(fold)):
+        raise MeasureError(f"{len(same)} training row(s) are in fold {fold}, the fold being scored: {', '.join(same[:5])}")
+    groups = {group_of(key, i) for i in mine}
+    if sib := sorted(i for i in train if group_of(key, i) in groups):
+        raise MeasureError(f"{len(sib)} training row(s) share a group with fold {fold}: {', '.join(sib[:5])}")
+
+
+def apply_split(key: dict, manifest: dict, links: list[list[str]] | None = None) -> dict:
+    """The key with a coordinator's split written in: folds, retired objects, test, links. The manifest is
+    {folds: {name: {families: [...], objects: [...]}}, retired: [...], test: null | [ids], links: [[...]]}
+    (development_folds, ads and retired_old_test are read as folds, objects and retired). Refused when it and the key
+    disagree: an object in two folds or none, a fold's family that is not its objects' family, an unknown id."""
+    folds_ = manifest.get("folds") or manifest.get("development_folds")
+    if not isinstance(folds_, dict) or not folds_:
+        raise MeasureError("the split manifest names no folds")
+    objs = {k: dict(v or {}) for k, v in key["objects"].items()}
+    seen: dict[str, str] = {}
+    for name, f in folds_.items():
+        members = [str(x) for x in (f.get("objects") or f.get("ads") or [])]
+        fams = {str(x) for x in f.get("families") or []}
+        for i in members:
+            if i not in objs:
+                raise MeasureError(f"fold {name} names {i}, which is no object of the key")
+            if i in seen:
+                raise MeasureError(f"{i} is in fold {seen[i]} and fold {name}")
+            seen[i] = name
+            fam = objs[i].get("family")
+            if fams and str(fam) not in fams:
+                raise MeasureError(f"the manifest puts {i} (family {fam} in the key) in fold {name}, whose families "
+                                   f"are {', '.join(sorted(fams))}: the key and the manifest disagree")
+            objs[i]["fold"] = name
+    if lost := sorted(set(objs) - set(seen)):
+        raise MeasureError(f"{len(lost)} object(s) of the key are in no fold of the manifest: {', '.join(lost[:10])}")
+    retired = [str(x) for x in (manifest.get("retired") or manifest.get("retired_old_test") or [])]
+    if unknown := sorted(set(retired) - set(objs)):
+        raise MeasureError(f"the manifest retires {', '.join(unknown[:5])}, which the key does not hold")
+    for i in retired:
+        objs[i]["retired"] = True
+    out = {k: v for k, v in key.items() if k not in ("objects", "heldout_ids", "test", "links")}
+    out["objects"] = objs
+    test = manifest.get("test", "absent")
+    if test is None:
+        out["test"] = None
+    elif isinstance(test, list):
+        out["heldout_ids"] = [str(x) for x in test]
+    elif test != "absent":
+        raise MeasureError("the manifest's test is null or a list of object ids")
+    if links := links if links is not None else manifest.get("links"):
+        out["links"] = [[str(x) for x in g] for g in links]
+    return out
+
+
 def group_of(key: dict, oid: str) -> str:
-    """The group an object is split, folded and bootstrapped by: its family, else its source, else itself."""
+    """The independent group an object is split, folded, counted and bootstrapped by: its family's linked group (the
+    linked families joined by +), else its family, else its source, else itself."""
     o = key["objects"][oid]
-    return str(o.get("family") or o.get("source") or oid)
+    fam = o.get("family")
+    if fam is not None:
+        for g in key.get("links") or []:
+            if str(fam) in map(str, g):
+                return "+".join(sorted(map(str, g)))
+    return str(fam or o.get("source") or oid)
 
 
 def heldout_set(key: dict) -> set[str]:
     """The held-out objects: heldout_ids when the key names them, else whole groups picked by the hash (a third of the
     groups; with no sources or families that is the same third of the objects evaluate.py picks)."""
+    if no_blind_test(key):
+        return set()
     if key.get("heldout_ids"):
         return set(key["heldout_ids"])
     ids = sorted(key["objects"])
@@ -484,11 +643,22 @@ def _one(key: dict, oid: str, pred: dict | None) -> dict[str, float]:
 
 
 def split_ids(key: dict, split: str) -> list[str]:
-    if split not in ("all", "tuning", "heldout"):
-        raise MeasureError("split is all, tuning or heldout")
+    """all, tuning (development objects: not held out, not retired), heldout (the blind test; refused when the key
+    says test: null, so no final score can be made without one) or diagnostic (retired objects)."""
+    if split not in ("all", "tuning", "heldout", "diagnostic"):
+        raise MeasureError("split is all, tuning, heldout or diagnostic")
     ids = sorted(key["objects"])
+    if split == "heldout" and no_blind_test(key):
+        raise MeasureError(f"{key['dataset']}@{key['version']} has no blind test (test: null): development folds only. "
+                           "A final score needs a blind holdout frozen as a new key version")
     held = heldout_set(key)
-    return ids if split == "all" else [i for i in ids if (i in held) == (split == "heldout")]
+    if split == "all":
+        return ids
+    if split == "diagnostic":
+        return [i for i in ids if key["objects"][i].get("retired")]
+    if split == "heldout":
+        return [i for i in ids if i in held]
+    return [i for i in ids if i not in held and not key["objects"][i].get("retired")]
 
 
 def score(key: dict, predicted: dict, split: str = "all") -> dict:

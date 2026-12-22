@@ -140,7 +140,7 @@ def judge(spec_path: str | Path, root: str | Path, no_heldout: bool = False, pyt
     if metric not in key["measures"]:
         raise JudgeError(f"{metric} is not one of the key's measures ({', '.join(key['measures'])})")
     up = metric not in measure.LOWER
-    tune, held = set(measure.split_ids(key, "tuning")), set(measure.split_ids(key, "heldout"))
+    tune, held = set(measure.split_ids(key, "tuning")), measure.heldout_set(key)
     made = {}
     for e in spec["candidates"]:
         made[e["name"]] = {"code": e.get("code"), "code_sha256": code_sha(e["code"]) if e.get("code") else None,

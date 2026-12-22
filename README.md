@@ -566,6 +566,18 @@ answer key's object may say `source` (the file) and `family` (the wider group). 
 sides is refused when the key loads, before anything is fitted or scored, and the hash split holds out whole groups. A
 key with no sources or families splits as it always did. A retrieval dataset's queries do the same with `group`.
 
+**A coordinator's frozen split.** A key may declare each object's `fold`, mark exposed objects `retired: true`, link
+families that are one independent group (`links: [[family-05, family-06]]`, say for a shared template), and say
+`test: null` when no blind test exists. `minipeek key split KEY --manifest split.json [--link a,b] --out key2.yaml`
+writes a split manifest (`folds` or `development_folds`, each with `families` and `objects` or `ads`; `retired`; `test`;
+`links`) into a key and refuses any disagreement: an object in two folds or none, a fold whose families are not its
+objects' families, an unknown id. Loading the key then refuses a group that spans folds, even under different object
+ids. `fit --folds by-source` uses the declared folds, and refuses before training any row of the fold being scored, of
+its group, retired or held out; `minipeek key check KEY --fold F --train ids.txt` runs the same check on rows any code
+chose. A retired object is scored only with `--split diagnostic`. On a `test: null` key, tuning and
+`judge --no-heldout` work, and every final score (a held-out split, judge, choose, the ledger, preflight) is refused.
+The independent group (linked families joined with `+`) is the unit sources are counted and resampled by.
+
 **Development keys.** `minipeek key dev KEY --out dev.yaml` writes the key a candidate box gets: the tuning objects
 only, with a validation split of their own (whole groups), and no held-out object or answer. `judge --no-heldout` runs
 on it. A held-out read on a development key is refused.

@@ -387,7 +387,7 @@ def trial(ws: str | Path, root: str | Path, *, params: dict | None = None, note:
     try:
         runner._start()  # a record that does not load stops here, by name, before any object is tried
         got = te.score_params(runner, key, {i: every[i] for i in ids}, ids, dict(params or {}), root,
-                              name=runner.name, split="tuning", held=set(measure.split_ids(key, "heldout")),
+                              name=runner.name, split="tuning", held=measure.heldout_set(key),
                               tags={"author": str(ws), "code_hash": code, "note": note})
     finally:
         runner.close()

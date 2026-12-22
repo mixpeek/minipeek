@@ -195,6 +195,19 @@ def development_key(key: dict, official_sha: str) -> dict:
     return out
 
 
+def summary(key: dict) -> dict:
+    """What a key's split is: groups, folds with their independent groups, retired objects and the blind test."""
+    fo = measure.folds(key)
+    return {"dataset": key["dataset"], "version": key["version"],
+            "independent_groups": len({measure.group_of(key, i) for i in key["objects"]}),
+            "folds": {f: {"objects": len(ids), "groups": sorted({measure.group_of(key, i) for i in ids})}
+                      for f, ids in fo.items()},
+            "retired": measure.split_ids(key, "diagnostic"),
+            "blind_test": None if measure.no_blind_test(key) else {
+                "objects": len(measure.heldout_set(key)),
+                "groups": len({measure.group_of(key, i) for i in measure.heldout_set(key)})}}
+
+
 def add_parser(sub) -> None:
     p = sub.add_parser("ledger", help="the held-out ledger shared by coordinated runs: register a task, see a test set")
     s = p.add_subparsers(dest="ledger_cmd", required=True)
@@ -211,11 +224,39 @@ def add_parser(sub) -> None:
     dv = ks.add_parser("dev", help="the tuning objects only, with their own validation split; no held-out answers")
     dv.add_argument("key")
     dv.add_argument("--out", required=True)
+    sp = ks.add_parser("split", help="write a coordinator's split manifest (folds, retired, test, links) into a key, "
+                                     "refused where they disagree")
+    sp.add_argument("key")
+    sp.add_argument("--manifest", required=True, help="JSON or YAML: folds (or development_folds) {name: {families, "
+                                                      "objects or ads}}, retired, test, links")
+    sp.add_argument("--link", action="append", default=None, help="families that are one group, comma-separated")
+    sp.add_argument("--out", required=True)
+    ck = ks.add_parser("check", help="a key's groups, folds and splits; with --fold and --train, whether those rows may "
+                                     "train a model that scores that fold")
+    ck.add_argument("key")
+    ck.add_argument("--fold")
+    ck.add_argument("--train", help="a file of object ids, one per line or a JSON list")
 
 
 def main(a) -> int:
     import yaml
 
+    if getattr(a, "key_cmd", None) == "split":
+        man = yaml.safe_load(Path(a.manifest).read_text())
+        links = [x.split(",") for x in a.link] if a.link else None
+        out = measure.apply_split(yaml.safe_load(Path(a.key).read_text()), man, links)
+        key = measure.load_key(out)  # every fold, group and link rule holds, or nothing is written
+        Path(a.out).write_text(yaml.safe_dump(out, sort_keys=False))
+        print(json.dumps(summary(key)))
+        return 0
+    if getattr(a, "key_cmd", None) == "check":
+        key = measure.load_key(a.key)
+        if a.train:
+            raw = Path(a.train).read_text()
+            ids = json.loads(raw) if raw.lstrip().startswith("[") else [x.strip() for x in raw.splitlines() if x.strip()]
+            measure.check_training(key, a.fold, ids)
+        print(json.dumps(summary(key), indent=1))
+        return 0
     if getattr(a, "key_cmd", None) == "dev":
         raw = Path(a.key).read_bytes()
         key = measure.load_key(yaml.safe_load(raw))

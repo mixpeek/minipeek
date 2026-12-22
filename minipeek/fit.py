@@ -628,7 +628,7 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
     key = measure.load_key(key_path)
     if target != "labels" and not any(target in (o.get("values") or {}) for o in key["objects"].values()):
         raise FitError(f"no object in the key has a value {target!r}; --target is a value name or labels")
-    held = set(measure.split_ids(key, "heldout"))
+    held = measure.heldout_set(key)
     tuning = measure.split_ids(key, "tuning")
     if held & set(tuning):  # split_ids makes this impossible; kept so a change there cannot train on held-out objects
         raise FitError("a held-out object reached the training set")
@@ -714,8 +714,10 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
         return m.answers(m.outputs([order[ids[j]] for j in sel], None if x is None else x[sel].astype(np.float32)))
 
     oof: dict | None = None
+    declared = bool(measure.folds(key))
     if folds:
-        src = [measure.group_of(key, i) for i in ids]
+        # the key's declared folds when it has them (a coordinator's frozen assignment), else one fold per group
+        src = [measure.fold_of(key, i) if declared else measure.group_of(key, i) for i in ids]
         groups = sorted(set(src))
         if len(groups) < 2:
             raise FitError("--folds by-source needs objects from 2 or more sources in the tuning split")
@@ -723,6 +725,11 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
         for g in groups:
             out_idx = np.array([j for j, s_ in enumerate(src) if s_ == g])
             in_idx = np.array([j for j, s_ in enumerate(src) if s_ != g])
+            if declared:  # refused before anything trains: a row of this fold, its group, retired or held out
+                try:
+                    measure.check_training(key, g, [ids[j] for j in in_idx])
+                except measure.MeasureError as e:
+                    raise FitError(str(e)) from None
             if kind == "classify" and len(set(y[in_idx].tolist())) < 2:
                 raise FitError(f"without source {g} the training objects hold one class; there is nothing to learn")
             t_, _, net_ = train(in_idx)
@@ -733,6 +740,10 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
             for j, a in zip(out_idx, held_answers(t_, net_, out_idx)):
                 oof[ids[j]] = tune_prediction(Model({"target": target}, {}), order[ids[j]], a)
         say(f"out of fold by source: {len(groups)} folds over {len(ids)} objects")
+    try:  # the final model's rows: development objects only
+        measure.check_training(key, None, ids)
+    except measure.MeasureError as e:
+        raise FitError(str(e)) from None
     tensors, history, trained = train(np.arange(len(ids)))
     say(f"{learner}: loss {history['initial_loss']:.4f} -> {history['final_loss']:.4f}, "
         f"weights moved {history['weights_moved_l2']:.4f}")
@@ -762,7 +773,11 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
     card["metrics"] = {"tuning": r["measures"], "measured_on": metric,
                        "tuning_is": "out_of_fold_by_source" if folds else "in_sample"}
     if folds:
-        card["folds"] = {"by": "source", "count": len(set(measure.group_of(key, i) for i in ids))}
+        card["folds"] = ({"by": "declared", "count": len(set(measure.fold_of(key, i) for i in ids)),
+                          "groups": len(set(measure.group_of(key, i) for i in ids))} if declared
+                         else {"by": "source", "count": len(set(measure.group_of(key, i) for i in ids))})
+    if retired := measure.split_ids(key, "diagnostic"):
+        card["retired_excluded"] = retired  # exposed objects: never trained on; scored apart with --split diagnostic
     if kind == "regress":
         card["metrics"]["tuning_rmse"] = float(np.sqrt(np.mean([
             (preds[i]["values"][target] - float(by_id[i])) ** 2 for i in ids])))
@@ -932,8 +947,9 @@ def add_parsers(sub) -> None:
     s.add_argument("--embed-output", dest="embed_output", help="which vector --embed makes (default: the default one)")
     s.add_argument("--media", help="the sidecar with each object's media path (default: KEY.sources.json)")
     s.add_argument("--learner", choices=LEARNERS, default="linear")
-    s.add_argument("--folds", choices=["by-source"], help="score tuning out of fold: each source predicted by a model "
-                                                         "trained on the others (the stored model trains on all)")
+    s.add_argument("--folds", choices=["by-source"], help="score tuning out of fold: each fold the key declares (else each "
+                                                         "source group) predicted by a model trained on the others' "
+                                                         "development objects (the stored model trains on all of them)")
     s.add_argument("--task", choices=["auto", "classify", "regress"], default="auto")
     s.add_argument("--epochs", type=int, default=300, help="gradient steps (linear, mlp) or passes (finetune)")
     s.add_argument("--lr", type=float, help="learning rate (default: 0.5 linear, 0.01 mlp, 0.0005 finetune)")
