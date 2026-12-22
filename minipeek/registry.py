@@ -84,7 +84,8 @@ def _catalog_file() -> dict:
 
 def plugins() -> list[dict]:
     """Every plugin record minipeek can read, in one shape (name, version, reads, writes, pieces, parameters, models,
-    and `record` when its code is a model record's): the catalog's own `plugins` list, and each model record that
+    writes_schema when it names a schema parameter whose properties are fields it writes, and `record` when its code
+    is a model record's): the catalog's own `plugins` list, and each model record that
     carries code, as the plugin it is. A plugin with code runs from its record; one with a model and a vector output
     embeds with that model; one with neither stores the fields it is given."""
     out = {}
@@ -97,12 +98,13 @@ def plugins() -> list[dict]:
         out[(name, f.get("version") or "v1")] = {
             "name": name, "version": f.get("version") or "v1", "record": r["id"], "code": True, "reads": list(c.get("reads") or []),
             "writes": dict(c.get("writes") or {}), "pieces": bool(c.get("pieces")), "parameters": dict(f.get("params") or {}),
-            "description": (r.get("task") or {}).get("best_at"), "evidence": (r.get("evidence") or {}).get("items") or []}
+            "description": (r.get("task") or {}).get("best_at"), "evidence": (r.get("evidence") or {}).get("items") or [],
+            **({"writes_schema": c["writes_schema"]} if c.get("writes_schema") else {})}
     for p in _catalog_file().get("plugins") or []:
         reads = p.get("reads") or {}
         at = (p["name"], p.get("version") or "v1")
         # the same plugin, listed on its own and as a model record's function: it keeps the record its code is read from
-        code = {"record": out[at]["record"]} if at in out else {}
+        code = {k: out[at][k] for k in ("record", "writes_schema") if k in out.get(at, {})}
         out[at] = {
             **code, **p, "version": p.get("version") or "v1", "reads": list(reads.values()) if isinstance(reads, dict) else list(reads),
             "writes": dict(p.get("writes") or {}), "pieces": bool(p.get("pieces")), "parameters": dict(p.get("parameters") or {}),

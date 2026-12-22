@@ -213,3 +213,39 @@ def test_a_retriever_builds_a_collection_and_the_next_one_reads_it(home):
 
     missing = GROUPED.replace("NS", "tm").replace("retriever_id: roll", "retriever_id: nobody")
     assert not Service().apply_manifest(missing)["success"]
+
+
+CHAIN = """
+namespaces: [{name: ch}]
+buckets: [{name: ads, namespace: ch, schema: {properties: {video: {type: video}}}}]
+collections:
+- {name: spans, namespace: ch, source: {type: bucket, bucket: ads},
+   feature_extractor: {feature_extractor_name: ask, version: v1, parameters: {prompt: parts, output_schema:
+     {type: object, properties: {parts: {type: array}}}}}}
+- {name: parts, namespace: ch, source: {type: collection, collection: spans},
+   feature_extractor: {feature_extractor_name: clip_cut, version: v1, field_passthrough: [{source_path: asset_id}],
+     parameters: {spans_field: parts, entry_schema: {type: object, properties: {text: {type: string}}}}}}
+- {name: parts__text, namespace: ch, source: {type: collection, collection: parts},
+   feature_extractor: {feature_extractor_name: keep, version: v1, input_mappings: {text: text}}}
+"""
+
+
+def test_a_clip_over_model_spans_carries_its_entry_schema_text_to_a_text_index(home, monkeypatch):
+    """A span clip whose record comes as a model record's function (Mixpeek's catalog publishes writes_schema in the
+    function contract): its pieces carry the entry_schema's fields, so a text index over them applies, as on Cloud.
+    The catalog used to leave the key out of the contract, and the same manifest was refused ("'text' not found")."""
+    fn = {"name": "clip_cut", "version": "v1", "contract": {"reads": ["video", "span"], "writes": {"video": "video",
+          "span": "spans"}, "pieces": True, "writes_schema": "entry_schema"},
+          "params": {"spans_field": None, "entry_schema": None}}
+    f = home / "models.json"
+    f.write_text(json.dumps({"models": [{"id": "clip-cut", "function": fn}], "plugins": PLUGS,
+                             "file_fields": {"by_type": {"audio": "audio_url", "image": "thumbnail_url",
+                                                         "video": "video_segment_url"},
+                                             "root": "source_video_url", "span": ["start_time", "end_time"]}}))
+    monkeypatch.setenv("MINIPEEK_REGISTRY_CATALOG", str(f))
+    got = validate(Service(), CHAIN)
+    assert not any("not found" in e for e in got["errors"]), got["errors"]
+    # without the key in the contract the text is unknown and the index is refused, which is the old behaviour
+    del fn["contract"]["writes_schema"]
+    f.write_text(json.dumps({"models": [{"id": "clip-cut", "function": fn}], "plugins": PLUGS}))
+    assert any("parts__text" in e and "'text'" in e for e in validate(Service(), CHAIN)["errors"])
