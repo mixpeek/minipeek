@@ -189,9 +189,10 @@ def judge(spec_path: str | Path, root: str | Path, no_heldout: bool = False, pyt
     lab = key.get("labelling") if measure.model_labelled(key) else None
     runs_labeller = bool(lab and lab["model"].strip().lower() in {x.strip().lower() for x in fin.get("models") or []})
     basis = out["basis"]
-    outcome = ({"held-out": "win", "model-labelled": "win_on_model_labels"}.get(basis, "win_on_proxy") if kept
+    outcome = ({"held-out": "win", "model-labelled": "win_on_model_labels",
+                "synthetic": "win_on_synthetic_data"}.get(basis, "win_on_proxy") if kept
                else "no_win_keep_baseline")
-    promotable = kept and basis in ("held-out", "model-labelled") and not runs_labeller
+    promotable = kept and basis in ("held-out", "model-labelled", "synthetic") and not runs_labeller
     held_rec = {"status": "scored", "board": n, "finalist_score": score,
                 "baseline_scores": {b: x["measures"].get(metric) for b, x in r["baselines"].items()},
                 "beats_every_baseline_by_margin": by_margin, "measure_wins": wins, "interval_lower_end": low,

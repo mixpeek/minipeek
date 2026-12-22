@@ -112,6 +112,10 @@ def public_score(folder: str | Path) -> None:
                     ("looked_at", "who looked at the outputs")):
         if rep.get(f) in (None, "", [], {}):
             raise PushError(f"score.yaml lacks {f} ({what})")
+    if test.get("basis") == "synthetic_data":
+        raise PushError("score.yaml stands on made-up data (synthetic_data): a public listing needs a score on real "
+                        "data; publish it privately, or measure it again on a real key (the made-up score is kept in "
+                        "score.yaml's history)")
     if test.get("truth") != "model" and test.get("basis") not in ("model_drafted", "model_labels"):
         return
     if test.get("basis") != "model_labels":
@@ -137,6 +141,9 @@ def public_score(folder: str | Path) -> None:
         raise PushError(f"{win} is {why}: a record is not published on labels its own model family made")
 
 
+from .choose import PROMOTABLE  # noqa: E402
+
+
 def chosen(folder: str | Path, public: bool = False) -> None:
     """A folder that carries a chooser's verdict (choice.json, from `minipeek choose`) is sent only when that verdict is a
     promotable held-out win. A tuning finalist is not a held-out win, and a win on a proxy key is not promotable. A win
@@ -151,11 +158,14 @@ def chosen(folder: str | Path, public: bool = False) -> None:
     c = c if isinstance(c, dict) else {}
     h = c.get("heldout") or {}
     low = h.get("interval_lower_end")
-    if c.get("outcome") in ("win", "win_on_model_labels") and h.get("measure_wins") is not True and not (
+    if c.get("outcome") in PROMOTABLE and h.get("measure_wins") is not True and not (
             isinstance(low, (int, float)) and low > 0):
         raise PushError(f"choice.json says {c.get('outcome')} but measure's verdict is no win (the paired interval's "
                         f"lower end is {low}): run `minipeek choose` again to judge it under the current rule")
-    if not (c.get("outcome") in ("win", "win_on_model_labels") and c.get("promotable") is True and c.get("kept") is True and h.get("board")):
+    if public and c.get("outcome") == "win_on_synthetic_data":
+        raise PushError("choice.json is a win on made-up data (synthetic_data): it may be published privately, never "
+                        "public; measure it again on a real key")
+    if not (c.get("outcome") in PROMOTABLE and c.get("promotable") is True and c.get("kept") is True and h.get("board")):
         raise PushError(f"choice.json says {c.get('outcome') or 'nothing'} (kept {c.get('kept')}, promotable "
                         f"{c.get('promotable')}): only a held-out win on a key that is not a proxy may be published. "
                         "A tuning finalist is not a held-out win")

@@ -56,7 +56,9 @@ from . import tune_extractor as te
 
 TABLE = "choices"
 PROXY_USES = ("proxy", "fixture", "explore")
-OUTCOMES = ("win", "win_on_model_labels", "win_on_proxy", "no_win_keep_baseline")
+OUTCOMES = ("win", "win_on_model_labels", "win_on_synthetic_data", "win_on_proxy", "no_win_keep_baseline")
+#: the wins that may be published: privately all of them, publicly only what score.yaml's rules admit
+PROMOTABLE = ("win", "win_on_model_labels", "win_on_synthetic_data")
 RULE = ("kept when the tuning finalist beats the baseline on held-out by at least the margin and measure's verdict is a "
         "win (the paired interval's lower end above 0); a tie is a loss; "
         "a tuning finalist is not a held-out win; a result on a proxy, fixture, explore or model key is at most "
@@ -106,6 +108,8 @@ def basis(key: dict) -> str:
         return "proxy"
     if key["truth"] == "model":
         return "model-labelled" if measure.model_labelled(key) else "proxy"
+    if key.get("use") == "synthetic":
+        return "synthetic"
     return "held-out"
 
 
@@ -283,7 +287,8 @@ def verdict(row: dict, held: dict | None, labeller_family: str | None = None) ->
             fin = x
     by_margin = bool(held) and beats(held["finalist_score"], held["baseline_score"], maximize, d["margin"])
     kept = by_margin and _measure_wins(held)
-    outcome = ({"held-out": "win", "model-labelled": "win_on_model_labels"}.get(d["basis"], "win_on_proxy") if kept
+    outcome = ({"held-out": "win", "model-labelled": "win_on_model_labels",
+                "synthetic": "win_on_synthetic_data"}.get(d["basis"], "win_on_proxy") if kept
                else "no_win_keep_baseline")
     fin_decl = next((c for c in d.get("candidates") or [] if fin and c.get("name") == fin["name"]), {})
     labelled = d["basis"] == "model-labelled"
@@ -291,7 +296,7 @@ def verdict(row: dict, held: dict | None, labeller_family: str | None = None) ->
                   "independent": (None if not labelled or d["baseline"].get("family") is None and "family" not in d["baseline"]
                                   else not _same(d["baseline"].get("family"), labeller_family))}
     finalist_independent = not (labelled and _same(fin_decl.get("family"), labeller_family))
-    promotable = outcome in ("win", "win_on_model_labels") and finalist_independent
+    promotable = outcome in PROMOTABLE and finalist_independent
     why_not = (None if promotable or not kept else
                f"the finalist is the labeller's own model family ({labeller_family}); its win on those labels is not independent")
     return {

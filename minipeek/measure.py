@@ -95,13 +95,18 @@ LABELLING = {"model", "family", "prompt_version", "prompt_sha256", "passes", "ag
 #: frozen, multi-pass labels; the labelling detail goes beside it in test.labelling
 MODEL_BASIS = "model_labels"
 MODEL_BASIS_WORDS = "labelled by a model, not checked by a person"
-USES = ("publish", "explore", "proxy", "fixture", "built_test")  # only publish and built_test may score a publication
+USES = ("publish", "explore", "proxy", "fixture", "built_test", "synthetic")  # publish, built_test, synthetic score one
+#: made-up data built to be representative of inputs that cannot be read yet (no access): it scores under its own
+#: basis, with how it was made beside it, and is never shown as real or as a person's labels. A real key replaces it.
+SYNTHETIC_BASIS = "synthetic_data"
+SYNTHETIC_BASIS_WORDS = "made-up data built to be representative, not real and not labelled by a person"
+MADE_UP = {"how", "by", "made_at", "generator", "generator_sha256", "represents"}
 #: a key whose inputs were built so their answers are known (a clip cut at a set second, a list written to test a
 #: rule): it scores a publication under its own basis, the word Mixpeek's publishing check reads, never as a source fact
 BUILT_BASIS = "built_test"
 BUILT_BASIS_WORDS = "a test built so its answers are known, not real data"
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
-KEY_FIELDS = {"dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
+KEY_FIELDS = {"made_up", "dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
               "number_tolerance", "allow_overlap", "objects", "description", "use", "licence", "labelled_by", "labelling"}
 
 
@@ -173,6 +178,8 @@ def basis_words(key: dict) -> str:
                 f"agreement {agree}), not a person's")
     if key.get("use") == "built_test":
         return BUILT_BASIS_WORDS
+    if key.get("use") == "synthetic":
+        return SYNTHETIC_BASIS_WORDS
     return {"person": "a person's labels", "source": "a fact in the source",
             "model": "a model's labels, a stand-in for truth"}[key["truth"]]
 
@@ -196,6 +203,15 @@ def load_key(source: str | Path | dict) -> dict:
         raise MeasureError("use is publish, explore for data whose licence forbids commercial use, proxy for answers "
                            "that stand in for the real ones, fixture for made-up test data, or built_test for inputs "
                            "built so their answers are known")
+    if key.get("use") == "synthetic":
+        mu = key.get("made_up")
+        if not isinstance(mu, dict) or not str(mu.get("how") or "").strip():
+            raise MeasureError("a key of made-up data (use: synthetic) says how it was made: made_up: {how: ..., by, made_at, "
+                               "generator, represents}")
+        if extra := sorted(set(mu) - MADE_UP):
+            raise MeasureError(f"made_up: unknown field(s) {', '.join(extra)}; it takes {', '.join(sorted(MADE_UP))}")
+    elif "made_up" in key:
+        raise MeasureError("made_up describes a key of made-up data: mark it use: synthetic")
     if key.get("use") == "built_test" and key["truth"] == "model":
         raise MeasureError("a built test's answers are known by how it was built: its truth is source or person")
     if key.get("allow_overlap", False) not in (True, False, "across_labels"):
@@ -569,6 +585,25 @@ def evidence(result: dict, source: str) -> dict:
     return item
 
 
+def keep_history(path: str | Path, new: dict) -> dict:
+    """A score.yaml written over another keeps the earlier one under history (newest first): a score on made-up data
+    stays readable after a real key replaces it, and is never shown as the current score."""
+    p = Path(path)
+    if not p.is_file():
+        return new
+    try:
+        old = yaml.safe_load(p.read_text())
+    except yaml.YAMLError:
+        return new
+    if not isinstance(old, dict) or not old.get("test"):
+        return new
+    past = list(old.pop("history", None) or [])
+    if json.dumps(old, sort_keys=True, default=str) == json.dumps({k: v for k, v in new.items() if k != "history"},
+                                                                    sort_keys=True, default=str):
+        return {**new, **({"history": past} if past else {})}
+    return {**new, "history": [old, *past]}
+
+
 def add_evidence(record: str | Path, item: dict) -> None:
     """Add the item to a record's YAML, leaving every other line as it is. One already there is not added twice."""
     import os
@@ -690,7 +725,8 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
     if result.get("use") == "explore" or result["inputs"]["key"].get("use") == "explore":
         raise MeasureError("this key is for exploring only (its data's licence forbids commercial use): it cannot score a publication")
     built = result["inputs"]["key"].get("use") == "built_test"
-    if (use := result["inputs"]["key"].get("use", "publish")) not in ("publish", "built_test"):
+    made_up = result["inputs"]["key"].get("made_up") if result["inputs"]["key"].get("use") == "synthetic" else None
+    if (use := result["inputs"]["key"].get("use", "publish")) not in ("publish", "built_test", "synthetic"):
         raise MeasureError(f"this key is marked use: {use}: its answers stand in for real ones and cannot score a publication")
     labelled = model_labelled(result["inputs"]["key"])
     if result["truth"] == "model" and not labelled:
@@ -748,6 +784,8 @@ def score_report(result: dict, rerun: dict, facts: dict, when: dict) -> dict:
         test.update(basis=MODEL_BASIS, basis_words=MODEL_BASIS_WORDS, labelling=lab)
     elif built:
         test.update(basis=BUILT_BASIS, basis_words=BUILT_BASIS_WORDS)
+    elif made_up is not None:
+        test.update(basis=SYNTHETIC_BASIS, basis_words=SYNTHETIC_BASIS_WORDS, made_up=made_up)
     return {"code_hash": facts["code_hash"], "commit": facts["commit"], "date": result["date"],
             "cost_per_item_usd": facts["cost_per_item_usd"],
             "test": test,

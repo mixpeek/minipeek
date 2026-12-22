@@ -288,6 +288,10 @@ The promotion rule:
 - A key marked `use: built_test` holds inputs built so their answers are known (a clip cut at a set second, lists
   written to test a rule). Its `score.yaml` names the basis `built_test` ("a test built so its answers are known, not
   real data"), the word Mixpeek's publishing check reads, and never calls it a fact from the source.
+- A key marked `use: synthetic` holds made-up data built to be representative of inputs that cannot be read yet, and
+  says how in `made_up: {how, by, made_at, generator, represents}`. Its `score.yaml` names the basis `synthetic_data`
+  with that note; a win is `win_on_synthetic_data`, published privately only. When a real key's score is written over
+  it, the made-up score moves to `history:` in the same file.
 - A key a model labelled may declare it with `labelling:` (the model, its family, the prompt version, two or more
   independent passes and their agreement per label list). A win on it is `win_on_model_labels`. Its `score.yaml`
   names the basis `model_labels` ("labelled by a model, not checked by a person") with the labelling beside it, the

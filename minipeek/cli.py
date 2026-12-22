@@ -168,6 +168,7 @@ def _measure(svc, a) -> int:
             import yaml
 
             rep = measure.score_report(json.loads(json.dumps(r)), read(a.rerun), yaml.safe_load(open(a.facts)) or {}, when)
+            rep = measure.keep_history(a.score_report, rep)
             Path(a.score_report).write_text(yaml.safe_dump(rep, sort_keys=False, allow_unicode=True))
         found = None
         if a.retriever:
