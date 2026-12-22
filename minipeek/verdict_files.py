@@ -1,0 +1,229 @@
+"""`minipeek judge`: judge predictions that any code made: the method is free, the verdict is minipeek's.
+
+    minipeek judge SPEC.yaml [--no-heldout] [--out choice.json]
+
+A model working an extractor may bring any method (its own training script, any library, any fold scheme) and hand
+over prediction files. judge records what made each one (the code's hash, the command, the Python environment's
+packages), scores every candidate and baseline on the tuning split, names the tuning finalist, and then, unless
+--no-heldout, reads the held-out predictions of the finalist and of every baseline once and gives measure's verdict
+against all of them.
+
+The spec:
+
+    name: section_splitter          # the extractor: one held-out read per name and key version, as choose keeps
+    key: sections.key.yaml
+    metric: span_f1                 # default: the key's primary
+    margin: 0.02                    # declared before the first read: how much the finalist must beat each baseline by
+    candidates:
+    - name: crf-v3
+      tuning: out/crf-v3.tuning.json      # {object id: prediction}, the form `minipeek measure` reads
+      heldout: out/crf-v3.heldout.json    # read only if this candidate is the finalist
+      code: train_crf.py                  # a file or a folder; its sha256 is recorded
+      command: python train_crf.py --c 0.3
+      python: .venv/bin/python            # whose installed packages are recorded (default: this interpreter)
+      models: []                          # model ids it runs, as score.yaml records them
+    baselines:
+    - {name: majority, tuning: out/maj.tuning.json, heldout: out/maj.heldout.json}
+
+The verdict follows choose's rule: kept when the finalist beats every baseline on held-out by at least the margin AND
+measure's own verdict is a win (each paired interval's lower end above 0, nothing refused). The outcome words, the
+proxy and model-labelled rules and the held-out seal are choose's, so `minipeek publish` reads the choice.json judge
+writes exactly as it reads choose's. minipeek cannot know what the code read: the record says the held-out answers
+were not sealed from it, and keeps its hash so a reader can check.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from . import choose, measure, state, trials
+
+
+class JudgeError(ValueError):
+    pass
+
+
+SPEC = {"name", "key", "metric", "margin", "candidates", "baselines"}
+ENTRY = {"name", "tuning", "heldout", "code", "command", "python", "models", "note"}
+
+
+def code_sha(path: str | Path) -> str:
+    p = Path(path)
+    if p.is_dir():
+        return choose.code_hash(record=p)
+    if p.is_file():
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+    raise JudgeError(f"code {p} is not a file or a folder")
+
+
+def environment(python: str | None = None) -> dict:
+    """The interpreter that made the predictions: its version and its installed packages, hashed and listed."""
+    exe = python or sys.executable
+    try:
+        ver = subprocess.run([exe, "-c", "import sys, platform; print(sys.version.split()[0], platform.platform())"],
+                             capture_output=True, text=True, timeout=60, check=True).stdout.strip()
+        pkgs = subprocess.run([exe, "-m", "pip", "freeze", "--all"], capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise JudgeError(f"python {exe} could not be read: {e}") from None
+    lines = sorted(x for x in pkgs.stdout.splitlines() if x.strip()) if pkgs.returncode == 0 else []
+    return {"python": exe, "version": ver, "packages_sha256": hashlib.sha256("\n".join(lines).encode()).hexdigest(),
+            "packages": lines, **({} if lines else {"packages_unread": (pkgs.stderr or "pip freeze failed")[:300]})}
+
+
+def _entry(e: Any, base: Path, role: str) -> dict:
+    if not isinstance(e, dict) or not e.get("name") or not e.get("tuning"):
+        raise JudgeError(f"each of {role} is a mapping with name and tuning (and heldout)")
+    if extra := sorted(set(e) - ENTRY):
+        raise JudgeError(f"{role} {e['name']}: unknown field(s) {', '.join(extra)}")
+    if "models" in e and (not isinstance(e["models"], list) or not all(isinstance(x, str) and x for x in e["models"])):
+        raise JudgeError(f"{role} {e['name']}: models is a list of model ids, [] for a rule")
+    out = {**e}
+    for f in ("tuning", "heldout", "code"):
+        if e.get(f):
+            out[f] = str(Path(e[f]) if Path(e[f]).is_absolute() else base / e[f])
+    if e.get("python") and not Path(e["python"]).is_absolute():
+        out["python"] = str(base / e["python"])
+    return out
+
+
+def load_spec(path: str | Path) -> dict:
+    p = Path(path)
+    doc = yaml.safe_load(p.read_text())
+    if not isinstance(doc, dict):
+        raise JudgeError(f"{p} is not a mapping")
+    if extra := sorted(set(doc) - SPEC):
+        raise JudgeError(f"unknown field(s) in the spec: {', '.join(extra)}")
+    for f in ("name", "key", "margin", "candidates", "baselines"):
+        if doc.get(f) in (None, "", []):
+            raise JudgeError(f"the spec needs {f}")
+    if not isinstance(doc["margin"], (int, float)) or doc["margin"] < 0:
+        raise JudgeError("margin is a number from 0 up, declared before the first read")
+    base = p.resolve().parent
+    spec = {**doc, "key": str(Path(doc["key"]) if Path(doc["key"]).is_absolute() else base / doc["key"]),
+            "candidates": [_entry(e, base, "candidates") for e in doc["candidates"]],
+            "baselines": [_entry(e, base, "baselines") for e in doc["baselines"]]}
+    names = [e["name"] for e in spec["candidates"] + spec["baselines"]]
+    if len(set(names)) != len(names):
+        raise JudgeError("every candidate and baseline needs its own name")
+    return spec
+
+
+def _preds(path: str, split_ids: set, held: set, role: str) -> dict:
+    try:
+        doc = json.loads(Path(path).read_text())
+    except (OSError, ValueError) as e:
+        raise JudgeError(f"{role}: {path} is not readable JSON: {e}") from None
+    if not isinstance(doc, dict):
+        raise JudgeError(f"{role}: {path} is {{object id: prediction}}")
+    if leak := sorted(set(doc) & held) if held else []:
+        raise JudgeError(f"{role}: {path} holds predictions for {len(leak)} held-out object(s) ({', '.join(leak[:3])}): "
+                         "the tuning file carries tuning objects only")
+    return {k: v for k, v in doc.items() if k in split_ids}
+
+
+def judge(spec_path: str | Path, root: str | Path, no_heldout: bool = False, python_env: bool = True) -> dict:
+    spec = load_spec(spec_path)
+    key = measure.load_key(spec["key"])
+    metric = spec.get("metric") or key.get("primary") or next(m for m in key["measures"] if m not in measure.LOWER)
+    if metric not in key["measures"]:
+        raise JudgeError(f"{metric} is not one of the key's measures ({', '.join(key['measures'])})")
+    up = metric not in measure.LOWER
+    tune, held = set(measure.split_ids(key, "tuning")), set(measure.split_ids(key, "heldout"))
+    made = {}
+    for e in spec["candidates"]:
+        made[e["name"]] = {"code": e.get("code"), "code_sha256": code_sha(e["code"]) if e.get("code") else None,
+                           "command": e.get("command"), "models": e.get("models"),
+                           "environment": environment(e.get("python")) if python_env else None,
+                           "heldout_sealed_from_code": False}
+    measure.trial(spec["key"], key)
+    # tuning: every candidate against every baseline
+    base_t = {b["name"]: _preds(b["tuning"], tune, held, f"baseline {b['name']}") for b in spec["baselines"]}
+    tuning = {}
+    for e in spec["candidates"]:
+        r = measure.run(key, _preds(e["tuning"], tune, held, f"candidate {e['name']}"), baselines=base_t,
+                        primary=metric if up else None, split="tuning", candidate=e["name"])
+        n = trials.record(root, json.loads(json.dumps(r, default=str)), note=f"judge {spec['name']}: {e['name']} (tuning)",
+                          setting="isolated", tags={"judge": spec["name"], "candidate": e["name"],
+                                                    "code_sha256": made[e["name"]]["code_sha256"]})["n"]
+        score = r["measures"].get(metric)
+        beats_all = all(choose.beats(score, b["measures"].get(metric), up, spec["margin"]) for b in r["baselines"].values())
+        tuning[e["name"]] = {"score": score, "board": n, "beats_every_baseline_by_margin": beats_all,
+                             "baselines": {b: x["measures"].get(metric) for b, x in r["baselines"].items()}}
+    ranked = sorted(tuning, key=lambda n: (tuning[n]["score"] is None, -(tuning[n]["score"] or 0) if up else (tuning[n]["score"] or 0)))
+    finalist = ranked[0]
+    out = {"judge": spec["name"], "key": f"{key['dataset']}@{key['version']}", "key_sha256": measure._sha(key),
+           "metric": metric, "margin": spec["margin"], "rule": choose.RULE, "made_by": made, "tuning": tuning,
+           "finalist": finalist, "baselines": [b["name"] for b in spec["baselines"]], "basis": choose.basis(key)}
+    if no_heldout:
+        return {**out, "outcome": "tuning_finalist_only", "kept": False, "promotable": False,
+                "heldout": None, "note": "--no-heldout: held-out was not read; the finalist is a tuning result only"}
+    fin = next(e for e in spec["candidates"] if e["name"] == finalist)
+    if not fin.get("heldout") or any(not b.get("heldout") for b in spec["baselines"]):
+        raise JudgeError("the held-out read needs heldout files for the finalist and every baseline")
+    t = state.table(root, choose.TABLE)
+    hid = choose.heldout_id(spec["name"], key)
+    if first := t.get(hid):
+        raise choose.Refused(f"held-out of {key['dataset']}@{key['version']} was already read for {spec['name']} "
+                             f"({first.get('run')}, board trial {first.get('board')}); it is read once. Freeze a new key "
+                             "version to look again")
+    t.put({hid: {"run": f"judge:{spec['name']}", "status": "started", "finalist": finalist}})
+    base_h = {b["name"]: _preds(b["heldout"], held, set(), f"baseline {b['name']}") for b in spec["baselines"]}
+    r = measure.run(key, _preds(fin["heldout"], held, set(), f"candidate {finalist}"), baselines=base_h,
+                    primary=metric if up else None, split="heldout", candidate=finalist)
+    v = measure.verdict(key, metric, r, r["baselines"]) if up else None
+    n = trials.record(root, json.loads(json.dumps(r, default=str)), note=f"judge {spec['name']}: {finalist} (held-out)",
+                      setting="isolated", tags={"judge": spec["name"], "candidate": finalist,
+                                                "code_sha256": made[finalist]["code_sha256"]})["n"]
+    score = r["measures"].get(metric)
+    by_margin = all(choose.beats(score, b["measures"].get(metric), up, spec["margin"]) for b in r["baselines"].values())
+    lows = {b: x["lower_end"] for b, x in (v or {}).get("baselines", {}).items()}
+    low = min(lows.values()) if lows else None
+    wins = bool(v and v["wins"])
+    kept = by_margin and wins
+    lab = key.get("labelling") if measure.model_labelled(key) else None
+    runs_labeller = bool(lab and lab["model"].strip().lower() in {x.strip().lower() for x in fin.get("models") or []})
+    basis = out["basis"]
+    outcome = ({"held-out": "win", "model-labelled": "win_on_model_labels",
+                "synthetic": "win_on_synthetic_data"}.get(basis, "win_on_proxy") if kept
+               else "no_win_keep_baseline")
+    promotable = kept and basis in ("held-out", "model-labelled", "synthetic") and not runs_labeller
+    held_rec = {"status": "scored", "board": n, "finalist_score": score,
+                "baseline_scores": {b: x["measures"].get(metric) for b, x in r["baselines"].items()},
+                "beats_every_baseline_by_margin": by_margin, "measure_wins": wins, "interval_lower_end": low,
+                "lower_end_by_baseline": lows, "objects": r["objects"], "refused": len(r["refused"])}
+    t.put({hid: {"run": f"judge:{spec['name']}", "status": "scored", "board": n, "finalist": finalist}})
+    return {**out, "heldout": held_rec, "kept": kept, "outcome": outcome, "promotable": promotable,
+            **({"not_promotable": "the finalist runs the labeller's own model"} if kept and runs_labeller else {})}
+
+
+def main(a) -> int:
+    from .store import Store
+
+    try:
+        rec = judge(a.spec, Store(a.home).root, no_heldout=a.no_heldout)
+    except (JudgeError, measure.MeasureError, choose.ChooseError, OSError) as e:
+        print(f"judge: {e}", file=sys.stderr)
+        return 2
+    text = json.dumps(rec, indent=1, default=str)
+    if a.out:
+        Path(a.out).write_text(text + "\n")
+    print(text if a.json else
+          f"{rec['outcome']}: finalist {rec['finalist']}"
+          + (f", held-out {rec['heldout']['finalist_score']} (lower end {rec['heldout']['interval_lower_end']})"
+             if rec.get("heldout") else " (tuning only)"))
+    return 0
+
+
+def add_parser(sub) -> None:
+    s = sub.add_parser("judge", help="score prediction files any code made (code and environment recorded): tuning "
+                                     "finalist, then one held-out read against every baseline, measure's verdict")
+    s.add_argument("spec", help="YAML: name, key, metric, margin, candidates and baselines with their prediction files")
+    s.add_argument("--no-heldout", action="store_true", help="stop at the tuning finalist; held-out is not read")
+    s.add_argument("--out", help="write the record here (a record folder's choice.json, for publish)")
+    s.add_argument("--json", action="store_true", help="print the whole record")

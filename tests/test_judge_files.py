@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from minipeek import choose, judge, publish
+from minipeek import choose, publish
+from minipeek import verdict_files as judge
 
 ODD = {f"o{i}": bool(i % 2) for i in range(30)}
 HELD = [f"o{i}" for i in range(20, 30)]
