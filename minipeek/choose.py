@@ -206,6 +206,15 @@ def score_heldout(root: str | Path, run_id: str, key: dict, fn: Callable, paths:
     """Run the finalist and the baseline on the held-out objects and score them in one trial. Once per extractor and
     key version: the row is claimed first, so a second call is refused and names the first. The one exception is a
     read where every object raised: nothing was scored, so it may be tried again, and every attempt is kept."""
+    from . import ledger
+
+    if ledger.root() is not None:  # the coordinator's ledger: its reads go through judge, which carries the task
+        raise ChooseError(f"a held-out ledger is set ({ledger.ENV}): the official read goes through `minipeek judge` "
+                          "with the spec's task, so the ledger can reserve it. Write the finalist's and the baselines' "
+                          "held-out predictions to files and judge them")
+    if key.get("development_of"):
+        raise ChooseError("this is a development key (minipeek key dev): its held-out objects are development data, "
+                          "and the official read runs where the official key is kept")
     t = state.table(root, TABLE)
     hid = heldout_id(extractor, key)
     mark = {"run": run_id, "status": "started", "at": _now(), "finalist": finalist["name"], "attempts": []}

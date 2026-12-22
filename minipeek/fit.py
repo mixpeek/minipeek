@@ -715,7 +715,7 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
 
     oof: dict | None = None
     if folds:
-        src = [str(key["objects"][i].get("source") or i) for i in ids]
+        src = [measure.group_of(key, i) for i in ids]
         groups = sorted(set(src))
         if len(groups) < 2:
             raise FitError("--folds by-source needs objects from 2 or more sources in the tuning split")
@@ -762,7 +762,7 @@ def fit(key_path: str | Path, *, target: str, name: str, version: str, home: str
     card["metrics"] = {"tuning": r["measures"], "measured_on": metric,
                        "tuning_is": "out_of_fold_by_source" if folds else "in_sample"}
     if folds:
-        card["folds"] = {"by": "source", "count": len(set(str(key["objects"][i].get("source") or i) for i in ids))}
+        card["folds"] = {"by": "source", "count": len(set(measure.group_of(key, i) for i in ids))}
     if kind == "regress":
         card["metrics"]["tuning_rmse"] = float(np.sqrt(np.mean([
             (preds[i]["values"][target] - float(by_id[i])) ** 2 for i in ids])))

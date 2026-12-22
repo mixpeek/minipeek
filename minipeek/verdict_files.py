@@ -49,7 +49,7 @@ class JudgeError(ValueError):
     pass
 
 
-SPEC = {"name", "key", "metric", "margin", "candidates", "baselines"}
+SPEC = {"name", "key", "metric", "margin", "candidates", "baselines", "task"}
 ENTRY = {"name", "tuning", "heldout", "code", "command", "python", "models", "note"}
 
 
@@ -127,7 +127,13 @@ def _preds(path: str, split_ids: set, held: set, role: str) -> dict:
     return {k: v for k, v in doc.items() if k in split_ids}
 
 
-def judge(spec_path: str | Path, root: str | Path, no_heldout: bool = False, python_env: bool = True) -> dict:
+def judge(spec_path: str | Path, root: str | Path, no_heldout: bool = False, python_env: bool = True,
+          ledger_dir: str | Path | None = None) -> dict:
+    """Tuning finalist, then (unless no_heldout) the one held-out read. With a ledger (ledger_dir, or
+    MINIPEEK_HELDOUT_LEDGER) the read is reserved there first under the spec's task, so no other home can read the same
+    test set for that task again; see minipeek/ledger.py."""
+    from . import ledger
+
     spec = load_spec(spec_path)
     key = measure.load_key(spec["key"])
     metric = spec.get("metric") or key.get("primary") or next(m for m in key["measures"] if m not in measure.LOWER)
@@ -163,16 +169,35 @@ def judge(spec_path: str | Path, root: str | Path, no_heldout: bool = False, pyt
     if no_heldout:
         return {**out, "outcome": "tuning_finalist_only", "kept": False, "promotable": False,
                 "heldout": None, "note": "--no-heldout: held-out was not read; the finalist is a tuning result only"}
+    if key.get("development_of"):
+        raise JudgeError("this is a development key (minipeek key dev): its held-out objects are development data. "
+                         "Use --no-heldout here; the official held-out read runs where the official key is kept")
     fin = next(e for e in spec["candidates"] if e["name"] == finalist)
     if not fin.get("heldout") or any(not b.get("heldout") for b in spec["baselines"]):
         raise JudgeError("the held-out read needs heldout files for the finalist and every baseline")
+    # the frozen submission: what a retry must send again byte for byte to resume rather than be refused
+    attempt = ledger.attempt_id({"finalist": finalist, "metric": metric, "margin": spec["margin"],
+                                 "code_sha256": made[finalist]["code_sha256"],
+                                 "files": {e["name"]: ledger.file_sha(e["heldout"]) for e in [fin, *spec["baselines"]]}})
+    led = ledger.root(ledger_dir)
+    if led is not None:
+        if not spec.get("task"):
+            raise JudgeError(f"a held-out read under the ledger ({led}) names its task: the spec's task, as the "
+                             "coordinator registered it")
+        res = ledger.reserve(led, key, spec["task"], attempt, who={"judge": spec["name"], "home": str(root)})
+        if res.get("state") == "scored":  # a retry of the read already recorded: its stored result, not a new look
+            return {**res["result"], "ledger": {"test_set": res["test_set"], "task": res["task"], "attempt": attempt,
+                                                "replayed": True}}
     t = state.table(root, choose.TABLE)
     hid = choose.heldout_id(spec["name"], key)
     if first := t.get(hid):
-        raise choose.Refused(f"held-out of {key['dataset']}@{key['version']} was already read for {spec['name']} "
-                             f"({first.get('run')}, board trial {first.get('board')}); it is read once. Freeze a new key "
-                             "version to look again")
-    t.put({hid: {"run": f"judge:{spec['name']}", "status": "started", "finalist": finalist}})
+        # the same frozen bytes again resume an interrupted read; under the ledger, which decided above, they also
+        # replay a finished one. Anything else is a second look.
+        if first.get("attempt") != attempt or (first.get("status") != "started" and led is None):
+            raise choose.Refused(f"held-out of {key['dataset']}@{key['version']} was already read for {spec['name']} "
+                                 f"({first.get('run')}, board trial {first.get('board')}); it is read once. Freeze a new "
+                                 "key version to look again")
+    t.put({hid: {"run": f"judge:{spec['name']}", "status": "started", "finalist": finalist, "attempt": attempt}})
     base_h = {b["name"]: _preds(b["heldout"], held, set(), f"baseline {b['name']}") for b in spec["baselines"]}
     r = measure.run(key, _preds(fin["heldout"], held, set(), f"candidate {finalist}"), baselines=base_h,
                     primary=metric if up else None, split="heldout", candidate=finalist)
@@ -197,16 +222,21 @@ def judge(spec_path: str | Path, root: str | Path, no_heldout: bool = False, pyt
                 "baseline_scores": {b: x["measures"].get(metric) for b, x in r["baselines"].items()},
                 "beats_every_baseline_by_margin": by_margin, "measure_wins": wins, "interval_lower_end": low,
                 "lower_end_by_baseline": lows, "objects": r["objects"], "refused": len(r["refused"])}
-    t.put({hid: {"run": f"judge:{spec['name']}", "status": "scored", "board": n, "finalist": finalist}})
-    return {**out, "heldout": held_rec, "kept": kept, "outcome": outcome, "promotable": promotable,
-            **({"not_promotable": "the finalist runs the labeller's own model"} if kept and runs_labeller else {})}
+    t.put({hid: {"run": f"judge:{spec['name']}", "status": "scored", "board": n, "finalist": finalist, "attempt": attempt}})
+    rec = {**out, "heldout": held_rec, "kept": kept, "outcome": outcome, "promotable": promotable,
+           **({"not_promotable": "the finalist runs the labeller's own model"} if kept and runs_labeller else {})}
+    if led is not None:
+        rec = json.loads(json.dumps(rec, default=str))
+        done = ledger.finish(led, key, spec["task"], attempt, rec)
+        rec = {**done["result"], "ledger": {"test_set": done["test_set"], "task": done["task"], "attempt": attempt}}
+    return rec
 
 
 def main(a) -> int:
     from .store import Store
 
     try:
-        rec = judge(a.spec, Store(a.home).root, no_heldout=a.no_heldout)
+        rec = judge(a.spec, Store(a.home).root, no_heldout=a.no_heldout, ledger_dir=getattr(a, "ledger", None))
     except (JudgeError, measure.MeasureError, choose.ChooseError, OSError) as e:
         print(f"judge: {e}", file=sys.stderr)
         return 2
@@ -226,4 +256,6 @@ def add_parser(sub) -> None:
     s.add_argument("spec", help="YAML: name, key, metric, margin, candidates and baselines with their prediction files")
     s.add_argument("--no-heldout", action="store_true", help="stop at the tuning finalist; held-out is not read")
     s.add_argument("--out", help="write the record here (a record folder's choice.json, for publish)")
+    s.add_argument("--ledger", help="the coordinator's held-out ledger (default $MINIPEEK_HELDOUT_LEDGER): one read per "
+                                    "test set and task across every home")
     s.add_argument("--json", action="store_true", help="print the whole record")

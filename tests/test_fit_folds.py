@@ -48,7 +48,8 @@ def test_folds_need_two_sources(tmp_path, home):
     for o in doc["objects"].values():
         o["source"] = "one"
     k.write_text(yaml.safe_dump(doc))
-    with pytest.raises(fit.FitError, match="2 or more sources"):
+    # a key of one source cannot be split without the held-out objects sharing it: refused when the key loads
+    with pytest.raises((fit.FitError, measure.MeasureError), match="2 or more sources|source group"):
         fit.fit(k, target="odd", name="x", version="1", features="test_fit_folds:signal", folds="by-source")
 
 

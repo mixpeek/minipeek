@@ -515,6 +515,9 @@ def main(argv=None) -> int:
     from . import verdict_files as _vf
 
     _vf.add_parser(sub)
+    from . import ledger as _ledger
+
+    _ledger.add_parser(sub)
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -658,6 +661,14 @@ def main(argv=None) -> int:
         from . import author
 
         return author.main(a)
+    if a.cmd in ("ledger", "key"):  # the held-out ledger and answer-key tools: files only, no store
+        from . import ledger
+
+        try:
+            return ledger.main(a)
+        except (ledger.LedgerError, ledger.measure.MeasureError) as e:
+            print(f"minipeek {a.cmd}: {e}", file=sys.stderr)
+            return 2
     if a.cmd == "judge":  # prediction files any code made: the store's state tables and trial log only
         from . import verdict_files
 

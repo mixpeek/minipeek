@@ -115,7 +115,7 @@ candidate can swap one step's method. It is still one plugin to Mixpeek. Over MC
 | `minipeek fit KEY --target T --name N --version V` | train a model (linear, sklearn, a torch MLP) or fine-tune one (LoRA). The weights go to MVS, a version is never overwritten, and `--export-record` turns it into an extractor. `--folds by-source` scores tuning out of fold: each source is predicted by a model trained on the others, so the board never keeps an in-sample score |
 | `minipeek predict --model N@V --key K --split heldout` | load a model from MVS in a fresh process and predict |
 | `MINIPEEK_PROGRESS=run/progress.jsonl` | every trial (choose, tune-extractor, fit, measure, judge), fit fold and object appends one JSON line (time, step, extractor, split, score so far); `tail -f` it to see where a long loop is. Unset, trials go to `<home>/progress.jsonl` |
-| `minipeek judge SPEC.yaml [--no-heldout]` | prediction files ANY code made (its hash, command and Python packages recorded) scored on tuning, the finalist named, then one held-out read against every baseline and measure's verdict; writes a choice.json publish reads |
+| `minipeek judge SPEC.yaml [--no-heldout] [--ledger DIR]` | prediction files ANY code made (its hash, command and Python packages recorded) scored on tuning, the finalist named, then one held-out read against every baseline and measure's verdict; writes a choice.json publish reads |
 | `minipeek predict --record DIR --key K --split heldout` | run a record folder over a split in its own environment; run it twice for `measure --rerun` |
 | `minipeek train` | teacher to student; a student may learn from a model's labels, but only a person's labels or the source's facts score it |
 | `minipeek tune` | search variants of a retriever and confirm on held-out |
@@ -544,6 +544,36 @@ Labels are a Mixpeek evaluation dataset, so the same file posts to `POST /v1/ret
 {"dataset_name": "notes-v1", "relevance_field": "note_id",
  "queries": [{"query_id": "q01", "query_input": {"query": "a lazy dog"}, "relevant_documents": ["n01"], "family": "pets"}]}
 ```
+
+### Held-out stays unseen: groups, development keys and the ledger
+
+**Groups.** Objects cut from one file, or from one job, campaign, translation or paraphrase set, are not independent. An
+answer key's object may say `source` (the file) and `family` (the wider group). minipeek splits, folds
+(`fit --folds by-source`) and bootstraps by the family, else the source. A `heldout_ids` that puts any group on both
+sides is refused when the key loads, before anything is fitted or scored, and the hash split holds out whole groups. A
+key with no sources or families splits as it always did. A retrieval dataset's queries do the same with `group`.
+
+**Development keys.** `minipeek key dev KEY --out dev.yaml` writes the key a candidate box gets: the tuning objects
+only, with a validation split of their own (whole groups), and no held-out object or answer. `judge --no-heldout` runs
+on it. A held-out read on a development key is refused.
+
+**One read per test set, across homes.** A home records its held-out read in its own store, so it refuses a second read
+in that home and knows nothing about any other home: a fresh home can read the same test set again. For coordinated runs,
+the coordinator keeps one ledger directory and every home that may read held-out points at it
+(`MINIPEEK_HELDOUT_LEDGER` or `judge --ledger`):
+
+```bash
+minipeek ledger register key.yaml --task scene-cuts-1    # the coordinator opens the task
+minipeek judge spec.yaml                                 # spec names task: scene-cuts-1
+minipeek ledger status key.yaml
+```
+
+The test set is the digest of its held-out objects and answers, so a renamed dataset, key version or extractor is the
+same test set. The reservation is an exclusive file create made before scoring: of two concurrent submissions one
+scores and the other is refused. The same frozen submission sent again (a retry, a box lost mid-read) resumes, and once
+scored it gets the stored result back. The ledger needs a filesystem with POSIX exclusive create (a local disk, or NFS
+v3 or later) shared by the homes that read held-out; in practice that is the coordinator's machine, since candidate
+boxes need only development keys.
 
 ### Judge, freeze, evaluate
 

@@ -36,6 +36,12 @@ answer key entry per object. The key says what to measure, so nothing here knows
       v1: {length: 31.2, spans: [{start: 0, end: 4.1, label: intro}, ...]}
       v2: {length: 12.0, windows: [{start: 1, end: 3, present: true}], values: {beats: 5}}
       v3: {source: film-9, text: "what is said"}      # source: the file it was cut from, when several share one
+      v4: {source: film-9-cutdown, family: film-9, ...}  # family: the wider group (footage, project, translation,
+                                                      # paraphrase) a source belongs to; groups by it when given
+
+Every object of one group (its family, else its source, else itself) sits on one side of the split. A heldout_ids that
+puts a group on both sides is refused, and the hash split holds out whole groups (for a key with no sources or
+families, the same third as before).
 
 A prediction is {object id: {spans: [{start, end, label, text}], values: {name: value}, text: "..."}}, or a collection's
 documents. Without a text of its own, its spans' texts are joined in time order. An empty answer is {}: an object that
@@ -106,7 +112,7 @@ MADE_UP = {"how", "by", "made_at", "generator", "generator_sha256", "represents"
 BUILT_BASIS = "built_test"
 BUILT_BASIS_WORDS = "a test built so its answers are known, not real data"
 EPS = 0.05  # seconds two neighbours may share, or a span may pass the end, before it counts
-KEY_FIELDS = {"made_up", "dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
+KEY_FIELDS = {"development_of", "made_up", "dataset", "version", "truth", "measures", "primary", "heldout_ids", "iou", "tolerance_s",
               "number_tolerance", "allow_overlap", "objects", "description", "use", "licence", "labelled_by", "labelling"}
 
 
@@ -219,7 +225,7 @@ def load_key(source: str | Path | dict) -> dict:
     key = {"iou": 0.5, "tolerance_s": 0.5, "number_tolerance": 0.0, "allow_overlap": False, **key,
            "objects": {str(k): v or {} for k, v in key["objects"].items()}}
     for oid, o in key["objects"].items():
-        extra = sorted(set(o) - {"length", "spans", "windows", "values", "within", "text", "source"})
+        extra = sorted(set(o) - {"length", "spans", "windows", "values", "within", "text", "source", "family"})
         if extra:
             raise MeasureError(f"object {oid}: unknown field(s) {', '.join(extra)}")
         if o.get("length") is not None and not (_num(o["length"]) and o["length"] > 0):
@@ -234,8 +240,9 @@ def load_key(source: str | Path | dict) -> dict:
             raise MeasureError(f"object {oid}: within maps a value it has to a tolerance of 0 or more")
         if o.get("text") is not None and not isinstance(o["text"], str):
             raise MeasureError(f"object {oid}: text is a string")
-        if "/" in str(o.get("source") or oid):
-            raise MeasureError(f"object {oid}: its source ({o.get('source') or oid}) may not hold a slash")
+        if "/" in str(o.get("source") or oid) or "/" in str(o.get("family") or ""):
+            raise MeasureError(f"object {oid}: its source and family ({o.get('source') or oid}, {o.get('family')}) may "
+                               "not hold a slash")
     can = _answerable(key)
     named = list(dict.fromkeys([*(key.get("measures") or []), *([key["primary"]] if key.get("primary") else [])]))
     for m in named:
@@ -251,7 +258,44 @@ def load_key(source: str | Path | dict) -> dict:
     if key.get("heldout_ids") is not None:
         key["heldout_ids"] = [str(x) for x in key["heldout_ids"]]
         check_split(key["heldout_ids"], list(key["objects"]))
+    check_groups(key)
     return key
+
+
+def group_of(key: dict, oid: str) -> str:
+    """The group an object is split, folded and bootstrapped by: its family, else its source, else itself."""
+    o = key["objects"][oid]
+    return str(o.get("family") or o.get("source") or oid)
+
+
+def heldout_set(key: dict) -> set[str]:
+    """The held-out objects: heldout_ids when the key names them, else whole groups picked by the hash (a third of the
+    groups; with no sources or families that is the same third of the objects evaluate.py picks)."""
+    if key.get("heldout_ids"):
+        return set(key["heldout_ids"])
+    ids = sorted(key["objects"])
+    groups = {i: group_of(key, i) for i in ids}
+    if all(g == i for i, g in groups.items()):
+        return heldout_ids(str(key["dataset"]), ids)
+    held = heldout_ids(str(key["dataset"]), sorted(set(groups.values())))
+    if len(held) >= len(set(groups.values())):  # one group: nothing could be tuned on
+        raise MeasureError("every object is in one source group, so no split can keep the held-out ones unseen; give "
+                           "the objects their own sources, or more sources")
+    return {i for i in ids if groups[i] in held}
+
+
+def check_groups(key: dict) -> None:
+    """Refuse a split that puts one source group on both sides: a held-out object whose sibling (another cut of the
+    same footage, a translation, a paraphrase) was tuned on is not unseen."""
+    held = heldout_set(key)
+    sides: dict[str, set[bool]] = {}
+    for i in key["objects"]:
+        sides.setdefault(group_of(key, i), set()).add(i in held)
+    both = sorted(g for g, s in sides.items() if len(s) == 2)
+    if both:
+        raise MeasureError(f"{len(both)} source group(s) are on both sides of the split, so the held-out objects are not "
+                           f"unseen: {', '.join(both[:10])}{' ...' if len(both) > 10 else ''}. Name whole groups in "
+                           "heldout_ids (or leave it out and the hash holds out whole groups)")
 
 
 def _answerable(key: dict) -> list[str]:
@@ -443,7 +487,7 @@ def split_ids(key: dict, split: str) -> list[str]:
     if split not in ("all", "tuning", "heldout"):
         raise MeasureError("split is all, tuning or heldout")
     ids = sorted(key["objects"])
-    held = set(key["heldout_ids"]) if key.get("heldout_ids") else heldout_ids(str(key["dataset"]), ids)
+    held = heldout_set(key)
     return ids if split == "all" else [i for i in ids if (i in held) == (split == "heldout")]
 
 
@@ -472,8 +516,9 @@ def score(key: dict, predicted: dict, split: str = "all") -> dict:
 
 
 def items(key: dict, scored: dict, measure: str) -> dict[str, float]:
-    """Each object's score as `<source>/<object>`: the form Mixpeek's publishing check reads."""
-    return {f"{key['objects'][i].get('source') or i}/{i}": v[measure] for i, v in scored["per_object"].items() if measure in v}
+    """Each object's score as `<group>/<object>` (the group: its family, else its source): the form Mixpeek's publishing
+    check reads, which draws whole groups."""
+    return {f"{group_of(key, i)}/{i}": v[measure] for i, v in scored["per_object"].items() if measure in v}
 
 
 def lower_end(difference: dict[str, float], draws: int = 2000) -> float:

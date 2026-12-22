@@ -43,9 +43,21 @@ def held_of(dataset: dict) -> set[str]:
     a held-out query among the tuning ones."""
     ids = [q["query_id"] for q in dataset["queries"]]
     named = (dataset.get("metadata") or {}).get("heldout_ids")
+    # a query's group (paraphrases, translations, the same need asked again): whole groups sit on one side. `family`
+    # is a query's reporting category (a topic), which a split does not follow.
+    fam = {q["query_id"]: str((q.get("metadata") or {}).get("group") or q.get("group") or q["query_id"])
+           for q in dataset["queries"]}
     if named is None:
-        return heldout_ids(dataset.get("dataset_name", "dataset"), ids)
-    return check_split(named, ids)
+        if all(f == i for i, f in fam.items()):
+            return heldout_ids(dataset.get("dataset_name", "dataset"), ids)
+        held_f = heldout_ids(dataset.get("dataset_name", "dataset"), sorted(set(fam.values())))
+        return {i for i in ids if fam[i] in held_f}
+    held = check_split(named, ids)
+    both = sorted({fam[i] for i in held} & {fam[i] for i in ids if i not in held})
+    if both:
+        raise ValueError(f"{len(both)} query group(s) are on both sides of the split, so the held-out queries are not "
+                         f"unseen: {', '.join(both[:10])}")
+    return held
 
 
 def check_split(named, ids) -> set[str]:
