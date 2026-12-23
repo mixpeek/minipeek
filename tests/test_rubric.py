@@ -98,3 +98,11 @@ def test_a_vendor_left_out_on_purpose_passes_with_its_reason_shown(tmp_path, mon
     assert stages(rubric.check(case(tmp_path, away="no key: set A_KEY")))["rivals"] == "fail"
     r = rubric.check(case(tmp_path, away="no key: set A_KEY", excluded={away: "the owner stopped this model"}))
     assert stages(r)["rivals"] == "pass" and "excluded: the owner stopped this model" in r["stages"]["rivals"]["found"]
+
+
+
+def test_an_incumbent_that_cannot_run_on_this_input_is_said_with_its_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr("minipeek.preflight.record_problems", lambda folder, **k: {"problems": [], "validators": ["copied rules"]})
+    r = rubric.check(case(tmp_path, incumbent={"none": "today's method names the role of a span it is handed; it cannot divide an ad"}))
+    assert stages(r)["rivals"] == "pass" and "no incumbent: today's method" in r["stages"]["rivals"]["found"]
+    assert "names no incumbent" in rubric.check(case(tmp_path, incumbent=None))["stages"]["rivals"]["found"]

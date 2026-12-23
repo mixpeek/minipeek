@@ -15,7 +15,7 @@ wrote and says what is still missing.
     choice: choice.json          # what `minipeek judge` or `minipeek choose` decided
     hosted: out/rivals.yaml      # what `minipeek hosted run` wrote: each vendor measured, or absent with a reason
                                  # (a list when there were several runs)
-    incumbent: packaged-v1       # the baseline in the choice that is what runs today
+    incumbent: packaged-v1       # the baseline in the choice that is what runs today, or {none: "why nothing can run"}
     specialist: crf-paper        # the baseline that is the best published specialist, or {none: "why there is none"}
     excluded: {vendor: "why"}    # optional: a hosted vendor left out on purpose (a policy, a contract), with the reason
     min_groups: 20               # optional: independent source groups the key needs before a win is a claim
@@ -157,10 +157,17 @@ def _rivals(c: dict, ch: dict | None) -> dict:
     if not ch:
         return _no("no choice file", "minipeek judge SPEC.yaml with the rivals as baselines")
     have, missing = set(ch.get("baselines") or []), []
-    if not c.get("incumbent"):
-        missing.append("the case names no incumbent (what runs today)")
-    elif c["incumbent"] not in have:
-        missing.append(f"incumbent {c['incumbent']} is not a baseline of the choice")
+    inc = c.get("incumbent")
+    if isinstance(inc, dict) and inc.get("none"):  # nothing runs today on this input, or what does cannot be run on it
+        inc_words = f"no incumbent: {inc['none']}"
+    elif not inc:
+        inc_words = ""
+        missing.append("the case names no incumbent (what runs today, or {none: why})")
+    elif inc not in have:
+        inc_words = ""
+        missing.append(f"incumbent {inc} is not a baseline of the choice")
+    else:
+        inc_words = f"incumbent {inc}"
     sp = c.get("specialist")
     if isinstance(sp, dict) and sp.get("none"):
         spec_words = f"no published specialist: {sp['none']}"
@@ -202,7 +209,7 @@ def _rivals(c: dict, ch: dict | None) -> dict:
         missing.append(f"the vendor table is {int(age)} days old (limit {limit}): minipeek hosted list --live, then run the new models")
     if missing:
         return _no("; ".join(missing), "minipeek hosted run SPEC.yaml --go, add its rivals.yaml baselines and the others to the judge spec, and judge again")
-    return _ok(f"incumbent {c['incumbent']}; {spec_words}; {len(measured)} hosted vendors measured" +
+    return _ok(f"{inc_words}; {spec_words}; {len(measured)} hosted vendors measured" +
                (f", absent with a reason: {', '.join(away)}" if away else ""))
 
 
