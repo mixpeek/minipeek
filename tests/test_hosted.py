@@ -217,3 +217,20 @@ def test_a_video_goes_to_a_chat_vendor_as_a_link_when_given_one(monkeypatch, tmp
     llm.generate("watch", video=tmp_path / "missing.mp4", video_url="https://get.example/x", model="x/y", provider_name=agg, api_key="k")
     parts = sent["body"]["messages"][0]["content"]
     assert {"type": "video_url", "video_url": {"url": "https://get.example/x"}} in parts and len(parts) == 2  # the file was not read
+
+
+def test_a_host_that_refuses_the_schema_is_asked_in_words(monkeypatch):
+    agg = defaults.get("llm.hosted")["aggregator"]
+    bodies = []
+
+    def post(url, body, headers):
+        bodies.append(json.loads(json.dumps(body)))
+        if "response_format" in body:
+            raise RuntimeError("https://x answered 400: Invalid schema for response_format")
+        return {"choices": [{"message": {"content": "Here it is: {\"a\": 2}"}}]}
+
+    monkeypatch.setattr(llm, "_post", post)
+    monkeypatch.delenv("MINIPEEK_LLM_MODEL", raising=False)
+    _, parsed = llm.generate("say", schema={"type": "object"}, model="x/y", provider_name=agg, api_key="k")
+    assert parsed == {"a": 2} and len(bodies) == 2 and "response_format" not in bodies[1]
+    assert '{"type": "object"}' in bodies[1]["messages"][0]["content"][0]["text"]
