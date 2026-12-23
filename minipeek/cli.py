@@ -521,6 +521,9 @@ def main(argv=None) -> int:
     from . import preflight as _pre
 
     _pre.add_parser(sub)
+    from . import hosted as _hosted
+
+    _hosted.add_parser(sub)
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -664,6 +667,14 @@ def main(argv=None) -> int:
         from . import author
 
         return author.main(a)
+    if a.cmd == "hosted":  # files and, with --go, the vendors: no store
+        from . import hosted
+
+        try:
+            return hosted.main(a)
+        except (hosted.HostedError, hosted.measure.MeasureError, OSError) as e:
+            print(f"minipeek hosted: {e}", file=sys.stderr)
+            return 2
     if a.cmd == "preflight":  # files and, when reachable, Mixpeek's own validator: no store
         from . import preflight
 

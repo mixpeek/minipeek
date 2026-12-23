@@ -33,6 +33,9 @@ class LLMUnavailable(RuntimeError):
     pass
 
 
+LAST: dict = {}  # the last call's provider, model and token counts, for a caller that keeps its own account
+
+
 def _providers() -> dict:
     return defaults.get("llm.providers") or {}
 
@@ -96,7 +99,7 @@ def _clean_schema(s: Any) -> Any:
 
 
 def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | None = None, text: str | None = None,
-             schema: dict | None = None, model: str | None = None, temperature: float = 0.0, provider_name: str | None = None,
+             schema: dict | None = None, model: str | None = None, temperature: float | None = 0.0, provider_name: str | None = None,
              api_key: str | None = None, max_tokens: int | None = None, image_detail: str | None = None) -> tuple[str, Any]:
     """(raw text, parsed JSON or None) for a prompt over one video, a few images or a text. provider_name and api_key
     are a stage's own (Mixpeek's BYOK fields); a provider answers to its aliases too."""
@@ -117,7 +120,9 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
     mine = spec.get("model_prefix")
     others = [sp["model_prefix"] for n, sp in specs.items() if n != p and sp.get("model_prefix")]
     if not model:  # nothing named: the provider's own default, which the caller can override with MINIPEEK_LLM_MODEL
-        model = spec["default_model"]
+        model = spec.get("default_model")
+        if not model:
+            raise LLMUnavailable(f"provider {p} has no model of its own here: name one")
     elif (spec.get("only_own_models") and mine and not model.startswith(mine)) or any(
             model.startswith(o) for o in others if not spec.get("takes_any_model")):
         # a model named for another provider: minipeek does not pick a different model for the caller
@@ -138,7 +143,8 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
         for im in images or []:
             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(im).decode()}})
         parts.append({"text": ask})
-        cfg: dict[str, Any] = {"temperature": temperature, **({"maxOutputTokens": max_tokens} if max_tokens else {})}
+        cfg: dict[str, Any] = {**({} if temperature is None else {"temperature": temperature}),
+                               **({"maxOutputTokens": max_tokens} if max_tokens else {})}
         if schema:
             cfg.update({"response_mime_type": "application/json", "response_schema": _clean_schema(schema)})
         r = _post(spec["url"].format(model=model, key=key), {"contents": [{"role": "user", "parts": parts}], "generationConfig": cfg}, {})
@@ -155,8 +161,9 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
         for im in images or []:
             content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(im).decode(),
                                                                **({"detail": image_detail} if image_detail else {})}})
-        body: dict[str, Any] = {"model": model, "temperature": temperature, "messages": [{"role": "user", "content": content}],
-                                **({"max_tokens": max_tokens} if max_tokens else {})}
+        body: dict[str, Any] = {"model": model, "messages": [{"role": "user", "content": content}],
+                                **({} if temperature is None else {"temperature": temperature}),
+                                **({spec.get("max_tokens_field", "max_tokens"): max_tokens} if max_tokens else {})}
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": _clean_schema(schema)}}
         r = _post(spec["url"], body, _headers(spec, key or ""))
@@ -167,9 +174,11 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
         content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(im).decode()}}
                    for im in images or []]
         content.append({"type": "text", "text": ask + (("\n\n" + defaults.get("llm.schema_in_words") + "\n" + json.dumps(schema)) if schema else "")})
-        r = _post(spec["url"], {"model": model, "max_tokens": max_tokens or 2048, "temperature": temperature,
-                                "messages": [{"role": "user", "content": content}]}, _headers(spec, key or ""))
+        r = _post(spec["url"], {"model": model, "max_tokens": max_tokens or 2048,
+                                **({} if temperature is None else {"temperature": temperature}), "messages": [{"role": "user", "content": content}]}, _headers(spec, key or ""))
         out = "".join(b.get("text", "") for b in r.get("content", []))
+        LAST.update(provider=p, model=model, tokens_in=int((r.get("usage") or {}).get("input_tokens") or 0),
+                    tokens_out=int((r.get("usage") or {}).get("output_tokens") or 0))
         if schema:  # the answer is asked for in words, so it may come wrapped in prose
             out_json = out[out.find("{"): out.rfind("}") + 1]
             try:
@@ -179,6 +188,7 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
         return out, None
     else:
         raise LLMUnavailable(f"provider {p} speaks {proto!r}, which this build does not")
+    LAST.update(provider=p, model=model, tokens_in=usage[0], tokens_out=usage[1])
     if spec.get("metered", True):
         from . import profile
 

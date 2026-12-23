@@ -83,7 +83,8 @@
     "auth_header": [
      "Authorization",
      "Bearer {key}"
-    ]
+    ],
+    "max_tokens_field": "max_completion_tokens"
    },
    "anthropic": {
     "protocol": "messages",
@@ -102,6 +103,105 @@
     ],
     "headers": {
      "anthropic-version": "2023-06-01"
+    }
+   },
+   "xai": {
+    "protocol": "chat_completions",
+    "keys": [
+     "XAI_API_KEY"
+    ],
+    "needs_key": true,
+    "takes_any_model": true,
+    "url": "https://api.x.ai/v1/chat/completions",
+    "auth_header": [
+     "Authorization",
+     "Bearer {key}"
+    ]
+   },
+   "mistral": {
+    "protocol": "chat_completions",
+    "keys": [
+     "MISTRAL_API_KEY"
+    ],
+    "needs_key": true,
+    "takes_any_model": true,
+    "url": "https://api.mistral.ai/v1/chat/completions",
+    "auth_header": [
+     "Authorization",
+     "Bearer {key}"
+    ]
+   },
+   "deepseek": {
+    "protocol": "chat_completions",
+    "keys": [
+     "DEEPSEEK_API_KEY"
+    ],
+    "needs_key": true,
+    "takes_any_model": true,
+    "url": "https://api.deepseek.com/chat/completions",
+    "auth_header": [
+     "Authorization",
+     "Bearer {key}"
+    ]
+   },
+   "openrouter": {
+    "protocol": "chat_completions",
+    "keys": [
+     "OPENROUTER_API_KEY"
+    ],
+    "needs_key": true,
+    "takes_any_model": true,
+    "url": "https://openrouter.ai/api/v1/chat/completions",
+    "auth_header": [
+     "Authorization",
+     "Bearer {key}"
+    ]
+   }
+  },
+  "hosted": {
+   "about": "The hosted model each vendor is run with as a rival (`minipeek hosted`). A vendor is reached with its own key when `provider` and `model` are set and that key is present, else through the aggregator's one key with `aggregated`. The ids were read from the catalog on as_of; `minipeek hosted list --live` shows what each vendor has released since. A spec may pin any model per vendor.",
+   "as_of": "2026-12-23",
+   "catalog": "https://openrouter.ai/api/v1/models",
+   "aggregator": "openrouter",
+   "vendors": {
+    "anthropic": {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "aggregated": "anthropic/claude-fable-5.2"
+    },
+    "openai": {
+     "provider": "openai",
+     "model": "gpt-6.3-astra",
+     "aggregated": "openai/gpt-6.3-astra"
+    },
+    "google": {
+     "provider": "gemini",
+     "model": "gemini-4-neon",
+     "aggregated": "google/gemini-4-neon"
+    },
+    "meta": {
+     "aggregated": "meta-llama/llama-4-maverick"
+    },
+    "xai": {
+     "provider": "xai",
+     "aggregated": "x-ai/grok-4.7"
+    },
+    "mistral": {
+     "provider": "mistral",
+     "aggregated": "mistralai/mistral-large-4-0"
+    },
+    "deepseek": {
+     "provider": "deepseek",
+     "aggregated": "deepseek/deepseek-v4.1-flash-1214"
+    },
+    "alibaba": {
+     "aggregated": "qwen/qwen4-max"
+    },
+    "cohere": {
+     "aggregated": "cohere/command-a-plus"
+    },
+    "amazon": {
+     "aggregated": "amazon/nova-2-lite-v1"
     }
    }
   }

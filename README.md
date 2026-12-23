@@ -141,6 +141,7 @@ a model-labelled key or an explore-only key gives at most "win on proxy", and `p
 | `minipeek publish RECORD` | send the extractor to Mixpeek's registry, private to your key's organization |
 | `minipeek measure --score-report SCORE.yaml` | write the held-out scores, rerun and looked-at record a public extractor needs |
 | `minipeek publish RECORD --public` | public: needs an admin key and `score.yaml` with the held-out scores |
+| `minipeek hosted list\|run SPEC [--go]` | every vendor's hosted model as a rival on the same cases; one prediction file per vendor for `judge` |
 | `minipeek preflight RECORD\|--key KEY [--public]` | every reason the registry's validator would refuse it, before anything is sent |
 | `minipeek push NS` | move a namespace to Mixpeek: check, key, quote, apply, documents, verify; rerun to resume |
 | `minipeek import-mvs DIR` | import a .mvs namespace into Mixpeek |
@@ -599,6 +600,38 @@ scores and the other is refused. The same frozen submission sent again (a retry,
 scored it gets the stored result back. The ledger needs a filesystem with POSIX exclusive create (a local disk, or NFS
 v3 or later) shared by the homes that read held-out; in practice that is the coordinator's machine, since candidate
 boxes need only development keys.
+
+### Hosted models as rivals, across every vendor
+
+A specialty extractor is only the best when it has been measured against the strongest hosted models, from every
+vendor that has one. `minipeek hosted` runs each on the same cases as your candidates:
+
+```bash
+minipeek hosted list --live        # each vendor's model and how it is reached, and what each released since the table's date
+minipeek hosted run spec.yaml      # the plan: vendors, models, calls. Nothing is sent
+minipeek hosted run spec.yaml --go # send; writes out/<vendor>.tuning.json and out/rivals.yaml
+```
+
+```yaml
+key: sections.key.yaml
+items: items.json            # {object id: {text, images: [paths], video: path}}: what a model is shown
+prompt: prompt.txt           # the instruction, the same for every vendor
+schema: prediction.schema.json   # the JSON to answer with, in the form `minipeek measure` reads
+out: out/hosted
+max_calls: 500
+```
+
+The vendor table is data (`minipeek/contract/local.json`, `llm.hosted`): ten vendors, the model each runs with, and
+the date those were read. A vendor is reached with its own key when that key is set, else through one aggregator
+key that reaches all of them. A vendor with neither is written into `rivals.yaml` under `absent` with the key it
+needs, so a comparison states which vendors it lacks. `models: {vendor: id}` pins a model; `--live` reads the public
+catalog and lists what each vendor released after the table's date, which is when to rerun.
+
+`rivals.yaml` holds a `baselines:` list to paste into a `minipeek judge` spec: the finalist must then beat every
+hosted model by the declared margin. A model sees an object's items and the prompt, never the key's answers. Only
+tuning objects are sent unless `--heldout`. Every call may bill and shows the items to that vendor, so check the
+data's terms first. Answers are cached per vendor, model, prompt and item. Hosted calls are the one part of the
+loop that needs a network; everything else still runs offline.
 
 ### Judge, freeze, evaluate
 
