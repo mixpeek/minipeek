@@ -47,6 +47,18 @@ changed nothing: they were already there. The merges were the finding. The label
 as well as a role, so a testimonial followed by a demonstration was two sections, and the recipe had asked for the
 role alone.
 
+Asking for the kind was then tested, and it taught the second half of the rule. The model stopped merging (8 to 1)
+and started cutting where the key does not (0 to 7 split, unmatched predictions 22 to 41): the key cuts the body in
+about one item in eight, and a rule stated in words is applied far more often than that. The score fell five points.
+A second step with no number in it, joining neighbouring spans of that label, recovered the loss and a little more.
+
+So, before telling a method to do something the key does:
+
+- **Count how often the key does it.** A rare structure stated as a rule is over-applied.
+- **Run `minipeek misses` again after every change.** A fix that moves errors from one kind to another shows there
+  and nowhere else.
+- **Prefer a correction step with nothing fitted** over a threshold tuned on the same cases.
+
 ## 4. Choose the split points
 
 Cut a route where one of these holds:
