@@ -54,6 +54,11 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
                 "retrievers": [{"name": r["retriever_name"], "stages": [s["stage_id"] for s in r["stages"]], "input_schema": r.get("input_schema")} for r in n.list("retrievers")],
                 "taxonomies": [t["taxonomy_name"] for t in n.list("taxonomies")], "clusters": [c["cluster_name"] for c in n.list("clusters")]}
 
+    # names an agent reaches for before it has read the schema (seen: samples_path, questions_path)
+    EXPLORE_ALIASES = {"samples": ("samples_path", "sample_path", "path", "folder", "data", "files", "directory"),
+                       "examples": ("examples_path", "questions", "questions_path", "queries", "labels", "test_questions"),
+                       "goal": ("query", "task", "description", "objective"), "criteria": ("metric", "metrics")}
+
     def explore_tool(a):
         from .explore import explore, summary
 
