@@ -244,10 +244,10 @@ def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path,
                     **({"cost_usd": llm.LAST.get("cost_usd")} if llm.LAST.get("cost_usd") is not None else {})}
 
 
-def plan(s: dict, heldout: bool = False) -> dict:
+def plan(s: dict, heldout: bool = False, only_heldout: bool = False) -> dict:
     """What a run would send: per vendor its route and how many calls are not yet cached."""
-    splits = {"tuning": measure.split_ids(s["key"], "tuning")}
-    if heldout:
+    splits = {} if only_heldout else {"tuning": measure.split_ids(s["key"], "tuning")}
+    if heldout or only_heldout:
         splits["heldout"] = measure.split_ids(s["key"], "heldout")
     ids = [i for part in splits.values() for i in part]
     if missing := [i for i in ids if i not in s["items"]]:
@@ -278,9 +278,9 @@ def _say(line: str) -> None:
 
 
 def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Callable | None = None, log=_say,
-        wait: Callable = time.sleep) -> dict:
+        wait: Callable = time.sleep, only_heldout: bool = False) -> dict:
     s = load(spec_path)
-    p = plan(s, heldout)
+    p = plan(s, heldout, only_heldout)
     if not go:
         return {"sent": False, **p}
     if p["calls"] > s["max_calls"]:
@@ -647,6 +647,8 @@ def add_parser(sub) -> None:
     r.add_argument("spec")
     r.add_argument("--go", action="store_true", help="send: every call may bill and shows the items to that vendor")
     r.add_argument("--heldout", action="store_true", help="also the held-out objects (their items, never their answers)")
+    r.add_argument("--only-heldout", dest="only_heldout", action="store_true",
+                   help="the held-out objects alone: the tuning ones were answered in an earlier run, or are not wanted")
     rr = s.add_parser("rerun", help="run a record on the spec's objects and score it: does the packaged extractor match the measured run?")
     rr.add_argument("spec")
     rr.add_argument("record")
@@ -679,7 +681,7 @@ def main(a) -> int:
     if a.hosted_cmd == "record":
         print(json.dumps(record(a.spec, a.vendor, a.out, a.name, a.version), indent=1))
         return 0
-    r = run(a.spec, go=a.go, heldout=a.heldout)
+    r = run(a.spec, go=a.go, heldout=a.heldout, only_heldout=a.only_heldout)
     if not r["sent"]:
         print(json.dumps({"plan": r["routes"], "objects": len(r["ids"]), "calls": r["calls"],
                           "next": "nothing was sent; rerun with --go"}, indent=1))

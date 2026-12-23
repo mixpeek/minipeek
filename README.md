@@ -72,7 +72,7 @@ prediction files the same way.
 ## What it found on a real extractor
 
 The rubric was shaped on a customer's section-role extractor (divide a video ad into sections and name each one's
-role). Five findings from that work are now in the tool:
+role). Seven findings from that work are now in the tool:
 
 - **Worked examples beat prompt wording.** With the role definitions alone, ten vendors' models scored 0.55 to 0.74.
   The commonest error was a labelling convention no definition states. `shots: 8` in a `minipeek hosted` spec shows
@@ -87,6 +87,12 @@ role). Five findings from that work are now in the tool:
   reserves each request's largest possible cost refuses the next ones without it; that refusal is waited out and
   asked again. A truly empty account ends its calls at once, and the rivals stage fails until those vendors are
   measured.
+- **Your method on another model is a variant, not a rival.** The first blind test put the same recipe on two
+  other vendors' models among the rivals. All three scored within a few points of each other, far ahead of every
+  other method, and the candidate "lost" to itself. A judge spec now takes `variants:` (they join the candidates and
+  the tuning split picks one) apart from `rivals:` (other methods the pick must beat on the blind test).
+- **A score on perfect input flatters.** The development score used a reference script. On a real transcript the
+  same record lost three points, nearly all on silent ads. Tune on the input the extractor will really get.
 - **A vendor sees your data only on your terms.** Requests through the aggregator carry a rule that only hosts that
   do not keep or train on inputs may answer. A model with no such host is listed absent, with that reason.
 

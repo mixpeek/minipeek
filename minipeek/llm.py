@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -81,11 +82,18 @@ def provider() -> str | None:
 
 def _post(url: str, body: dict, headers: dict) -> dict:
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
-    try:
-        with urllib.request.urlopen(req, timeout=600) as r:
-            return json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"{url.split('?')[0]} answered {e.code}: {e.read().decode()[:500]}") from None
+    # a host that reserves each request's largest cost refuses the next one until earlier ones settle: that is a wait,
+    # for every caller (a record, a labelling pass), and an empty account says something else
+    for pause in (*((defaults.get("llm.hosted") or {}).get("in_flight_waits_s") or []), None):
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            text = e.read().decode()[:500]
+            if pause is None or e.code != 402 or "in_flight" not in text:
+                raise RuntimeError(f"{url.split('?')[0]} answered {e.code}: {text}") from None
+            time.sleep(pause)
+    raise AssertionError("unreachable")
 
 
 INLINE_VIDEO_CAP = 18_000_000

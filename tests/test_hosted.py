@@ -477,3 +477,43 @@ def test_a_run_counts_what_the_hosts_charged_and_stops_at_max_usd(tmp_path, monk
                                                                "usage": {"prompt_tokens": 3, "completion_tokens": 2, "cost": 0.0125}})
     llm.generate("q", text="t", model="some/model", provider_name=agg, temperature=None)
     assert llm.LAST["cost_usd"] == 0.0125
+
+
+
+def test_only_heldout_sends_the_held_out_objects_alone(tmp_path, monkeypatch):
+    keys(monkeypatch, key_of(defaults.get("llm.hosted")["aggregator"]))
+    one = list(defaults.get("llm.hosted")["vendors"])[:1]
+    sp = spec(tmp_path, vendors=one)
+    key = measure.load_key(tmp_path / "key.yaml")
+    held = set(measure.split_ids(key, "heldout"))
+    asked = []
+    r = hosted.run(sp, go=True, only_heldout=True, ask=lambda r, ins, item, schema, here: (asked.append(item["text"]) or {"values": {"n": 0}}, {}), log=None)
+    assert {x.split()[-1] for x in asked} == held and "tuning" not in r["baselines"][0] and r["baselines"][0]["heldout"]
+
+
+def test_a_refusal_about_requests_in_flight_is_waited_out_for_every_caller(monkeypatch):
+    import io
+    import urllib.error
+
+    waits, calls = [], []
+
+    def urlopen(req, timeout=600):
+        calls.append(1)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(req.full_url, 402, "pay", {}, io.BytesIO(b'{"reason":"in_flight_budget_exhausted"}'))
+        return io.BytesIO(b'{"ok": true}')
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", lambda req, timeout=600: _Ctx(urlopen(req)))
+    monkeypatch.setattr(llm.time, "sleep", waits.append)
+    assert llm._post("https://host/x", {}, {}) == {"ok": True} and waits == defaults.get("llm.hosted")["in_flight_waits_s"][:1]
+
+
+class _Ctx:
+    def __init__(self, f):
+        self.f = f
+
+    def __enter__(self):
+        return self.f
+
+    def __exit__(self, *a):
+        return False

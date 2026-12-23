@@ -24,8 +24,12 @@ The spec:
       models: []                          # model ids it runs, as score.yaml records them
     baselines:
     - {name: majority, tuning: out/maj.tuning.json, heldout: out/maj.heldout.json}
-    rivals: [out/hosted/rivals.yaml]      # optional: every vendor `minipeek hosted run` measured joins the baselines;
+    rivals: [out/plain/rivals.yaml]       # optional: every vendor `minipeek hosted run` measured joins the baselines;
                                           # {file: ..., prefix: plain-} renames them when two runs name the same vendors
+    variants: [out/improved/rivals.yaml]  # optional: every vendor of that run joins the CANDIDATES. Your own method run
+                                          # with another model is a variant, not a rival: the tuning split picks one, and
+                                          # only that one meets the rivals on held-out. As a baseline it would tie the
+                                          # method with itself
 
 The verdict follows choose's rule: kept when the finalist beats every baseline on held-out by at least the margin AND
 measure's own verdict is a win (each paired interval's lower end above 0, nothing refused). The outcome words, the
@@ -51,7 +55,7 @@ class JudgeError(ValueError):
     pass
 
 
-SPEC = {"name", "key", "metric", "margin", "candidates", "baselines", "task", "rivals"}
+SPEC = {"name", "key", "metric", "margin", "candidates", "baselines", "task", "rivals", "variants"}
 ENTRY = {"name", "tuning", "heldout", "code", "command", "python", "models", "note"}
 
 
@@ -79,8 +83,11 @@ def environment(python: str | None = None) -> dict:
 
 
 def _entry(e: Any, base: Path, role: str) -> dict:
-    if not isinstance(e, dict) or not e.get("name") or not e.get("tuning"):
-        raise JudgeError(f"each of {role} is a mapping with name and tuning (and heldout)")
+    # a candidate is picked on the tuning split, so it needs tuning predictions; a baseline is what the finalist must
+    # beat on held-out, so it may come with held-out predictions alone
+    if not isinstance(e, dict) or not e.get("name") or not (e.get("tuning") or (role == "baselines" and e.get("heldout"))):
+        raise JudgeError(f"each of {role} is a mapping with name and tuning (and heldout)"
+                         + ("; a baseline may have heldout alone" if role == "baselines" else ""))
     if extra := sorted(set(e) - ENTRY):
         raise JudgeError(f"{role} {e['name']}: unknown field(s) {', '.join(extra)}")
     if "models" in e and (not isinstance(e["models"], list) or not all(isinstance(x, str) and x for x in e["models"])):
@@ -103,7 +110,11 @@ def load_spec(path: str | Path) -> dict:
         raise JudgeError(f"unknown field(s) in the spec: {', '.join(extra)}")
     base = p.resolve().parent
     doc["baselines"] = list(doc.get("baselines") or [])
-    for rv in doc.pop("rivals", None) or []:  # what `minipeek hosted run` wrote: each measured vendor is a baseline
+    doc["candidates"] = list(doc.get("candidates") or [])
+    # what `minipeek hosted run` wrote. rivals: each measured vendor is a baseline, another method the finalist must
+    # beat. variants: each is a candidate, the same method run with another model; the tuning split picks among them
+    files = [("baselines", rv) for rv in doc.pop("rivals", None) or []] + [("candidates", rv) for rv in doc.pop("variants", None) or []]
+    for role, rv in files:
         rv = rv if isinstance(rv, dict) else {"file": rv}
         f = Path(rv["file"]) if Path(rv["file"]).is_absolute() else base / rv["file"]
         for b in (yaml.safe_load(f.read_text()) or {}).get("baselines") or []:
@@ -114,7 +125,7 @@ def load_spec(path: str | Path) -> dict:
                     e[part] = str(f.parent / Path(e[part]).name)
             if e.get("code") and not Path(e["code"]).exists():
                 e.pop("code")
-            doc["baselines"].append(e)
+            doc[role].append(e)
     for f in ("name", "key", "margin", "candidates", "baselines"):
         if doc.get(f) in (None, "", []):
             raise JudgeError(f"the spec needs {f}")
@@ -164,7 +175,7 @@ def judge(spec_path: str | Path, root: str | Path, no_heldout: bool = False, pyt
                            "heldout_sealed_from_code": False}
     measure.trial(spec["key"], key)
     # tuning: every candidate against every baseline
-    base_t = {b["name"]: _preds(b["tuning"], tune, held, f"baseline {b['name']}") for b in spec["baselines"]}
+    base_t = {b["name"]: _preds(b["tuning"], tune, held, f"baseline {b['name']}") for b in spec["baselines"] if b.get("tuning")}
     tuning = {}
     for e in spec["candidates"]:
         r = measure.run(key, _preds(e["tuning"], tune, held, f"candidate {e['name']}"), baselines=base_t,
