@@ -24,7 +24,8 @@ The spec:
       models: []                          # model ids it runs, as score.yaml records them
     baselines:
     - {name: majority, tuning: out/maj.tuning.json, heldout: out/maj.heldout.json}
-    rivals: [out/hosted/rivals.yaml]      # optional: every vendor `minipeek hosted run` measured joins the baselines
+    rivals: [out/hosted/rivals.yaml]      # optional: every vendor `minipeek hosted run` measured joins the baselines;
+                                          # {file: ..., prefix: plain-} renames them when two runs name the same vendors
 
 The verdict follows choose's rule: kept when the finalist beats every baseline on held-out by at least the margin AND
 measure's own verdict is a win (each paired interval's lower end above 0, nothing refused). The outcome words, the
@@ -103,9 +104,11 @@ def load_spec(path: str | Path) -> dict:
     base = p.resolve().parent
     doc["baselines"] = list(doc.get("baselines") or [])
     for rv in doc.pop("rivals", None) or []:  # what `minipeek hosted run` wrote: each measured vendor is a baseline
-        f = Path(rv) if Path(rv).is_absolute() else base / rv
+        rv = rv if isinstance(rv, dict) else {"file": rv}
+        f = Path(rv["file"]) if Path(rv["file"]).is_absolute() else base / rv["file"]
         for b in (yaml.safe_load(f.read_text()) or {}).get("baselines") or []:
             e = {k: v for k, v in b.items() if k in ENTRY}
+            e["name"] = str(rv.get("prefix") or "") + e["name"]  # two runs of the same vendors need different names
             for part in ("tuning", "heldout"):  # the prediction files sit beside the rivals file
                 if e.get(part):
                     e[part] = str(f.parent / Path(e[part]).name)
