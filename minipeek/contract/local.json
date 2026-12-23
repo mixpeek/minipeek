@@ -147,7 +147,8 @@
    "openrouter": {
     "protocol": "chat_completions",
     "keys": [
-     "OPENROUTER_API_KEY"
+     "OPENROUTER_API_KEY",
+     "OPENROUTER_KEY"
     ],
     "needs_key": true,
     "takes_any_model": true,
@@ -180,7 +181,7 @@
      "aggregated": "google/gemini-4-neon"
     },
     "meta": {
-     "aggregated": "meta-llama/llama-4-maverick"
+     "aggregated": "meta/muse-ember-1.1"
     },
     "xai": {
      "provider": "xai",

@@ -88,8 +88,8 @@ def test_a_plan_sends_nothing_and_a_run_writes_each_vendors_predictions(tmp_path
         assert scored["measures"]["value_accuracy"] == (1.0 if "o1" not in tuning or b["name"] != f"hosted-{two[0]}" else
                                                         pytest.approx((len(tuning) - 1) / len(tuning)))
     asked.clear()
-    hosted.run(sp, go=True, ask=ask, log=None)
-    assert not asked  # cached, the failed object too: a rerun sends only what a changed prompt or model needs
+    r = hosted.run(sp, go=True, ask=ask, log=None)
+    assert asked == [(two[0], "item o1")] if "o1" in tuning else not asked  # answers are kept; a failed call is asked again
     (tmp_path / "prompt.txt").write_text("Count the things twice.")
     assert hosted.run(sp, ask=ask)["calls"] == 2 * len(tuning)
 
@@ -149,3 +149,71 @@ def test_a_chat_request_leaves_out_what_was_not_asked_for(monkeypatch):
     _, parsed = llm.generate("say", schema={"type": "object"}, model="x/y", provider_name=agg, api_key="k", temperature=None)
     assert parsed == {"a": 1} and "temperature" not in sent["body"] and sent["body"]["model"] == "x/y"
     assert llm.LAST["tokens_in"] == 7 and llm.LAST["provider"] == agg
+
+
+def test_a_vendor_whose_own_key_fails_is_reached_through_the_aggregator(tmp_path, monkeypatch):
+    t = defaults.get("llm.hosted")
+    direct = next(n for n, v in t["vendors"].items() if v.get("provider") and v.get("model"))
+    v = t["vendors"][direct]
+    keys(monkeypatch, key_of(v["provider"]), key_of(t["aggregator"]))
+    sp = spec(tmp_path, vendors=[direct])
+    seen = []
+
+    def ask(r, *a):
+        seen.append(r["via"])
+        if r["via"] == "direct":
+            raise RuntimeError("answered 429: no credits remaining")
+        return {"values": {"n": 0}}, {}
+
+    r = hosted.run(sp, go=True, ask=ask, log=None)
+    n = len(measure.split_ids(measure.load_key(tmp_path / "key.yaml"), "tuning"))
+    assert seen == ["direct"] + ["aggregator"] * n  # one failure, then the aggregator for the rest
+    b = r["baselines"][0]
+    assert b["models"] == [v["aggregated"]] and "its own key failed" in b["note"] and not r["absent"]
+
+
+def test_a_vendor_that_never_answers_is_absent_not_a_rival_with_an_empty_file(tmp_path, monkeypatch):
+    t = defaults.get("llm.hosted")
+    keys(monkeypatch, key_of(t["aggregator"]))
+    sp = spec(tmp_path, vendors=list(t["vendors"])[:1])
+
+    def ask(*a):
+        raise RuntimeError("answered 404")
+
+    r = hosted.run(sp, go=True, ask=ask, log=None)
+    assert not r["baselines"] and "every call failed" in r["absent"][0]["reason"]
+
+
+def test_share_uploads_once_and_asks_for_a_fresh_link_after(tmp_path, monkeypatch):
+    from minipeek import share
+
+    f = tmp_path / "clip.mp4"
+    f.write_bytes(b"0" * 100)
+    calls, puts = [], []
+
+    def call(method, url, key, ns, body=None):
+        calls.append((method, url.split("/v1/")[1], body and body.get("create_object_on_confirm")))
+        if method == "POST" and url.endswith("/uploads"):
+            return {"upload_id": "upl_1", "presigned_url": "https://put.example/x"}
+        if method == "GET":
+            return {"presigned_url": "https://get.example/x?sig=1", "status": "COMPLETED"}
+        return {}
+
+    one = share.link(f, "b", "ns", key="k", home=tmp_path / "home", call=call, put=lambda *a: puts.append(a))
+    assert one["uploaded"] and one["url"].startswith("https://get.example") and len(puts) == 1 and one["bytes"] == 100
+    assert [c[0] for c in calls] == ["POST", "POST", "GET"] and calls[0][2] is False  # no bucket object is made
+    two = share.link(f, "b", "ns", key="k", home=tmp_path / "home", call=call, put=lambda *a: puts.append(a))
+    assert not two["uploaded"] and len(puts) == 1 and two["upload_id"] == "upl_1"
+    monkeypatch.delenv("MIXPEEK_API_KEY", raising=False)
+    with pytest.raises(share.ShareError, match="no key"):
+        share.link(f, "b", "ns", key="", home=None, call=call)
+
+
+def test_a_video_goes_to_a_chat_vendor_as_a_link_when_given_one(monkeypatch, tmp_path):
+    sent = {}
+    monkeypatch.setattr(llm, "_post", lambda url, body, headers: sent.update(body=body) or {"choices": [{"message": {"content": "{}"}}]})
+    monkeypatch.delenv("MINIPEEK_LLM_MODEL", raising=False)
+    agg = defaults.get("llm.hosted")["aggregator"]
+    llm.generate("watch", video=tmp_path / "missing.mp4", video_url="https://get.example/x", model="x/y", provider_name=agg, api_key="k")
+    parts = sent["body"]["messages"][0]["content"]
+    assert {"type": "video_url", "video_url": {"url": "https://get.example/x"}} in parts and len(parts) == 2  # the file was not read

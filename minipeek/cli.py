@@ -524,6 +524,9 @@ def main(argv=None) -> int:
     from . import hosted as _hosted
 
     _hosted.add_parser(sub)
+    from . import share as _share
+
+    _share.add_parser(sub)
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -667,6 +670,14 @@ def main(argv=None) -> int:
         from . import author
 
         return author.main(a)
+    if a.cmd == "share":  # a file and Mixpeek's upload API: no store
+        from . import share
+
+        try:
+            return share.main(a)
+        except (share.ShareError, OSError) as e:
+            print(f"minipeek share: {e}", file=sys.stderr)
+            return 2
     if a.cmd == "hosted":  # files and, with --go, the vendors: no store
         from . import hosted
 

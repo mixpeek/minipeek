@@ -141,6 +141,7 @@ a model-labelled key or an explore-only key gives at most "win on proxy", and `p
 | `minipeek publish RECORD` | send the extractor to Mixpeek's registry, private to your key's organization |
 | `minipeek measure --score-report SCORE.yaml` | write the held-out scores, rerun and looked-at record a public extractor needs |
 | `minipeek publish RECORD --public` | public: needs an admin key and `score.yaml` with the held-out scores |
+| `minipeek share FILE --bucket B --namespace NS` | upload a local file to a Mixpeek bucket and print a signed link to it, for a model that takes a link |
 | `minipeek hosted list\|run SPEC [--go]` | every vendor's hosted model as a rival on the same cases; one prediction file per vendor for `judge` |
 | `minipeek preflight RECORD\|--key KEY [--public]` | every reason the registry's validator would refuse it, before anything is sent |
 | `minipeek push NS` | move a namespace to Mixpeek: check, key, quote, apply, documents, verify; rerun to resume |
@@ -632,6 +633,17 @@ hosted model by the declared margin. A model sees an object's items and the prom
 tuning objects are sent unless `--heldout`. Every call may bill and shows the items to that vendor, so check the
 data's terms first. Answers are cached per vendor, model, prompt and item. Hosted calls are the one part of the
 loop that needs a network; everything else still runs offline.
+
+A large video does not fit inside a request, and an aggregator has no upload service of its own. `minipeek share`
+puts a local file in a Mixpeek bucket and returns a signed link that reads it for an hour:
+
+```bash
+minipeek share clip.mp4 --bucket shared-files --namespace my-namespace     # {"url": ..., "upload_id": ...}
+```
+
+With `share: {bucket: B, namespace: NS}` in a hosted spec, each item's `video` goes to a chat-protocol vendor as that
+link. A file is uploaded once per home; later runs ask only for a fresh link. Whoever holds the link can read the
+file until it expires, so send it only where the file itself may go. It needs `MIXPEEK_API_KEY`.
 
 ### Judge, freeze, evaluate
 

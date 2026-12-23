@@ -18,11 +18,14 @@ The spec:
     vendors: [google, meta]      # default: every vendor in the table
     models: {google: <model id>} # optional: pin a model per vendor (default: the table's)
     max_calls: 500               # refused when the plan needs more
+    share: {bucket: B, namespace: NS}   # optional: a video goes to a chat-protocol vendor as a link (`minipeek share`
+                                        # uploads it to this Mixpeek bucket), not inside the request
 
 A model is shown an object's items and the prompt, never the key's answers. Only tuning objects are sent unless
 --heldout (refused on a key with test: null). Every call may bill and sends the items to that vendor: the plan is
 printed first and nothing is sent without --go. Answers are cached per vendor, model, prompt and item, so a rerun
-sends only what is missing.
+sends only what is missing; a failed call is not kept and is asked again. When a vendor's own key does not answer
+(no credit, no access), the vendor is reached through the aggregator for the rest of the run.
 
 It writes out/<vendor>.tuning.json (and .heldout.json), and out/rivals.yaml: a `baselines:` list ready for a
 `minipeek judge` spec, plus `absent:` (vendor and reason).
@@ -44,7 +47,7 @@ class HostedError(ValueError):
     pass
 
 
-SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls"}
+SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share"}
 
 
 def table() -> dict:
@@ -77,6 +80,19 @@ def route(vendor: str, model: str | None = None) -> dict:
             return {"vendor": vendor, "provider": agg, "model": m, "via": "aggregator"}
         wanted.append((specs[agg].get("keys") or [agg])[0])
     return {"vendor": vendor, "absent": "no key: set " + " or ".join(wanted)}
+
+
+def _aggregated(r: dict, model: str | None = None) -> dict | None:
+    """The same vendor through the aggregator, when its key is here; None when it is not."""
+    from . import llm
+
+    t = table()
+    v, agg = t["vendors"][r["vendor"]], t.get("aggregator")
+    if not agg or not v.get("aggregated") or not llm._key(llm._providers()[agg]):
+        return None
+    m = model or v["aggregated"]
+    return {"vendor": r["vendor"], "provider": agg, "via": "aggregator", **({"share": r["share"]} if r.get("share") else {}),
+            "model": m if "/" in m else v["aggregated"].split("/")[0] + "/" + m}
 
 
 def routes(vendors: list[str] | None = None, models: dict | None = None) -> list[dict]:
@@ -123,16 +139,27 @@ def load(spec_path: str | Path) -> dict:
     return {"path": p, "here": here, "key_path": at(spec["key"]), "key": measure.load_key(at(spec["key"])), "items": items,
             "instruction": at(spec["prompt"]).read_text(), "prompt_path": at(spec["prompt"]),
             "schema": json.loads(at(spec["schema"]).read_text()) if spec.get("schema") else None, "out": at(spec["out"]),
-            "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
+            "share": spec.get("share"), "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
 
 
 def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path) -> tuple[Any, dict]:
     from . import llm
 
     at = lambda x: (here / x) if not Path(x).is_absolute() else Path(x)  # noqa: E731
-    _, parsed = llm.generate(instruction, text=item.get("text"), images=[at(i).read_bytes() for i in item.get("images") or []] or None,
-                             video=at(item["video"]) if item.get("video") else None, schema=schema, model=r["model"],
-                             provider_name=r["provider"], temperature=None)
+    url = None
+    if item.get("video") and r.get("share") and llm._providers()[r["provider"]]["protocol"] == "chat_completions":
+        from . import share, state
+
+        url = share.link(at(item["video"]), r["share"]["bucket"], r["share"]["namespace"], home=state.home(),
+                         **({"api": r["share"]["api"]} if r["share"].get("api") else {}))["url"]
+    raw, parsed = llm.generate(instruction, text=item.get("text"), images=[at(i).read_bytes() for i in item.get("images") or []] or None,
+                             video=at(item["video"]) if item.get("video") else None, video_url=url, schema=schema,
+                             model=r["model"], provider_name=r["provider"], temperature=None)
+    if parsed is None:  # no schema, or a vendor that wraps its JSON in words: the outermost object in the text
+        try:
+            parsed = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+        except (json.JSONDecodeError, TypeError):
+            raise HostedError(f"the answer was not a JSON object: {str(raw)[:160]!r}") from None
     return parsed, {k: llm.LAST.get(k, 0) for k in ("tokens_in", "tokens_out")}
 
 
@@ -159,7 +186,7 @@ def _cache_id(s: dict, r: dict, oid: str) -> str:
 
 def _cache(s: dict, r: dict) -> dict:
     f = s["out"] / f"{r['vendor']}.calls.jsonl"
-    return {x["cache"]: x for x in map(json.loads, f.read_text().splitlines())} if f.exists() else {}
+    return {x["cache"]: x for x in map(json.loads, f.read_text().splitlines()) if "prediction" in x} if f.exists() else {}
 
 
 def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Callable | None = None, log=print) -> dict:
@@ -176,36 +203,56 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
         if "absent" in r:
             absent.append({"vendor": r["vendor"], "reason": r["absent"]})
             continue
+        if s.get("share"):
+            r["share"] = s["share"]
         done, f = _cache(s, r), s["out"] / f"{r['vendor']}.calls.jsonl"
         tokens = {"tokens_in": 0, "tokens_out": 0}
-        errors = 0
+        errors, failed, fell_back = 0, {}, None
         for oid in p["ids"]:
             cid = _cache_id(s, r, oid)
             if cid not in done:
                 row = {"cache": cid, "id": oid, "model": r["model"], "via": r["via"]}
                 try:
-                    parsed, used = ask(r, s["instruction"], s["items"][oid], s["schema"], s["here"])
+                    try:
+                        parsed, used = ask(r, s["instruction"], s["items"][oid], s["schema"], s["here"])
+                    except Exception as e:
+                        # the vendor's own key did not answer (no credit, no access to the model): the aggregator's may
+                        other = _aggregated(r, s["models"].get(r["vendor"])) if r["via"] == "direct" else None
+                        if other is None:
+                            raise
+                        fell_back = f"{type(e).__name__}: {e}"[:200]
+                        r = other
+                        cid = _cache_id(s, r, oid)
+                        row.update(cache=cid, model=r["model"], via=r["via"])
+                        parsed, used = ((done[cid]["prediction"], {}) if cid in done else
+                                        ask(r, s["instruction"], s["items"][oid], s["schema"], s["here"]))
                     if not isinstance(parsed, dict):
                         raise HostedError("the answer was not a JSON object")
                     row.update(prediction=parsed, **used)
+                    done[cid] = row
+                    with open(f, "a") as fh:  # only answers are kept: a failed call is asked again on the next run
+                        fh.write(json.dumps(row) + "\n")
                 except Exception as e:  # the object has no prediction and scores as missed; the run goes on
-                    row["error"] = f"{type(e).__name__}: {e}"[:400]
-                done[cid] = row
-                with open(f, "a") as fh:
-                    fh.write(json.dumps(row) + "\n")
-            row = done[cid]
-            errors += "error" in row
+                    failed[oid] = f"{type(e).__name__}: {e}"[:400]
+                    errors += 1
+                    continue
             for k in tokens:
-                tokens[k] += int(row.get(k) or 0)
+                tokens[k] += int(done[cid].get(k) or 0)
         entry = {"name": f"hosted-{r['vendor']}", "models": [r["model"]], "code": str(s["prompt_path"]),
                  "command": f"minipeek hosted run {s['path']} --go",
-                 "note": f"reached {r['via']}; {errors} of {len(p['ids'])} objects had no answer; "
+                 "note": (f"its own key failed ({fell_back}); " if fell_back else "") +
+                         f"reached {r['via']}; {errors} of {len(p['ids'])} objects had no answer; "
                          f"{tokens['tokens_in']} tokens in, {tokens['tokens_out']} out"}
         for split, ids in p["splits"].items():
-            preds = {i: done[_cache_id(s, r, i)]["prediction"] for i in ids if "prediction" in done[_cache_id(s, r, i)]}
+            preds = {i: done[_cache_id(s, r, i)]["prediction"] for i in ids if _cache_id(s, r, i) in done}
             out = s["out"] / f"{r['vendor']}.{split}.json"
             out.write_text(json.dumps(preds, indent=1))
             entry[split] = str(out)
+        if errors == len(p["ids"]):  # no answer at all is no rival: say why, do not score an empty file
+            absent.append({"vendor": r["vendor"], "reason": f"every call failed: {next(iter(failed.values()))}"})
+            continue
+        if failed:
+            entry["failed"] = failed
         baselines.append(entry)
         if log:
             log(f"{r['vendor']}: {r['model']} ({r['via']}), {len(p['ids']) - errors} of {len(p['ids'])} answered")

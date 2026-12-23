@@ -100,7 +100,8 @@ def _clean_schema(s: Any) -> Any:
 
 def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | None = None, text: str | None = None,
              schema: dict | None = None, model: str | None = None, temperature: float | None = 0.0, provider_name: str | None = None,
-             api_key: str | None = None, max_tokens: int | None = None, image_detail: str | None = None) -> tuple[str, Any]:
+             api_key: str | None = None, max_tokens: int | None = None, image_detail: str | None = None,
+             video_url: str | None = None) -> tuple[str, Any]:
     """(raw text, parsed JSON or None) for a prompt over one video, a few images or a text. provider_name and api_key
     are a stage's own (Mixpeek's BYOK fields); a provider answers to its aliases too."""
     specs = _providers()
@@ -152,12 +153,14 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
         u = r.get("usageMetadata") or {}
         usage = (int(u.get("promptTokenCount") or 0), int(u.get("candidatesTokenCount") or 0))
     elif proto == "chat_completions":
-        if video is not None and not images:
+        if video is not None and not images and not video_url:
             from . import media
 
             d = media.duration(str(video))
             images = [media.frame_at(str(video), d * (i + 0.5) / 8) for i in range(8)]
         content: list[dict] = [{"type": "text", "text": ask}]
+        if video_url:  # a link the provider fetches: no size limit of the request's own (`minipeek share` makes one)
+            content.append({"type": "video_url", "video_url": {"url": video_url}})
         for im in images or []:
             content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(im).decode(),
                                                                **({"detail": image_detail} if image_detail else {})}})
