@@ -6,6 +6,16 @@ Removed on 2026-12-23, because no stage of the rubric needs them: the `watermark
 `import-signals` commands (and the PostgreSQL launcher). Where a section below still shows one, read it as history.
 The library calls behind signals and Parquet export remain (`minipeek.signals`, `minipeek.simulate`, `minipeek.sql`).
 
+Judged the same day and kept, each for the rubric stage it serves:
+
+| Command | Why it stays |
+|---|---|
+| `eval`, `tune`, `trial` | They score and compare what people find with an extractor through Mixpeek's retriever stages, which is how search quality becomes one of the measures in the tune and decision stages |
+| the flow editor and the rest of the UI | Where a run's progress and results are read, and where a person labels (`annotate`) for the key stage |
+| `language` | A workload's run scripts build their manifest with it |
+| `import-mvs`, `serve`, `push`, `explore` | A workload's rounds call them, and `push` is the publish stage's route to a Cloud namespace |
+| `board`, `tree`, `inspect`, `mcp` | Reading the trials and the store is how a stage's evidence is checked; `mcp` is how an agent calls every command |
+
 ## What minipeek is
 
 minipeek does two jobs, and leaves the rest to the model.
