@@ -28,7 +28,8 @@ shown other tuning objects with their answers, which teaches it the key's conven
 A held-out object's examples come from tuning objects only, so its score stays blind. Only tuning objects are sent unless
 --heldout (refused on a key with test: null). Every call may bill and sends the items to that vendor: the plan is
 printed first and nothing is sent without --go. Answers are cached per vendor, model, prompt and item, so a rerun
-sends only what is missing; a failed call is not kept and is asked again. When a vendor's own key does not answer
+sends only what is missing; a failed call is not kept and is asked again. A key that runs out of credit ends its
+calls at once: the vendors left are absent and marked fixable, and one that answered only in part is marked incomplete. When a vendor's own key does not answer
 (no credit, no access), the vendor is reached through the aggregator for the rest of the run.
 
 It writes out/<vendor>.tuning.json (and .heldout.json), and out/rivals.yaml: a `baselines:` list ready for a
@@ -220,10 +221,10 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
         raise HostedError(f"the plan needs {p['calls']} calls, over max_calls {s['max_calls']}")
     s["out"].mkdir(parents=True, exist_ok=True)
     ask = ask or _ask
-    baselines, absent = [], []
+    baselines, absent, unpaid = [], [], {}
     for r in p["routes"]:
         if "absent" in r:
-            absent.append({"vendor": r["vendor"], "reason": r["absent"]})
+            absent.append({"vendor": r["vendor"], "reason": r["absent"], "fixable": True})  # a key fixes it
             continue
         if s.get("share"):
             r["share"] = s["share"]
@@ -232,6 +233,10 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
         errors, failed, fell_back = 0, {}, None
         for oid in p["ids"]:
             cid = _cache_id(s, r, oid)
+            if cid not in done and r["provider"] in unpaid:  # its key ran out of credit: asking again cannot answer
+                failed[oid] = unpaid[r["provider"]]
+                errors += 1
+                continue
             if cid not in done:
                 row = {"cache": cid, "id": oid, "model": r["model"], "via": r["via"]}
                 try:
@@ -257,6 +262,8 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                 except Exception as e:  # the object has no prediction and scores as missed; the run goes on
                     failed[oid] = f"{type(e).__name__}: {e}"[:400]
                     errors += 1
+                    if "answered 402" in str(e):  # payment required: every later call through this key fails the same way
+                        unpaid[r["provider"]] = f"the {r['provider']} key is out of credit: " + failed[oid][:200]
                     continue
             for k in tokens:
                 tokens[k] += int(done[cid].get(k) or 0)
@@ -271,10 +278,13 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
             out.write_text(json.dumps(preds, indent=1))
             entry[split] = str(out)
         if errors == len(p["ids"]):  # no answer at all is no rival: say why, do not score an empty file
-            absent.append({"vendor": r["vendor"], "reason": f"every call failed: {next(iter(failed.values()))}"})
+            absent.append({"vendor": r["vendor"], "reason": f"every call failed: {next(iter(failed.values()))}",
+                           **({"fixable": True} if r["provider"] in unpaid else {})})
             continue
         if failed:
             entry["failed"] = failed
+            if r["provider"] in unpaid:
+                entry["incomplete"] = unpaid[r["provider"]]
         baselines.append(entry)
         if log:
             log(f"{r['vendor']}: {r['model']} ({r['via']}), {len(p['ids']) - errors} of {len(p['ids'])} answered")

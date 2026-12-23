@@ -26,7 +26,8 @@ The stages, in order:
     build      the record exists
     tune       candidates were scored on the tuning split and one is the finalist
     rivals     the choice compared against the incumbent, the best published specialist and every hosted vendor;
-               a vendor is measured or absent for a reason other than a missing key; the vendor table is not stale
+               a vendor is measured in full, or absent for a reason a key or credit would not fix; the vendor table is
+               not stale
     decision   the finalist beat every rival on the blind test by the declared margin, and the win can be published
     publish    the record passes the target registry's checks
 
@@ -117,10 +118,13 @@ def _key(c: dict) -> tuple[dict, dict | None]:
     held = measure.heldout_set(key)
     found = (f"{len(key['objects'])} objects in {len(groups)} independent groups, {len(held)} held out; "
              f"truth: {measure.basis_words(key)}")
+    short = []
     if measure.no_blind_test(key):
-        return _no(found + "; it declares no blind test", "give the key a held-out split of whole groups; a win needs a blind test"), key
+        short.append(("it declares no blind test", "give the key a held-out split of whole groups; a win needs a blind test"))
     if len(groups) < need:
-        return _no(found + f"; a claim needs {need} groups", "add objects from more sources (or lower min_groups in the case and say why in the criteria)"), key
+        short.append((f"a claim needs {need} groups", "add objects from more sources (or lower min_groups in the case and say why in the criteria)"))
+    if short:
+        return _no(found + "; " + "; ".join(x for x, _ in short), "; ".join(y for _, y in short)), key
     return _ok(found), key
 
 
@@ -163,11 +167,15 @@ def _rivals(c: dict, ch: dict | None) -> dict:
     t = hosted.table()
     rv = yaml.safe_load(c["hosted"].read_text()) if c["hosted"] and c["hosted"].is_file() else {}
     absent = {a["vendor"]: a["reason"] for a in rv.get("absent") or []}
+    fixable = {a["vendor"] for a in rv.get("absent") or [] if a.get("fixable") or a["reason"].startswith("no key")}
+    part = {b["name"]: b["incomplete"] for b in rv.get("baselines") or [] if b.get("incomplete")}
     measured, away = [], []
     for v in t.get("vendors") or {}:
-        if f"hosted-{v}" in have:
+        if f"hosted-{v}" in part:
+            missing.append(f"hosted vendor {v} answered only in part: {part[f'hosted-{v}'][:80]}")
+        elif f"hosted-{v}" in have:
             measured.append(v)
-        elif v in absent and not absent[v].startswith("no key"):
+        elif v in absent and v not in fixable:
             away.append(f"{v} ({absent[v][:60]})")
         else:
             missing.append(f"hosted vendor {v} was not measured" + (f": {absent[v]}" if v in absent else ""))

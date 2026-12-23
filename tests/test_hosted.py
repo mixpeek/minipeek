@@ -106,7 +106,7 @@ def test_a_vendor_without_a_key_is_written_down_as_absent_and_a_cap_refuses(tmp_
     sp = spec(tmp_path, vendors=[direct, other])
     r = hosted.run(sp, go=True, ask=ask, log=None)
     assert [b["name"] for b in r["baselines"]] == [f"hosted-{direct}"]
-    assert r["absent"] == [{"vendor": other, "reason": r["absent"][0]["reason"]}] and "no key" in r["absent"][0]["reason"]
+    assert r["absent"] == [{"vendor": other, "reason": r["absent"][0]["reason"], "fixable": True}] and "no key" in r["absent"][0]["reason"]
 
 
 def test_heldout_items_are_sent_only_when_asked_and_never_on_a_key_without_a_test(tmp_path, monkeypatch):
@@ -263,3 +263,21 @@ def test_the_aggregator_is_asked_only_for_hosts_that_do_not_keep_what_they_are_s
     monkeypatch.setattr(llm, "_post", lambda url, body, headers: sent.update(body) or {"choices": [{"message": {"content": "{}"}}]})
     llm.generate("q", text="t", model="some/model", provider_name=agg, temperature=None)
     assert sent["provider"] == {"data_collection": "deny"}
+
+
+def test_a_key_out_of_credit_ends_its_calls_and_is_a_fixable_absence(tmp_path, monkeypatch):
+    agg = defaults.get("llm.hosted")["aggregator"]
+    keys(monkeypatch, key_of(agg))
+    two = list(defaults.get("llm.hosted")["vendors"])[:2]
+    calls = []
+
+    def ask(r, ins, item, schema, here):
+        calls.append(r["vendor"])
+        if len(calls) > 3:
+            raise RuntimeError("https://host answered 402: add credits")
+        return {"values": {"n": 0}}, {}
+
+    r = hosted.run(spec(tmp_path, vendors=two), go=True, ask=ask, log=None)
+    assert len(calls) == 4  # three answers, one refusal for payment, and nothing asked after it
+    assert r["baselines"][0]["incomplete"].startswith(f"the {agg} key is out of credit")
+    assert r["absent"] == [{"vendor": two[1], "reason": r["absent"][0]["reason"], "fixable": True}]

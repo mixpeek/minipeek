@@ -68,3 +68,15 @@ def test_too_few_groups_a_tuning_only_result_and_changed_criteria_fail_their_sta
     assert stages(r)["criteria"] == "fail" and r["first_open_stage"] == "criteria"
     assert stages(rubric.check(tmp_path / "case.yaml", refix=True))["criteria"] == "pass"
     assert "replacing an earlier version" in rubric.check(tmp_path / "case.yaml")["stages"]["criteria"]["found"]
+
+
+def test_a_vendor_cut_short_by_an_empty_account_fails_the_rivals_stage(tmp_path, monkeypatch):
+    monkeypatch.setattr("minipeek.preflight.record_problems", lambda folder, **k: {"problems": [], "validators": ["copied rules"]})
+    c = case(tmp_path)
+    vendors = list(defaults.get("llm.hosted")["vendors"])
+    (tmp_path / "rivals.yaml").write_text(yaml.safe_dump({
+        "table_as_of": defaults.get("llm.hosted")["as_of"],
+        "baselines": [{"name": f"hosted-{vendors[0]}", "incomplete": "the key is out of credit"}],
+        "absent": [{"vendor": vendors[-1], "reason": "every call failed: 402", "fixable": True}]}))
+    found = rubric.check(c)["stages"]["rivals"]["found"]
+    assert "answered only in part" in found and f"hosted vendor {vendors[-1]} was not measured" in found

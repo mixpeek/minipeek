@@ -55,7 +55,7 @@ did better on cases none of the methods had seen.
 ## What it found on a real extractor
 
 The rubric was shaped on a customer's section-role extractor (divide a video ad into sections and name each one's
-role). Three findings from that work are now in the tool:
+role). Five findings from that work are now in the tool:
 
 - **Worked examples beat prompt wording.** With the role definitions alone, ten vendors' models scored 0.55 to 0.74.
   The commonest error was a labelling convention no definition states. `shots: 8` in a `minipeek hosted` spec shows
@@ -63,6 +63,11 @@ role). Three findings from that work are now in the tool:
 - **Variants of one source must stay on one side of a split.** The first split had variants of the same ad on both
   sides. A key that names each object's `source` or `family` is refused when a group straddles the blind test, and
   worked examples never come from an object's own group.
+- **Show the method what the labeller saw.** The labels were made from the video; a method reading only the script
+  could not tell a spoken close from a closing slate. Eight frames per object, sent as an item's `images`, removed
+  most of what was left.
+- **A vendor that ran out of credit is a gap.** A key that answers "payment required" ends its calls at once; the
+  vendors it could not reach are marked fixable, and the rivals stage fails until they are measured.
 - **A vendor sees your data only on your terms.** Requests through the aggregator carry a rule that only hosts that
   do not keep or train on inputs may answer. A model with no such host is listed absent, with that reason.
 
