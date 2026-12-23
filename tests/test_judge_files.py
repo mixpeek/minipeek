@@ -80,3 +80,18 @@ def test_the_environment_is_recorded():
 def test_the_command(spec, tmp_path, capsys):
     a = SimpleNamespace(spec=str(spec), home=str(tmp_path / "home2"), no_heldout=True, out=None, json=False)
     assert judge.main(a) == 0 and "tuning_finalist_only: finalist good" in capsys.readouterr().out
+
+
+
+def test_strategies_keep_every_way_with_its_extractors_cost_and_time(spec, home, tmp_path):
+    doc = yaml.safe_load(spec.read_text())
+    doc["candidates"][0].update(steps=[{"name": "cuts"}, {"name": "roles"}], cost_usd_per_item=0.002, seconds_per_item=1.5)
+    doc["baselines"][0].update(one_shot=True, cost_usd_per_item=0.05)
+    spec.write_text(yaml.safe_dump(doc))
+    rec = judge.judge(spec, home, python_env=False)
+    rows = {r["name"]: r for r in judge.strategies(judge.load_spec(spec), rec)}
+    assert rows["good"]["role"] == "finalist" and rows["half"]["steps"] == ["cuts", "roles"] and not rows["half"]["one_shot"]
+    assert rows["half"]["heldout"] == rec["heldout"]["also_read"]["half"] and rows["half"]["cost_usd_per_item"] == 0.002
+    assert rows["never"]["one_shot"] and rows["never"]["heldout"] == rec["heldout"]["baseline_scores"]["never"]
+    text = judge.table(list(rows.values()), "value_accuracy")
+    assert "cuts -> roles" in text and "one call" in text and "USD per item" in text

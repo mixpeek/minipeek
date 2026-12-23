@@ -298,7 +298,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
             r["share"] = s["share"]
         done, f = _cache(s, r), s["out"] / f"{r['vendor']}.calls.jsonl"
         tokens = {"tokens_in": 0, "tokens_out": 0}
-        errors, failed, fell_back, cost = 0, {}, None, 0.0
+        errors, failed, fell_back, cost, took = 0, {}, None, 0.0, []
         for oid in p["ids"]:
             cid = _cache_id(s, r, oid)
             if cid not in done and s["max_usd"] is not None and spent[0] >= s["max_usd"]:
@@ -311,6 +311,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                 continue
             if cid not in done:
                 row = {"cache": cid, "id": oid, "model": r["model"], "via": r["via"]}
+                began = time.time()
                 try:
                     try:
                         parsed, used = _patiently(ask, wait, r, instruction(s, oid), s["items"][oid], s["schema"], s["here"])
@@ -327,7 +328,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                                         _patiently(ask, wait, r, instruction(s, oid), s["items"][oid], s["schema"], s["here"]))
                     if not isinstance(parsed, dict):
                         raise HostedError("the answer was not a JSON object")
-                    row.update(prediction=parsed, **used)
+                    row.update(prediction=parsed, seconds=round(time.time() - began, 2), **used)
                     spent[0] += float(used.get("cost_usd") or 0)
                     done[cid] = row
                     with open(f, "a") as fh:  # only answers are kept: a failed call is asked again on the next run
@@ -343,13 +344,16 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
             for k in tokens:
                 tokens[k] += int(done[cid].get(k) or 0)
             cost += float(done[cid].get("cost_usd") or 0)
+            took.append(float(done[cid].get("seconds") or 0))
         entry = {"name": f"hosted-{r['vendor']}", "models": [r["model"]], "code": str(s["prompt_path"]),
                  "command": f"minipeek hosted run {s['path']} --go",
                  "note": (f"its own key failed ({fell_back}); " if fell_back else "") +
                          f"reached {r['via']}; {errors} of {len(p['ids'])} objects had no answer; "
                          f"{tokens['tokens_in']} tokens in, {tokens['tokens_out']} out"
                          + (f", {round(cost, 4)} USD by the host's own count" if cost else ""),
-                 **({"cost_usd": round(cost, 4)} if cost else {})}
+                 **({"cost_usd": round(cost, 4), "cost_usd_per_item": round(cost / max(1, len(took)), 4)} if cost else {}),
+                 **({"seconds_per_item": round(sum(took) / len(took), 1)} if any(took) else {}),
+                 "one_shot": True}  # one call of one hosted model per item
         for split, ids in p["splits"].items():
             preds = {i: done[_cache_id(s, r, i)]["prediction"] for i in ids if _cache_id(s, r, i) in done}
             out = s["out"] / f"{r['vendor']}.{split}.json"

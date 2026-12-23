@@ -1,6 +1,6 @@
 """`minipeek judge`: judge predictions that any code made: the method is free, the verdict is minipeek's.
 
-    minipeek judge SPEC.yaml [--no-heldout] [--out choice.json]
+    minipeek judge SPEC.yaml [--no-heldout] [--out choice.json] [--table]
 
 A model working an extractor may bring any method (its own training script, any library, any fold scheme) and hand
 over prediction files. judge records what made each one (the code's hash, the command, the Python environment's
@@ -31,6 +31,14 @@ The spec:
                                           # only that one meets the rivals on held-out. As a baseline it would tie the
                                           # method with itself
 
+Comparing decomposition strategies. A target representation can be made in one call or by several extractors that
+feed each other. Each way is one entry: `steps:` lists its extractors in order ([{name, reads, writes}], or names),
+`cost_usd_per_item` and `seconds_per_item` say what an item costs and takes, and `one_shot: true` marks a single call
+of a hosted model, the baseline every decomposition has to beat. Strategies that are different methods go under
+candidates; --table prints one row each (extractors, tuning and held-out scores, cost, time, what it depends on), and
+the same rows are kept in the record as `strategies`, losers included. Candidates that were not picked are scored on
+held-out in the same single read and shown as `also_read`; they never change the verdict.
+
 The verdict follows choose's rule: kept when the finalist beats every baseline on held-out by at least the margin AND
 measure's own verdict is a win (each paired interval's lower end above 0, nothing refused). The outcome words, the
 proxy and model-labelled rules and the held-out seal are choose's, so `minipeek publish` reads the choice.json judge
@@ -56,7 +64,9 @@ class JudgeError(ValueError):
 
 
 SPEC = {"name", "key", "metric", "margin", "candidates", "baselines", "task", "rivals", "variants"}
-ENTRY = {"name", "tuning", "heldout", "code", "command", "python", "models", "note"}
+ENTRY = {"name", "tuning", "heldout", "code", "command", "python", "models", "note",
+         # a strategy says what it is made of and what an item costs, so the choice is on accuracy, cost and time together
+         "steps", "cost_usd_per_item", "seconds_per_item", "one_shot"}
 
 
 def code_sha(path: str | Path) -> str:
@@ -248,6 +258,14 @@ def judge(spec_path: str | Path, root: str | Path, no_heldout: bool = False, pyt
                 "baseline_scores": {b: x["measures"].get(metric) for b, x in r["baselines"].items()},
                 "beats_every_baseline_by_margin": by_margin, "measure_wins": wins, "interval_lower_end": low,
                 "lower_end_by_baseline": lows, "objects": r["objects"], "refused": len(r["refused"])}
+    # the candidates that were not picked, read in this same single read: shown beside the verdict, never part of it,
+    # so a comparison of strategies keeps every loser's number
+    also = {}
+    for e in spec["candidates"]:
+        if e["name"] != finalist and e.get("heldout"):
+            also[e["name"]] = measure.score(key, _preds(e["heldout"], held, set(), f"candidate {e['name']}"), "heldout")["measures"].get(metric)
+    if also:
+        held_rec["also_read"] = also
     t.put({hid: {"run": f"judge:{spec['name']}", "status": "scored", "board": n, "finalist": finalist, "attempt": attempt}})
     rec = {**out, "heldout": held_rec, "kept": kept, "outcome": outcome, "promotable": promotable,
            **({"not_promotable": "the finalist runs the labeller's own model"} if kept and runs_labeller else {})}
@@ -258,6 +276,38 @@ def judge(spec_path: str | Path, root: str | Path, no_heldout: bool = False, pyt
     return rec
 
 
+def strategies(spec: dict, rec: dict) -> list[dict]:
+    """Every candidate and baseline as one row: what it is made of (its steps: the extractors, which feeds which), its
+    scores, what an item costs and takes, and what it depends on. The losers stay in the record."""
+    held = rec.get("heldout") or {}
+    rows = []
+    for role, entries in (("candidate", spec["candidates"]), ("baseline", spec["baselines"])):
+        for e in entries:
+            steps = e.get("steps") or []
+            t = (rec.get("tuning") or {}).get(e["name"], {}).get("score") if role == "candidate" else next(
+                (x["baselines"].get(e["name"]) for x in (rec.get("tuning") or {}).values()), None)
+            h = (held.get("finalist_score") if e["name"] == rec.get("finalist") else
+                 (held.get("baseline_scores") or {}).get(e["name"], (held.get("also_read") or {}).get(e["name"])))
+            rows.append({"name": e["name"], "role": "finalist" if e["name"] == rec.get("finalist") else role,
+                         "one_shot": bool(e.get("one_shot")) or len(steps) <= 1,
+                         "steps": [x.get("name") if isinstance(x, dict) else str(x) for x in steps],
+                         "tuning": t, "heldout": h, "cost_usd_per_item": e.get("cost_usd_per_item"),
+                         "seconds_per_item": e.get("seconds_per_item"), "depends_on": e.get("models")})
+    return rows
+
+
+def table(rows: list[dict], metric: str) -> str:
+    def cell(v):
+        return "" if v is None else (f"{v:.4f}" if isinstance(v, float) else ", ".join(map(str, v)) if isinstance(v, list) else str(v))
+
+    head = ["strategy", "role", "extractors", f"{metric} tuning", "held-out", "USD per item", "seconds per item", "depends on"]
+    body = [[r["name"], r["role"], ("one call" if r["one_shot"] and not r["steps"] else " -> ".join(r["steps"])),
+             cell(r["tuning"]), cell(r["heldout"]), cell(r["cost_usd_per_item"]), cell(r["seconds_per_item"]), cell(r["depends_on"])]
+            for r in rows]
+    width = [max(len(str(x[i])) for x in [head] + body) for i in range(len(head))]
+    return "\n".join("  ".join(str(c).ljust(w) for c, w in zip(row, width)).rstrip() for row in [head] + body)
+
+
 def main(a) -> int:
     from .store import Store
 
@@ -266,6 +316,7 @@ def main(a) -> int:
     except (JudgeError, measure.MeasureError, choose.ChooseError, OSError) as e:
         print(f"judge: {e}", file=sys.stderr)
         return 2
+    rec["strategies"] = strategies(load_spec(a.spec), rec)
     text = json.dumps(rec, indent=1, default=str)
     if a.out:
         Path(a.out).write_text(text + "\n")
@@ -273,6 +324,8 @@ def main(a) -> int:
           f"{rec['outcome']}: finalist {rec['finalist']}"
           + (f", held-out {rec['heldout']['finalist_score']} (lower end {rec['heldout']['interval_lower_end']})"
              if rec.get("heldout") else " (tuning only)"))
+    if getattr(a, "table", False) and not a.json:
+        print(table(rec["strategies"], rec.get("metric") or "score"))
     return 0
 
 
@@ -285,3 +338,4 @@ def add_parser(sub) -> None:
     s.add_argument("--ledger", help="the coordinator's held-out ledger (default $MINIPEEK_HELDOUT_LEDGER): one read per "
                                     "test set and task across every home")
     s.add_argument("--json", action="store_true", help="print the whole record")
+    s.add_argument("--table", action="store_true", help="also print every strategy: its extractors, scores, cost and time per item")
