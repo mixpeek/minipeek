@@ -383,3 +383,55 @@ def test_an_answer_cut_off_at_the_limit_is_asked_once_more_with_room(tmp_path, m
     r = {"vendor": "v", "provider": defaults.get("llm.hosted")["aggregator"], "model": "some/model", "via": "aggregator"}
     assert hosted._ask(r, "q", {"text": "t"}, None, tmp_path, 100)[0] == {"values": {"n": 1}}
     assert limits == [100, 100 * defaults.get("llm.hosted")["length_retry_factor"]]
+
+
+def label_spec(tmp_path, **more):
+    items = {f"n{i}": {"text": f"clip {i}", "length": 10.0, "group": f"g{i % 4}"} for i in range(8)}
+    (tmp_path / "new.json").write_text(json.dumps(items))
+    (tmp_path / "a.txt").write_text("Mark the sections.")
+    (tmp_path / "b.txt").write_text("Divide the clip into its sections.")
+    vendor = list(defaults.get("llm.hosted")["vendors"])[0]
+    (tmp_path / "label.yaml").write_text(yaml.safe_dump({"dataset": "clips", "items": "new.json", "prompts": ["a.txt", "b.txt"],
+                                                         "vendor": vendor, "out": "labels", "key": "clips.key.yaml", **more}))
+    return tmp_path / "label.yaml"
+
+
+def two_passes(r, ins, item, schema, here):
+    n = int(item["text"].split()[-1])
+    second = "Divide" in ins
+    spans = [{"start": 0.0, "end": 4.0, "label": "intro"}, {"start": 4.0, "end": 10.0, "label": "body" if not (second and n == 3) else "close"}]
+    if second and n == 5:
+        raise RuntimeError("refused")
+    return {"spans": spans}, {}
+
+
+def test_a_key_is_labelled_in_two_passes_and_keeps_only_what_they_agree_on(tmp_path, monkeypatch):
+    keys(monkeypatch, key_of(defaults.get("llm.hosted")["aggregator"]))
+    sp = label_spec(tmp_path)
+    assert hosted.label(sp)["calls"] == 16  # the plan: nothing sent
+    r = hosted.label(sp, go=True, ask=two_passes)
+    key = measure.load_key(tmp_path / "clips.key.yaml")
+    assert r["left_out"] == ["n5"] and len(key["objects"]) == 7 and "pass 2 n5" in r["failed"]
+    assert [s["label"] for s in key["objects"]["n3"]["spans"]] == ["intro"]  # the passes disagreed on the second span
+    assert key["truth"] == "model" and key["labelling"]["passes"] == 2 and key["objects"]["n0"]["family"] == "g0"
+    assert r["agreement"] == round(13 / 14, 4) and measure.model_labelled(key)
+    assert hosted.label(sp)["calls"] == 1  # only the refused call is asked again
+    (tmp_path / "one.yaml").write_text(yaml.safe_dump({**yaml.safe_load(sp.read_text()), "prompts": ["a.txt"]}))
+    with pytest.raises(hosted.HostedError, match="two or more"):
+        hosted.label(tmp_path / "one.yaml")
+
+
+def test_labelled_objects_join_an_existing_key_as_its_blind_test(tmp_path, monkeypatch):
+    keys(monkeypatch, key_of(defaults.get("llm.hosted")["aggregator"]))
+    dev = {f"d{i}": {"length": 10.0, "family": f"dev{i}", "spans": [{"start": 0.0, "end": 10.0, "label": "body"}]} for i in range(4)}
+    vendor = list(defaults.get("llm.hosted")["vendors"])[0]
+    lab = {"model": "m", "family": vendor, "prompt_version": "v1", "passes": 2, "agreement": {"all": 0.9}}
+    (tmp_path / "dev.key.yaml").write_text(yaml.safe_dump({"dataset": "clips", "version": 1, "truth": "person", "test": None, "objects": dev}))
+    with pytest.raises(hosted.HostedError, match="two kinds of truth"):
+        hosted.label(label_spec(tmp_path, extend="dev.key.yaml"), go=True, ask=two_passes)
+    (tmp_path / "dev.key.yaml").write_text(yaml.safe_dump({"dataset": "clips", "version": 1, "truth": "model", "labelling": lab,
+                                                           "test": None, "objects": dev}))
+    hosted.label(label_spec(tmp_path, extend="dev.key.yaml"), go=True, ask=two_passes)
+    key = measure.load_key(tmp_path / "clips.key.yaml")
+    assert sorted(measure.split_ids(key, "heldout")) == [f"n{i}" for i in (0, 1, 2, 3, 4, 6, 7)]
+    assert sorted(measure.split_ids(key, "tuning")) == sorted(dev) and key["version"] == 2

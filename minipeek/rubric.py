@@ -17,6 +17,7 @@ wrote and says what is still missing.
                                  # (a list when there were several runs)
     incumbent: packaged-v1       # the baseline in the choice that is what runs today
     specialist: crf-paper        # the baseline that is the best published specialist, or {none: "why there is none"}
+    excluded: {vendor: "why"}    # optional: a hosted vendor left out on purpose (a policy, a contract), with the reason
     min_groups: 20               # optional: independent source groups the key needs before a win is a claim
     published: https://...       # optional: where the record went
 
@@ -47,7 +48,7 @@ import yaml
 from . import defaults, hosted, measure
 
 CASE = {"name", "criteria", "research", "key", "record", "choice", "hosted", "incumbent", "specialist", "min_groups",
-        "published"}
+        "published", "excluded"}
 STAGES = ("criteria", "research", "key", "build", "tune", "rivals", "decision", "publish")
 
 
@@ -185,6 +186,8 @@ def _rivals(c: dict, ch: dict | None) -> dict:
             missing.append(f"hosted vendor {v} answered only in part: {part[f'hosted-{v}'][:80]}")
         elif named(v):
             measured.append(v)
+        elif (c.get("excluded") or {}).get(v):  # left out on purpose, with the reason written in the case
+            away.append(f"{v} (excluded: {str(c['excluded'][v])[:60]})")
         elif v in absent and v not in fixable:
             away.append(f"{v} ({absent[v][:60]})")
         else:

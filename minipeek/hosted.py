@@ -4,6 +4,7 @@
     minipeek hosted run SPEC.yaml        the plan: vendors, models, calls. Nothing is sent
     minipeek hosted run SPEC.yaml --go   send, and write one prediction file per vendor
     minipeek hosted record SPEC.yaml --vendor V --name N    the winning vendor's setup as a record folder to publish
+    minipeek hosted label LABEL.yaml [--go]   an answer key labelled by one model in two or more passes (agreements only)
 
 Which vendors there are, the model each runs with and the date those were read are data (contract/local.json,
 llm.hosted). A vendor is reached with its own key when that key is in the environment, else through the aggregator's
@@ -343,6 +344,138 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
     return {"sent": True, "rivals": str(s["out"] / "rivals.yaml"), **rivals}
 
 
+LABEL = {"dataset", "items", "prompts", "schema", "vendor", "model", "out", "key", "extend", "split", "iou", "primary",
+         "prompt_version", "max_calls", "max_tokens"}
+
+
+def _agree(a: dict, b: dict, iou: float) -> tuple[dict, int, int]:
+    """What two passes' answers to one object have in common, and (agreed, compared) to count agreement by. A span is
+    agreed when the other pass has one with the same label that overlaps it by `iou`; a value when both give the same."""
+    out: dict = {}
+    hit = n = 0
+    if "spans" in a or "spans" in b:
+        sa, sb, used, kept = a.get("spans") or [], b.get("spans") or [], set(), []
+        for x in sa:
+            j = next((j for j, y in enumerate(sb) if j not in used and x.get("label") == y.get("label")
+                      and measure._iou(x, y) >= iou), None)
+            if j is not None:
+                used.add(j)
+                kept.append(x)
+        hit, n = hit + len(kept), n + max(len(sa), len(sb))
+        out["spans"] = kept
+    if "values" in a or "values" in b:
+        va, vb = a.get("values") or {}, b.get("values") or {}
+        same = {k: v for k, v in va.items() if k in vb and vb[k] == v}
+        hit, n = hit + len(same), n + len(set(va) | set(vb))
+        out["values"] = same
+    return out, hit, n
+
+
+def label(spec_path: str | Path, go: bool = False, ask: Callable | None = None, log=None, wait: Callable = time.sleep) -> dict:
+    """An answer key labelled by one vendor's model in two or more independent passes (one prompt each). Only what
+    every pass agrees on enters the key; what they disagree on is left out and counted. The key says its truth is a
+    model's (labelling: model, family, passes, agreement), so a method that runs the same model cannot be published
+    as the winner on it. With `extend`, the labelled objects join that key: as its blind test (`split: heldout`, the
+    default) or as tuning objects."""
+    p = Path(spec_path)
+    spec = yaml.safe_load(p.read_text()) or {}
+    if not isinstance(spec, dict) or (extra := set(spec) - LABEL):
+        raise HostedError(f"{p}: unknown field(s) {sorted(extra) if isinstance(spec, dict) else spec!r}; a label spec has {sorted(LABEL)}")
+    for need in ("dataset", "items", "prompts", "vendor", "out", "key"):
+        if not spec.get(need):
+            raise HostedError(f"{p}: {need} is missing")
+    if not isinstance(spec["prompts"], list) or len(spec["prompts"]) < 2:
+        raise HostedError("prompts lists one prompt file per pass, two or more: one pass cannot disagree with itself")
+    at = lambda x: (p.parent / x) if not Path(x).is_absolute() else Path(x)  # noqa: E731
+    items = json.loads(at(spec["items"]).read_text())
+    prompts = [at(x).read_text() for x in spec["prompts"]]
+    schema = json.loads(at(spec["schema"]).read_text()) if spec.get("schema") else None
+    r = route(spec["vendor"], spec.get("model"))
+    if "absent" in r:
+        raise HostedError(f"{spec['vendor']} is absent: {r['absent']}")
+    out, ids = at(spec["out"]), sorted(items)
+    limit = int(spec.get("max_tokens") or table().get("max_tokens") or 0) or None
+    files = [out / f"pass-{n + 1}.calls.jsonl" for n in range(len(prompts))]
+    cid = lambda n, oid: _sha([r["model"], prompts[n], schema, items[oid], oid])  # noqa: E731
+    done = [{x["cache"]: x for x in map(json.loads, f.read_text().splitlines())} if f.exists() else {} for f in files]
+    calls = sum(1 for n in range(len(prompts)) for oid in ids if cid(n, oid) not in done[n])
+    if not go:
+        return {"sent": False, "model": r["model"], "via": r["via"], "objects": len(ids), "passes": len(prompts), "calls": calls}
+    if calls > int(spec.get("max_calls") or 500):
+        raise HostedError(f"the plan needs {calls} calls, over max_calls {int(spec.get('max_calls') or 500)}")
+    out.mkdir(parents=True, exist_ok=True)
+    if ask is None:
+        def ask(r, ins, item, schema, here):
+            return _ask(r, ins, item, schema, here, limit)
+    failed: dict[str, str] = {}
+
+    def one(job):
+        n, oid = job
+        if cid(n, oid) in done[n]:
+            return
+        try:
+            parsed, _ = _patiently(ask, wait, r, prompts[n], items[oid], schema, p.parent)
+            if not isinstance(parsed, dict):
+                raise HostedError("the answer was not a JSON object")
+            row = {"cache": cid(n, oid), "id": oid, "model": r["model"], "prediction": parsed}
+            done[n][row["cache"]] = row
+            with open(files[n], "a") as fh:
+                fh.write(json.dumps(row) + "\n")
+        except Exception as e:  # an object a pass could not label is left out of the key
+            failed[f"pass {n + 1} {oid}"] = f"{type(e).__name__}: {e}"[:300]
+            if log:
+                log(f"pass {n + 1}: {oid} had no answer: {failed[f'pass {n + 1} {oid}'][:200]}")
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=int(table().get("workers") or 1)) as pool:
+        list(pool.map(one, [(n, oid) for n in range(len(prompts)) for oid in ids]))
+    iou = float(spec.get("iou") or 0.5)
+    objects, hit, total, left_out = {}, 0, 0, []
+    for oid in ids:
+        answers = [done[n][cid(n, oid)]["prediction"] for n in range(len(prompts)) if cid(n, oid) in done[n]]
+        if len(answers) < len(prompts):
+            left_out.append(oid)
+            continue
+        common = answers[0]
+        for other in answers[1:]:
+            common, h, t = _agree(common, other, iou)
+            hit, total = hit + h, total + t
+        it = items[oid]
+        objects[oid] = {**({"length": it["length"]} if it.get("length") is not None else {}),
+                        **({"family": str(it["group"])} if it.get("group") is not None else {}), **common}
+    if not objects:
+        raise HostedError(f"no object was labelled by every pass: {next(iter(failed.values()), 'nothing answered')}")
+    labelling = {"model": r["model"].split("/")[-1], "family": spec["vendor"], "prompt_version": str(spec.get("prompt_version") or "v1"),
+                 "prompt_sha256": _sha([x for x in prompts]), "passes": len(prompts),
+                 "agreement": {"all": round(hit / total, 4) if total else 1.0},
+                 "resolved_by": "not resolved: what the passes disagree on is left out of the key",
+                 "labelled_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    split = spec.get("split") or "heldout"
+    if spec.get("extend"):
+        key = yaml.safe_load(at(spec["extend"]).read_text())
+        lab = key.get("labelling") or {}
+        if key.get("truth") != "model" or lab.get("family") != spec["vendor"]:
+            raise HostedError(f"the key being extended has truth {key.get('truth')}"
+                              + (f" by {lab.get('family')}" if lab else "") + f"; labels by {spec['vendor']} cannot join "
+                              "it, because one score would then rest on two kinds of truth. Label into a key of its own")
+        if clash := sorted(set(key["objects"]) & set(objects)):
+            raise HostedError(f"{len(clash)} labelled object(s) are already in the key being extended, such as {clash[0]}")
+        key["objects"] = {**key["objects"], **objects}
+        key["version"] = int(key.get("version") or 1) + 1
+        key.pop("test", None)
+        if split == "heldout":
+            key["heldout_ids"] = sorted(set(key.get("heldout_ids") or []) | set(objects))
+        key["labelling"] = {**lab, "agreement": {**(lab.get("agreement") or {}), "added": labelling["agreement"]["all"]}}
+    else:
+        key = {"dataset": spec["dataset"], "version": 1, "truth": "model", "labelling": labelling,
+               **({"primary": spec["primary"]} if spec.get("primary") else {}), "iou": iou, "objects": objects}
+    at(spec["key"]).write_text(yaml.safe_dump(key, sort_keys=False))
+    measure.load_key(at(spec["key"]))  # the key it wrote loads, or this says why not
+    return {"sent": True, "key": str(at(spec["key"])), "objects": len(objects), "left_out": left_out,
+            "agreement": labelling["agreement"]["all"], "failed": failed, "model": r["model"]}
+
+
 RECORD_RUN = '''"""{name}: one hosted model answers from an item's text (and pictures), by the prompt, the answer shape and
 the worked examples beside this file. Written by `minipeek hosted record` from the run that measured it; the model
 and its provider are parameters."""
@@ -426,6 +559,9 @@ def add_parser(sub) -> None:
     r.add_argument("spec")
     r.add_argument("--go", action="store_true", help="send: every call may bill and shows the items to that vendor")
     r.add_argument("--heldout", action="store_true", help="also the held-out objects (their items, never their answers)")
+    lb = s.add_parser("label", help="an answer key labelled by one vendor's model in two or more passes; only agreements are kept")
+    lb.add_argument("spec")
+    lb.add_argument("--go", action="store_true", help="send: every call may bill and shows the items to that vendor")
     w = s.add_parser("record", help="write one vendor's measured setup as a record folder (prompt, examples, run.py)")
     w.add_argument("spec")
     w.add_argument("--vendor", required=True)
@@ -440,6 +576,9 @@ def main(a) -> int:
         if a.live:
             out["released_since"] = live()
         print(json.dumps(out, indent=1))
+        return 0
+    if a.hosted_cmd == "label":
+        print(json.dumps(label(a.spec, go=a.go, log=_say), indent=1))
         return 0
     if a.hosted_cmd == "record":
         print(json.dumps(record(a.spec, a.vendor, a.out, a.name, a.version), indent=1))

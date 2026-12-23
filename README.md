@@ -52,11 +52,12 @@ A stage that fails names the command that fixes it. Every stage is checked on ea
 is missing. "State of the art" here means stage 7 passed with stage 6 complete: nothing you could have run instead
 did better on cases none of the methods had seen.
 
-## The whole path in seven commands
+## The whole path in eight commands
 
 ```bash
 minipeek rubric my_case --init section_roles           # case.yaml, CRITERIA.md and research.json to fill in
 minipeek research papers "video section segmentation"  # and models, datasets: what to take in, what to leave out
+minipeek hosted label label.yaml --go                  # no answer key yet: one model labels in two passes, agreements only
 minipeek hosted run spec.yaml --go                     # every vendor on the tuning objects, side by side
 minipeek hosted record spec.yaml --vendor V --name section_roles   # the best setup as a record folder
 minipeek judge judge.yaml                              # rivals: [out/rivals.yaml] joins every vendor; one blind read

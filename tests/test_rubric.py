@@ -89,3 +89,12 @@ def test_init_writes_a_case_to_fill_in_and_keeps_what_is_there(tmp_path):
     assert rubric.init(tmp_path / "c", "mine")["wrote"] == [] and (tmp_path / "c" / "CRITERIA.md").read_text() == "my own"
     got = rubric.check(tmp_path / "c" / "case.yaml")
     assert got["first_open_stage"] == "research" and not got["state_of_the_art"]  # an empty reason is no research
+
+
+
+def test_a_vendor_left_out_on_purpose_passes_with_its_reason_shown(tmp_path, monkeypatch):
+    monkeypatch.setattr("minipeek.preflight.record_problems", lambda folder, **k: {"problems": [], "validators": ["copied rules"]})
+    away = list(defaults.get("llm.hosted")["vendors"])[-1]
+    assert stages(rubric.check(case(tmp_path, away="no key: set A_KEY")))["rivals"] == "fail"
+    r = rubric.check(case(tmp_path, away="no key: set A_KEY", excluded={away: "the owner stopped this model"}))
+    assert stages(r)["rivals"] == "pass" and "excluded: the owner stopped this model" in r["stages"]["rivals"]["found"]
