@@ -27,21 +27,25 @@ extractor will really get, not on a reference copy of it.
 
 ## 3. Read the errors before deciding to decompose
 
-Split the baseline's misses by kind. For spans: wrong label on a found span, a boundary too far off, a span missed,
-a span invented. For values: by field. Then by slice (with and without speech, short and long, each source group).
+Split the baseline's misses by kind: `minipeek misses KEY PREDICTIONS [--slices slices.json]`. For spans it names
+each key span right, wrong_label, merged (one predicted span covers several key spans), split, boundary or missing,
+and counts the predicted spans that matched nothing. Then by slice (with and without speech, short and long).
 
 Decompose **where the errors are**, and only there:
 
 | What the errors show | What to try |
 |---|---|
+| Spans are merged where the key cuts | The key cuts by a field the method was never asked for. Ask for that field (the richer representation the labels were made with) before building anything |
 | The labels are right and the boundaries are off | Take boundaries from measured events (cuts, line edges, pauses); keep the model for naming |
 | One field is wrong and it has a narrow, measurable job | A specialist for that field, judged on its own key |
 | A slice fails for lack of evidence (no speech, small text) | An extractor that supplies that evidence as a field |
 | Errors are spread evenly and small | Do not decompose; improve the recipe or train |
 
-On the first case this method was shaped on (sections of short video ads), the best one-shot route found 164 of 188
-sections with the right role, named 2 roles wrong, and missed or misplaced 22 on boundaries. Naming had nothing left
-to gain; boundary placement had about seven points.
+On the first case this method was shaped on (sections of short video ads), the best one-shot route got 164 of 188
+sections right, named 2 wrong, merged 8, misplaced 7 and missed 7. Snapping its boundaries to measured line edges
+changed nothing: they were already there. The merges were the finding. The labeller had given every section a kind
+as well as a role, so a testimonial followed by a demonstration was two sections, and the recipe had asked for the
+role alone.
 
 ## 4. Choose the split points
 

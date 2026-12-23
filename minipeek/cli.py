@@ -515,6 +515,9 @@ def main(argv=None) -> int:
     from . import routes as _routes
 
     _routes.add_parser(sub)
+    from . import misses as _misses
+
+    _misses.add_parser(sub)
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -645,6 +648,12 @@ def main(argv=None) -> int:
         return author.main(a)
     if a.cmd == "rubric":  # reads the files the other commands wrote: no store
         return _rubric.main(a)
+    if a.cmd == "misses":  # a key and a prediction file: no store
+        try:
+            return _misses.main(a)
+        except (ValueError, OSError) as e:  # a key that does not load, a file that is not there
+            print(f"minipeek misses: {e}", file=sys.stderr)
+            return 2
     if a.cmd == "routes":  # a catalog of representations and extractors: no store
         try:
             return _routes.main(a)
