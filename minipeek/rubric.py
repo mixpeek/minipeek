@@ -179,7 +179,11 @@ def _rivals(c: dict, ch: dict | None) -> dict:
             (fixable.add if a.get("fixable") or a["reason"].startswith("no key") else fixable.discard)(a["vendor"])
         part.update({b["name"]: b["incomplete"] for b in run.get("baselines") or [] if b.get("incomplete")})
     whole = {b["name"] for run in runs for b in run.get("baselines") or [] if not b.get("incomplete")}
-    named = lambda v: any(n == f"hosted-{v}" or n.endswith(f"-hosted-{v}") for n in have)  # noqa: E731
+    # a vendor whose model a candidate runs was measured as that candidate, not as a rival
+    runs_it = {m for who in (ch.get("made_by") or {}).values() if who.get("role") != "baseline" for m in who.get("models") or []}
+    its_model = {b["name"]: set(b.get("models") or []) for run in runs for b in run.get("baselines") or []}
+    named = lambda v: (any(n == f"hosted-{v}" or n.endswith(f"-hosted-{v}") for n in have)  # noqa: E731
+                       or bool(its_model.get(f"hosted-{v}", set()) & runs_it))
     measured, away = [], []
     for v in t.get("vendors") or {}:
         if f"hosted-{v}" in part and f"hosted-{v}" not in whole:
