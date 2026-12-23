@@ -171,6 +171,12 @@
    "about": "The hosted model each vendor is run with as a rival (`minipeek hosted`). A vendor is reached with its own key when `provider` and `model` are set and that key is present, else through the aggregator's one key with `aggregated`. The ids were read from the catalog on as_of; `minipeek hosted list --live` shows what each vendor has released since. A spec may pin any model per vendor.",
    "as_of": "2026-12-23",
    "catalog": "https://openrouter.ai/api/v1/models",
+   "max_tokens": 8000,
+   "in_flight_waits_s": [
+    10,
+    30,
+    60
+   ],
    "aggregator": "openrouter",
    "vendors": {
     "anthropic": {

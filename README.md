@@ -66,8 +66,10 @@ role). Five findings from that work are now in the tool:
 - **Show the method what the labeller saw.** The labels were made from the video; a method reading only the script
   could not tell a spoken close from a closing slate. Eight frames per object, sent as an item's `images`, removed
   most of what was left.
-- **A vendor that ran out of credit is a gap.** A key that answers "payment required" ends its calls at once; the
-  vendors it could not reach are marked fixable, and the rivals stage fails until they are measured.
+- **A vendor that could not be reached is a gap.** Every request carries an output limit, because a host that
+  reserves each request's largest possible cost refuses the next ones without it; that refusal is waited out and
+  asked again. A truly empty account ends its calls at once, and the rivals stage fails until those vendors are
+  measured.
 - **A vendor sees your data only on your terms.** Requests through the aggregator carry a rule that only hosts that
   do not keep or train on inputs may answer. A model with no such host is listed absent, with that reason.
 

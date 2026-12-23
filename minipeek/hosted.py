@@ -18,6 +18,8 @@ The spec:
     vendors: [google, meta]      # default: every vendor in the table
     models: {google: <model id>} # optional: pin a model per vendor (default: the table's)
     max_calls: 500               # refused when the plan needs more
+    max_tokens: 8000             # optional: the longest answer asked for (default: the table's). A host that reserves a
+                                 # request's largest possible cost refuses the next ones when no limit is given
     share: {bucket: B, namespace: NS}   # optional: a video goes to a chat-protocol vendor as a link (`minipeek share`
                                         # uploads it to this Mixpeek bucket), not inside the request
     shots: 8                     # optional: worked examples. Each object is asked with the key's answers to up to
@@ -52,7 +54,7 @@ class HostedError(ValueError):
     pass
 
 
-SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share", "shots"}
+SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share", "shots", "max_tokens"}
 ANSWER = ("spans", "values", "text")  # the parts of a key's object that are its answer, in the form a prediction has
 
 
@@ -145,7 +147,8 @@ def load(spec_path: str | Path) -> dict:
     return {"path": p, "here": here, "key_path": at(spec["key"]), "key": measure.load_key(at(spec["key"])), "items": items,
             "instruction": at(spec["prompt"]).read_text(), "prompt_path": at(spec["prompt"]),
             "schema": json.loads(at(spec["schema"]).read_text()) if spec.get("schema") else None, "out": at(spec["out"]),
-            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
+            "share": spec.get("share"), "shots": int(spec.get("shots") or 0),
+            "max_tokens": int(spec.get("max_tokens") or table().get("max_tokens") or 0) or None, "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
 
 
 def instruction(s: dict, oid: str) -> str:
@@ -165,7 +168,20 @@ def instruction(s: dict, oid: str) -> str:
     return "\n".join(parts + ["", defaults.get("llm.shots_outro")])
 
 
-def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path) -> tuple[Any, dict]:
+def _patiently(ask: Callable, wait: Callable, *args) -> tuple[Any, dict]:
+    """One call, asked again when the refusal is about requests still in flight (a host that reserves each request's
+    largest possible cost refuses the next one until earlier ones settle). That is a wait, not an empty account."""
+    for pause in (*(table().get("in_flight_waits_s") or []), None):
+        try:
+            return ask(*args)
+        except Exception as e:
+            if pause is None or "in_flight" not in str(e):
+                raise
+            wait(pause)
+    raise AssertionError("unreachable")
+
+
+def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path, max_tokens: int | None = None) -> tuple[Any, dict]:
     from . import llm
 
     at = lambda x: (here / x) if not Path(x).is_absolute() else Path(x)  # noqa: E731
@@ -177,7 +193,8 @@ def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path)
                          **({"api": r["share"]["api"]} if r["share"].get("api") else {}))["url"]
     raw, parsed = llm.generate(instruction, text=item.get("text"), images=[at(i).read_bytes() for i in item.get("images") or []] or None,
                              video=at(item["video"]) if item.get("video") else None, video_url=url, schema=schema,
-                             model=r["model"], provider_name=r["provider"], temperature=None)
+                             model=r["model"], provider_name=r["provider"], temperature=None,
+                             **({"max_tokens": max_tokens} if max_tokens else {}))
     if parsed is None:  # no schema, or a vendor that wraps its JSON in words: the outermost object in the text
         try:
             parsed = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
@@ -212,7 +229,8 @@ def _cache(s: dict, r: dict) -> dict:
     return {x["cache"]: x for x in map(json.loads, f.read_text().splitlines()) if "prediction" in x} if f.exists() else {}
 
 
-def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Callable | None = None, log=print) -> dict:
+def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Callable | None = None, log=print,
+        wait: Callable = time.sleep) -> dict:
     s = load(spec_path)
     p = plan(s, heldout)
     if not go:
@@ -220,7 +238,9 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
     if p["calls"] > s["max_calls"]:
         raise HostedError(f"the plan needs {p['calls']} calls, over max_calls {s['max_calls']}")
     s["out"].mkdir(parents=True, exist_ok=True)
-    ask = ask or _ask
+    if ask is None:
+        def ask(r, ins, item, schema, here):
+            return _ask(r, ins, item, schema, here, s["max_tokens"])
     baselines, absent, unpaid = [], [], {}
     for r in p["routes"]:
         if "absent" in r:
@@ -241,7 +261,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                 row = {"cache": cid, "id": oid, "model": r["model"], "via": r["via"]}
                 try:
                     try:
-                        parsed, used = ask(r, instruction(s, oid), s["items"][oid], s["schema"], s["here"])
+                        parsed, used = _patiently(ask, wait, r, instruction(s, oid), s["items"][oid], s["schema"], s["here"])
                     except Exception as e:
                         # the vendor's own key did not answer (no credit, no access to the model): the aggregator's may
                         other = _aggregated(r, s["models"].get(r["vendor"])) if r["via"] == "direct" else None
@@ -252,7 +272,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                         cid = _cache_id(s, r, oid)
                         row.update(cache=cid, model=r["model"], via=r["via"])
                         parsed, used = ((done[cid]["prediction"], {}) if cid in done else
-                                        ask(r, instruction(s, oid), s["items"][oid], s["schema"], s["here"]))
+                                        _patiently(ask, wait, r, instruction(s, oid), s["items"][oid], s["schema"], s["here"]))
                     if not isinstance(parsed, dict):
                         raise HostedError("the answer was not a JSON object")
                     row.update(prediction=parsed, **used)
@@ -262,7 +282,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                 except Exception as e:  # the object has no prediction and scores as missed; the run goes on
                     failed[oid] = f"{type(e).__name__}: {e}"[:400]
                     errors += 1
-                    if "answered 402" in str(e):  # payment required: every later call through this key fails the same way
+                    if "answered 402" in str(e) and "in_flight" not in str(e):  # payment required: every later call through this key fails the same way
                         unpaid[r["provider"]] = f"the {r['provider']} key is out of credit: " + failed[oid][:200]
                     continue
             for k in tokens:

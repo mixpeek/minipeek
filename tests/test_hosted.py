@@ -281,3 +281,20 @@ def test_a_key_out_of_credit_ends_its_calls_and_is_a_fixable_absence(tmp_path, m
     assert len(calls) == 4  # three answers, one refusal for payment, and nothing asked after it
     assert r["baselines"][0]["incomplete"].startswith(f"the {agg} key is out of credit")
     assert r["absent"] == [{"vendor": two[1], "reason": r["absent"][0]["reason"], "fixable": True}]
+
+
+def test_a_refusal_about_requests_in_flight_is_waited_out_not_read_as_an_empty_account(tmp_path, monkeypatch):
+    keys(monkeypatch, key_of(defaults.get("llm.hosted")["aggregator"]))
+    one = list(defaults.get("llm.hosted")["vendors"])[:1]
+    tries, waited = [], []
+
+    def ask(r, ins, item, schema, here):
+        tries.append(item["text"])
+        if len(tries) in (2, 3):
+            raise RuntimeError('answered 402: {"reason":"in_flight_budget_exhausted"}')
+        return {"values": {"n": 0}}, {}
+
+    r = hosted.run(spec(tmp_path, vendors=one), go=True, ask=ask, log=None, wait=waited.append)
+    assert waited == defaults.get("llm.hosted")["in_flight_waits_s"][:2] and not r["absent"]
+    assert "incomplete" not in r["baselines"][0] and len(tries) == 10  # eight tuning objects and two repeats
+    assert hosted.load(spec(tmp_path))["max_tokens"] == defaults.get("llm.hosted")["max_tokens"]
