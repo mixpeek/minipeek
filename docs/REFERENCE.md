@@ -2,6 +2,10 @@
 
 Every command and format behind the rubric in the [README](../README.md).
 
+Removed on 2026-12-23, because no stage of the rubric needs them: the `watermark`, `sql`, `simulate` and
+`import-signals` commands (and the PostgreSQL launcher). Where a section below still shows one, read it as history.
+The library calls behind signals and Parquet export remain (`minipeek.signals`, `minipeek.simulate`, `minipeek.sql`).
+
 ## What minipeek is
 
 minipeek does two jobs, and leaves the rest to the model.

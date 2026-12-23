@@ -290,13 +290,6 @@
    ]
   }
  },
- "watermark": {
-  "library": {
-   "module": "trustmark",
-   "attr": "TrustMark"
-  },
-  "method": "trustmark"
- },
  "audio": {
   "default_model": "laion/clap-htsat-tiny",
   "known": [

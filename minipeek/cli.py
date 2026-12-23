@@ -1,5 +1,6 @@
-"""minipeek's command line.
+"""minipeek's command line. Its goal is one thing: a state-of-the-art extractor, proven.
 
+    minipeek rubric CASE.yaml           # the path, stage by stage: pass or fail, the evidence, the next command
     minipeek                            # API + UI on http://127.0.0.1:8088, and the MCP command to add
     minipeek registry find "face" --kind extractor  # look up a pipeline by task
     minipeek language SPEC.yaml [FOLDER]          # a typed tree of classes -> one manifest, filled from the registry
@@ -18,7 +19,6 @@
     minipeek export NAMESPACE --mvs DIR           # the namespace as .mvs (DIR/ns/<id>/) + its manifest
     minipeek push NAMESPACE [--documents] [--json]   # check, key or --email signup, quote, apply, verify; rerun resumes
     minipeek import-mvs DIR --api https://api.mixpeek.com [--target NS]   # a .mvs namespace into Mixpeek
-    minipeek sql NAMESPACE "select ..."           # needs duckdb
     minipeek mcp                                 # MCP server over stdio
 
 The store lives in MINIPEEK_HOME (default ~/.minipeek).
@@ -267,7 +267,7 @@ def main(argv=None) -> int:
         from . import language as lg
 
         return lg.main(argv[1:])
-    ap = argparse.ArgumentParser(prog="minipeek", description="A local, single-process Mixpeek.")
+    ap = argparse.ArgumentParser(prog="minipeek", description="Build a state-of-the-art extractor for your data, and prove it. Start with: minipeek rubric CASE.yaml")
     ap.add_argument("--home", help="store directory (MINIPEEK_HOME, default ~/.minipeek)")
     ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="cmd")
@@ -282,24 +282,6 @@ def main(argv=None) -> int:
                                       'relevant, judged by an LLM when there are no examples) or JSON {metric, k, max_query_ms, min_gain, judge}')
     s.add_argument("--confirm-on", metavar="API", help="a Mixpeek API (MIXPEEK_API_KEY) to confirm the finalists on: the "
                                                       "winner is picked on Mixpeek's scores and left there as a namespace")
-    s = sub.add_parser("import-signals", help="Mixpeek interactions and annotations (a .mvs export, or mixpeek://NS) as examples.json")
-    s.add_argument("source", help="a .mvs export directory, local:NAMESPACE (this store's own signals), or mixpeek://NAMESPACE "
-                                  "(with --api and MIXPEEK_API_KEY)")
-    s.add_argument("--api", default="https://api.mixpeek.com")
-    s.add_argument("--namespace", help="which ns/<id> in the export, when it holds several")
-    s.add_argument("--relevance-field", default="source", help="the content field that names a sample (default source)")
-    s.add_argument("--min-interactions", type=int, default=1)
-    s.add_argument("--into", metavar="NAMESPACE", help="SOURCE is an interaction or annotation export (JSONL or JSON): "
-                                                   "write it into this namespace's signal collections")
-    s.add_argument("--out", default="examples.json")
-    s = sub.add_parser("simulate", help="a simulated user searches a retriever and clicks or annotates, recorded as signals")
-    s.add_argument("namespace")
-    s.add_argument("retriever")
-    s.add_argument("--questions", required=True, help="JSON: [{query, expect: [sample names]}], or queries alone with --judge")
-    s.add_argument("--k", type=int, default=10)
-    s.add_argument("--field", default="source", help="the result field that names a sample")
-    s.add_argument("--annotate", action="store_true", help="also annotate every shown result relevant or irrelevant")
-    s.add_argument("--judge", metavar="CRITERIA", help="an LLM decides relevance (bills the configured provider)")
     s = sub.add_parser("train", help="teacher to student: --flag fits the no-match flag on a collection's taxonomy features "
                                      "(docs/TRAINING.md); otherwise a judge grades a retriever's results and students are gated."
                                      " Any method is open: train, fine-tune, implement a paper, pull any model or dataset; an LLM prompt is the last resort. Scored only on a person's labels or the source's facts. A student may learn from teacher labels; what publishes names every weight and dataset licence.")
@@ -618,21 +600,6 @@ def main(argv=None) -> int:
     s.add_argument("--namespace", help="which ns/<id> under DIR, when it holds several")
     s.add_argument("--api", default="https://api.mixpeek.com")
     s.add_argument("--target")
-    s = sub.add_parser("sql", help="DuckDB over a namespace, or --postgres: a PostgreSQL that reads every namespace in place")
-    s.add_argument("namespace", nargs="?")
-    s.add_argument("query", nargs="?")
-    s.add_argument("--postgres", action="store_true",
-                   help="start mvs-format's mvs-postgres on this store (Docker) and print its connection string")
-    s.add_argument("--port", type=int, default=5433)
-    s.add_argument("--rebuild", action="store_true", help="rebuild the mvs-postgres image from mvs-format main")
-    s.add_argument("--parquet", metavar="DIR", help="write each collection and bucket of NAMESPACE as DIR/<table>.parquet")
-    s = sub.add_parser("watermark", help="embed or decode an invisible watermark in an image")
-    s.add_argument("action", choices=("embed", "decode"))
-    s.add_argument("image")
-    s.add_argument("--out", help="embed: where to write the marked PNG")
-    s.add_argument("--payload", help="embed: the bits to carry, e.g. 0101...")
-    s.add_argument("--model-type", default="Q")
-    s.add_argument("--encoding", default="BCH_SUPER")
     s = sub.add_parser("language", help="a language (a typed tree of classes) -> every place filled by a registry function, a "
                                         "taxonomy or the LLM record, written as one manifest; with a folder, applied to it",
                        add_help=False)
@@ -727,19 +694,6 @@ def main(argv=None) -> int:
         Path(a.key).write_text(yaml.safe_dump(key, sort_keys=False))
         Path(a.key + ".sources.json").write_text(json.dumps(digests, indent=1))
         print(json.dumps({"key": a.key, "objects": len(key["objects"]), "heldout": len(a.heldout or [])}))
-        return 0
-    if a.cmd == "watermark":  # needs no store
-
-        from . import watermark as wm
-
-        data = Path(a.image).read_bytes()
-        if a.action == "embed":
-            if not a.out or not a.payload:
-                ap.error("watermark embed needs --out and --payload")
-            Path(a.out).write_bytes(wm.embed(data, a.payload, a.model_type, a.encoding))
-            print(f"  wrote {a.out}")
-        else:
-            print(json.dumps(wm.decode(data, a.model_type, a.encoding)))
         return 0
     if a.cmd is None:
         a = ap.parse_args(["up"] + (argv or sys.argv[1:]))
@@ -1039,38 +993,6 @@ def main(argv=None) -> int:
                                                  float(promote["bar"]), promote.get("stage") or "shadow")
             print(json.dumps(rec, default=str))
             return 0 if not rec.get("error") else 1
-        if a.cmd == "simulate":
-            from . import simulate
-
-            qs = json.load(open(a.questions))
-            judge = None
-            if a.judge:
-
-                from .judge import Judge
-
-                judge = Judge(a.judge, a.judge, {}, Path(svc.store.root) / "judge")
-            print(json.dumps(simulate.run(svc, svc.ns(a.namespace), a.retriever, qs, a.k, a.field, a.annotate, judge)))
-            return 0
-        if a.cmd == "import-signals":
-            from . import signals
-
-            kw = {"relevance_field": a.relevance_field, "min_interactions": a.min_interactions}
-            if a.into:
-                from .simulate import import_rows
-
-                text = open(a.source).read().strip()
-                rows = json.loads(text) if text.startswith("[") else [json.loads(x) for x in text.splitlines() if x.strip()]
-                print(json.dumps({**import_rows(svc.ns(a.into), rows), "into": a.into}))
-                return 0
-            if a.source.startswith("local:"):
-                ex, rep = signals.from_namespace(svc.ns(a.source[len("local:"):]), **kw)
-            elif a.source.startswith("mixpeek://"):
-                ex, rep = signals.from_api(a.api, a.source[len("mixpeek://"):], **kw)
-            else:
-                ex, rep = signals.from_mvs(a.source, a.namespace, **kw)
-            open(a.out, "w").write(json.dumps(ex, indent=1))
-            print(json.dumps({**rep, "out": a.out}, indent=1))
-            return 0
         if a.cmd == "explore":
             from .explore import explore, summary
 
@@ -1079,30 +1001,6 @@ def main(argv=None) -> int:
             ex = list(a.example) + (load_examples(a.examples, a.samples) or [] if a.examples else [])
             print(summary(explore(svc, a.goal, a.samples if len(a.samples) > 1 else a.samples[0], ex or None, a.name,
                                   criteria=a.criteria, mixpeek_api=a.confirm_on)))
-            return 0
-        if a.cmd == "sql":
-            if a.postgres:
-                from .sql import postgres
-
-                info = postgres(svc.store, port=a.port, rebuild=a.rebuild)
-                print(f"  PostgreSQL   {info['dsn']}   (read only; container {info['container']})")
-                for name, schema in sorted(info["schemas"].items()):
-                    print(f"  {name:<28} schema {schema}")
-                print("  Every collection is a view in its namespace's schema; SELECT * FROM mvs.columns describes them.")
-                print("  Trino, ClickHouse, DuckDB and postgres_fdw connect the same way: mvs-format docs/sql/.")
-                return 0
-            if a.parquet and a.namespace:
-                from .sql import to_parquet
-
-                for t, rows in to_parquet(svc.ns(a.namespace), a.parquet).items():
-                    print(f"  {a.parquet}/{t}.parquet  {rows} rows")
-                return 0
-            if not (a.namespace and a.query):
-                print("minipeek sql NAMESPACE QUERY, or minipeek sql --postgres", file=sys.stderr)
-                return 2
-            from .sql import query
-
-            print(query(svc.ns(a.namespace), a.query))
             return 0
     except ApiError as e:
         print(f"error {e.status}: {e.message}", file=sys.stderr)

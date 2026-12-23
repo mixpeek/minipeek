@@ -54,17 +54,6 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
                 "retrievers": [{"name": r["retriever_name"], "stages": [s["stage_id"] for s in r["stages"]], "input_schema": r.get("input_schema")} for r in n.list("retrievers")],
                 "taxonomies": [t["taxonomy_name"] for t in n.list("taxonomies")], "clusters": [c["cluster_name"] for c in n.list("clusters")]}
 
-    def sql(a):
-        from .sql import query
-
-        r = query(ns(a), a["query"])
-        return {"columns": r.columns, "rows": [list(x) for x in r.fetchmany(int(a.get("limit") or 200))]}
-
-    # names an agent reaches for before it has read the schema (seen: samples_path, questions_path)
-    EXPLORE_ALIASES = {"samples": ("samples_path", "sample_path", "path", "folder", "data", "files", "directory"),
-                       "examples": ("examples_path", "questions", "questions_path", "queries", "labels", "test_questions"),
-                       "goal": ("query", "task", "description", "objective"), "criteria": ("metric", "metrics")}
-
     def explore_tool(a):
         from .explore import explore, summary
 
@@ -81,17 +70,6 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
         rec = explore(svc, a["goal"], a["samples"], a.get("examples"), a.get("name"), criteria=a.get("criteria"),
                       mixpeek_api=a.get("mixpeek_api"))
         return summary(rec, os.environ.get("MINIPEEK_UI_URL", "http://127.0.0.1:8088"))
-
-    def import_signals(a):
-        from . import signals
-
-        kw = {k: a[k] for k in ("relevance_field", "min_interactions", "relevant_labels", "min_sources", "or_reviewed", "retriever_id") if k in a}
-        src = a["source"]
-        ex, rep = (signals.from_api(a.get("api") or "https://api.mixpeek.com", src[len("mixpeek://"):], **kw)
-                   if src.startswith("mixpeek://") else signals.from_mvs(src, a.get("namespace"), **kw))
-        if a.get("out"):
-            open(os.path.expanduser(a["out"]), "w").write(json.dumps(ex, indent=1))
-        return {"report": rep, "examples": ex[:50], "examples_total": len(ex), "written_to": a.get("out")}
 
     def experiments(a):
         from . import experiments as exps
@@ -159,13 +137,6 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
                   "Without dataset, one line per dataset.",
                   {"type": "object", "properties": {"dataset": S, "by": {"type": "string", "description": "The measure to rank on"}}},
                   board),
-        "import_signals": ("Turn a Mixpeek namespace's signals (interactions: clicks, purchases, feedback; annotations: "
-                           "labels on results) into examples for the next explore round, by Mixpeek's own dataset rules. "
-                           "source is a .mvs export of the namespace or mixpeek://NAMESPACE (live, with MIXPEEK_API_KEY). "
-                           "Pass out to write examples.json, then give that path to explore as examples.",
-                           {"type": "object", "properties": {"source": S, "api": S, "namespace": S, "out": S,
-                                                             "relevance_field": S, "min_interactions": {"type": "integer"}},
-                            "required": ["source"]}, import_signals),
         "experiments": ("List recent explore experiments, or read one in full by id (every decomposition, its scores "
                         "and its profile).", {"type": "object", "properties": {"id": S}}, experiments),
         "explore": (
@@ -268,8 +239,6 @@ def _tools(svc: Service) -> dict[str, tuple[str, dict, Callable[[dict], Any]]]:
         "author_choose": ("Score the best trial's record (or trial n) and the baseline on the held-out objects, once per extractor and key version, and keep it only when it beats the baseline there by margin. Writes choice.json; a win is copied to WORKSPACE/chosen, which publish accepts. Declare the margin before you call it: there is no second read.",
                           {"type": "object", "properties": {"workspace": S, "margin": {"type": "number"}, "trial": {"type": "integer"}}, "required": ["workspace", "margin"]},
                           lambda a: _author("choose", svc, a)),
-        "sql": ("Run SQL over the namespace's documents, read from its .mvs files (each collection is a table). Needs duckdb.",
-                {"type": "object", "properties": {"namespace": S, "query": S, "limit": {"type": "integer"}}, "required": ["namespace", "query"]}, sql),
     }
 
 

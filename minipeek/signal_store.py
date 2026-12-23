@@ -3,7 +3,7 @@
 Mixpeek writes every click or purchase on a search result to mxp_retriever_interactions and every judgement a person
 or agent gives a result to mxp_document_annotations, as plain collections in the namespace (in MVS). minipeek does the
 same, with the same routes and row fields, so a client, an agent or a simulated user records signals here exactly as
-it would there, a .mvs export of the namespace carries them, and `minipeek import-signals` reads them back as the next
+it would there, a .mvs export of the namespace carries them, and signals.from_mvs reads them back as the next
 round's examples whether they came from minipeek or from Mixpeek.
 
     POST /v1/retrievers/interactions          (and /list, /bulk)    -> mxp_retriever_interactions

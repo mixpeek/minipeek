@@ -1,7 +1,7 @@
 """Signals from Mixpeek (interactions and annotations) as the next round's examples.
 
-    minipeek import-signals ./export --out examples.json          # a .mvs export of the namespace
-    minipeek import-signals mixpeek://NAMESPACE --api https://api.mixpeek.com --out examples.json
+    signals.from_mvs("./export")                 # a .mvs export of the namespace
+    signals.from_api("https://api.mixpeek.com", "NAMESPACE")
 
 Mixpeek keeps a namespace's signals as collections in the namespace itself: mxp_retriever_interactions (clicks,
 purchases, feedback), mxp_retriever_executions and mxp_retriever_queries (what was searched), and

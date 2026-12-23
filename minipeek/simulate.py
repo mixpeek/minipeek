@@ -1,6 +1,6 @@
 """A simulated user: search a retriever, act on the results, and record what it did as signals (signal_store).
 
-    minipeek simulate NAMESPACE RETRIEVER --questions q.json [--k 10] [--annotate] [--judge "criteria"]
+    simulate.run(svc, ns, "retriever", questions, k=10)     # a library call; it has no command
 
 Each question is searched through the retriever like a client would, and the user acts on what comes back:
 
@@ -11,7 +11,7 @@ Each question is searched through the retriever like a client would, and the use
   without labels. It bills the configured provider; it is never on by default.
 
 The rows land in the namespace's mxp_retriever_interactions and mxp_document_annotations exactly as a real client's
-would (and as Mixpeek stores them), so `minipeek import-signals local:NAMESPACE` or a .mvs export reads them back.
+would (and as Mixpeek stores them), so signals.from_namespace or a .mvs export reads them back.
 """
 from __future__ import annotations
 
