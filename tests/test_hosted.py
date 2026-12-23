@@ -298,3 +298,22 @@ def test_a_refusal_about_requests_in_flight_is_waited_out_not_read_as_an_empty_a
     assert waited == defaults.get("llm.hosted")["in_flight_waits_s"][:2] and not r["absent"]
     assert "incomplete" not in r["baselines"][0] and len(tries) == 10  # eight tuning objects and two repeats
     assert hosted.load(spec(tmp_path))["max_tokens"] == defaults.get("llm.hosted")["max_tokens"]
+
+
+def test_a_host_that_takes_the_schema_and_answers_nothing_is_asked_in_words(monkeypatch):
+    agg = defaults.get("llm.hosted")["aggregator"]
+    keys(monkeypatch, key_of(agg))
+    bodies = []
+
+    def post(url, body, headers):
+        bodies.append(json.loads(json.dumps(body)))
+        text = None if "response_format" in body else 'Here it is: {"n": 2}'
+        return {"choices": [{"message": {"content": text}, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(llm, "_post", post)
+    raw, parsed = llm.generate("q", text="t", model="some/model", provider_name=agg, temperature=None,
+                               schema={"type": "object", "properties": {"n": {"type": "integer"}}})
+    assert parsed == {"n": 2} and len(bodies) == 2 and "response_format" not in bodies[1]
+    monkeypatch.setattr(llm, "_post", lambda *a: {"choices": [{"message": {"content": None}, "finish_reason": "length"}]})
+    with pytest.raises(RuntimeError, match="answered with no text .finish: length"):
+        llm.generate("q", text="t", model="some/model", provider_name=agg, temperature=None)

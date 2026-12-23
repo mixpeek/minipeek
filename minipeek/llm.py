@@ -170,18 +170,26 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
                                 **(spec.get("body") or {})}  # what this provider is sent with every request (its data policy)
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": _clean_schema(schema)}}
+        def in_words() -> dict:
+            body.pop("response_format", None)
+            body["messages"][0]["content"][0]["text"] = ask + "\n\n" + defaults.get("llm.schema_in_words") + "\n" + json.dumps(schema)
+            again = _post(spec["url"], body, _headers(spec, key or ""))
+            wrapped = again["choices"][0]["message"].get("content") or ""
+            again["choices"][0]["message"]["content"] = wrapped[wrapped.find("{"): wrapped.rfind("}") + 1] or wrapped
+            return again
+
         try:
             r = _post(spec["url"], body, _headers(spec, key or ""))
         except RuntimeError as e:
             # a host behind an aggregator may refuse a schema another of its hosts takes: ask in words, parse the text
             if not schema or "answered 400" not in str(e) or "schema" not in str(e).lower():
                 raise
-            body.pop("response_format")
-            body["messages"][0]["content"][0]["text"] = ask + "\n\n" + defaults.get("llm.schema_in_words") + "\n" + json.dumps(schema)
-            r = _post(spec["url"], body, _headers(spec, key or ""))
-            wrapped = r["choices"][0]["message"]["content"] or ""
-            r["choices"][0]["message"]["content"] = wrapped[wrapped.find("{"): wrapped.rfind("}") + 1] or wrapped
-        out = r["choices"][0]["message"]["content"]
+            r = in_words()
+        if schema and not r["choices"][0]["message"].get("content"):  # a host that takes the schema and answers nothing
+            r = in_words()
+        out = r["choices"][0]["message"].get("content")
+        if not out:
+            raise RuntimeError(f"{model} answered with no text (finish: {r['choices'][0].get('finish_reason')})")
         u = r.get("usage") or {}
         usage = (int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
     elif proto == "messages":
