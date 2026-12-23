@@ -65,6 +65,11 @@ minipeek rubric my_case/case.yaml                      # every stage, pass or fa
 minipeek publish record/section_roles/v1               # private to your organization, or --public
 ```
 
+A target can be made by one call, by a chain of specialty extractors, or by a trained model. `minipeek routes
+catalog.yaml --have video --want sections` lists every route from what you have to what you want, found from the
+types each extractor reads and writes, with cost and time per item, and `minipeek judge --table` scores them side by
+side. When to decompose, where to cut, and the rule that picks the winner are in [docs/METHOD.md](docs/METHOD.md).
+
 A hosted spec is five lines: the key, the items each object shows a model, the prompt, `shots: 8` for worked
 examples, and where to write. Any other method (training, fine-tuning, a paper's code) hands `minipeek judge` its
 prediction files the same way.
