@@ -277,7 +277,7 @@ def test_a_key_out_of_credit_ends_its_calls_and_is_a_fixable_absence(tmp_path, m
             raise RuntimeError("https://host answered 402: add credits")
         return {"values": {"n": 0}}, {}
 
-    r = hosted.run(spec(tmp_path, vendors=two), go=True, ask=ask, log=None)
+    r = hosted.run(spec(tmp_path, vendors=two, workers=1), go=True, ask=ask, log=None)
     assert len(calls) == 4  # three answers, one refusal for payment, and nothing asked after it
     assert r["baselines"][0]["incomplete"].startswith(f"the {agg} key is out of credit")
     assert r["absent"] == [{"vendor": two[1], "reason": r["absent"][0]["reason"], "fixable": True}]
@@ -317,3 +317,29 @@ def test_a_host_that_takes_the_schema_and_answers_nothing_is_asked_in_words(monk
     monkeypatch.setattr(llm, "_post", lambda *a: {"choices": [{"message": {"content": None}, "finish_reason": "length"}]})
     with pytest.raises(RuntimeError, match="answered with no text .finish: length"):
         llm.generate("q", text="t", model="some/model", provider_name=agg, temperature=None)
+
+
+def test_vendors_are_asked_side_by_side_and_the_result_keeps_the_tables_order(tmp_path, monkeypatch):
+    import threading
+    import time as clock
+
+    keys(monkeypatch, key_of(defaults.get("llm.hosted")["aggregator"]))
+    four = list(defaults.get("llm.hosted")["vendors"])[:4]
+    live, most, lock = [0], [0], threading.Lock()
+
+    def ask(r, ins, item, schema, here):
+        with lock:
+            live[0] += 1
+            most[0] = max(most[0], live[0])
+        clock.sleep(0.02)
+        with lock:
+            live[0] -= 1
+        return {"values": {"n": 0}}, {}
+
+    r = hosted.run(spec(tmp_path, vendors=four, workers=4), go=True, ask=ask, log=None)
+    assert most[0] > 1 and [b["name"] for b in r["baselines"]] == [f"hosted-{v}" for v in four]
+    most[0] = 0
+    one = spec(tmp_path, vendors=four, workers=1)
+    (tmp_path / "prompt.txt").write_text("Count the things again.")  # a new prompt: nothing is cached
+    hosted.run(one, go=True, ask=ask, log=None)
+    assert most[0] == 1

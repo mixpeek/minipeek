@@ -18,6 +18,8 @@ The spec:
     vendors: [google, meta]      # default: every vendor in the table
     models: {google: <model id>} # optional: pin a model per vendor (default: the table's)
     max_calls: 500               # refused when the plan needs more
+    workers: 6                   # optional: how many vendors are asked at the same time (default: the table's).
+                                 # Each vendor still gets one call at a time
     max_tokens: 8000             # optional: the longest answer asked for (default: the table's). A host that reserves a
                                  # request's largest possible cost refuses the next ones when no limit is given
     share: {bucket: B, namespace: NS}   # optional: a video goes to a chat-protocol vendor as a link (`minipeek share`
@@ -54,7 +56,8 @@ class HostedError(ValueError):
     pass
 
 
-SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share", "shots", "max_tokens"}
+SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share", "shots", "max_tokens",
+        "workers"}
 ANSWER = ("spans", "values", "text")  # the parts of a key's object that are its answer, in the form a prediction has
 
 
@@ -147,7 +150,7 @@ def load(spec_path: str | Path) -> dict:
     return {"path": p, "here": here, "key_path": at(spec["key"]), "key": measure.load_key(at(spec["key"])), "items": items,
             "instruction": at(spec["prompt"]).read_text(), "prompt_path": at(spec["prompt"]),
             "schema": json.loads(at(spec["schema"]).read_text()) if spec.get("schema") else None, "out": at(spec["out"]),
-            "share": spec.get("share"), "shots": int(spec.get("shots") or 0),
+            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "workers": int(spec.get("workers") or table().get("workers") or 1),
             "max_tokens": int(spec.get("max_tokens") or table().get("max_tokens") or 0) or None, "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
 
 
@@ -229,7 +232,11 @@ def _cache(s: dict, r: dict) -> dict:
     return {x["cache"]: x for x in map(json.loads, f.read_text().splitlines()) if "prediction" in x} if f.exists() else {}
 
 
-def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Callable | None = None, log=print,
+def _say(line: str) -> None:
+    print(line, flush=True)  # a run's output is often a file: each line lands as it is written
+
+
+def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Callable | None = None, log=_say,
         wait: Callable = time.sleep) -> dict:
     s = load(spec_path)
     p = plan(s, heldout)
@@ -242,10 +249,9 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
         def ask(r, ins, item, schema, here):
             return _ask(r, ins, item, schema, here, s["max_tokens"])
     baselines, absent, unpaid = [], [], {}
-    for r in p["routes"]:
+    def one(r: dict) -> tuple[dict | None, dict | None]:
         if "absent" in r:
-            absent.append({"vendor": r["vendor"], "reason": r["absent"], "fixable": True})  # a key fixes it
-            continue
+            return None, {"vendor": r["vendor"], "reason": r["absent"], "fixable": True}  # a key fixes it
         if s.get("share"):
             r["share"] = s["share"]
         done, f = _cache(s, r), s["out"] / f"{r['vendor']}.calls.jsonl"
@@ -282,6 +288,8 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                 except Exception as e:  # the object has no prediction and scores as missed; the run goes on
                     failed[oid] = f"{type(e).__name__}: {e}"[:400]
                     errors += 1
+                    if log:  # said when it happens, not when the vendor is done: a bad key or prompt shows in seconds
+                        log(f"{r['vendor']}: {oid} had no answer: {failed[oid][:200]}")
                     if "answered 402" in str(e) and "in_flight" not in str(e):  # payment required: every later call through this key fails the same way
                         unpaid[r["provider"]] = f"the {r['provider']} key is out of credit: " + failed[oid][:200]
                     continue
@@ -298,16 +306,24 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
             out.write_text(json.dumps(preds, indent=1))
             entry[split] = str(out)
         if errors == len(p["ids"]):  # no answer at all is no rival: say why, do not score an empty file
-            absent.append({"vendor": r["vendor"], "reason": f"every call failed: {next(iter(failed.values()))}",
+            return None, ({"vendor": r["vendor"], "reason": f"every call failed: {next(iter(failed.values()))}",
                            **({"fixable": True} if r["provider"] in unpaid else {})})
-            continue
         if failed:
             entry["failed"] = failed
             if r["provider"] in unpaid:
                 entry["incomplete"] = unpaid[r["provider"]]
-        baselines.append(entry)
         if log:
             log(f"{r['vendor']}: {r['model']} ({r['via']}), {len(p['ids']) - errors} of {len(p['ids'])} answered")
+        return entry, None
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=max(1, s["workers"])) as pool:  # a vendor at a time each; vendors side by side
+        for entry, away in pool.map(one, p["routes"]):
+            if entry:
+                baselines.append(entry)
+            if away:
+                absent.append(away)
     t = table()
     rivals = {"made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "table_as_of": t.get("as_of"),
               "prompt_sha256": _sha(s["instruction"].encode()), "shots": s["shots"], "baselines": baselines, "absent": absent}

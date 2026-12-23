@@ -33,7 +33,31 @@ class LLMUnavailable(RuntimeError):
     pass
 
 
-LAST: dict = {}  # the last call's provider, model and token counts, for a caller that keeps its own account
+class _Last:
+    """The last call's provider, model and token counts, for a caller that keeps its own account. Kept per thread, so
+    callers that ask several models at the same time each read their own call."""
+
+    def __init__(self):
+        import threading
+
+        self._t = threading.local()
+
+    def _d(self) -> dict:
+        if not hasattr(self._t, "d"):
+            self._t.d = {}
+        return self._t.d
+
+    def update(self, **kw):
+        self._d().update(kw)
+
+    def get(self, k, default=None):
+        return self._d().get(k, default)
+
+    def __getitem__(self, k):
+        return self._d()[k]
+
+
+LAST = _Last()
 
 
 def _providers() -> dict:

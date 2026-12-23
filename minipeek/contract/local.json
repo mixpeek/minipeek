@@ -172,6 +172,7 @@
    "as_of": "2026-12-23",
    "catalog": "https://openrouter.ai/api/v1/models",
    "max_tokens": 8000,
+   "workers": 6,
    "in_flight_waits_s": [
     10,
     30,
