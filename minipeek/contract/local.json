@@ -58,6 +58,8 @@
    "openai"
   ],
   "schema_in_words": "Answer with JSON matching this schema only:",
+  "shots_intro": "Worked examples follow, each with the answer a careful labeller gave. Follow their conventions.",
+  "shots_outro": "Now answer for the item below, in the same form.",
   "providers": {
    "gemini": {
     "aliases": [
@@ -152,6 +154,12 @@
     ],
     "needs_key": true,
     "takes_any_model": true,
+    "body": {
+     "provider": {
+      "data_collection": "deny"
+     }
+    },
+    "body_about": "Sent with every request: only hosts that do not keep or train on what they are sent may answer. A model with no such host is refused, and the run lists that vendor as absent with the reason.",
     "url": "https://openrouter.ai/api/v1/chat/completions",
     "auth_header": [
      "Authorization",
@@ -206,6 +214,11 @@
     }
    }
   }
+ },
+ "rubric": {
+  "about": "`minipeek rubric`: how many independent source groups an answer key needs before a win is a claim, and how old the hosted vendor table may be before the rivals must be run again.",
+  "min_groups": 20,
+  "rechallenge_days": 90
  },
  "faces": {
   "library": {

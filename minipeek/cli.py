@@ -527,6 +527,9 @@ def main(argv=None) -> int:
     from . import share as _share
 
     _share.add_parser(sub)
+    from . import rubric as _rubric
+
+    _rubric.add_parser(sub)
     s = sub.add_parser("board", help="every trial `measure` kept: the best one, and the cheapest and fastest that tie with it")
     s.add_argument("dataset", nargs="?")
     s.add_argument("--by", help="the measure to rank on (default: the one the latest trial was decided on)")
@@ -670,6 +673,8 @@ def main(argv=None) -> int:
         from . import author
 
         return author.main(a)
+    if a.cmd == "rubric":  # reads the files the other commands wrote: no store
+        return _rubric.main(a)
     if a.cmd == "share":  # a file and Mixpeek's upload API: no store
         from . import share
 

@@ -20,8 +20,12 @@ The spec:
     max_calls: 500               # refused when the plan needs more
     share: {bucket: B, namespace: NS}   # optional: a video goes to a chat-protocol vendor as a link (`minipeek share`
                                         # uploads it to this Mixpeek bucket), not inside the request
+    shots: 8                     # optional: worked examples. Each object is asked with the key's answers to up to
+                                 # this many OTHER tuning objects (never its own, its group's or a held-out one's)
 
-A model is shown an object's items and the prompt, never the key's answers. Only tuning objects are sent unless
+A model is shown an object's items and the prompt, never the key's answer to that object. With `shots`, it is also
+shown other tuning objects with their answers, which teaches it the key's conventions the way a person is briefed.
+A held-out object's examples come from tuning objects only, so its score stays blind. Only tuning objects are sent unless
 --heldout (refused on a key with test: null). Every call may bill and sends the items to that vendor: the plan is
 printed first and nothing is sent without --go. Answers are cached per vendor, model, prompt and item, so a rerun
 sends only what is missing; a failed call is not kept and is asked again. When a vendor's own key does not answer
@@ -47,7 +51,8 @@ class HostedError(ValueError):
     pass
 
 
-SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share"}
+SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share", "shots"}
+ANSWER = ("spans", "values", "text")  # the parts of a key's object that are its answer, in the form a prediction has
 
 
 def table() -> dict:
@@ -139,7 +144,24 @@ def load(spec_path: str | Path) -> dict:
     return {"path": p, "here": here, "key_path": at(spec["key"]), "key": measure.load_key(at(spec["key"])), "items": items,
             "instruction": at(spec["prompt"]).read_text(), "prompt_path": at(spec["prompt"]),
             "schema": json.loads(at(spec["schema"]).read_text()) if spec.get("schema") else None, "out": at(spec["out"]),
-            "share": spec.get("share"), "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
+            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
+
+
+def instruction(s: dict, oid: str) -> str:
+    """What one object is asked: the prompt, then with `shots` the worked examples. An example is a tuning object from
+    another group that has text to show; the nearest in id order after the object come first, so examples differ per
+    object and do not depend on what else is in the run."""
+    if not s.get("shots"):
+        return s["instruction"]
+    key, mine = s["key"], measure.group_of(s["key"], oid)
+    pool = sorted(i for i in measure.split_ids(key, "tuning") if i != oid and measure.group_of(key, i) != mine
+                  and (s["items"].get(i) or {}).get("text") and any(k in key["objects"][i] for k in ANSWER))
+    pool = [i for i in pool if i > oid] + [i for i in pool if i < oid]
+    parts = [s["instruction"].rstrip(), "", defaults.get("llm.shots_intro")]
+    for n, i in enumerate(pool[: s["shots"]], 1):
+        answer = {k: key["objects"][i][k] for k in ANSWER if k in key["objects"][i]}
+        parts += ["", f"Example {n}:", s["items"][i]["text"], "Answer: " + json.dumps(answer)]
+    return "\n".join(parts + ["", defaults.get("llm.shots_outro")])
 
 
 def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path) -> tuple[Any, dict]:
@@ -181,7 +203,7 @@ def plan(s: dict, heldout: bool = False) -> dict:
 
 
 def _cache_id(s: dict, r: dict, oid: str) -> str:
-    return _sha([r["model"], s["instruction"], s["schema"], s["items"][oid], oid])
+    return _sha([r["model"], instruction(s, oid), s["schema"], s["items"][oid], oid])
 
 
 def _cache(s: dict, r: dict) -> dict:
@@ -214,7 +236,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                 row = {"cache": cid, "id": oid, "model": r["model"], "via": r["via"]}
                 try:
                     try:
-                        parsed, used = ask(r, s["instruction"], s["items"][oid], s["schema"], s["here"])
+                        parsed, used = ask(r, instruction(s, oid), s["items"][oid], s["schema"], s["here"])
                     except Exception as e:
                         # the vendor's own key did not answer (no credit, no access to the model): the aggregator's may
                         other = _aggregated(r, s["models"].get(r["vendor"])) if r["via"] == "direct" else None
@@ -225,7 +247,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                         cid = _cache_id(s, r, oid)
                         row.update(cache=cid, model=r["model"], via=r["via"])
                         parsed, used = ((done[cid]["prediction"], {}) if cid in done else
-                                        ask(r, s["instruction"], s["items"][oid], s["schema"], s["here"]))
+                                        ask(r, instruction(s, oid), s["items"][oid], s["schema"], s["here"]))
                     if not isinstance(parsed, dict):
                         raise HostedError("the answer was not a JSON object")
                     row.update(prediction=parsed, **used)
@@ -258,7 +280,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
             log(f"{r['vendor']}: {r['model']} ({r['via']}), {len(p['ids']) - errors} of {len(p['ids'])} answered")
     t = table()
     rivals = {"made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "table_as_of": t.get("as_of"),
-              "prompt_sha256": _sha(s["instruction"].encode()), "baselines": baselines, "absent": absent}
+              "prompt_sha256": _sha(s["instruction"].encode()), "shots": s["shots"], "baselines": baselines, "absent": absent}
     (s["out"] / "rivals.yaml").write_text(yaml.safe_dump(rivals, sort_keys=False))
     return {"sent": True, "rivals": str(s["out"] / "rivals.yaml"), **rivals}
 

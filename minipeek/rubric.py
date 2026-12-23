@@ -1,0 +1,244 @@
+"""`minipeek rubric`: the one path to a state-of-the-art extractor, stage by stage, with the evidence for each.
+
+    minipeek rubric CASE.yaml            each stage: pass or fail, what was found, and the command that fixes it
+    minipeek rubric CASE.yaml --json     the same as data; exit status 0 only when every stage passes
+
+A case names the files each stage leaves behind. Nothing is run or sent: the rubric reads what the other commands
+wrote and says what is still missing.
+
+    name: section_roles
+    criteria: CRITERIA.md        # written before any run: the measure and its tolerance, the hard cases, the rivals
+    research: research.json      # {considered: [{what, kind: paper|model|dataset|method, link, decision: in|out, why}]}
+    key: sections.key.yaml       # the answer key (`minipeek dataset`, `minipeek annotate`, `minipeek facts`)
+    record: record/section_roles/v1    # the extractor as it will be published
+    choice: choice.json          # what `minipeek judge` or `minipeek choose` decided
+    hosted: out/rivals.yaml      # what `minipeek hosted run` wrote: each vendor measured, or absent with a reason
+    incumbent: packaged-v1       # the baseline in the choice that is what runs today
+    specialist: crf-paper        # the baseline that is the best published specialist, or {none: "why there is none"}
+    min_groups: 20               # optional: independent source groups the key needs before a win is a claim
+    published: https://...       # optional: where the record went
+
+The stages, in order:
+
+    criteria   fixed before results: its hash is kept beside the case on the first check and must not change after
+    research   papers, models and datasets were looked at, each taken in or left out with a reason
+    key        loads, says what its truth is, has a blind test, and has enough independent groups
+    build      the record exists
+    tune       candidates were scored on the tuning split and one is the finalist
+    rivals     the choice compared against the incumbent, the best published specialist and every hosted vendor;
+               a vendor is measured or absent for a reason other than a missing key; the vendor table is not stale
+    decision   the finalist beat every rival on the blind test by the declared margin, and the win can be published
+    publish    the record passes the target registry's checks
+
+A stage that fails names its next command. A later stage is still checked, so one read shows everything missing.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from pathlib import Path
+
+import yaml
+
+from . import defaults, hosted, measure
+
+CASE = {"name", "criteria", "research", "key", "record", "choice", "hosted", "incumbent", "specialist", "min_groups",
+        "published"}
+STAGES = ("criteria", "research", "key", "build", "tune", "rivals", "decision", "publish")
+
+
+class RubricError(ValueError):
+    pass
+
+
+def _ok(found: str) -> dict:
+    return {"status": "pass", "found": found}
+
+
+def _no(found: str, nxt: str) -> dict:
+    return {"status": "fail", "found": found, "next": nxt}
+
+
+def load(path: str | Path) -> dict:
+    p = Path(path)
+    case = yaml.safe_load(p.read_text()) or {}
+    if not isinstance(case, dict) or (extra := set(case) - CASE):
+        raise RubricError(f"{p}: unknown field(s) {sorted(extra) if isinstance(case, dict) else case!r}; a case has {sorted(CASE)}")
+    if not case.get("name"):
+        raise RubricError(f"{p}: name is missing")
+    at = lambda x: (p.parent / x) if not Path(x).is_absolute() else Path(x)  # noqa: E731
+    for k in ("criteria", "research", "key", "record", "choice", "hosted"):
+        case[k] = at(case[k]) if case.get(k) else None
+    case["path"] = p
+    return case
+
+
+def _criteria(c: dict, refix: bool) -> dict:
+    f = c["criteria"]
+    if not f or not f.is_file() or not f.read_text().strip():
+        return _no("no criteria file", "write the measure, its tolerance, the hard cases and the rivals before any run, and name it as criteria")
+    sha = hashlib.sha256(f.read_bytes()).hexdigest()
+    lock = c["path"].with_suffix(".lock.json")
+    kept = json.loads(lock.read_text()) if lock.exists() else {}
+    if refix or not kept.get("criteria_sha256"):
+        kept = {"criteria_sha256": sha, "fixed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                **({"replaces": kept["criteria_sha256"]} if kept.get("criteria_sha256") not in (None, sha) else {})}
+        lock.write_text(json.dumps(kept, indent=1))
+    if kept["criteria_sha256"] != sha:
+        return _no(f"the criteria changed after they were fixed on {kept['fixed_at']}",
+                   f"add a dated note to the criteria saying what changed and why, then: minipeek rubric {c['path']} --refix")
+    return _ok(f"fixed {kept['fixed_at']}, sha256 {sha[:12]}" + (", replacing an earlier version" if kept.get("replaces") else ""))
+
+
+def _research(c: dict) -> dict:
+    nxt = "minipeek research papers|models|datasets QUERY --json, then write what you took in and left out, each with why"
+    f = c["research"]
+    if not f or not f.is_file():
+        return _no("no research file", nxt)
+    rows = (json.loads(f.read_text()) or {}).get("considered") or []
+    bad = [r.get("what") or "?" for r in rows if r.get("decision") not in ("in", "out") or not r.get("why")]
+    took = [r for r in rows if r.get("decision") == "in"]
+    if not rows or bad or not took:
+        return _no(f"{len(rows)} considered, {len(took)} taken in" + (f"; without a decision and a reason: {', '.join(bad[:3])}" if bad else ""), nxt)
+    kinds = sorted({str(r.get("kind")) for r in rows})
+    return _ok(f"{len(rows)} considered ({', '.join(kinds)}), {len(took)} taken in")
+
+
+def _key(c: dict) -> tuple[dict, dict | None]:
+    if not c["key"] or not c["key"].is_file():
+        return _no("no answer key", "minipeek dataset, minipeek annotate or minipeek facts makes one"), None
+    try:
+        key = measure.load_key(c["key"])
+    except Exception as e:
+        return _no(f"the key does not load: {e}"[:300], "fix the key"), None
+    groups = {measure.group_of(key, i) for i in key["objects"]}
+    need = int(c.get("min_groups") or defaults.get("rubric.min_groups"))
+    held = measure.heldout_set(key)
+    found = (f"{len(key['objects'])} objects in {len(groups)} independent groups, {len(held)} held out; "
+             f"truth: {measure.basis_words(key)}")
+    if measure.no_blind_test(key):
+        return _no(found + "; it declares no blind test", "give the key a held-out split of whole groups; a win needs a blind test"), key
+    if len(groups) < need:
+        return _no(found + f"; a claim needs {need} groups", "add objects from more sources (or lower min_groups in the case and say why in the criteria)"), key
+    return _ok(found), key
+
+
+def _build(c: dict) -> dict:
+    r = c["record"]
+    if not r or not (r / "plugin.yaml").is_file():
+        return _no("no record folder with a plugin.yaml", "write the extractor as a record: minipeek author, or by hand")
+    from . import choose
+
+    return _ok(f"{r.name} of {r.parent.name}, code {choose.code_hash(record=r)[:12]}")
+
+
+def _choice(c: dict) -> dict | None:
+    return json.loads(c["choice"].read_text()) if c["choice"] and c["choice"].is_file() else None
+
+
+def _tune(ch: dict | None) -> dict:
+    if not ch or not ch.get("tuning") or not ch.get("finalist"):
+        return _no("no choice file with tuning scores", "minipeek judge SPEC.yaml --no-heldout (any method made the predictions), or minipeek choose")
+    t = ch["tuning"]
+    return _ok(f"{len(t)} candidate(s) on the tuning split; finalist {ch['finalist']} at {t[ch['finalist']]['score']} {ch.get('metric') or ''}".rstrip())
+
+
+def _rivals(c: dict, ch: dict | None) -> dict:
+    if not ch:
+        return _no("no choice file", "minipeek judge SPEC.yaml with the rivals as baselines")
+    have, missing = set(ch.get("baselines") or []), []
+    if not c.get("incumbent"):
+        missing.append("the case names no incumbent (what runs today)")
+    elif c["incumbent"] not in have:
+        missing.append(f"incumbent {c['incumbent']} is not a baseline of the choice")
+    sp = c.get("specialist")
+    if isinstance(sp, dict) and sp.get("none"):
+        spec_words = f"no published specialist: {sp['none']}"
+    elif sp and sp in have:
+        spec_words = f"specialist {sp}"
+    else:
+        spec_words = ""
+        missing.append("the best published specialist is not a baseline (name it as specialist, or {none: why})")
+    t = hosted.table()
+    rv = yaml.safe_load(c["hosted"].read_text()) if c["hosted"] and c["hosted"].is_file() else {}
+    absent = {a["vendor"]: a["reason"] for a in rv.get("absent") or []}
+    measured, away = [], []
+    for v in t.get("vendors") or {}:
+        if f"hosted-{v}" in have:
+            measured.append(v)
+        elif v in absent and not absent[v].startswith("no key"):
+            away.append(f"{v} ({absent[v][:60]})")
+        else:
+            missing.append(f"hosted vendor {v} was not measured" + (f": {absent[v]}" if v in absent else ""))
+    age = (time.time() - time.mktime(time.strptime(rv.get("table_as_of") or t["as_of"], "%Y-%m-%d"))) / 86400
+    limit = int(defaults.get("rubric.rechallenge_days"))
+    if age > limit:
+        missing.append(f"the vendor table is {int(age)} days old (limit {limit}): minipeek hosted list --live, then run the new models")
+    if missing:
+        return _no("; ".join(missing), "minipeek hosted run SPEC.yaml --go, add its rivals.yaml baselines and the others to the judge spec, and judge again")
+    return _ok(f"incumbent {c['incumbent']}; {spec_words}; {len(measured)} hosted vendors measured" +
+               (f", absent with a reason: {', '.join(away)}" if away else ""))
+
+
+def _decision(ch: dict | None) -> dict:
+    nxt = "minipeek judge SPEC.yaml (reads the held-out predictions once)"
+    if not ch:
+        return _no("no choice file", nxt)
+    h = ch.get("heldout")
+    if not h:
+        return _no(f"{ch.get('outcome')}: the blind test was not read; the finalist is a tuning result only", nxt)
+    words = (f"{ch['outcome']}: {ch['finalist']} {h.get('finalist_score')} on the blind test against "
+             f"{len(h.get('baseline_scores') or {})} rivals, best rival {max((x for x in (h.get('baseline_scores') or {}).values() if x is not None), default=None)}, "
+             f"interval lower end {h.get('interval_lower_end')}, basis {ch.get('basis')}")
+    if not ch.get("kept"):
+        return _no(words, "keep the baseline; improve the method and freeze a new key version to look again")
+    if not ch.get("promotable"):
+        return _no(words + f"; not publishable: {ch.get('not_promotable') or 'the basis is a proxy'}", "measure on a key whose truth the registry accepts")
+    return _ok(words)
+
+
+def _publish(c: dict) -> dict:
+    if not c["record"] or not c["record"].is_dir():
+        return _no("no record", "build the record first")
+    from . import preflight
+
+    rep = preflight.record_problems(c["record"])
+    if rep["problems"]:
+        return _no("; ".join(rep["problems"])[:400], f"minipeek preflight {c['record']}")
+    return _ok((f"published at {c['published']}" if c.get("published") else "ready: minipeek publish " + str(c["record"])) +
+               f" (checked by {rep['validators'][0]})")
+
+
+def check(path: str | Path, refix: bool = False) -> dict:
+    c = load(path)
+    key_stage, _ = _key(c)
+    ch = _choice(c)
+    stages = {"criteria": _criteria(c, refix), "research": _research(c), "key": key_stage, "build": _build(c),
+              "tune": _tune(ch), "rivals": _rivals(c, ch), "decision": _decision(ch), "publish": _publish(c)}
+    failed = [s for s in STAGES if stages[s]["status"] != "pass"]
+    return {"name": c["name"], "state_of_the_art": not failed, "stages": stages,
+            "next": stages[failed[0]]["next"] if failed else None, "first_open_stage": failed[0] if failed else None}
+
+
+def words(r: dict) -> str:
+    lines = [f"{r['name']}: " + ("every stage passes" if r["state_of_the_art"] else f"open at {r['first_open_stage']}")]
+    for n, s in enumerate(STAGES, 1):
+        x = r["stages"][s]
+        lines.append(f"  {n}. {s:<9} {x['status'].upper():<5} {x['found']}")
+        if x["status"] != "pass":
+            lines.append(f"     {'':<9} next: {x['next']}")
+    return "\n".join(lines)
+
+
+def add_parser(sub) -> None:
+    p = sub.add_parser("rubric", help="the path to a state-of-the-art extractor: each stage, pass or fail, with its evidence and the next command")
+    p.add_argument("case")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--refix", action="store_true", help="fix the criteria again after a dated change to them")
+
+
+def main(a) -> int:
+    r = check(a.case, refix=a.refix)
+    print(json.dumps(r, indent=1) if a.json else words(r))
+    return 0 if r["state_of_the_art"] else 1

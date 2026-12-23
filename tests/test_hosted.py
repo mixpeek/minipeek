@@ -234,3 +234,32 @@ def test_a_host_that_refuses_the_schema_is_asked_in_words(monkeypatch):
     _, parsed = llm.generate("say", schema={"type": "object"}, model="x/y", provider_name=agg, api_key="k")
     assert parsed == {"a": 2} and len(bodies) == 2 and "response_format" not in bodies[1]
     assert '{"type": "object"}' in bodies[1]["messages"][0]["content"][0]["text"]
+
+
+def test_shots_show_other_tuning_answers_never_the_objects_own_or_a_held_out_one(tmp_path, monkeypatch):
+    keys(monkeypatch, key_of(defaults.get("llm.hosted")["aggregator"]))
+    sp = spec(tmp_path, shots=3, vendors=[next(iter(defaults.get("llm.hosted")["vendors"]))])
+    k = yaml.safe_load((tmp_path / "key.yaml").read_text())
+    k["heldout_ids"] = ["o10", "o11"]
+    k["objects"]["o1"]["family"] = k["objects"]["o2"]["family"] = "same"
+    (tmp_path / "key.yaml").write_text(yaml.safe_dump(k))
+    s = hosted.load(sp)
+    asked = {o: hosted.instruction(s, o) for o in s["key"]["objects"]}
+    for o, text in asked.items():
+        shown = [x for x in s["key"]["objects"] if f"item {x}\n" in text]
+        assert len(shown) == 3 and o not in shown and not {"o10", "o11"} & set(shown), o
+        assert text.startswith("Count the things.") and '"values"' in text
+    assert "item o2\n" not in asked["o1"] and "item o1\n" not in asked["o2"]  # a sibling's answer would leak
+    seen = {}
+    r = hosted.run(sp, go=True, ask=lambda r, ins, item, schema, here: (seen.setdefault(item["text"], ins) and {"values": {"n": 0}}, {}), log=None)
+    assert r["shots"] == 3 and seen["item o0"] == asked["o0"] and "item o10" not in seen  # held-out objects are not sent
+    assert hosted.run(sp, go=False)["calls"] == 0  # cached per object and its examples
+
+
+def test_the_aggregator_is_asked_only_for_hosts_that_do_not_keep_what_they_are_sent(monkeypatch):
+    agg = defaults.get("llm.hosted")["aggregator"]
+    keys(monkeypatch, key_of(agg))
+    sent = {}
+    monkeypatch.setattr(llm, "_post", lambda url, body, headers: sent.update(body) or {"choices": [{"message": {"content": "{}"}}]})
+    llm.generate("q", text="t", model="some/model", provider_name=agg, temperature=None)
+    assert sent["provider"] == {"data_collection": "deny"}

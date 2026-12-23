@@ -166,7 +166,8 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
                                                                **({"detail": image_detail} if image_detail else {})}})
         body: dict[str, Any] = {"model": model, "messages": [{"role": "user", "content": content}],
                                 **({} if temperature is None else {"temperature": temperature}),
-                                **({spec.get("max_tokens_field", "max_tokens"): max_tokens} if max_tokens else {})}
+                                **({spec.get("max_tokens_field", "max_tokens"): max_tokens} if max_tokens else {}),
+                                **(spec.get("body") or {})}  # what this provider is sent with every request (its data policy)
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "out", "schema": _clean_schema(schema)}}
         try:
