@@ -366,6 +366,10 @@ def test_the_measured_setup_is_written_as_a_record_that_runs_and_never_shows_an_
     assert seen["ins"].count("Example ") == 3 and first["text"] + "\n" not in seen["ins"]
     assert seen["model"] == out["model"] and seen["provider_name"] == out["provider"] and seen["max_tokens"]
     assert rec.run({}) == {}
+    monkeypatch.setattr(llm, "generate", lambda ins, **k: ("", {"values": {"n": int(k["text"][6:]) % 3}}))
+    assert hosted.rerun(sp, d)["calls"] == 8
+    again = hosted.rerun(sp, d, go=True)
+    assert again["answered"] == 8 and again["measures"]["value_accuracy"] == 1.0 and (d / "rerun.tuning.json").exists()
 
 
 

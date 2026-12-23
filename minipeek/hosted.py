@@ -4,6 +4,7 @@
     minipeek hosted run SPEC.yaml        the plan: vendors, models, calls. Nothing is sent
     minipeek hosted run SPEC.yaml --go   send, and write one prediction file per vendor
     minipeek hosted record SPEC.yaml --vendor V --name N    the winning vendor's setup as a record folder to publish
+    minipeek hosted rerun SPEC.yaml RECORD [--go]   run that record on the spec's objects and score it against the key
     minipeek hosted label LABEL.yaml [--go]   an answer key labelled by one model in two or more passes (agreements only)
 
 Which vendors there are, the model each runs with and the date those were read are data (contract/local.json,
@@ -582,6 +583,46 @@ def record(spec_path: str | Path, vendor: str, out: str | Path, name: str, versi
     return {"record": str(d), "model": r["model"], "provider": r["provider"], "examples": len(rows)}
 
 
+def rerun(spec_path: str | Path, folder: str | Path, go: bool = False, heldout: bool = False) -> dict:
+    """Run a record (as `hosted record` wrote it) on the spec's own objects and score it against the key: the check
+    that the packaged extractor does what the measured run did. Every object is a call that may bill."""
+    import importlib.util
+
+    s = load(spec_path)
+    split = "heldout" if heldout else "tuning"
+    ids = measure.split_ids(s["key"], split)
+    if not go:
+        return {"sent": False, "objects": len(ids), "calls": len(ids)}
+    m = importlib.util.spec_from_file_location("record_run", Path(folder) / "run.py")
+    rec = importlib.util.module_from_spec(m)
+    m.loader.exec_module(rec)
+    at = lambda x: str((s["here"] / x) if not Path(x).is_absolute() else Path(x))  # noqa: E731
+    params = (yaml.safe_load((Path(folder) / "plugin.yaml").read_text()) or {}).get("parameters") or {}
+    failed: dict[str, str] = {}
+
+    def one(oid: str):
+        it = s["items"][oid]
+        item = {"id": oid, "group": measure.group_of(s["key"], oid), **it,
+                **({"video": at(it["video"])} if it.get("video") else {}),
+                **({"images": [at(x) for x in it["images"]]} if it.get("images") else {})}
+        try:
+            return oid, rec.run(item, params)
+        except Exception as e:
+            failed[oid] = f"{type(e).__name__}: {e}"[:300]
+            return oid, None
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=s["workers"]) as pool:
+        preds = {oid: p for oid, p in pool.map(one, ids) if p is not None}
+    out = Path(folder) / f"rerun.{split}.json"
+    out.write_text(json.dumps(preds, indent=1))
+    if not preds:
+        raise HostedError(f"the record answered for no object: {next(iter(failed.values()))}")
+    return {"sent": True, "predictions": str(out), "objects": len(ids), "answered": len(preds), "failed": failed,
+            "measures": measure.score(s["key"], preds, split)["measures"]}
+
+
 def add_parser(sub) -> None:
     p = sub.add_parser("hosted", help="every vendor's hosted model as a rival on the same cases")
     s = p.add_subparsers(dest="hosted_cmd", required=True)
@@ -591,6 +632,11 @@ def add_parser(sub) -> None:
     r.add_argument("spec")
     r.add_argument("--go", action="store_true", help="send: every call may bill and shows the items to that vendor")
     r.add_argument("--heldout", action="store_true", help="also the held-out objects (their items, never their answers)")
+    rr = s.add_parser("rerun", help="run a record on the spec's objects and score it: does the packaged extractor match the measured run?")
+    rr.add_argument("spec")
+    rr.add_argument("record")
+    rr.add_argument("--go", action="store_true", help="send: one call per object, each may bill")
+    rr.add_argument("--heldout", action="store_true")
     lb = s.add_parser("label", help="an answer key labelled by one vendor's model in two or more passes; only agreements are kept")
     lb.add_argument("spec")
     lb.add_argument("--go", action="store_true", help="send: every call may bill and shows the items to that vendor")
@@ -608,6 +654,9 @@ def main(a) -> int:
         if a.live:
             out["released_since"] = live()
         print(json.dumps(out, indent=1))
+        return 0
+    if a.hosted_cmd == "rerun":
+        print(json.dumps(rerun(a.spec, a.record, go=a.go, heldout=a.heldout), indent=1))
         return 0
     if a.hosted_cmd == "label":
         print(json.dumps(label(a.spec, go=a.go, log=_say), indent=1))
