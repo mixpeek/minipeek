@@ -343,3 +343,26 @@ def test_vendors_are_asked_side_by_side_and_the_result_keeps_the_tables_order(tm
     (tmp_path / "prompt.txt").write_text("Count the things again.")  # a new prompt: nothing is cached
     hosted.run(one, go=True, ask=ask, log=None)
     assert most[0] == 1
+
+
+def test_the_measured_setup_is_written_as_a_record_that_runs_and_never_shows_an_object_itself(tmp_path, monkeypatch):
+    import importlib.util
+
+    agg = defaults.get("llm.hosted")["aggregator"]
+    keys(monkeypatch, key_of(agg))
+    vendor = list(defaults.get("llm.hosted")["vendors"])[0]
+    sp = spec(tmp_path, shots=3, vendors=[vendor])
+    out = hosted.record(sp, vendor, tmp_path / "rec", "counter")
+    d = tmp_path / "rec" / "counter" / "v1"
+    plug = yaml.safe_load((d / "plugin.yaml").read_text())
+    assert plug["visibility"] == "private" and plug["parameters"]["model"] == out["model"] and out["examples"] == 8
+    m = importlib.util.spec_from_file_location("rec", d / "run.py")
+    rec = importlib.util.module_from_spec(m)
+    m.loader.exec_module(rec)
+    seen = {}
+    monkeypatch.setattr(llm, "generate", lambda ins, **k: seen.update(ins=ins, **k) or ("", {"values": {"n": 1}}))
+    first = json.loads((d / "examples.json").read_text())[0]
+    assert rec.run({"id": first["id"], "text": first["text"]}) == {"values": {"n": 1}}
+    assert seen["ins"].count("Example ") == 3 and first["text"] + "\n" not in seen["ins"]
+    assert seen["model"] == out["model"] and seen["provider_name"] == out["provider"] and seen["max_tokens"]
+    assert rec.run({}) == {}

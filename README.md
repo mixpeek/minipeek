@@ -52,6 +52,22 @@ A stage that fails names the command that fixes it. Every stage is checked on ea
 is missing. "State of the art" here means stage 7 passed with stage 6 complete: nothing you could have run instead
 did better on cases none of the methods had seen.
 
+## The whole path in seven commands
+
+```bash
+minipeek rubric my_case --init section_roles           # case.yaml, CRITERIA.md and research.json to fill in
+minipeek research papers "video section segmentation"  # and models, datasets: what to take in, what to leave out
+minipeek hosted run spec.yaml --go                     # every vendor on the tuning objects, side by side
+minipeek hosted record spec.yaml --vendor V --name section_roles   # the best setup as a record folder
+minipeek judge judge.yaml                              # rivals: [out/rivals.yaml] joins every vendor; one blind read
+minipeek rubric my_case/case.yaml                      # every stage, pass or fail
+minipeek publish record/section_roles/v1               # private to your organization, or --public
+```
+
+A hosted spec is five lines: the key, the items each object shows a model, the prompt, `shots: 8` for worked
+examples, and where to write. Any other method (training, fine-tuning, a paper's code) hands `minipeek judge` its
+prediction files the same way.
+
 ## What it found on a real extractor
 
 The rubric was shaped on a customer's section-role extractor (divide a video ad into sections and name each one's

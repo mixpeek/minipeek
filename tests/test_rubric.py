@@ -80,3 +80,12 @@ def test_a_vendor_cut_short_by_an_empty_account_fails_the_rivals_stage(tmp_path,
         "absent": [{"vendor": vendors[-1], "reason": "every call failed: 402", "fixable": True}]}))
     found = rubric.check(c)["stages"]["rivals"]["found"]
     assert "answered only in part" in found and f"hosted vendor {vendors[-1]} was not measured" in found
+
+
+def test_init_writes_a_case_to_fill_in_and_keeps_what_is_there(tmp_path):
+    r = rubric.init(tmp_path / "c", "mine")
+    assert sorted(r["wrote"]) == ["CRITERIA.md", "case.yaml", "research.json"]
+    (tmp_path / "c" / "CRITERIA.md").write_text("my own")
+    assert rubric.init(tmp_path / "c", "mine")["wrote"] == [] and (tmp_path / "c" / "CRITERIA.md").read_text() == "my own"
+    got = rubric.check(tmp_path / "c" / "case.yaml")
+    assert got["first_open_stage"] == "research" and not got["state_of_the_art"]  # an empty reason is no research

@@ -2,6 +2,7 @@
 
     minipeek rubric CASE.yaml            each stage: pass or fail, what was found, and the command that fixes it
     minipeek rubric CASE.yaml --json     the same as data; exit status 0 only when every stage passes
+    minipeek rubric FOLDER --init NAME   a case to fill in: case.yaml, the criteria and the research list
 
 A case names the files each stage leaves behind. Nothing is run or sent: the rubric reads what the other commands
 wrote and says what is still missing.
@@ -239,14 +240,53 @@ def words(r: dict) -> str:
     return "\n".join(lines)
 
 
+CRITERIA = """# {name}: criteria
+
+Written before any result. A change after results needs a dated note here, then `minipeek rubric case.yaml --refix`.
+
+- Task: what goes in and what comes out.
+- Primary measure, its tolerance, and which direction is better.
+- Margin: how much the winner must beat every rival by on the blind test.
+- Independent groups: what one source group is, and how many a claim needs.
+- Truth: who or what made the answers, and how they were checked.
+- Rivals: what runs today, the best published specialist, and every hosted vendor.
+- Hard cases: the slices where a method is likely to fail.
+- Inputs: results on perfect upstream input are reported apart from results on real upstream output.
+"""
+
+
+def init(folder: str | Path, name: str) -> dict:
+    """A case to fill in: case.yaml, the criteria and the research list. Nothing that exists is overwritten."""
+    d = Path(folder)
+    d.mkdir(parents=True, exist_ok=True)
+    files = {
+        "case.yaml": yaml.safe_dump({"name": name, "criteria": "CRITERIA.md", "research": "research.json", "key": "key.yaml",
+                                     "record": f"record/{name}/v1", "choice": "choice.json", "hosted": "out/hosted/rivals.yaml",
+                                     "incumbent": "name-of-the-baseline-that-runs-today",
+                                     "specialist": {"none": "say why, or replace this with the baseline's name"}}, sort_keys=False),
+        "CRITERIA.md": CRITERIA.format(name=name),
+        "research.json": json.dumps({"considered": [{"what": "", "kind": "paper", "link": "", "decision": "in", "why": ""}]}, indent=1),
+    }
+    wrote = []
+    for f, text in files.items():
+        if not (d / f).exists():
+            (d / f).write_text(text)
+            wrote.append(f)
+    return {"folder": str(d), "wrote": wrote, "next": f"fill them in, then: minipeek rubric {d / 'case.yaml'}"}
+
+
 def add_parser(sub) -> None:
     p = sub.add_parser("rubric", help="the path to a state-of-the-art extractor: each stage, pass or fail, with its evidence and the next command")
     p.add_argument("case")
     p.add_argument("--json", action="store_true")
     p.add_argument("--refix", action="store_true", help="fix the criteria again after a dated change to them")
+    p.add_argument("--init", metavar="NAME", help="CASE is a folder: write a case.yaml, criteria and research list to fill in")
 
 
 def main(a) -> int:
+    if a.init:
+        print(json.dumps(init(a.case, a.init), indent=1))
+        return 0
     r = check(a.case, refix=a.refix)
     print(json.dumps(r, indent=1) if a.json else words(r))
     return 0 if r["state_of_the_art"] else 1

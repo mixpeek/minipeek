@@ -24,6 +24,7 @@ The spec:
       models: []                          # model ids it runs, as score.yaml records them
     baselines:
     - {name: majority, tuning: out/maj.tuning.json, heldout: out/maj.heldout.json}
+    rivals: [out/hosted/rivals.yaml]      # optional: every vendor `minipeek hosted run` measured joins the baselines
 
 The verdict follows choose's rule: kept when the finalist beats every baseline on held-out by at least the margin AND
 measure's own verdict is a win (each paired interval's lower end above 0, nothing refused). The outcome words, the
@@ -49,7 +50,7 @@ class JudgeError(ValueError):
     pass
 
 
-SPEC = {"name", "key", "metric", "margin", "candidates", "baselines", "task"}
+SPEC = {"name", "key", "metric", "margin", "candidates", "baselines", "task", "rivals"}
 ENTRY = {"name", "tuning", "heldout", "code", "command", "python", "models", "note"}
 
 
@@ -99,12 +100,23 @@ def load_spec(path: str | Path) -> dict:
         raise JudgeError(f"{p} is not a mapping")
     if extra := sorted(set(doc) - SPEC):
         raise JudgeError(f"unknown field(s) in the spec: {', '.join(extra)}")
+    base = p.resolve().parent
+    doc["baselines"] = list(doc.get("baselines") or [])
+    for rv in doc.pop("rivals", None) or []:  # what `minipeek hosted run` wrote: each measured vendor is a baseline
+        f = Path(rv) if Path(rv).is_absolute() else base / rv
+        for b in (yaml.safe_load(f.read_text()) or {}).get("baselines") or []:
+            e = {k: v for k, v in b.items() if k in ENTRY}
+            for part in ("tuning", "heldout"):  # the prediction files sit beside the rivals file
+                if e.get(part):
+                    e[part] = str(f.parent / Path(e[part]).name)
+            if e.get("code") and not Path(e["code"]).exists():
+                e.pop("code")
+            doc["baselines"].append(e)
     for f in ("name", "key", "margin", "candidates", "baselines"):
         if doc.get(f) in (None, "", []):
             raise JudgeError(f"the spec needs {f}")
     if not isinstance(doc["margin"], (int, float)) or doc["margin"] < 0:
         raise JudgeError("margin is a number from 0 up, declared before the first read")
-    base = p.resolve().parent
     spec = {**doc, "key": str(Path(doc["key"]) if Path(doc["key"]).is_absolute() else base / doc["key"]),
             "candidates": [_entry(e, base, "candidates") for e in doc["candidates"]],
             "baselines": [_entry(e, base, "baselines") for e in doc["baselines"]]}

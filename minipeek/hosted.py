@@ -3,6 +3,7 @@
     minipeek hosted list [--live]        each vendor: the model it runs with, how it is reached, or why it is absent
     minipeek hosted run SPEC.yaml        the plan: vendors, models, calls. Nothing is sent
     minipeek hosted run SPEC.yaml --go   send, and write one prediction file per vendor
+    minipeek hosted record SPEC.yaml --vendor V --name N    the winning vendor's setup as a record folder to publish
 
 Which vendors there are, the model each runs with and the date those were read are data (contract/local.json,
 llm.hosted). A vendor is reached with its own key when that key is in the environment, else through the aggregator's
@@ -331,6 +332,80 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
     return {"sent": True, "rivals": str(s["out"] / "rivals.yaml"), **rivals}
 
 
+RECORD_RUN = '''"""{name}: one hosted model answers from an item's text (and pictures), by the prompt, the answer shape and
+the worked examples beside this file. Written by `minipeek hosted record` from the run that measured it; the model
+and its provider are parameters."""
+import json
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def instruction(item, shots):
+    """The prompt, then worked examples from other objects: never the item's own or one of its group."""
+    rows = sorted((e for e in json.loads((HERE / "examples.json").read_text())
+                   if e["id"] != item.get("id") and (item.get("group") is None or e["group"] != item["group"])),
+                  key=lambda e: e["id"])
+    if item.get("id"):
+        rows = [e for e in rows if e["id"] > item["id"]] + [e for e in rows if e["id"] < item["id"]]
+    parts = [(HERE / "prompt.txt").read_text().rstrip()]
+    if rows[:shots]:
+        parts += ["", {intro!r}]
+        for n, e in enumerate(rows[:shots], 1):
+            parts += ["", f"Example {{n}}:", e["text"], "Answer: " + json.dumps(e["answer"])]
+        parts += ["", {outro!r}]
+    return "\\n".join(parts)
+
+
+def run(item, params=None):
+    from minipeek import llm
+
+    p = params or {{}}
+    schema = json.loads((HERE / "schema.json").read_text()) if (HERE / "schema.json").exists() else None
+    pictures = [Path(x).read_bytes() for x in item.get("images") or []]
+    if not item.get("text") and not pictures:
+        return {{}}  # nothing to read or see: no answer, never a guess
+    raw, parsed = llm.generate(instruction(item, int(p.get("shots", {shots}))), text=item.get("text"), images=pictures or None,
+                               schema=schema, model=p.get("model", {model!r}), provider_name=p.get("provider", {provider!r}),
+                               temperature=None, max_tokens=int(p.get("max_tokens", {max_tokens})))
+    if not isinstance(parsed, dict):
+        parsed = json.loads(raw[raw.find("{{"): raw.rfind("}}") + 1])
+    return parsed
+'''
+
+
+def record(spec_path: str | Path, vendor: str, out: str | Path, name: str, version: str = "v1") -> dict:
+    """The measured setup of one vendor as a record folder: plugin.yaml, run.py, the prompt, the answer shape and the
+    worked examples (every tuning object's text and answer, with its group, so an object is never shown its own).
+    The record is private: its examples are the key's own objects."""
+    s = load(spec_path)
+    r = route(vendor, s["models"].get(vendor))
+    if "absent" in r:
+        raise HostedError(f"{vendor} is absent ({r['absent']}): a record names the model that was measured")
+    key, d = s["key"], Path(out) / name / version
+    d.mkdir(parents=True, exist_ok=True)
+    rows = [{"id": i, "group": measure.group_of(key, i), "text": s["items"][i]["text"],
+             "answer": {k: key["objects"][i][k] for k in ANSWER if k in key["objects"][i]}}
+            for i in sorted(measure.split_ids(key, "tuning")) if (s["items"].get(i) or {}).get("text")] if s["shots"] else []
+    (d / "examples.json").write_text(json.dumps(rows, indent=1))
+    (d / "prompt.txt").write_text(s["instruction"])
+    if s["schema"]:
+        (d / "schema.json").write_text(json.dumps(s["schema"], indent=1))
+    (d / "run.py").write_text(RECORD_RUN.format(name=name, intro=defaults.get("llm.shots_intro"), outro=defaults.get("llm.shots_outro"),
+                                                shots=s["shots"], model=r["model"], provider=r["provider"],
+                                                max_tokens=s["max_tokens"] or 8000))
+    pictures = any((it or {}).get("images") for it in s["items"].values())
+    (d / "plugin.yaml").write_text(yaml.safe_dump({
+        "name": name, "version": version, "visibility": "private",
+        "description": f"One hosted model answers from an item's text{' and pictures' if pictures else ''}, with "
+                       f"{s['shots']} worked examples from other objects. Written from the hosted run that measured it.",
+        "reads": {"text": "string", **({"images": "json"} if pictures else {})}, "writes": {"answer": "json"},
+        "pieces": False, "code": "run.py", "requires": ["minipeek"], "tools": [],
+        "parameters": {"provider": r["provider"], "model": r["model"], "shots": s["shots"], "max_tokens": s["max_tokens"] or 8000},
+        "resources": {"cpus": 1, "memory_gb": 1, "timeout_s": 300}}, sort_keys=False))
+    return {"record": str(d), "model": r["model"], "provider": r["provider"], "examples": len(rows)}
+
+
 def add_parser(sub) -> None:
     p = sub.add_parser("hosted", help="every vendor's hosted model as a rival on the same cases")
     s = p.add_subparsers(dest="hosted_cmd", required=True)
@@ -340,6 +415,12 @@ def add_parser(sub) -> None:
     r.add_argument("spec")
     r.add_argument("--go", action="store_true", help="send: every call may bill and shows the items to that vendor")
     r.add_argument("--heldout", action="store_true", help="also the held-out objects (their items, never their answers)")
+    w = s.add_parser("record", help="write one vendor's measured setup as a record folder (prompt, examples, run.py)")
+    w.add_argument("spec")
+    w.add_argument("--vendor", required=True)
+    w.add_argument("--name", required=True)
+    w.add_argument("--version", default="v1")
+    w.add_argument("--out", default="record")
 
 
 def main(a) -> int:
@@ -348,6 +429,9 @@ def main(a) -> int:
         if a.live:
             out["released_since"] = live()
         print(json.dumps(out, indent=1))
+        return 0
+    if a.hosted_cmd == "record":
+        print(json.dumps(record(a.spec, a.vendor, a.out, a.name, a.version), indent=1))
         return 0
     r = run(a.spec, go=a.go, heldout=a.heldout)
     if not r["sent"]:
