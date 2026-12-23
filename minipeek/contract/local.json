@@ -173,6 +173,7 @@
    "catalog": "https://openrouter.ai/api/v1/models",
    "max_tokens": 8000,
    "workers": 6,
+   "length_retry_factor": 3,
    "in_flight_waits_s": [
     10,
     30,

@@ -366,3 +366,20 @@ def test_the_measured_setup_is_written_as_a_record_that_runs_and_never_shows_an_
     assert seen["ins"].count("Example ") == 3 and first["text"] + "\n" not in seen["ins"]
     assert seen["model"] == out["model"] and seen["provider_name"] == out["provider"] and seen["max_tokens"]
     assert rec.run({}) == {}
+
+
+
+def test_an_answer_cut_off_at_the_limit_is_asked_once_more_with_room(tmp_path, monkeypatch):
+    keys(monkeypatch, key_of(defaults.get("llm.hosted")["aggregator"]))
+    limits = []
+
+    def generate(ins, **k):
+        limits.append(k.get("max_tokens"))
+        if len(limits) == 1:
+            raise RuntimeError("some/model answered with no text (finish: length)")
+        return "", {"values": {"n": 1}}
+
+    monkeypatch.setattr(llm, "generate", generate)
+    r = {"vendor": "v", "provider": defaults.get("llm.hosted")["aggregator"], "model": "some/model", "via": "aggregator"}
+    assert hosted._ask(r, "q", {"text": "t"}, None, tmp_path, 100)[0] == {"values": {"n": 1}}
+    assert limits == [100, 100 * defaults.get("llm.hosted")["length_retry_factor"]]

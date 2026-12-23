@@ -195,10 +195,18 @@ def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path,
 
         url = share.link(at(item["video"]), r["share"]["bucket"], r["share"]["namespace"], home=state.home(),
                          **({"api": r["share"]["api"]} if r["share"].get("api") else {}))["url"]
-    raw, parsed = llm.generate(instruction, text=item.get("text"), images=[at(i).read_bytes() for i in item.get("images") or []] or None,
-                             video=at(item["video"]) if item.get("video") else None, video_url=url, schema=schema,
-                             model=r["model"], provider_name=r["provider"], temperature=None,
-                             **({"max_tokens": max_tokens} if max_tokens else {}))
+    def once(limit: int | None):
+        return llm.generate(instruction, text=item.get("text"), images=[at(i).read_bytes() for i in item.get("images") or []] or None,
+                            video=at(item["video"]) if item.get("video") else None, video_url=url, schema=schema,
+                            model=r["model"], provider_name=r["provider"], temperature=None,
+                            **({"max_tokens": limit} if limit else {}))
+
+    try:
+        raw, parsed = once(max_tokens)
+    except RuntimeError as e:  # a model that thinks before it answers can spend the whole limit thinking: once more, with room
+        if not max_tokens or "finish: length" not in str(e):
+            raise
+        raw, parsed = once(max_tokens * int(table().get("length_retry_factor") or 3))
     if parsed is None:  # no schema, or a vendor that wraps its JSON in words: the outermost object in the text
         try:
             parsed = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
@@ -234,7 +242,10 @@ def _cache(s: dict, r: dict) -> dict:
 
 
 def _say(line: str) -> None:
-    print(line, flush=True)  # a run's output is often a file: each line lands as it is written
+    import sys
+
+    sys.stdout.write(line + "\n")  # one write per line, so lines from vendors asked side by side do not run together
+    sys.stdout.flush()  # a run's output is often a file: each line lands as it is written
 
 
 def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Callable | None = None, log=_say,

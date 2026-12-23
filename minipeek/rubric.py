@@ -14,6 +14,7 @@ wrote and says what is still missing.
     record: record/section_roles/v1    # the extractor as it will be published
     choice: choice.json          # what `minipeek judge` or `minipeek choose` decided
     hosted: out/rivals.yaml      # what `minipeek hosted run` wrote: each vendor measured, or absent with a reason
+                                 # (a list when there were several runs)
     incumbent: packaged-v1       # the baseline in the choice that is what runs today
     specialist: crf-paper        # the baseline that is the best published specialist, or {none: "why there is none"}
     min_groups: 20               # optional: independent source groups the key needs before a win is a claim
@@ -70,8 +71,10 @@ def load(path: str | Path) -> dict:
     if not case.get("name"):
         raise RubricError(f"{p}: name is missing")
     at = lambda x: (p.parent / x) if not Path(x).is_absolute() else Path(x)  # noqa: E731
-    for k in ("criteria", "research", "key", "record", "choice", "hosted"):
+    for k in ("criteria", "research", "key", "record", "choice"):
         case[k] = at(case[k]) if case.get(k) else None
+    h = case.get("hosted") or []
+    case["hosted"] = [at(x) for x in (h if isinstance(h, list) else [h])]  # one rivals file, or one per hosted run
     case["path"] = p
     return case
 
@@ -166,15 +169,21 @@ def _rivals(c: dict, ch: dict | None) -> dict:
         spec_words = ""
         missing.append("the best published specialist is not a baseline (name it as specialist, or {none: why})")
     t = hosted.table()
-    rv = yaml.safe_load(c["hosted"].read_text()) if c["hosted"] and c["hosted"].is_file() else {}
-    absent = {a["vendor"]: a["reason"] for a in rv.get("absent") or []}
-    fixable = {a["vendor"] for a in rv.get("absent") or [] if a.get("fixable") or a["reason"].startswith("no key")}
-    part = {b["name"]: b["incomplete"] for b in rv.get("baselines") or [] if b.get("incomplete")}
+    runs = [yaml.safe_load(f.read_text()) or {} for f in c["hosted"] if f.is_file()]
+    rv = runs[0] if runs else {}
+    absent, fixable, part = {}, set(), {}
+    for run in runs:  # a vendor counts as away only when no run measured it; a later run's reason replaces an earlier one's
+        for a in run.get("absent") or []:
+            absent[a["vendor"]] = a["reason"]
+            (fixable.add if a.get("fixable") or a["reason"].startswith("no key") else fixable.discard)(a["vendor"])
+        part.update({b["name"]: b["incomplete"] for b in run.get("baselines") or [] if b.get("incomplete")})
+    whole = {b["name"] for run in runs for b in run.get("baselines") or [] if not b.get("incomplete")}
+    named = lambda v: any(n == f"hosted-{v}" or n.endswith(f"-hosted-{v}") for n in have)  # noqa: E731
     measured, away = [], []
     for v in t.get("vendors") or {}:
-        if f"hosted-{v}" in part:
+        if f"hosted-{v}" in part and f"hosted-{v}" not in whole:
             missing.append(f"hosted vendor {v} answered only in part: {part[f'hosted-{v}'][:80]}")
-        elif f"hosted-{v}" in have:
+        elif named(v):
             measured.append(v)
         elif v in absent and v not in fixable:
             away.append(f"{v} ({absent[v][:60]})")
