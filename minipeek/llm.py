@@ -216,6 +216,7 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
             raise RuntimeError(f"{model} answered with no text (finish: {r['choices'][0].get('finish_reason')})")
         u = r.get("usage") or {}
         usage = (int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0))
+        cost = u.get("cost")  # a host that prices each call says what this one cost
     elif proto == "messages":
         content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(im).decode()}}
                    for im in images or []]
@@ -234,7 +235,8 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
         return out, None
     else:
         raise LLMUnavailable(f"provider {p} speaks {proto!r}, which this build does not")
-    LAST.update(provider=p, model=model, tokens_in=usage[0], tokens_out=usage[1])
+    LAST.update(provider=p, model=model, tokens_in=usage[0], tokens_out=usage[1],
+                cost_usd=float(cost) if proto == "chat_completions" and isinstance(cost, (int, float)) else None)
     if spec.get("metered", True):
         from . import profile
 

@@ -21,6 +21,7 @@ The spec:
     vendors: [google, meta]      # default: every vendor in the table
     models: {google: <model id>} # optional: pin a model per vendor (default: the table's)
     max_calls: 500               # refused when the plan needs more
+    max_usd: 5                   # optional: stop asking once the hosts' own count of this run's cost reaches it
     workers: 6                   # optional: how many vendors are asked at the same time (default: the table's).
                                  # Each vendor still gets one call at a time
     max_tokens: 8000             # optional: the longest answer asked for (default: the table's). A host that reserves a
@@ -62,7 +63,7 @@ class HostedError(ValueError):
 
 
 SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share", "shots", "max_tokens",
-        "workers", "frames"}
+        "workers", "frames", "max_usd"}
 ANSWER = ("spans", "values", "text")  # the parts of a key's object that are its answer, in the form a prediction has
 
 
@@ -155,7 +156,7 @@ def load(spec_path: str | Path) -> dict:
     return {"path": p, "here": here, "key_path": at(spec["key"]), "key": measure.load_key(at(spec["key"])), "items": items,
             "instruction": at(spec["prompt"]).read_text(), "prompt_path": at(spec["prompt"]),
             "schema": json.loads(at(spec["schema"]).read_text()) if spec.get("schema") else None, "out": at(spec["out"]),
-            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "frames": spec.get("frames"), "workers": int(spec.get("workers") or table().get("workers") or 1),
+            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "frames": spec.get("frames"), "max_usd": float(spec["max_usd"]) if spec.get("max_usd") is not None else None, "workers": int(spec.get("workers") or table().get("workers") or 1),
             "max_tokens": int(spec.get("max_tokens") or table().get("max_tokens") or 0) or None, "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
 
 
@@ -239,7 +240,8 @@ def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path,
             parsed = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
         except (json.JSONDecodeError, TypeError):
             raise HostedError(f"the answer was not a JSON object: {str(raw)[:160]!r}") from None
-    return parsed, {k: llm.LAST.get(k, 0) for k in ("tokens_in", "tokens_out")}
+    return parsed, {**{k: llm.LAST.get(k, 0) for k in ("tokens_in", "tokens_out")},
+                    **({"cost_usd": llm.LAST.get("cost_usd")} if llm.LAST.get("cost_usd") is not None else {})}
 
 
 def plan(s: dict, heldout: bool = False) -> dict:
@@ -288,6 +290,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
         def ask(r, ins, item, schema, here):
             return _ask(r, ins, item, schema, here, s["max_tokens"], s["frames"])
     baselines, absent, unpaid = [], [], {}
+    spent = [0.0]  # what the hosts said this run's new calls cost, across vendors
     def one(r: dict) -> tuple[dict | None, dict | None]:
         if "absent" in r:
             return None, {"vendor": r["vendor"], "reason": r["absent"], "fixable": True}  # a key fixes it
@@ -295,9 +298,13 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
             r["share"] = s["share"]
         done, f = _cache(s, r), s["out"] / f"{r['vendor']}.calls.jsonl"
         tokens = {"tokens_in": 0, "tokens_out": 0}
-        errors, failed, fell_back = 0, {}, None
+        errors, failed, fell_back, cost = 0, {}, None, 0.0
         for oid in p["ids"]:
             cid = _cache_id(s, r, oid)
+            if cid not in done and s["max_usd"] is not None and spent[0] >= s["max_usd"]:
+                failed[oid] = f"not asked: the run reached max_usd {s['max_usd']} (spent {round(spent[0], 4)})"
+                errors += 1
+                continue
             if cid not in done and r["provider"] in unpaid:  # its key ran out of credit: asking again cannot answer
                 failed[oid] = unpaid[r["provider"]]
                 errors += 1
@@ -321,6 +328,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                     if not isinstance(parsed, dict):
                         raise HostedError("the answer was not a JSON object")
                     row.update(prediction=parsed, **used)
+                    spent[0] += float(used.get("cost_usd") or 0)
                     done[cid] = row
                     with open(f, "a") as fh:  # only answers are kept: a failed call is asked again on the next run
                         fh.write(json.dumps(row) + "\n")
@@ -334,11 +342,14 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                     continue
             for k in tokens:
                 tokens[k] += int(done[cid].get(k) or 0)
+            cost += float(done[cid].get("cost_usd") or 0)
         entry = {"name": f"hosted-{r['vendor']}", "models": [r["model"]], "code": str(s["prompt_path"]),
                  "command": f"minipeek hosted run {s['path']} --go",
                  "note": (f"its own key failed ({fell_back}); " if fell_back else "") +
                          f"reached {r['via']}; {errors} of {len(p['ids'])} objects had no answer; "
-                         f"{tokens['tokens_in']} tokens in, {tokens['tokens_out']} out"}
+                         f"{tokens['tokens_in']} tokens in, {tokens['tokens_out']} out"
+                         + (f", {round(cost, 4)} USD by the host's own count" if cost else ""),
+                 **({"cost_usd": round(cost, 4)} if cost else {})}
         for split, ids in p["splits"].items():
             preds = {i: done[_cache_id(s, r, i)]["prediction"] for i in ids if _cache_id(s, r, i) in done}
             out = s["out"] / f"{r['vendor']}.{split}.json"
@@ -346,11 +357,13 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
             entry[split] = str(out)
         if errors == len(p["ids"]):  # no answer at all is no rival: say why, do not score an empty file
             return None, ({"vendor": r["vendor"], "reason": f"every call failed: {next(iter(failed.values()))}",
-                           **({"fixable": True} if r["provider"] in unpaid else {})})
+                           **({"fixable": True} if r["provider"] in unpaid or "max_usd" in next(iter(failed.values())) else {})})
         if failed:
             entry["failed"] = failed
             if r["provider"] in unpaid:
                 entry["incomplete"] = unpaid[r["provider"]]
+            elif any("max_usd" in v for v in failed.values()):
+                entry["incomplete"] = "the run reached its max_usd before every object was asked"
         if log:
             log(f"{r['vendor']}: {r['model']} ({r['via']}), {len(p['ids']) - errors} of {len(p['ids'])} answered")
         return entry, None
@@ -365,7 +378,9 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
                 absent.append(away)
     t = table()
     rivals = {"made_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "table_as_of": t.get("as_of"),
-              "prompt_sha256": _sha(s["instruction"].encode()), "shots": s["shots"], "baselines": baselines, "absent": absent}
+              "prompt_sha256": _sha(s["instruction"].encode()), "shots": s["shots"],
+              "cost_usd": round(sum(b.get("cost_usd") or 0 for b in baselines), 4), "spent_this_run_usd": round(spent[0], 4),
+              "baselines": baselines, "absent": absent}
     (s["out"] / "rivals.yaml").write_text(yaml.safe_dump(rivals, sort_keys=False))
     return {"sent": True, "rivals": str(s["out"] / "rivals.yaml"), **rivals}
 
@@ -669,5 +684,5 @@ def main(a) -> int:
         print(json.dumps({"plan": r["routes"], "objects": len(r["ids"]), "calls": r["calls"],
                           "next": "nothing was sent; rerun with --go"}, indent=1))
     else:
-        print(json.dumps({k: r[k] for k in ("rivals", "absent")}, indent=1))
+        print(json.dumps({k: r[k] for k in ("rivals", "cost_usd", "spent_this_run_usd", "absent")}, indent=1))
     return 0

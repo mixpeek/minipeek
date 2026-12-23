@@ -456,3 +456,24 @@ def test_a_video_is_shown_as_pictures_taken_at_the_times_the_spec_names(tmp_path
     hosted._ask(r, "q", {"text": "the script", "video": "a.mp4"}, None, tmp_path, None, 3)
     assert seen["images"] == [b"jpg0", b"jpg1", b"jpg2"] and seen["video"] is None
     assert seen["text"].startswith("the script\n") and seen["text"].endswith("5.0, 15.0, 25.0.")
+
+
+def test_a_run_counts_what_the_hosts_charged_and_stops_at_max_usd(tmp_path, monkeypatch):
+    agg = defaults.get("llm.hosted")["aggregator"]
+    keys(monkeypatch, key_of(agg))
+    two = list(defaults.get("llm.hosted")["vendors"])[:2]
+    asked = []
+
+    def ask(r, ins, item, schema, here):
+        asked.append(r["vendor"])
+        return {"values": {"n": 0}}, {"tokens_in": 10, "tokens_out": 5, "cost_usd": 0.25}
+
+    r = hosted.run(spec(tmp_path, vendors=two, workers=1, max_usd=1.0), go=True, ask=ask, log=None)
+    assert len(asked) == 4 and r["spent_this_run_usd"] == 1.0 and r["cost_usd"] == 1.0
+    assert r["baselines"][0]["cost_usd"] == 1.0 and "1.0 USD" in r["baselines"][0]["note"]
+    assert "reached max_usd 1.0" in next(iter(r["baselines"][0]["failed"].values()))
+    assert r["baselines"][0]["incomplete"] and r["absent"][0]["vendor"] == two[1] and r["absent"][0]["fixable"]
+    monkeypatch.setattr(llm, "_post", lambda url, body, headers: {"choices": [{"message": {"content": "{}"}}],
+                                                               "usage": {"prompt_tokens": 3, "completion_tokens": 2, "cost": 0.0125}})
+    llm.generate("q", text="t", model="some/model", provider_name=agg, temperature=None)
+    assert llm.LAST["cost_usd"] == 0.0125

@@ -158,6 +158,9 @@
     "body": {
      "provider": {
       "data_collection": "deny"
+     },
+     "usage": {
+      "include": true
      }
     },
     "body_about": "Sent with every request: only hosts that do not keep or train on what they are sent may answer. A model with no such host is refused, and the run lists that vendor as absent with the reason.",
