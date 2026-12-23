@@ -435,3 +435,20 @@ def test_labelled_objects_join_an_existing_key_as_its_blind_test(tmp_path, monke
     key = measure.load_key(tmp_path / "clips.key.yaml")
     assert sorted(measure.split_ids(key, "heldout")) == [f"n{i}" for i in (0, 1, 2, 3, 4, 6, 7)]
     assert sorted(measure.split_ids(key, "tuning")) == sorted(dev) and key["version"] == 2
+
+
+
+def test_a_video_is_shown_as_pictures_taken_at_the_times_the_spec_names(tmp_path, monkeypatch):
+    assert hosted.frame_times(30.0, 3) == [5.0, 15.0, 25.0]
+    assert hosted.frame_times(30.0, {"spread": 2, "last": 3, "last_seconds": 6}) == [6.0, 18.0, 25.0, 27.0, 29.0]
+    from minipeek import media
+
+    monkeypatch.setattr(media, "duration", lambda p: 30.0)
+    monkeypatch.setattr(media, "frames_at", lambda p, times, width=384: [b"jpg%d" % i for i in range(len(times))])
+    seen = {}
+    monkeypatch.setattr(llm, "generate", lambda ins, **k: seen.update(k) or ("", {"values": {"n": 1}}))
+    r = {"vendor": "v", "provider": defaults.get("llm.hosted")["aggregator"], "model": "some/model", "via": "aggregator"}
+    (tmp_path / "a.mp4").write_bytes(b"x")
+    hosted._ask(r, "q", {"text": "the script", "video": "a.mp4"}, None, tmp_path, None, 3)
+    assert seen["images"] == [b"jpg0", b"jpg1", b"jpg2"] and seen["video"] is None
+    assert seen["text"].startswith("the script\n") and seen["text"].endswith("5.0, 15.0, 25.0.")

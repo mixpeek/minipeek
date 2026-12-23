@@ -26,6 +26,8 @@ The spec:
                                  # request's largest possible cost refuses the next ones when no limit is given
     share: {bucket: B, namespace: NS}   # optional: a video goes to a chat-protocol vendor as a link (`minipeek share`
                                         # uploads it to this Mixpeek bucket), not inside the request
+    frames: {spread: 3, last: 5, last_seconds: 6}   # optional: an item's video is shown as pictures taken at these
+                                 # times (or `frames: 8`, evenly spread), with a line saying when each was taken
     shots: 8                     # optional: worked examples. Each object is asked with the key's answers to up to
                                  # this many OTHER tuning objects (never its own, its group's or a held-out one's)
 
@@ -59,7 +61,7 @@ class HostedError(ValueError):
 
 
 SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share", "shots", "max_tokens",
-        "workers"}
+        "workers", "frames"}
 ANSWER = ("spans", "values", "text")  # the parts of a key's object that are its answer, in the form a prediction has
 
 
@@ -152,7 +154,7 @@ def load(spec_path: str | Path) -> dict:
     return {"path": p, "here": here, "key_path": at(spec["key"]), "key": measure.load_key(at(spec["key"])), "items": items,
             "instruction": at(spec["prompt"]).read_text(), "prompt_path": at(spec["prompt"]),
             "schema": json.loads(at(spec["schema"]).read_text()) if spec.get("schema") else None, "out": at(spec["out"]),
-            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "workers": int(spec.get("workers") or table().get("workers") or 1),
+            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "frames": spec.get("frames"), "workers": int(spec.get("workers") or table().get("workers") or 1),
             "max_tokens": int(spec.get("max_tokens") or table().get("max_tokens") or 0) or None, "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
 
 
@@ -173,6 +175,24 @@ def instruction(s: dict, oid: str) -> str:
     return "\n".join(parts + ["", defaults.get("llm.shots_outro")])
 
 
+def frame_times(length: float, frames: Any) -> list[float]:
+    """When a video's frames are taken. A number is that many, evenly spread. A mapping {spread: 3, last: 5,
+    last_seconds: 6} spreads some over the whole video and puts the rest in its last seconds, where a close differs."""
+    f = {"spread": int(frames)} if isinstance(frames, int) else dict(frames or {})
+    n, m, tail = int(f.get("spread") or 0), int(f.get("last") or 0), float(f.get("last_seconds") or 6)
+    body = length - tail if m and length > tail else length
+    ts = [body * (i + 0.5) / n for i in range(n)] + [length - tail * (m - i - 0.5) / m for i in range(m) if length > 0]
+    return sorted({round(max(0.0, min(t, length - 0.1)), 1) for t in ts})
+
+
+def frames_of(video: Path, frames: Any) -> tuple[list[bytes], str]:
+    """The pictures a model is shown in place of a video, and the line that says when each was taken."""
+    from . import media
+
+    times = frame_times(media.duration(str(video)), frames)
+    return media.frames_at(str(video), times, width=384), defaults.get("llm.frames_words") + " " + ", ".join(map(str, times)) + "."
+
+
 def _patiently(ask: Callable, wait: Callable, *args) -> tuple[Any, dict]:
     """One call, asked again when the refusal is about requests still in flight (a host that reserves each request's
     largest possible cost refuses the next one until earlier ones settle). That is a wait, not an empty account."""
@@ -186,18 +206,23 @@ def _patiently(ask: Callable, wait: Callable, *args) -> tuple[Any, dict]:
     raise AssertionError("unreachable")
 
 
-def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path, max_tokens: int | None = None) -> tuple[Any, dict]:
+def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path, max_tokens: int | None = None,
+         frames: Any = None) -> tuple[Any, dict]:
     from . import llm
 
     at = lambda x: (here / x) if not Path(x).is_absolute() else Path(x)  # noqa: E731
     url = None
+    if item.get("video") and frames:  # the video as a few pictures: every vendor that takes a picture can see it
+        pictures, when = frames_of(at(item["video"]), frames)
+        item = {"text": ((item.get("text") or "") + "\n" + when).strip(), "_pictures": pictures}
     if item.get("video") and r.get("share") and llm._providers()[r["provider"]]["protocol"] == "chat_completions":
         from . import share, state
 
         url = share.link(at(item["video"]), r["share"]["bucket"], r["share"]["namespace"], home=state.home(),
                          **({"api": r["share"]["api"]} if r["share"].get("api") else {}))["url"]
     def once(limit: int | None):
-        return llm.generate(instruction, text=item.get("text"), images=[at(i).read_bytes() for i in item.get("images") or []] or None,
+        return llm.generate(instruction, text=item.get("text"),
+                            images=(item.get("_pictures") or [at(i).read_bytes() for i in item.get("images") or []]) or None,
                             video=at(item["video"]) if item.get("video") else None, video_url=url, schema=schema,
                             model=r["model"], provider_name=r["provider"], temperature=None,
                             **({"max_tokens": limit} if limit else {}))
@@ -234,7 +259,7 @@ def plan(s: dict, heldout: bool = False) -> dict:
 
 
 def _cache_id(s: dict, r: dict, oid: str) -> str:
-    return _sha([r["model"], instruction(s, oid), s["schema"], s["items"][oid], oid])
+    return _sha([r["model"], instruction(s, oid), s["schema"], s["items"][oid], oid] + ([s["frames"]] if s.get("frames") else []))
 
 
 def _cache(s: dict, r: dict) -> dict:
@@ -260,7 +285,7 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
     s["out"].mkdir(parents=True, exist_ok=True)
     if ask is None:
         def ask(r, ins, item, schema, here):
-            return _ask(r, ins, item, schema, here, s["max_tokens"])
+            return _ask(r, ins, item, schema, here, s["max_tokens"], s["frames"])
     baselines, absent, unpaid = [], [], {}
     def one(r: dict) -> tuple[dict | None, dict | None]:
         if "absent" in r:
@@ -483,6 +508,7 @@ import json
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+FRAMES = {frames!r}
 
 
 def instruction(item, shots):
@@ -506,10 +532,15 @@ def run(item, params=None):
 
     p = params or {{}}
     schema = json.loads((HERE / "schema.json").read_text()) if (HERE / "schema.json").exists() else None
-    pictures = [Path(x).read_bytes() for x in item.get("images") or []]
-    if not item.get("text") and not pictures:
+    pictures, text = [Path(x).read_bytes() for x in item.get("images") or []], item.get("text")
+    if item.get("video") and FRAMES:  # the video as a few pictures, taken when the measured run took them
+        from minipeek import hosted
+
+        pictures, when = hosted.frames_of(Path(item["video"]), FRAMES)
+        text = ((text or "") + "\\n" + when).strip()
+    if not text and not pictures:
         return {{}}  # nothing to read or see: no answer, never a guess
-    raw, parsed = llm.generate(instruction(item, int(p.get("shots", {shots}))), text=item.get("text"), images=pictures or None,
+    raw, parsed = llm.generate(instruction(item, int(p.get("shots", {shots}))), text=text, images=pictures or None,
                                schema=schema, model=p.get("model", {model!r}), provider_name=p.get("provider", {provider!r}),
                                temperature=None, max_tokens=int(p.get("max_tokens", {max_tokens})))
     if not isinstance(parsed, dict):
@@ -536,15 +567,16 @@ def record(spec_path: str | Path, vendor: str, out: str | Path, name: str, versi
     if s["schema"]:
         (d / "schema.json").write_text(json.dumps(s["schema"], indent=1))
     (d / "run.py").write_text(RECORD_RUN.format(name=name, intro=defaults.get("llm.shots_intro"), outro=defaults.get("llm.shots_outro"),
-                                                shots=s["shots"], model=r["model"], provider=r["provider"],
+                                                shots=s["shots"], model=r["model"], provider=r["provider"], frames=s.get("frames"),
                                                 max_tokens=s["max_tokens"] or 8000))
-    pictures = any((it or {}).get("images") for it in s["items"].values())
+    video = bool(s.get("frames")) and any((it or {}).get("video") for it in s["items"].values())
+    pictures = video or any((it or {}).get("images") for it in s["items"].values())
     (d / "plugin.yaml").write_text(yaml.safe_dump({
         "name": name, "version": version, "visibility": "private",
         "description": f"One hosted model answers from an item's text{' and pictures' if pictures else ''}, with "
                        f"{s['shots']} worked examples from other objects. Written from the hosted run that measured it.",
-        "reads": {"text": "string", **({"images": "json"} if pictures else {})}, "writes": {"answer": "json"},
-        "pieces": False, "code": "run.py", "requires": ["minipeek"], "tools": [],
+        "reads": {"text": "string", **({"video": "file"} if video else {"images": "json"} if pictures else {})}, "writes": {"answer": "json"},
+        "pieces": False, "code": "run.py", "requires": ["minipeek"], "tools": ["ffmpeg"] if video else [],
         "parameters": {"provider": r["provider"], "model": r["model"], "shots": s["shots"], "max_tokens": s["max_tokens"] or 8000},
         "resources": {"cpus": 1, "memory_gb": 1, "timeout_s": 300}}, sort_keys=False))
     return {"record": str(d), "model": r["model"], "provider": r["provider"], "examples": len(rows)}
