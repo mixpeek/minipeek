@@ -61,6 +61,8 @@
   "shots_intro": "Worked examples follow, each with the answer a careful labeller gave. Follow their conventions.",
   "shots_outro": "Now answer for the item below, in the same form.",
   "frames_words": "Frames attached, in order, taken at seconds:",
+  "shots_similar_output": "all_minilm_l6_v2_v1",
+  "shots_trait_bonus": 0.05,
   "providers": {
    "gemini": {
     "aliases": [

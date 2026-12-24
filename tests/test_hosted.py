@@ -517,3 +517,26 @@ class _Ctx:
 
     def __exit__(self, *a):
         return False
+
+
+
+def test_similar_examples_are_the_most_alike_and_never_from_the_objects_group(tmp_path, monkeypatch):
+    monkeypatch.setenv("MINIPEEK_EMBEDDINGS", "hash")
+    keys(monkeypatch, key_of(defaults.get("llm.hosted")["aggregator"]))
+    sp = spec(tmp_path, shots=2, shots_pick="similar")
+    k = yaml.safe_load((tmp_path / "key.yaml").read_text())
+    k["test"] = None
+    k["objects"]["o1"]["family"] = k["objects"]["o2"]["family"] = "same"
+    (tmp_path / "key.yaml").write_text(yaml.safe_dump(k))
+    words = {"o1": "red car insurance quote", "o2": "red car insurance quote today", "o3": "red car insurance", "o4": "dog food bowl",
+             "o5": "car insurance savings"}
+    (tmp_path / "items.json").write_text(json.dumps({o: {"text": words.get(o, f"unrelated words number {o}"),
+                                                         **({"traits": {"speech": o in ("o1", "o4")}})} for o in k["objects"]}))
+    s = hosted.load(sp)
+    text = hosted.instruction(s, "o1")
+    first, second = text.index("Example 1:"), text.index("Example 2:")
+    assert "red car insurance\nAnswer" in text[first:second] and "car insurance savings" in text[second:]
+    assert "quote today" not in text  # o2 is the most alike and is left out: it is of o1's group
+    (tmp_path / "bad.yaml").write_text(yaml.safe_dump({**yaml.safe_load(sp.read_text()), "shots_pick": "random"}))
+    with pytest.raises(hosted.HostedError, match="order or similar"):
+        hosted.load(tmp_path / "bad.yaml")

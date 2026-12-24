@@ -30,6 +30,8 @@ The spec:
                                         # uploads it to this Mixpeek bucket), not inside the request
     frames: {spread: 3, last: 5, last_seconds: 6}   # optional: an item's video is shown as pictures taken at these
                                  # times (or `frames: 8`, evenly spread), with a line saying when each was taken
+    shots_pick: similar          # optional: which examples. order (default): the next ones by id. similar: the tuning
+                                 # objects whose text is most like this object's, plus a little per shared item trait
     shots: 8                     # optional: worked examples. Each object is asked with the key's answers to up to
                                  # this many OTHER tuning objects (never its own, its group's or a held-out one's)
 
@@ -63,7 +65,7 @@ class HostedError(ValueError):
 
 
 SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share", "shots", "max_tokens",
-        "workers", "frames", "max_usd"}
+        "workers", "frames", "max_usd", "shots_pick"}
 ANSWER = ("spans", "values", "text")  # the parts of a key's object that are its answer, in the form a prediction has
 
 
@@ -156,20 +158,48 @@ def load(spec_path: str | Path) -> dict:
     return {"path": p, "here": here, "key_path": at(spec["key"]), "key": measure.load_key(at(spec["key"])), "items": items,
             "instruction": at(spec["prompt"]).read_text(), "prompt_path": at(spec["prompt"]),
             "schema": json.loads(at(spec["schema"]).read_text()) if spec.get("schema") else None, "out": at(spec["out"]),
-            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "frames": spec.get("frames"), "max_usd": float(spec["max_usd"]) if spec.get("max_usd") is not None else None, "workers": int(spec.get("workers") or table().get("workers") or 1),
+            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "shots_pick": _pick(spec.get("shots_pick")), "frames": spec.get("frames"), "max_usd": float(spec["max_usd"]) if spec.get("max_usd") is not None else None, "workers": int(spec.get("workers") or table().get("workers") or 1),
             "max_tokens": int(spec.get("max_tokens") or table().get("max_tokens") or 0) or None, "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
+
+
+def _pick(how: Any) -> str:
+    if how not in (None, "order", "similar"):
+        raise HostedError(f"shots_pick is order or similar, not {how!r}")
+    return how or "order"
+
+
+def _nearest(s: dict, oid: str, pool: list[str]) -> list[str]:
+    """The pool ordered by likeness to the object: the cosine of their texts' vectors, plus a little for every trait
+    they share (an item may carry `traits: {name: value}`, such as its format or whether it has speech)."""
+    if "_vectors" not in s:  # every item's text once, by minipeek's own text embedder
+        from . import embed
+
+        ids = sorted(i for i, it in s["items"].items() if (it or {}).get("text"))
+        vecs = embed.embedder(defaults.get("llm.shots_similar_output")).text([s["items"][i]["text"] for i in ids])
+        s["_vectors"] = dict(zip(ids, vecs))
+    me, mine = s["_vectors"].get(oid), (s["items"].get(oid) or {}).get("traits") or {}
+    if me is None:
+        return pool
+
+    def likeness(i: str) -> float:
+        theirs = (s["items"][i] or {}).get("traits") or {}
+        shared = sum(1 for k, v in mine.items() if theirs.get(k) == v)
+        return float(me @ s["_vectors"][i]) + float(defaults.get("llm.shots_trait_bonus")) * shared
+
+    return sorted(pool, key=lambda i: (-likeness(i), i))
 
 
 def instruction(s: dict, oid: str) -> str:
     """What one object is asked: the prompt, then with `shots` the worked examples. An example is a tuning object from
     another group that has text to show; the nearest in id order after the object come first, so examples differ per
-    object and do not depend on what else is in the run."""
+    object and do not depend on what else is in the run. With shots_pick: similar they are the ones most like the
+    object, still never from its own group."""
     if not s.get("shots"):
         return s["instruction"]
     key, mine = s["key"], measure.group_of(s["key"], oid)
     pool = sorted(i for i in measure.split_ids(key, "tuning") if i != oid and measure.group_of(key, i) != mine
                   and (s["items"].get(i) or {}).get("text") and any(k in key["objects"][i] for k in ANSWER))
-    pool = [i for i in pool if i > oid] + [i for i in pool if i < oid]
+    pool = _nearest(s, oid, pool) if s.get("shots_pick") == "similar" else [i for i in pool if i > oid] + [i for i in pool if i < oid]
     parts = [s["instruction"].rstrip(), "", defaults.get("llm.shots_intro")]
     for n, i in enumerate(pool[: s["shots"]], 1):
         answer = {k: key["objects"][i][k] for k in ANSWER if k in key["objects"][i]}
