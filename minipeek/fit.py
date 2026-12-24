@@ -2,6 +2,7 @@
 
     minipeek fit KEY --target VALUE --embed text --name N --version V [--learner linear] [--epochs 300] [--seed 0]
     minipeek fit KEY --target labels --features my_features/v1 --name N --version V --export-record my_model/v1
+    minipeek fit KEY --target spans --name N --version V     # several labelled spans per object (spans_fit.py)
     minipeek predict --model N@V --key KEY --split heldout -o preds.json
     minipeek measure KEY preds.json --split heldout
 
@@ -572,6 +573,11 @@ class Model:
         """({object id: prediction as measure reads it}, {object id: why it has none})."""
         from .tune_extractor import prediction
 
+        if self.card["learner"] == "span-steps":  # a span model: steps in, whole spans out (spans_fit.py)
+            from . import spans_fit
+
+            return spans_fit.predict(self, items)
+
         if self.card["learner"] == "finetune":
             ok, errors, x = [], {}, None
             for it in items:
@@ -805,7 +811,8 @@ def predict(ref: str, key_path: str | Path, split: str = "heldout", home: str | 
     model = Model.load(ref, home)
     key = measure.load_key(key_path)
     ids = measure.split_ids(key, split)
-    items = items_of(key, ids, key_path, media, need=model.card["features"]["kind"] != "function")
+    items = items_of(key, ids, key_path, media,
+                     need=model.card["features"]["kind"] != "function" and bool(model.card["features"].get("output", True)))
     return model.predict(items)
 
 
@@ -861,7 +868,7 @@ def run_item(ref: str, item: dict, params: dict) -> list[dict]:
         raise FitError(next(iter(errors.values())))
     oid = str(item.get("id", "item"))
     p = preds[oid]
-    if model.card["target"] == "labels":
+    if model.card["target"] in ("labels", "spans"):
         return [dict(s) for s in p.get("spans") or []] or [{"label": (p.get("values") or {}).get("label")}]
     return [{model.card["target"]: p["values"][model.card["target"]]}]
 
@@ -877,6 +884,17 @@ def main_fit(a) -> int:
             return 0
         if not (a.key and a.target and a.name and a.version):
             raise FitError("fit needs KEY, --target, --name and --version")
+        if a.target == "spans":  # a model that writes several labelled spans per object: its own learner
+            from . import spans_fit
+
+            out = spans_fit.fit(a.key, name=a.name, version=a.version, home=a.home, media=a.media, embed_output=a.embed_output,
+                                pictures=a.embed != "none", epochs=max(a.epochs, 300), l2=max(a.l2, 1e-2), seed=a.seed,
+                                say=lambda s: print(s, file=sys.stderr, flush=True))
+            if a.export_record:
+                out["record"] = str(export_record(out["model"], a.export_record, a.home))
+            out["fit"] = {k: v for k, v in out["fit"].items() if k != "loss_curve"}
+            print(json.dumps(out, indent=1, default=str))
+            return 0
         out = fit(a.key, target=a.target, name=a.name, version=a.version, home=a.home, learner=a.learner,
                   features=a.features, embed=a.embed, embed_output=a.embed_output, media=a.media, task=a.task,
                   epochs=a.epochs, lr=a.lr, l2=a.l2, seed=a.seed, hidden=a.hidden, base=a.base, lora=not a.no_lora,
@@ -941,9 +959,11 @@ def add_parsers(sub) -> None:
     s = sub.add_parser("fit", help="train or fine-tune a model on an answer key's tuning split; its weights go to MVS "
                                    "and its tuning score to the board. Held-out objects are never read")
     s.add_argument("key", nargs="?", help="the answer key")
-    s.add_argument("--target", help="a value name in the key, or labels (each object's main span label)")
+    s.add_argument("--target", help="a value name in the key, labels (each object's main span label), or spans (several "
+                                    "labelled spans per object: a step model and a decoder, see spans_fit.py)")
     s.add_argument("--features", metavar="RECORD|MODULE:FUNCTION", help="features(item) -> a vector or dict of numbers")
-    s.add_argument("--embed", choices=["text", "image"], help="embed each object's media instead")
+    s.add_argument("--embed", choices=["text", "image", "none"], help="embed each object's media instead (--target "
+                                                                       "spans: none trains on position alone)")
     s.add_argument("--embed-output", dest="embed_output", help="which vector --embed makes (default: the default one)")
     s.add_argument("--media", help="the sidecar with each object's media path (default: KEY.sources.json)")
     s.add_argument("--learner", choices=LEARNERS, default="linear")

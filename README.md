@@ -52,7 +52,7 @@ A stage that fails names the command that fixes it. Every stage is checked on ea
 is missing. "State of the art" here means stage 7 passed with stage 6 complete: nothing you could have run instead
 did better on cases none of the methods had seen.
 
-## The whole path in nine commands
+## The whole path in ten commands
 
 ```bash
 minipeek rubric my_case --init section_roles           # case.yaml, CRITERIA.md and research.json to fill in
@@ -61,6 +61,7 @@ minipeek hosted label label.yaml --go                  # no answer key yet: one 
 minipeek hosted run spec.yaml --go                     # every vendor on the tuning objects, side by side
 minipeek misses key.yaml out/openai.tuning.json        # how it is wrong: label, merged, split, boundary, missing
 minipeek hosted record spec.yaml --vendor V --name section_roles   # the best setup as a record folder
+minipeek fit key.yaml --target spans --name N --version v1   # the trained option: no outside call at run time
 minipeek judge judge.yaml                              # rivals: [out/rivals.yaml] joins every vendor; one blind read
 minipeek rubric my_case/case.yaml                      # every stage, pass or fail
 minipeek publish record/section_roles/v1               # private to your organization, or --public

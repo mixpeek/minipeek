@@ -125,8 +125,9 @@ A model trained on your data is always one of the routes:
 
 - **Teacher labels.** Label a few hundred unlabelled items with the best hosted route (`minipeek hosted label`, two
   passes, agreements only).
-- **Student.** Train a small model on frozen features (`minipeek fit`, `minipeek train`); for spans, label each time
-  step and decode whole spans in an order seen in training.
+- **Student.** Train a small model on frozen features (`minipeek fit`, `minipeek train`). For spans,
+  `minipeek fit KEY --target spans` labels each time step from where it falls and what the picture shows, then
+  decodes whole spans in an order and with lengths seen in training. It runs with no outside call.
 - **Learning curve before more spend.** Train on 100, 200 and 400 items. Stop when the curve is flat below the bar
   you set in the criteria.
 - The student is scored against the same key as every other route and cannot see the blind groups.
