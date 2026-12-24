@@ -50,7 +50,10 @@ Each stage has one or two commands and leaves a file. `minipeek rubric` reads th
 
 A stage that fails names the command that fixes it. Every stage is checked on each read, so one look shows all that
 is missing. "State of the art" here means stage 7 passed with stage 6 complete: nothing you could have run instead
-did better on cases none of the methods had seen.
+did better on cases none of the methods had seen. Stage 7 passes in one of two ways. Your candidate beat every rival
+by the margin. Or nothing beat the baseline, and the record you publish is the route the tie rule picked on that
+blind read (`ships:` in the case): then the baseline is the state of the art, and the record of what every other
+route lost stays beside it.
 
 ## The whole path in ten commands
 

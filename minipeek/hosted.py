@@ -617,9 +617,11 @@ def record(spec_path: str | Path, vendor: str, out: str | Path, name: str, versi
     worked examples (every tuning object's text and answer, with its group, so an object is never shown its own).
     The record is private: its examples are the key's own objects."""
     s = load(spec_path)
-    r = route(vendor, s["models"].get(vendor))
+    r = route(vendor, s["models"].get(vendor), (s.get("providers") or {}).get(vendor))
     if "absent" in r:
         raise HostedError(f"{vendor} is absent ({r['absent']}): a record names the model that was measured")
+    if str(r["model"]).endswith(" default"):  # a command that runs its account's own model: the record names none
+        r = {**r, "model": None}
     key, d = s["key"], Path(out) / name / version
     d.mkdir(parents=True, exist_ok=True)
     rows = [{"id": i, "group": measure.group_of(key, i), "text": s["items"][i]["text"],

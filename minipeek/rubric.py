@@ -17,6 +17,8 @@ wrote and says what is still missing.
                                  # (a list when there were several runs)
     incumbent: packaged-v1       # the baseline in the choice that is what runs today, or {none: "why nothing can run"}
     specialist: crf-paper        # the baseline that is the best published specialist, or {none: "why there is none"}
+    ships: plain-call            # optional: the route of the choice that the record implements. When no candidate
+                                 # beat the baseline, the decision passes only if the blind read's tie rule picked it
     excluded: {vendor: "why"}    # optional: a hosted vendor left out on purpose (a policy, a contract), with the reason
     min_groups: 20               # optional: independent source groups the key needs before a win is a claim
     published: https://...       # optional: where the record went
@@ -31,7 +33,8 @@ The stages, in order:
     rivals     the choice compared against the incumbent, the best published specialist and every hosted vendor;
                a vendor is measured in full, or absent for a reason a key or credit would not fix; the vendor table is
                not stale
-    decision   the finalist beat every rival on the blind test by the declared margin, and the win can be published
+    decision   the finalist beat every rival on the blind test by the declared margin, and the win can be published;
+               or no candidate beat the baseline and the record is the route the tie rule picked (`ships:`)
     publish    the record passes the target registry's checks
 
 A stage that fails names its next command. A later stage is still checked, so one read shows everything missing.
@@ -48,7 +51,7 @@ import yaml
 from . import defaults, hosted, measure
 
 CASE = {"name", "criteria", "research", "key", "record", "choice", "hosted", "incumbent", "specialist", "min_groups",
-        "published", "excluded"}
+        "published", "excluded", "ships"}
 STAGES = ("criteria", "research", "key", "build", "tune", "rivals", "decision", "publish")
 
 
@@ -221,7 +224,7 @@ def _rivals(c: dict, ch: dict | None) -> dict:
                (f", absent with a reason: {', '.join(away)}" if away else ""))
 
 
-def _decision(ch: dict | None) -> dict:
+def _decision(ch: dict | None, ships: str | None = None) -> dict:
     nxt = "minipeek judge SPEC.yaml (reads the held-out predictions once)"
     if not ch:
         return _no("no choice file", nxt)
@@ -231,6 +234,16 @@ def _decision(ch: dict | None) -> dict:
     words = (f"{ch['outcome']}: {ch['finalist']} {h.get('finalist_score')} on the blind test against "
              f"{len(h.get('baseline_scores') or {})} rivals, best rival {max((x for x in (h.get('baseline_scores') or {}).values() if x is not None), default=None)}, "
              f"interval lower end {h.get('interval_lower_end')}, basis {ch.get('basis')}")
+    sh = ch.get("ship") or {}
+    if not ch.get("kept") and ships and sh.get("route") == ships:
+        # no candidate beat the baseline, and the case's record is the route the tie rule picked on the blind read:
+        # the method's rule 3 (ship the baseline, keep what the others lost). The decision is made, and it says so
+        rows = {r["name"]: r for r in ch.get("strategies") or []}
+        behind = sorted(((n, r["heldout"]) for n, r in rows.items() if r.get("heldout") is not None and n != ships
+                         and n not in sh.get("tied_within_margin", [])), key=lambda x: -x[1])
+        return _ok(f"no candidate beat the baseline, so the baseline ships: {ships} {sh.get('heldout')} on the blind test"
+                   + (f", tied within the margin with {', '.join(sh['tied_within_margin'])}" if sh.get("tied_within_margin") else "")
+                   + (f"; next behind: {behind[0][0]} {behind[0][1]}" if behind else "") + f"; basis {ch.get('basis')}")
     if not ch.get("kept"):
         sh = ch.get("ship")
         run = (f"; by the tie rule the route to run is {sh['route']} ({sh['heldout']})"
@@ -258,7 +271,7 @@ def check(path: str | Path, refix: bool = False) -> dict:
     key_stage, _ = _key(c)
     ch = _choice(c)
     stages = {"criteria": _criteria(c, refix), "research": _research(c), "key": key_stage, "build": _build(c),
-              "tune": _tune(ch), "rivals": _rivals(c, ch), "decision": _decision(ch), "publish": _publish(c)}
+              "tune": _tune(ch), "rivals": _rivals(c, ch), "decision": _decision(ch, c.get("ships")), "publish": _publish(c)}
     failed = [s for s in STAGES if stages[s]["status"] != "pass"]
     return {"name": c["name"], "state_of_the_art": not failed, "stages": stages,
             "next": stages[failed[0]]["next"] if failed else None, "first_open_stage": failed[0] if failed else None}

@@ -120,3 +120,17 @@ def test_a_vendor_counts_as_measured_when_a_strategy_ran_its_model_by_any_route(
     c = case(tmp_path, choice={"baselines": ["today", "paper", *others],
                                "strategies": [{"name": "plain", "depends_on": [model]}]})
     assert stages(rubric.check(c))["rivals"] == "pass"
+
+
+
+def test_when_nothing_beats_the_baseline_the_decision_passes_only_for_the_route_the_tie_rule_picked(tmp_path, monkeypatch):
+    monkeypatch.setattr("minipeek.preflight.record_problems", lambda folder, **k: {"problems": [], "validators": ["copied rules"]})
+    lost = {"kept": False, "promotable": False, "outcome": "no_win_keep_baseline",
+            "ship": {"route": "plain", "heldout": 0.84, "best_heldout": 0.85, "tied_within_margin": ["recipe"]},
+            "strategies": [{"name": "plain", "heldout": 0.84}, {"name": "recipe", "heldout": 0.85}, {"name": "student", "heldout": 0.71}]}
+    r = rubric.check(case(tmp_path, choice=lost))
+    assert stages(r)["decision"] == "fail" and "the route to run is plain" in r["stages"]["decision"]["found"]
+    r = rubric.check(case(tmp_path, choice=lost, ships="plain"))
+    found = r["stages"]["decision"]["found"]
+    assert stages(r)["decision"] == "pass" and "the baseline ships: plain 0.84" in found and "next behind: student 0.71" in found
+    assert stages(rubric.check(case(tmp_path, choice=lost, ships="recipe")))["decision"] == "fail"  # not the route the rule picked
