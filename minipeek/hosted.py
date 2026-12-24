@@ -684,6 +684,9 @@ def manifest(spec_path: str | Path, vendor: str, name: str, out: str | Path | No
         "metadata": {"name": name, "description": f"{name}: one model call per item, as measured by `minipeek hosted run`."},
         "namespaces": [{"name": name, "description": f"{name}, from a hosted run.",
                         "feature_extractors": [{"name": "llm_function", "version": "v1"}]}],
+        # llm_function is a registry extractor: the manifest declares it for the namespace, as the target's validator
+        # asks (a namespace's own list names it, and `extractors` says where it comes from)
+        "extractors": [{"name": "llm_function", "namespace": name, "version": "v1", "source": {"marketplace": "llm_function"}}],
         "buckets": [{"name": "items", "namespace": name, "description": "The items the extractor reads.",
                      "schema": {"properties": {**({"video": {"type": "video", "required": True}} if video else {}),
                                                **({"text": {"type": "text"}} if text else {})}}}],
@@ -698,7 +701,8 @@ def manifest(spec_path: str | Path, vendor: str, name: str, out: str | Path | No
             "# Kept: the prompt and the answer shape." + (f" {s['shots']} worked examples are written into the prompt." if s["shots"] else ""),
             *( ["# Changed: the run showed each video as frames (" + json.dumps(s["frames"]) + "); this extractor reads the clip whole."] if video and s.get("frames") else []),
             f"# Model: {model or 'the one the target serves'}. A target that serves another model is another route: measure it before trusting the run's score.",
-            "# Applies here with `minipeek apply`, and to Mixpeek with POST /v1/manifest/apply."]
+            "# Applies here with `minipeek apply`, and to Mixpeek with POST /v1/manifest/apply on a plane where the registry",
+            "# extractor llm_function@v1 is active. Validate first: a plane without it refuses the manifest and says so."]
     text_out = "\n".join(head) + "\n" + yaml.safe_dump(doc, sort_keys=False, width=110)
     if out:
         Path(out).write_text(text_out)

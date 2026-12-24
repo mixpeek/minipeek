@@ -116,6 +116,9 @@ def declare_extractors(items: list[dict]) -> list[tuple[str, str, str | None]]:
         card = (x.get("source") or {}).get("catalog")
         market = (x.get("source") or {}).get("marketplace")
         if market and not card:  # a plugin record, by its own name: its code, its model, or the fields it stores
+            if plugins.resolve(name, ver) is not None:  # minipeek ships that plugin itself: no registry read is needed
+                out.append((name, "created", None))
+                continue
             plug = registry.plugin(str(market), ver)
             if plug is None:
                 unread = registry.unreadable()

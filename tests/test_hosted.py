@@ -615,6 +615,7 @@ def test_the_measured_setup_is_written_as_a_manifest_that_applies_and_answers(tm
     assert fe["feature_extractor_name"] == "llm_function" and fe["parameters"]["reads"] == ["text"] and out["model"]
     assert fe["parameters"]["prompt"].count("Example ") == 2 and fe["parameters"]["prompt"].endswith("{text}")
     assert (tmp_path / "m.yaml").read_text().startswith("# counter: the setup")
+    assert doc["extractors"] == [{"name": "llm_function", "namespace": "counter", "version": "v1", "source": {"marketplace": "llm_function"}}]
     asked = []
     monkeypatch.setattr(llm, "generate", lambda prompt, **k: (asked.append(prompt), ("", {"n": 3}))[1])
     svc = minipeek.local()
