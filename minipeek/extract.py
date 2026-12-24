@@ -25,6 +25,8 @@ from __future__ import annotations
 
 from . import defaults
 
+import contextlib
+import contextvars
 import io
 
 import os
@@ -468,8 +470,31 @@ def _absent(ns, coll: dict, row: dict, from_collection: bool, unreadable: str = 
         raise MappedInputMissing(msg)
 
 
+# A batch's per-row progress hook, set around extract.run with counting() so run keeps its signature (tests and
+# callers replace run with a four-argument function).
+ON_ROW: contextvars.ContextVar = contextvars.ContextVar("minipeek_on_row", default=None)
+
+
+@contextlib.contextmanager
+def counting(on_row):
+    token = ON_ROW.set(on_row)
+    try:
+        yield
+    finally:
+        ON_ROW.reset(token)
+
+
+def _counted(rows: list[dict], on_row):
+    """The rows, calling on_row after the loop body has finished with each one."""
+    for row in rows:
+        yield row
+        if on_row is not None:
+            on_row()
+
+
 def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> list[dict]:
-    """Documents for these source rows."""
+    """Documents for these source rows. Inside `counting(on_row)`, on_row is called once as each row finishes (a
+    batch's live progress reads it)."""
     plug, fe, name = _resolve(coll)
     if plug and plug["kind"] == "python":
         return _python_plugin(plug, fe, coll, rows, from_collection, ns.list("collections") if plug.get("card") else None)
@@ -498,7 +523,7 @@ def run(ns: Namespace, coll: dict, rows: list[dict], from_collection: bool) -> l
         fill = declared.stored_file_fill(coll.get("feature_extractor") or {"feature_extractor_name": name},
                                          declared.source_fields(ns, coll.get("source") or {}))
     docs: list[dict] = []
-    for row in rows:
+    for row in _counted(rows, ON_ROW.get()):
         if name == "passthrough_extractor":
             d = _base(row, coll, from_collection)
             for k, v in row.items():

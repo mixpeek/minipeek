@@ -923,7 +923,10 @@ class Service:
                                                         "completed_at", "documents_written", "collection_ids", "cancellation")}
         out.update({"collection_ids": [c["collection_id"] for t in tiers for c in t],
                     "dag_tiers": sorted_ids, "total_tiers": max(len(tiers), 1),
-                    "current_tier": max(len(tiers) - 1, 0) if ran else 0, "tier_tasks": tier_tasks,
+                    "current_tier": max(len(tiers) - 1, 0) if ran else int(bt.get("current_tier") or 0),
+                    "tier_tasks": tier_tasks,
+                    # live while it runs; None before and after, as Mixpeek's BatchResponse.progress
+                    "progress": dict(bt["progress"]) if status == "PROCESSING" and bt.get("progress") else None,
                     "documents_written": sum(int(v or 0) for v in written.values()) if ran else None,
                     "failed_objects": failed, "failed_object_count": len(failed),
                     "metadata": {"campaign_id": None, "source": None, "tags": None, "notes": None, **(bt.get("metadata") or {})},
@@ -953,6 +956,7 @@ class Service:
                    "task_id": bt.get("task_id") or str(uuid.uuid4())})  # the batch's task, distinct from the batch
         bt.pop("retriever_enrichment", None)
         bt.pop("completed_at", None)
+        progress = _BatchProgress(bt)
         ns.save()  # on disk as PROCESSING while it runs: what a later apply reads to know the batch never finished
         enrichment: dict = {"collections_processed": 0, "total_processed": 0, "total_enriched": 0, "total_errors": 0,
                             "error_details": [], "skipped": {}}
@@ -976,8 +980,14 @@ class Service:
                 frontier = [(coll, rows, False)]
         reach = {c["collection_id"] for t in self.batch_tiers(ns, bt) for c in t}
         waited: dict[str, int] = {}
+        queued: set[str] = set()
         while frontier:
             nxt = []
+            bt["current_tier"] = tier
+            for coll, src_rows, _ in frontier:  # each collection's rows join the total once, when its tier starts
+                if coll["collection_id"] not in queued:
+                    queued.add(coll["collection_id"])
+                    progress.add(len(src_rows))
             for coll, src_rows, from_coll in frontier:
                 join = (coll.get("source") or {}).get("join") or []
                 if join:
@@ -989,11 +999,14 @@ class Service:
                     src_rows = self._join_rows(ns, join, src_rows)
                 if (coll.get("source") or {}).get("gather"):
                     src_rows = self._gather_rows(ns, coll, src_rows)
+                share = progress.start(len(src_rows))
                 try:
                     new_docs, failed = self._extract_into(ns, coll, src_rows, from_coll, bt["dedup_strategy"],
-                                                          bt["batch_id"], enrichment)
+                                                          bt["batch_id"], enrichment, share.tick)
                 except (extract.ExtractError, ValueError, OSError) as e:
                     bt["errors"].append({"collection_id": coll["collection_id"], "tier": tier, "error": f"{type(e).__name__}: {e}"})
+                    share.finish(len(bt["errors"]), bt["errors"][-1]["error"])
+                    ns.save()
                     continue
                 # One bad object no longer discards the collection: it is recorded on its own, as the cloud records a
                 # per-object failure, and the rest are written.
@@ -1001,6 +1014,8 @@ class Service:
                     bt["errors"].append({"collection_id": coll["collection_id"], "tier": tier,
                                          ("source_document_id" if from_coll else "object_id"): source_id, "error": err})
                 bt["documents_written"][coll["collection_name"]] = bt["documents_written"].get(coll["collection_name"], 0) + len(new_docs)
+                share.finish(len(bt["errors"]), next((e["error"] for e in bt["errors"]), None))
+                ns.save()  # a reader in another process (the CLI, an MCP agent) sees each finished collection
                 if new_docs:
                     ids_ = [d.get("document_id") for d in new_docs]
                     platform_events.change(ns, "collection.documents.written", "other",
@@ -1103,12 +1118,13 @@ class Service:
 
     def _extract_into(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool,
                       dedup: str, batch_id: str | None = None,
-                      enrichment: dict | None = None) -> tuple[list[dict], list[tuple[str, str]]]:
+                      enrichment: dict | None = None, on_row=None) -> tuple[list[dict], list[tuple[str, str]]]:
         """One collection's share of a batch, under the namespace's batch lock: it reads the collection's rows, adds
         its documents, applies taxonomies and enrichments and writes the rows back, and two batches doing that at
         once (bucket syncs triggered together) dropped each other's documents."""
         with _ns_lock(self.store, ns.id):
-            return self._extract_into_unlocked(ns, coll, rows, from_coll, dedup, batch_id, enrichment)
+            with extract.counting(on_row):
+                return self._extract_into_unlocked(ns, coll, rows, from_coll, dedup, batch_id, enrichment)
 
     def _extract_into_unlocked(self, ns: Namespace, coll: dict, rows: list[dict], from_coll: bool,
                                dedup: str, batch_id: str | None = None,
@@ -2308,6 +2324,61 @@ def _add_enrichment_results(agg: dict, res: dict, cid: str) -> None:
     if len(agg["error_details"]) < 20:
         for err in (res.get("error_details") or [])[:5]:
             agg["error_details"].append({**err, "collection_id": cid})
+
+
+class _BatchProgress:
+    """Mixpeek's BatchProgress for a running batch, kept on bt["progress"] (a plain dict, saved with the batch).
+
+    minipeek runs a batch one collection at a time, so its unit is a source row through one collection: total is
+    the rows queued for every collection reached so far (a collection's rows join it when its tier starts, so it
+    grows as a tier hands its documents down), processed counts the rows finished, and percent never goes back
+    when total grows. batch_count counts finished collections. The batch view shows it only while the batch is
+    PROCESSING, as Mixpeek's progress is None before and after."""
+
+    def __init__(self, bt: dict):
+        self.t0, self.done, self.total, self.collections = time.time(), 0, 0, 0
+        self.view = bt["progress"] = {"processed": 0, "total": 0, "percent": 0.0, "items_per_second": None,
+                                      "eta_seconds": None, "batch_count": 0, "errors": 0, "first_error": None,
+                                      "extraction_first_error": None, "documents_skipped": 0}
+
+    def add(self, rows: int) -> None:
+        self.total += rows
+        self._show()
+
+    def start(self, rows: int) -> "_CollectionShare":
+        return _CollectionShare(self, rows)
+
+    def _show(self) -> None:
+        v = self.view
+        v["processed"], v["total"] = self.done, self.total
+        pct = min(100.0 * self.done / self.total, 100.0) if self.total else 0.0
+        v["percent"] = round(max(v["percent"] or 0.0, pct), 1)
+        elapsed = time.time() - self.t0
+        rate = self.done / elapsed if self.done and elapsed > 0 else None
+        v["items_per_second"] = round(rate, 3) if rate else None
+        v["eta_seconds"] = round(max(self.total - self.done, 0) / rate, 1) if rate else None
+
+
+class _CollectionShare:
+    """One collection's rows within a batch's progress: a tick per row extract.run finishes, and the rest on finish
+    (rows the batch's dedup skipped, or a plugin that runs every row at once)."""
+
+    def __init__(self, progress: _BatchProgress, rows: int):
+        self.p, self.base, self.rows, self.count = progress, progress.done, rows, 0
+
+    def tick(self) -> None:
+        if self.count < self.rows:  # the one-row-at-a-time retry after a failed run does not count a row twice
+            self.count += 1
+            self.p.done += 1
+            self.p._show()
+
+    def finish(self, errors: int, first_error: str | None) -> None:
+        self.p.done = self.base + self.rows
+        self.p.collections += 1
+        v = self.p.view
+        v["batch_count"], v["errors"] = self.p.collections, errors
+        v["first_error"] = v["extraction_first_error"] = first_error[:500] if first_error else None
+        self.p._show()
 
 
 def _enrichment_outcome(results: dict | None) -> tuple[dict | None, bool]:
