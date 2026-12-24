@@ -148,6 +148,16 @@ Declared in the criteria before the blind read:
   the fresh set said whether it was true. Size the fresh set from the pointer's interval: a lead of four points
   needed about 150 independent groups.
 
+### A measured run names its model
+
+The first case's winning arm was reported under the wrong model. It ran through a command under an account with no
+model named, the account's own model answered, and that model had changed between the development runs and the blind
+run. The scores were sound; the name on them was wrong, and the shipped record pinned no model at all.
+
+`minipeek hosted run --go` and `minipeek hosted record` now refuse a command route with no model named
+(`models: {vendor: <model id>}`). The plan without `--go` still prints. When a result is surprising, check the
+model each call's own log names before reporting it.
+
 ## 8. The trained option
 
 A model trained on your data is always one of the routes:

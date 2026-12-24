@@ -128,6 +128,14 @@ def _aggregated(r: dict, model: str | None = None) -> dict | None:
             "model": m if "/" in m else v["aggregated"].split("/")[0] + "/" + m}
 
 
+def _named(r: dict) -> None:
+    """A measured run names its model. A command that runs under an account uses that account's own model when none
+    is passed, and that changes without notice: two runs a day apart can be two models under one name."""
+    if str(r.get("model", "")).endswith(" default"):
+        raise HostedError(f"{r['vendor']} is reached through the command {r['provider']} with no model named, so the "
+                          f"account's own model would answer and nothing would record which: name it (models: {{{r['vendor']}: <model id>}})")
+
+
 def routes(vendors: list[str] | None = None, models: dict | None = None, providers: dict | None = None) -> list[dict]:
     return [route(v, (models or {}).get(v), (providers or {}).get(v)) for v in (vendors or list(table().get("vendors") or {}))]
 
@@ -329,6 +337,8 @@ def run(spec_path: str | Path, go: bool = False, heldout: bool = False, ask: Cal
         return {"sent": False, **p}
     if p["calls"] > s["max_calls"]:
         raise HostedError(f"the plan needs {p['calls']} calls, over max_calls {s['max_calls']}")
+    for r in routes(s["vendors"], s["models"], s.get("providers")):
+        _named(r)
     s["out"].mkdir(parents=True, exist_ok=True)
     if ask is None:
         def ask(r, ins, item, schema, here):
@@ -621,8 +631,7 @@ def record(spec_path: str | Path, vendor: str, out: str | Path, name: str, versi
     r = route(vendor, s["models"].get(vendor), (s.get("providers") or {}).get(vendor))
     if "absent" in r:
         raise HostedError(f"{vendor} is absent ({r['absent']}): a record names the model that was measured")
-    if str(r["model"]).endswith(" default"):  # a command that runs its account's own model: the record names none
-        r = {**r, "model": None}
+    _named(r)
     key, d = s["key"], Path(out) / name / version
     d.mkdir(parents=True, exist_ok=True)
     rows = [{"id": i, "group": measure.group_of(key, i), "text": s["items"][i]["text"],

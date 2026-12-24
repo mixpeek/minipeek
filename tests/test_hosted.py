@@ -570,8 +570,14 @@ def test_a_vendor_is_reached_through_a_command_on_this_machine(tmp_path, monkeyp
     assert "-m" not in ran["argv"] and ran["schema"]["type"] == "object"  # no model named: the account's own
     llm.generate("Count.", provider_name=name, temperature=None, model="some-model", schema={"type": "object"})
     assert ran["argv"][ran["argv"].index("-m") + 1] == "some-model"
-    r = hosted.run(spec(tmp_path, vendors=[vendor], providers={vendor: name}, schema=None), go=True, log=None)
-    assert r["baselines"][0]["models"] == [f"{name} default"] and "reached command" in r["baselines"][0]["note"]
+    sp = spec(tmp_path, vendors=[vendor], providers={vendor: name}, schema=None)
+    assert hosted.run(sp)["sent"] is False  # the plan is free to read
+    with pytest.raises(hosted.HostedError, match="no model named"):  # a measured run names the model that answers
+        hosted.run(sp, go=True, log=None)
+    with pytest.raises(hosted.HostedError, match="no model named"):
+        hosted.record(sp, vendor, tmp_path / "rec", "x")
+    r = hosted.run(spec(tmp_path, vendors=[vendor], providers={vendor: name}, models={vendor: "some-model"}, schema=None), go=True, log=None)
+    assert r["baselines"][0]["models"] == ["some-model"] and "reached command" in r["baselines"][0]["note"]
 
 
 def test_the_command_route_pins_effort_closes_input_and_makes_the_schema_strict(monkeypatch):
