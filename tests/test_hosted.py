@@ -599,3 +599,28 @@ def test_the_command_route_pins_effort_closes_input_and_makes_the_schema_strict(
     assert seen["schema"]["additionalProperties"] is False and item["additionalProperties"] is False
     assert item["required"] == ["start", "kind"] and item["properties"]["kind"]["type"] == ["string", "null"]
     assert None in item["properties"]["kind"]["enum"] and item["properties"]["start"]["type"] == "number"
+
+
+def test_the_measured_setup_is_written_as_a_manifest_that_applies_and_answers(tmp_path, home, monkeypatch):
+    import minipeek
+
+    keys(monkeypatch, key_of(defaults.get("llm.hosted")["aggregator"]))
+    vendor = list(defaults.get("llm.hosted")["vendors"])[0]
+    (tmp_path / "s.json").write_text(json.dumps({"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}))
+    sp = spec(tmp_path, shots=2, vendors=[vendor], schema="s.json")
+    (tmp_path / "prompt.txt").write_text('Count the things. Answer as {"n": number}.')
+    out = hosted.manifest(sp, vendor, "counter", tmp_path / "m.yaml")
+    doc = yaml.safe_load((tmp_path / "m.yaml").read_text())
+    fe = doc["collections"][0]["feature_extractor"]
+    assert fe["feature_extractor_name"] == "llm_function" and fe["parameters"]["reads"] == ["text"] and out["model"]
+    assert fe["parameters"]["prompt"].count("Example ") == 2 and fe["parameters"]["prompt"].endswith("{text}")
+    assert (tmp_path / "m.yaml").read_text().startswith("# counter: the setup")
+    asked = []
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: (asked.append(prompt), ("", {"n": 3}))[1])
+    svc = minipeek.local()
+    assert svc.apply_manifest((tmp_path / "m.yaml").read_text())["success"]
+    ns = svc.ns("counter")
+    svc.create_objects(ns, "items", [{"text": "three apples"}])
+    svc.create_batch(ns, "items", {"auto_submit": True})
+    rows = ns.rows("collections", ns.find("collections", "counter")["collection_id"])
+    assert rows and rows[0]["n"] == 3 and 'Answer as {"n": number}.' in asked[0] and asked[0].endswith("three apples")

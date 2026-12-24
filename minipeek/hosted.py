@@ -4,6 +4,7 @@
     minipeek hosted run SPEC.yaml        the plan: vendors, models, calls. Nothing is sent
     minipeek hosted run SPEC.yaml --go   send, and write one prediction file per vendor
     minipeek hosted record SPEC.yaml --vendor V --name N    the winning vendor's setup as a record folder to publish
+    minipeek hosted manifest SPEC.yaml --vendor V --name N  the same setup as a namespace manifest with no code, for Cloud
     minipeek hosted rerun SPEC.yaml RECORD [--go]   run that record on the spec's objects and score it against the key
     minipeek hosted label LABEL.yaml [--go]   an answer key labelled by one model in two or more passes (agreements only)
 
@@ -647,6 +648,63 @@ def record(spec_path: str | Path, vendor: str, out: str | Path, name: str, versi
     return {"record": str(d), "model": r["model"], "provider": r["provider"], "examples": len(rows)}
 
 
+def manifest(spec_path: str | Path, vendor: str, name: str, out: str | Path | None = None) -> dict:
+    """The measured setup as a namespace manifest: one bucket of items and one collection whose extractor is
+    llm_function with the run's prompt and answer shape. The manifest applies here (`minipeek apply`) and is the
+    form Mixpeek Cloud takes (POST /v1/manifest/apply), where llm_function is served as a model call over each
+    document. A record carries code and cannot run on shared Cloud; this carries none.
+
+    What it keeps and what it changes is written at the top of the file: the prompt and the answer shape are the
+    run's own; worked examples are written into the prompt (the first `shots` tuning objects, since a deployed
+    namespace has no object of its own to leave out); a video is read whole, as the extractor reads it, where the run
+    showed frames; the model is named, and a target that serves another model is another route to measure."""
+    s = load(spec_path)
+    r = route(vendor, s["models"].get(vendor), (s.get("providers") or {}).get(vendor))
+    model = None if "absent" in r or str(r.get("model", "")).endswith(" default") else r["model"].split("/")[-1]
+    key = s["key"]
+    video = any((it or {}).get("video") for it in s["items"].values())
+    text = any((it or {}).get("text") for it in s["items"].values())
+    parts = [s["instruction"].rstrip()]
+    if s["shots"]:
+        pool = sorted(i for i in measure.split_ids(key, "tuning") if (s["items"].get(i) or {}).get("text")
+                      and any(k in key["objects"][i] for k in ANSWER))[: s["shots"]]
+        parts += ["", defaults.get("llm.shots_intro")]
+        for n, i in enumerate(pool, 1):
+            answer = {k: key["objects"][i][k] for k in ANSWER if k in key["objects"][i]}
+            parts += ["", f"Example {n}:", s["items"][i]["text"].replace("{", "{{").replace("}", "}}"),
+                      "Answer: " + json.dumps(answer).replace("{", "{{").replace("}", "}}")]
+        parts += ["", defaults.get("llm.shots_outro")]
+    prompt = "\n".join(parts).replace("{", "{{").replace("}", "}}") if not s["shots"] else "\n".join(
+        [parts[0].replace("{", "{{").replace("}", "}}"), *parts[1:]])
+    if text:
+        prompt += "\n\n{text}"
+    reads = (["text"] if text else []) + (["video"] if video else [])
+    doc = {
+        "version": "1.0",
+        "metadata": {"name": name, "description": f"{name}: one model call per item, as measured by `minipeek hosted run`."},
+        "namespaces": [{"name": name, "description": f"{name}, from a hosted run.",
+                        "feature_extractors": [{"name": "llm_function", "version": "v1"}]}],
+        "buckets": [{"name": "items", "namespace": name, "description": "The items the extractor reads.",
+                     "schema": {"properties": {**({"video": {"type": "video", "required": True}} if video else {}),
+                                               **({"text": {"type": "text"}} if text else {})}}}],
+        "collections": [{"name": name, "namespace": name, "description": "One answer per item.",
+                         "source": {"type": "bucket", "bucket": "items"},
+                         "feature_extractor": {"feature_extractor_name": "llm_function", "version": "v1",
+                                               "input_mappings": {k: k for k in reads},
+                                               "parameters": {"prompt": prompt, "reads": reads,
+                                                              **({"output_schema": s["schema"]} if s["schema"] else {}),
+                                                              **({"model": model} if model else {})}}}]}
+    head = [f"# {name}: the setup `minipeek hosted run {Path(spec_path).name}` measured for {vendor}, as a namespace manifest.",
+            "# Kept: the prompt and the answer shape." + (f" {s['shots']} worked examples are written into the prompt." if s["shots"] else ""),
+            *( ["# Changed: the run showed each video as frames (" + json.dumps(s["frames"]) + "); this extractor reads the clip whole."] if video and s.get("frames") else []),
+            f"# Model: {model or 'the one the target serves'}. A target that serves another model is another route: measure it before trusting the run's score.",
+            "# Applies here with `minipeek apply`, and to Mixpeek with POST /v1/manifest/apply."]
+    text_out = "\n".join(head) + "\n" + yaml.safe_dump(doc, sort_keys=False, width=110)
+    if out:
+        Path(out).write_text(text_out)
+    return {"manifest": str(out) if out else None, "namespace": name, "reads": reads, "model": model, "text": text_out}
+
+
 def rerun(spec_path: str | Path, folder: str | Path, go: bool = False, heldout: bool = False) -> dict:
     """Run a record (as `hosted record` wrote it) on the spec's own objects and score it against the key: the check
     that the packaged extractor does what the measured run did. Every object is a call that may bill."""
@@ -698,6 +756,11 @@ def add_parser(sub) -> None:
     r.add_argument("--heldout", action="store_true", help="also the held-out objects (their items, never their answers)")
     r.add_argument("--only-heldout", dest="only_heldout", action="store_true",
                    help="the held-out objects alone: the tuning ones were answered in an earlier run, or are not wanted")
+    mf = s.add_parser("manifest", help="write one vendor's measured setup as a namespace manifest (no code: it applies here and on Mixpeek Cloud)")
+    mf.add_argument("spec")
+    mf.add_argument("--vendor", required=True)
+    mf.add_argument("--name", required=True)
+    mf.add_argument("-o", "--out", default="manifest.yaml")
     rr = s.add_parser("rerun", help="run a record on the spec's objects and score it: does the packaged extractor match the measured run?")
     rr.add_argument("spec")
     rr.add_argument("record")
@@ -720,6 +783,10 @@ def main(a) -> int:
         if a.live:
             out["released_since"] = live()
         print(json.dumps(out, indent=1))
+        return 0
+    if a.hosted_cmd == "manifest":
+        r = manifest(a.spec, a.vendor, a.name, a.out)
+        print(json.dumps({k: v for k, v in r.items() if k != "text"}, indent=1))
         return 0
     if a.hosted_cmd == "rerun":
         print(json.dumps(rerun(a.spec, a.record, go=a.go, heldout=a.heldout), indent=1))
