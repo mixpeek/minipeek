@@ -119,6 +119,21 @@ Declared in the criteria before the blind read:
    starting point when a new model or more labels arrive.
 4. A hosted route is measured again when its vendor table is over 90 days old.
 
+`minipeek judge` applies rules 1 to 3 and names the route to run as `ship`, whether or not the finalist won.
+
+### What two blind reads on the first case showed
+
+- **The plain call belongs among the variants from the start.** Worked examples lifted every model by ten points
+  or more on development objects that came from one source. On unseen sources the same model with definitions and
+  frames only, and no examples, scored the same as with them (0.84 and 0.85 on 26 groups). A recipe's gain measured
+  on one source is a gain on that source.
+- **A lead on the tuning split smaller than its own interval does not carry over.** The variant picked on 62
+  development objects (0.85 against 0.82, interval crossing zero) was the worse of the two on the blind test.
+  Among variants that close, pick the simpler one.
+- **A trained local model was a real route, and behind.** With no outside call it reached 0.71 where the one call
+  reached 0.84; the earlier local methods reached 0.42 and 0.58. The method kept its number, its cost (nothing per
+  item) and its time beside the others, which is what a later decision about labels or scale needs.
+
 ## 8. The trained option
 
 A model trained on your data is always one of the routes:

@@ -95,3 +95,15 @@ def test_strategies_keep_every_way_with_its_extractors_cost_and_time(spec, home,
     assert rows["never"]["one_shot"] and rows["never"]["heldout"] == rec["heldout"]["baseline_scores"]["never"]
     text = judge.table(list(rows.values()), "value_accuracy")
     assert "cuts -> roles" in text and "one call" in text and "USD per item" in text
+
+
+
+def test_the_route_to_ship_follows_the_tie_rule():
+    row = lambda name, h, cost, secs, models, steps=(): {"name": name, "heldout": h, "cost_usd_per_item": cost,  # noqa: E731
+                                                         "seconds_per_item": secs, "depends_on": models, "steps": list(steps)}
+    rows = [row("recipe", 0.85, 0.07, 15.0, ["m"]), row("plain", 0.84, 0.07, 10.0, ["m"]), row("student", 0.71, 0.0, 1.0, []),
+            row("unread", None, 0.0, 0.0, [])]
+    s = judge.ship(rows, 0.02)
+    assert s["route"] == "plain" and s["tied_within_margin"] == ["recipe"] and s["best_heldout"] == 0.85  # same cost: the faster
+    assert judge.ship(rows, 0.2)["route"] == "student"  # a wide margin makes the local model a tie, and it costs nothing
+    assert judge.ship(rows, 0.001)["route"] == "recipe" and judge.ship([row("x", None, 0, 0, [])], 0.02) is None

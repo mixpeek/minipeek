@@ -224,7 +224,10 @@ def _decision(ch: dict | None) -> dict:
              f"{len(h.get('baseline_scores') or {})} rivals, best rival {max((x for x in (h.get('baseline_scores') or {}).values() if x is not None), default=None)}, "
              f"interval lower end {h.get('interval_lower_end')}, basis {ch.get('basis')}")
     if not ch.get("kept"):
-        return _no(words, "keep the baseline; improve the method and freeze a new key version to look again")
+        sh = ch.get("ship")
+        run = (f"; by the tie rule the route to run is {sh['route']} ({sh['heldout']})"
+               + (f", tied with {', '.join(sh['tied_within_margin'])}" if sh["tied_within_margin"] else "")) if sh else ""
+        return _no(words + run, "run that route; to claim more, improve the method and freeze a new key version to look again")
     if not ch.get("promotable"):
         return _no(words + f"; not publishable: {ch.get('not_promotable') or 'the basis is a proxy'}", "measure on a key whose truth the registry accepts")
     return _ok(words)

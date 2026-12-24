@@ -296,6 +296,23 @@ def strategies(spec: dict, rec: dict) -> list[dict]:
     return rows
 
 
+def ship(rows: list[dict], margin: float, higher: bool = True) -> dict | None:
+    """Which route to ship once the blind test is read, by the method's tie rule (docs/METHOD.md, 7). Routes within
+    the margin of the best held-out score are a tie on accuracy. Among them: the cheapest per item (an unknown cost
+    after a known one), then one with no outside dependency, then the fastest, then the one with the fewest steps.
+    It is the answer to "what do I run", and is given whether or not the finalist won."""
+    read = [r for r in rows if r.get("heldout") is not None]
+    if not read:
+        return None
+    best = max(r["heldout"] for r in read) if higher else min(r["heldout"] for r in read)
+    tied = [r for r in read if (best - r["heldout"] if higher else r["heldout"] - best) <= margin]
+    pick = min(tied, key=lambda r: (r["cost_usd_per_item"] is None, r["cost_usd_per_item"] or 0.0, bool(r["depends_on"]),
+                                    r["seconds_per_item"] is None, r["seconds_per_item"] or 0.0, len(r["steps"]), r["name"]))
+    return {"route": pick["name"], "heldout": pick["heldout"], "best_heldout": best,
+            "tied_within_margin": sorted(r["name"] for r in tied if r is not pick),
+            "rule": "within the margin of the best: the cheapest per item, then no outside dependency, then the fastest, then the fewest steps"}
+
+
 def table(rows: list[dict], metric: str) -> str:
     def cell(v):
         return "" if v is None else (f"{v:.4f}" if isinstance(v, float) else ", ".join(map(str, v)) if isinstance(v, list) else str(v))
@@ -317,6 +334,8 @@ def main(a) -> int:
         print(f"judge: {e}", file=sys.stderr)
         return 2
     rec["strategies"] = strategies(load_spec(a.spec), rec)
+    if (sh := ship(rec["strategies"], rec.get("margin") or 0.0)) is not None:
+        rec["ship"] = sh
     text = json.dumps(rec, indent=1, default=str)
     if a.out:
         Path(a.out).write_text(text + "\n")
@@ -326,6 +345,9 @@ def main(a) -> int:
              if rec.get("heldout") else " (tuning only)"))
     if getattr(a, "table", False) and not a.json:
         print(table(rec["strategies"], rec.get("metric") or "score"))
+    if rec.get("ship") and not a.json:
+        sh = rec["ship"]
+        print(f"ship: {sh['route']} ({sh['heldout']})" + (f", tied within the margin with {', '.join(sh['tied_within_margin'])}" if sh["tied_within_margin"] else ""))
     return 0
 
 
