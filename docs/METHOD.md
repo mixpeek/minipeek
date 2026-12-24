@@ -134,6 +134,20 @@ Declared in the criteria before the blind read:
   reached 0.84; the earlier local methods reached 0.42 and 0.58. The method kept its number, its cost (nothing per
   item) and its time beside the others, which is what a later decision about labels or scale needs.
 
+### What the third blind read showed: answer first, label after
+
+- **Run the same recipe on every frontier model you can reach.** Worked examples added nothing on one model and
+  about three points on another whose one-shot scored the same. A recipe is judged per model, and its control is
+  that model's own one-shot.
+- **Make every arm answer before the labels exist.** Pick fresh objects from unused sources, have the candidate and
+  each baseline predict them, write the win rule down, and only then buy the labels. No arm can have been shaped by
+  the test, and the labels are the only thing paid for. On the first case this turned a lead of four points with an
+  interval touching zero on 28 objects into a win on 149: 0.880 against 0.853 for the same model's one-shot
+  (interval +0.012 to +0.045) and 0.829 for the other model's (+0.028 to +0.077).
+- **A small blind set that has been read several times still earns its keep as a pointer.** It said where to look;
+  the fresh set said whether it was true. Size the fresh set from the pointer's interval: a lead of four points
+  needed about 150 independent groups.
+
 ## 8. The trained option
 
 A model trained on your data is always one of the routes:
