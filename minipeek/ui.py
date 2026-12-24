@@ -12,7 +12,7 @@ from fastapi import HTTPException, Body, FastAPI, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import media, trials
+from . import extract, media, trials
 from .service import ApiError, Service
 
 UI = Path(__file__).parent / "ui"
@@ -320,7 +320,7 @@ def mount(app: FastAPI, svc: Service) -> None:
                 known.update(str(bl.get("data")) for bl in o.get("blobs") or [])
         for c in n.list("collections"):
             for d in n.rows("collections", c["collection_id"]):
-                known.update(str(d.get(k)) for k in ("video_segment_url", "source_video_url", "image_url") if d.get(k))
+                known.update(str(d.get(k)) for k in extract.MEDIA_FIELDS if d.get(k))
         if ref not in known:
             raise ApiError(404, "no document or object in this namespace names that blob")
         if ref.startswith(("http://", "https://")):

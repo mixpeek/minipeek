@@ -37,6 +37,11 @@ from . import embed, llm, media, plugins
 from .filters import get
 from .store import Namespace, new_id
 
+# Every document field an extractor writes a blob reference to. /ui/media serves a ref only when a document names it
+# in one of these, so a field written here and missing from this list answers 404 (a video's frame in thumbnail_url did).
+MEDIA_FIELDS = ("video_segment_url", "source_video_url", "video_url", "image_url", "thumbnail_url", "face_crop_url",
+                "audio_url")
+
 DEFAULT_OUTPUT = {
     "text_extractor": defaults.get("outputs.text"),
     "image_extractor": defaults.get("outputs.image"),
