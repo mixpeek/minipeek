@@ -61,7 +61,7 @@ def test_a_shared_intermediate_is_counted_once(tmp_path):
     cat = catalog(tmp_path)
     cat["extractors"].pop("reader")  # leave only the routes through the timeline
     s = routes.shared(cat, ["video"], ["sections", "hooks"])
-    assert s["shared_steps"] == ["timeline_builder"]
+    assert s["shared_steps"] == ["cutter", "words"] and s["steps_run_once"] == ["cutter", "hooker", "namer", "words"]
     assert s["cost_usd_per_item_apart"] == 0.013 and s["cost_usd_per_item_shared"] == 0.01
 
 

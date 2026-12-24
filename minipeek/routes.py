@@ -155,11 +155,18 @@ def shared(cat: dict, have: list[str], wants: list[str]) -> dict:
             raise RouteError(f"no route from {', '.join(have)} to {w}")
         best[w] = min(r, key=lambda x: (x["cost_usd_per_item"] is None, x["cost_usd_per_item"] or 0, len(x["steps"])))
     ex = cat["extractors"]
-    once = sorted({s for r in best.values() for s in r["steps"]})
+
+    def leaves(names: list[str]) -> list[str]:  # a pipeline is its steps: one of them is never counted beside it
+        out: list[str] = []
+        for n in names:
+            out += leaves(ex[n]["steps"]) if "steps" in ex[n] else [n]
+        return out
+
+    once = sorted({s for r in best.values() for s in leaves(r["steps"])})
     known = all(ex[s].get("cost_usd_per_item") is not None for s in once)
     apart = None if any(r["cost_usd_per_item"] is None for r in best.values()) else round(sum(r["cost_usd_per_item"] for r in best.values()), 6)
     return {"routes": best, "steps_run_once": once,
-            "shared_steps": sorted(s for s in once if sum(s in r["steps"] for r in best.values()) > 1),
+            "shared_steps": sorted(s for s in once if sum(s in leaves(r["steps"]) for r in best.values()) > 1),
             "cost_usd_per_item_apart": apart,
             "cost_usd_per_item_shared": round(sum(ex[s]["cost_usd_per_item"] for s in once), 6) if known else None}
 
