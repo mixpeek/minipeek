@@ -84,6 +84,9 @@ def test_the_ad_review_session_calls_the_41_routes_and_replays_equal(tmp_path, m
     assert len(ss.ROUTES) == 41
     rec = tmp_path / "calls.jsonl"
     monkeypatch.setenv("MINIPEEK_RECORD_CALLS", str(rec))
+    # the session triggers a sync and reads it in the next call; inline, the run has ended in both the recording and
+    # the replay (a thread's finish raced that read and made this test fail one run in five on one Python)
+    monkeypatch.setenv("MINIPEEK_SYNC_INLINE", "1")
     video = ss.make_video(tmp_path / "ad.mp4")
     s = ss.Session(ss.local_sender(tmp_path / "a"), "mp-replay-a")
     ss.run(s, (ROOT / "examples" / "ads.manifest.yaml").read_text(), video)

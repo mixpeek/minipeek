@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
+import os
 import threading
 import time
 from datetime import datetime, timezone
@@ -179,6 +180,11 @@ def trigger(svc, ns, bucket: str, sync_id: str) -> dict:
     s.update({"locked": True, "locked_by_worker_id": "minipeek", "locked_at": now, "current_sync_run_id": job["sync_job_id"],
               "sync_run_counter": s.get("sync_run_counter", 0) + 1})
     ns.put("syncs", s)
+    if os.environ.get("MINIPEEK_SYNC_INLINE"):
+        # the run finishes before the trigger answers: a recorded session and its replay then read the same state,
+        # where a thread's finish would race the next call. The answer is the same as the threaded one
+        _run(svc, ns, s["sync_config_id"], job["sync_job_id"])
+        return {"sync_job_id": job["sync_job_id"], "sync_config_id": sync_id, "status": "running", "triggered_at": now}
     th = threading.Thread(target=_run, args=(svc, ns, s["sync_config_id"], job["sync_job_id"]), daemon=True)
     _RUNNING[sync_id] = th
     th.start()
