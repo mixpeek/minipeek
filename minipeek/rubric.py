@@ -189,8 +189,16 @@ def _rivals(c: dict, ch: dict | None) -> dict:
     # a vendor whose model a candidate runs was measured as that candidate, not as a rival
     runs_it = {m for who in (ch.get("made_by") or {}).values() if who.get("role") != "baseline" for m in who.get("models") or []}
     its_model = {b["name"]: set(b.get("models") or []) for run in runs for b in run.get("baselines") or []}
+    # every model a strategy of the choice runs, by whatever route it was reached (a hosted run, a signed-in command)
+    ran = runs_it | {m for row in ch.get("strategies") or [] for m in row.get("depends_on") or []}
+
+    def table_ids(v: str) -> set:
+        e = (t.get("vendors") or {})[v]
+        agg = e.get("aggregated") or ""
+        return {x for x in (e.get("model"), agg, agg.split("/")[-1]) if x}
+
     named = lambda v: (any(n == f"hosted-{v}" or n.endswith(f"-hosted-{v}") for n in have)  # noqa: E731
-                       or bool(its_model.get(f"hosted-{v}", set()) & runs_it))
+                       or bool(its_model.get(f"hosted-{v}", set()) & runs_it) or bool(table_ids(v) & ran))
     measured, away = [], []
     for v in t.get("vendors") or {}:
         if f"hosted-{v}" in part and f"hosted-{v}" not in whole:

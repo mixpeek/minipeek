@@ -566,9 +566,36 @@ def test_a_vendor_is_reached_through_a_command_on_this_machine(tmp_path, monkeyp
     monkeypatch.setattr(subprocess, "run", run)
     raw, parsed = llm.generate("Count.", text="item", images=[b"a", b"b"], provider_name=name, temperature=None,
                                schema={"type": "object", "properties": {"values": {"type": "object"}}})
-    assert parsed == {"values": {"n": 2}} and ran["pictures"] == [b"a", b"b"] and ran["argv"][-1] == "Count.\n\nitem"
+    assert parsed == {"values": {"n": 2}} and ran["pictures"] == [b"a", b"b"] and "Count.\n\nitem" in ran["argv"]
     assert "-m" not in ran["argv"] and ran["schema"]["type"] == "object"  # no model named: the account's own
     llm.generate("Count.", provider_name=name, temperature=None, model="some-model", schema={"type": "object"})
     assert ran["argv"][ran["argv"].index("-m") + 1] == "some-model"
     r = hosted.run(spec(tmp_path, vendors=[vendor], providers={vendor: name}, schema=None), go=True, log=None)
     assert r["baselines"][0]["models"] == [f"{name} default"] and "reached command" in r["baselines"][0]["note"]
+
+
+def test_the_command_route_pins_effort_closes_input_and_makes_the_schema_strict(monkeypatch):
+    import subprocess
+
+    keys(monkeypatch)
+    specs = llm._providers()
+    name = next(n for n, sp in specs.items() if sp["protocol"] == "command" and sp.get("schema_strict"))
+    seen = {}
+
+    def run(argv, **k):
+        seen.update(argv=argv, stdin=k.get("stdin"), schema=json.loads(open(argv[argv.index("--output-schema") + 1]).read()))
+        open(argv[argv.index("-o") + 1], "w").write('{"spans": []}')
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    schema = {"type": "object", "properties": {"spans": {"type": "array", "items": {"type": "object", "properties": {
+        "start": {"type": "number"}, "kind": {"type": "string", "enum": ["a", "b"]}}, "required": ["start"]}}}, "required": ["spans"]}
+    llm.generate("Divide.", images=[b"one", b"two"], provider_name=name, temperature=None, schema=schema)
+    argv = seen["argv"]
+    flag = specs[name]["image_flag"]
+    assert argv.index("Divide.") < argv.index(flag) and argv.count(flag) == 2  # the prompt, then the pictures
+    assert any("effort=" + specs[name]["values"]["effort"] in a for a in argv) and seen["stdin"] == subprocess.DEVNULL
+    item = seen["schema"]["properties"]["spans"]["items"]
+    assert seen["schema"]["additionalProperties"] is False and item["additionalProperties"] is False
+    assert item["required"] == ["start", "kind"] and item["properties"]["kind"]["type"] == ["string", "null"]
+    assert None in item["properties"]["kind"]["enum"] and item["properties"]["start"]["type"] == "number"

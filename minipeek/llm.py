@@ -96,6 +96,31 @@ def _post(url: str, body: dict, headers: dict) -> dict:
     raise AssertionError("unreachable")
 
 
+def _strict(schema: Any) -> Any:
+    """A schema as a program that enforces schemas strictly takes it: every object closed to other properties, and
+    every property required (one that was optional may then be null)."""
+    if isinstance(schema, list):
+        return [_strict(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {k: _strict(v) for k, v in schema.items()}
+    if out.get("type") == "object" or "properties" in out:
+        props = out.get("properties") or {}
+        was = set(out.get("required") or [])
+        for name, sub in props.items():
+            if name not in was and isinstance(sub, dict):
+                t = sub.get("type")
+                if isinstance(t, str) and t != "null":
+                    sub["type"] = [t, "null"]
+                elif isinstance(t, list) and "null" not in t:
+                    sub["type"] = [*t, "null"]
+                if "enum" in sub and None not in sub["enum"]:
+                    sub["enum"] = [*sub["enum"], None]
+        out["required"] = list(props)
+        out["additionalProperties"] = False
+    return out
+
+
 def _command(spec: dict, ask: str, images: list[bytes], schema: dict | None, model: str | None) -> str:
     """One answer from a command on this machine (an account's own command-line program), as the provider's data
     says to run it. argv is a list; a nested list is a group left out when a value it names is missing ({model},
@@ -112,12 +137,14 @@ def _command(spec: dict, ask: str, images: list[bytes], schema: dict | None, mod
             pics.append(str(f))
         takes_schema = "{schema_file}" in json.dumps(spec["argv"])
         if schema and takes_schema:
-            (Path(td) / "schema.json").write_text(json.dumps(_clean_schema(schema)))
+            clean = _clean_schema(schema)
+            (Path(td) / "schema.json").write_text(json.dumps(_strict(clean) if spec.get("schema_strict") else clean))
         elif schema:
             ask = ask + "\n\n" + defaults.get("llm.schema_in_words") + "\n" + json.dumps(schema)
         if pics and spec.get("image_words"):  # a command that reads files it is told about, not a flag
             ask += "\n\n" + "\n".join(spec["image_words"].format(path=x, n=i + 1) for i, x in enumerate(pics))
-        values = {"prompt": ask, "model": model, "out_file": str(Path(td) / "answer.txt"),
+        values = {**(spec.get("values") or {}),  # what the provider's data pins for every call, such as an effort
+                  "prompt": ask, "model": model, "out_file": str(Path(td) / "answer.txt"),
                   "schema_file": str(Path(td) / "schema.json") if schema and takes_schema else None, "dir": td}
 
         def fill(part) -> list[str]:
@@ -135,7 +162,9 @@ def _command(spec: dict, ask: str, images: list[bytes], schema: dict | None, mod
 
         argv = [y for part in spec["argv"] for y in fill(part)]
         try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=int(spec.get("timeout_s") or 600), cwd=td)
+            # no input: a program that finds an open input waits on it
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=int(spec.get("timeout_s") or 600), cwd=td,
+                               stdin=subprocess.DEVNULL)
         except FileNotFoundError:
             raise LLMUnavailable(f"{argv[0]} is not installed on this machine") from None
         except subprocess.TimeoutExpired:

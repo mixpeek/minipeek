@@ -106,3 +106,17 @@ def test_an_incumbent_that_cannot_run_on_this_input_is_said_with_its_reason(tmp_
     r = rubric.check(case(tmp_path, incumbent={"none": "today's method names the role of a span it is handed; it cannot divide an ad"}))
     assert stages(r)["rivals"] == "pass" and "no incumbent: today's method" in r["stages"]["rivals"]["found"]
     assert "names no incumbent" in rubric.check(case(tmp_path, incumbent=None))["stages"]["rivals"]["found"]
+
+
+
+def test_a_vendor_counts_as_measured_when_a_strategy_ran_its_model_by_any_route(tmp_path, monkeypatch):
+    monkeypatch.setattr("minipeek.preflight.record_problems", lambda folder, **k: {"problems": [], "validators": ["copied rules"]})
+    vendors = defaults.get("llm.hosted")["vendors"]
+    first = list(vendors)[0]
+    model = vendors[first]["aggregated"].split("/")[-1]
+    others = [f"hosted-{v}" for v in list(vendors)[1:-1]]
+    c = case(tmp_path, choice={"baselines": ["today", "paper", *others]})
+    assert f"hosted vendor {first} was not measured" in rubric.check(c)["stages"]["rivals"]["found"]
+    c = case(tmp_path, choice={"baselines": ["today", "paper", *others],
+                               "strategies": [{"name": "plain", "depends_on": [model]}]})
+    assert stages(rubric.check(c))["rivals"] == "pass"
