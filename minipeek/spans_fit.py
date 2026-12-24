@@ -20,6 +20,7 @@ from __future__ import annotations
 import collections
 import datetime as dt
 import json
+import os
 from pathlib import Path
 from typing import Any, Callable
 
@@ -54,11 +55,28 @@ def raw_features(item: dict, step: float, output: str | None) -> tuple[np.ndarra
         return ts, None, length
     from . import embed
 
+    # the pictures' vectors are kept by the file's own bytes, the step and the embedder: a second fit, a learning curve
+    # or a prediction on the same file reads them back (decoding and embedding a frame a step is most of a fit's time)
+    import hashlib
+
+    st = Path(path).stat()
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        h.update(fh.read(1 << 20))
+    h.update(f"{st.st_size}:{step}:{output}:{len(ts)}".encode())
+    kept = media.cache_dir() / f"steps-{h.hexdigest()[:24]}.npy"
+    if kept.exists():
+        return ts, np.load(kept), length
     frames = media.frames_at(str(path), [float(t) for t in ts], width=224)
     vec = embed.embedder(output).image(frames)
     if len(vec) < len(ts):  # a video shorter than its stated length: the last picture stands for the rest
         vec = np.vstack([vec, np.repeat(vec[-1:], len(ts) - len(vec), 0)]) if len(vec) else np.zeros((len(ts), 1), np.float32)
-    return ts, np.asarray(vec[: len(ts)], dtype=np.float32), length
+    vec = np.asarray(vec[: len(ts)], dtype=np.float32)
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    tmp = kept.with_suffix(f".{os.getpid()}.tmp.npy")
+    np.save(tmp, vec)
+    os.replace(tmp, kept)
+    return ts, vec, length
 
 
 def _design(ts: np.ndarray, vec: np.ndarray | None, length: float, proj: dict | None) -> np.ndarray:

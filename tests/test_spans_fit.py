@@ -48,3 +48,29 @@ def test_a_transition_never_seen_in_training_is_never_predicted():
     logp[4:8, 0] = 0.0  # then like a, which never followed c
     got = [s["label"] for s in spans_fit.decode(logp, shape, 12.0, 1.0, labels)]
     assert got in (["a", "b", "c"], ["a", "b"], ["a"]) and got[0] == "a"
+
+
+
+def test_a_files_step_vectors_are_made_once_and_read_back(tmp_path, monkeypatch):
+    from minipeek import embed, media
+
+    monkeypatch.setenv("MINIPEEK_CACHE", str(tmp_path / "cache"))
+    made = []
+
+    class Fake:
+        def image(self, frames):
+            made.append(len(frames))
+            return np.ones((len(frames), 4), np.float32)
+
+    monkeypatch.setattr(embed, "embedder", lambda output: Fake())
+    monkeypatch.setattr(media, "frames_at", lambda path, times, width=224: [b"f"] * len(times))
+    f = tmp_path / "a.mp4"
+    f.write_bytes(b"one video")
+    item = {"id": "a", "path": str(f), "length": 6.0}
+    first = spans_fit.raw_features(item, 1.0, "some_output")
+    again = spans_fit.raw_features(item, 1.0, "some_output")
+    assert made == [6] and np.array_equal(first[1], again[1])
+    spans_fit.raw_features(item, 2.0, "some_output")  # another step is another set of vectors
+    f.write_bytes(b"another video")
+    spans_fit.raw_features(item, 1.0, "some_output")  # another file too
+    assert made == [6, 3, 6]
