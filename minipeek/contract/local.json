@@ -149,6 +149,22 @@
      "Bearer {key}"
     ]
    },
+   "codex_cli": {
+    "protocol": "command",
+    "about": "One answer from the account signed in to this machine's command-line program, with no tools and nothing written. Pictures go by flag; the answer's schema is enforced by the program.",
+    "takes_any_model": true,
+    "argv": ["codex", "exec", "--skip-git-repo-check", "-s", "read-only", ["-m", "{model}"], ["--output-schema", "{schema_file}"], "-o", "{out_file}", "{images}", "{prompt}"],
+    "image_flag": "-i",
+    "timeout_s": 600
+   },
+   "claude_cli": {
+    "protocol": "command",
+    "about": "One answer from the account signed in to this machine's command-line program. It is told where each picture's file is and reads it; the schema goes into the prompt in words.",
+    "takes_any_model": true,
+    "argv": ["claude", "-p", "{prompt}", ["--model", "{model}"], "--output-format", "text", "--allowedTools", "Read", "--add-dir", "{dir}"],
+    "image_words": "Picture {n} is the file {path}: read it before answering.",
+    "timeout_s": 600
+   },
    "openrouter": {
     "protocol": "chat_completions",
     "keys": [

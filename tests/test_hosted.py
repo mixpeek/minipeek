@@ -540,3 +540,35 @@ def test_similar_examples_are_the_most_alike_and_never_from_the_objects_group(tm
     (tmp_path / "bad.yaml").write_text(yaml.safe_dump({**yaml.safe_load(sp.read_text()), "shots_pick": "random"}))
     with pytest.raises(hosted.HostedError, match="order or similar"):
         hosted.load(tmp_path / "bad.yaml")
+
+
+def test_a_vendor_is_reached_through_a_command_on_this_machine(tmp_path, monkeypatch):
+    import subprocess
+
+    keys(monkeypatch)  # no key at all
+    specs = llm._providers()
+    name = next(n for n, sp in specs.items() if sp["protocol"] == "command" and sp.get("image_flag"))
+    vendor = list(defaults.get("llm.hosted")["vendors"])[1]
+    assert hosted.route(vendor, provider=name) == {"vendor": vendor, "provider": name, "via": "command", "model": f"{name} default"}
+    with pytest.raises(hosted.HostedError, match="the providers are"):
+        hosted.route(vendor, provider="nothing")
+    ran = {}
+
+    def run(argv, **k):
+        ran["argv"] = argv
+        out = argv[argv.index("-o") + 1]
+        open(out, "w").write('{"values": {"n": 2}}')
+        if "--output-schema" in argv:
+            ran["schema"] = json.loads(open(argv[argv.index("--output-schema") + 1]).read())
+        ran["pictures"] = [open(argv[i + 1], "rb").read() for i, a in enumerate(argv) if a == specs[name]["image_flag"]]
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    raw, parsed = llm.generate("Count.", text="item", images=[b"a", b"b"], provider_name=name, temperature=None,
+                               schema={"type": "object", "properties": {"values": {"type": "object"}}})
+    assert parsed == {"values": {"n": 2}} and ran["pictures"] == [b"a", b"b"] and ran["argv"][-1] == "Count.\n\nitem"
+    assert "-m" not in ran["argv"] and ran["schema"]["type"] == "object"  # no model named: the account's own
+    llm.generate("Count.", provider_name=name, temperature=None, model="some-model", schema={"type": "object"})
+    assert ran["argv"][ran["argv"].index("-m") + 1] == "some-model"
+    r = hosted.run(spec(tmp_path, vendors=[vendor], providers={vendor: name}, schema=None), go=True, log=None)
+    assert r["baselines"][0]["models"] == [f"{name} default"] and "reached command" in r["baselines"][0]["note"]

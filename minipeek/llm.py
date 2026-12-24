@@ -96,6 +96,57 @@ def _post(url: str, body: dict, headers: dict) -> dict:
     raise AssertionError("unreachable")
 
 
+def _command(spec: dict, ask: str, images: list[bytes], schema: dict | None, model: str | None) -> str:
+    """One answer from a command on this machine (an account's own command-line program), as the provider's data
+    says to run it. argv is a list; a nested list is a group left out when a value it names is missing ({model},
+    {schema_file}); {images} becomes the image flag and a file per picture. With no schema flag the schema goes into
+    the prompt in words. The answer is the file named by {out_file} when argv has one, else what the command printed."""
+    import subprocess
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        pics = []
+        for i, im in enumerate(images):
+            f = Path(td) / f"picture-{i + 1}.jpg"
+            f.write_bytes(im)
+            pics.append(str(f))
+        takes_schema = "{schema_file}" in json.dumps(spec["argv"])
+        if schema and takes_schema:
+            (Path(td) / "schema.json").write_text(json.dumps(_clean_schema(schema)))
+        elif schema:
+            ask = ask + "\n\n" + defaults.get("llm.schema_in_words") + "\n" + json.dumps(schema)
+        if pics and spec.get("image_words"):  # a command that reads files it is told about, not a flag
+            ask += "\n\n" + "\n".join(spec["image_words"].format(path=x, n=i + 1) for i, x in enumerate(pics))
+        values = {"prompt": ask, "model": model, "out_file": str(Path(td) / "answer.txt"),
+                  "schema_file": str(Path(td) / "schema.json") if schema and takes_schema else None, "dir": td}
+
+        def fill(part) -> list[str]:
+            if isinstance(part, list):  # a group: all of it, or none when a value is missing
+                got = [fill(x) for x in part]
+                return [y for x in got for y in x] if all(got) else []
+            if part == "{images}":
+                return [y for x in pics for y in ((spec["image_flag"], x) if spec.get("image_flag") else ())] or ([] if not pics else [])
+            for k, v in values.items():
+                if "{" + k + "}" in part:
+                    if v is None:
+                        return []
+                    part = part.replace("{" + k + "}", v)
+            return [part]
+
+        argv = [y for part in spec["argv"] for y in fill(part)]
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=int(spec.get("timeout_s") or 600), cwd=td)
+        except FileNotFoundError:
+            raise LLMUnavailable(f"{argv[0]} is not installed on this machine") from None
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"{argv[0]} did not answer in {spec.get('timeout_s') or 600} s") from None
+        answer = Path(values["out_file"])
+        text = answer.read_text() if answer.exists() else r.stdout
+        if r.returncode != 0 and not text.strip():
+            raise RuntimeError(f"{argv[0]} exited {r.returncode}: {(r.stderr or r.stdout).strip()[-400:]}")
+        return text
+
+
 INLINE_VIDEO_CAP = 18_000_000
 
 
@@ -154,7 +205,7 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
     others = [sp["model_prefix"] for n, sp in specs.items() if n != p and sp.get("model_prefix")]
     if not model:  # nothing named: the provider's own default, which the caller can override with MINIPEEK_LLM_MODEL
         model = spec.get("default_model")
-        if not model:
+        if not model and spec["protocol"] != "command":  # a command runs the model its own account is set to
             raise LLMUnavailable(f"provider {p} has no model of its own here: name one")
     elif (spec.get("only_own_models") and mine and not model.startswith(mine)) or any(
             model.startswith(o) for o in others if not spec.get("takes_any_model")):
@@ -164,6 +215,15 @@ def generate(prompt: str, *, video: Path | None = None, images: list[bytes] | No
     ask = prompt + (("\n\n" + text) if text else "")
     proto = spec["protocol"]
     usage = (0, 0)
+    if proto == "command":
+        out = _command(spec, ask, images or [], schema, model)
+        LAST.update(provider=p, model=model or "the command's own", tokens_in=0, tokens_out=0, cost_usd=None)
+        if schema:
+            try:
+                return out, json.loads(out[out.find("{"): out.rfind("}") + 1])
+            except json.JSONDecodeError:
+                return out, None
+        return out, None
     if proto == "generate_content":
         parts: list[dict] = []
         if video is not None:

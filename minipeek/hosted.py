@@ -20,6 +20,9 @@ The spec:
     out: out/hosted
     vendors: [google, meta]      # default: every vendor in the table
     models: {google: <model id>} # optional: pin a model per vendor (default: the table's)
+    providers: {<vendor>: <name>}  # optional: reach a vendor through a provider you name (llm.providers in
+                                 # contract/local.json), such as a command on this machine that runs under an
+                                 # account. Its calls are not billed per call; cost is not counted
     max_calls: 500               # refused when the plan needs more
     max_usd: 5                   # optional: stop asking once the hosts' own count of this run's cost reaches it
     workers: 6                   # optional: how many vendors are asked at the same time (default: the table's).
@@ -65,7 +68,7 @@ class HostedError(ValueError):
 
 
 SPEC = {"key", "items", "prompt", "schema", "out", "vendors", "models", "max_calls", "share", "shots", "max_tokens",
-        "workers", "frames", "max_usd", "shots_pick"}
+        "workers", "frames", "max_usd", "shots_pick", "providers"}
 ANSWER = ("spans", "values", "text")  # the parts of a key's object that are its answer, in the form a prediction has
 
 
@@ -73,14 +76,24 @@ def table() -> dict:
     return defaults.get("llm.hosted") or {}
 
 
-def route(vendor: str, model: str | None = None) -> dict:
-    """How `vendor` is reached now: {vendor, provider, model, via} or {vendor, absent: why}."""
+def route(vendor: str, model: str | None = None, provider: str | None = None) -> dict:
+    """How `vendor` is reached now: {vendor, provider, model, via} or {vendor, absent: why}. A spec may name the
+    provider itself (`providers: {vendor: name}`), such as a command on this machine that runs under an account."""
     from . import llm
 
     t, specs = table(), llm._providers()
     v = (t.get("vendors") or {}).get(vendor)
     if v is None:
         raise HostedError(f"unknown vendor {vendor!r}; the table has {', '.join(sorted(t.get('vendors') or {}))}")
+    if provider:
+        if provider not in specs:
+            raise HostedError(f"providers names {provider!r} for {vendor}; the providers are {', '.join(sorted(specs))}")
+        command = specs[provider]["protocol"] == "command"
+        if not command and specs[provider].get("needs_key") and not llm._key(specs[provider]):
+            return {"vendor": vendor, "absent": "no key: set " + (specs[provider].get("keys") or [provider])[0]}
+        return {"vendor": vendor, "provider": provider, "via": "command" if command else "named",
+                "model": model or (None if command else v.get("model")) or (specs[provider].get("default_model") if not command else None)
+                or (f"{provider} default" if command else v["aggregated"])}
     wanted = []
     direct = v.get("provider")
     if direct:
@@ -114,8 +127,8 @@ def _aggregated(r: dict, model: str | None = None) -> dict | None:
             "model": m if "/" in m else v["aggregated"].split("/")[0] + "/" + m}
 
 
-def routes(vendors: list[str] | None = None, models: dict | None = None) -> list[dict]:
-    return [route(v, (models or {}).get(v)) for v in (vendors or list(table().get("vendors") or {}))]
+def routes(vendors: list[str] | None = None, models: dict | None = None, providers: dict | None = None) -> list[dict]:
+    return [route(v, (models or {}).get(v), (providers or {}).get(v)) for v in (vendors or list(table().get("vendors") or {}))]
 
 
 def live(fetch: Callable[[str], dict] | None = None) -> dict[str, list[str]]:
@@ -158,7 +171,7 @@ def load(spec_path: str | Path) -> dict:
     return {"path": p, "here": here, "key_path": at(spec["key"]), "key": measure.load_key(at(spec["key"])), "items": items,
             "instruction": at(spec["prompt"]).read_text(), "prompt_path": at(spec["prompt"]),
             "schema": json.loads(at(spec["schema"]).read_text()) if spec.get("schema") else None, "out": at(spec["out"]),
-            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "shots_pick": _pick(spec.get("shots_pick")), "frames": spec.get("frames"), "max_usd": float(spec["max_usd"]) if spec.get("max_usd") is not None else None, "workers": int(spec.get("workers") or table().get("workers") or 1),
+            "share": spec.get("share"), "shots": int(spec.get("shots") or 0), "providers": spec.get("providers") or {}, "shots_pick": _pick(spec.get("shots_pick")), "frames": spec.get("frames"), "max_usd": float(spec["max_usd"]) if spec.get("max_usd") is not None else None, "workers": int(spec.get("workers") or table().get("workers") or 1),
             "max_tokens": int(spec.get("max_tokens") or table().get("max_tokens") or 0) or None, "vendors": spec.get("vendors"), "models": spec.get("models") or {}, "max_calls": int(spec.get("max_calls") or 500)}
 
 
@@ -256,7 +269,7 @@ def _ask(r: dict, instruction: str, item: dict, schema: dict | None, here: Path,
         return llm.generate(instruction, text=item.get("text"),
                             images=(item.get("_pictures") or [at(i).read_bytes() for i in item.get("images") or []]) or None,
                             video=at(item["video"]) if item.get("video") else None, video_url=url, schema=schema,
-                            model=r["model"], provider_name=r["provider"], temperature=None,
+                            model=None if str(r["model"]).endswith(" default") else r["model"], provider_name=r["provider"], temperature=None,
                             **({"max_tokens": limit} if limit else {}))
 
     try:
@@ -283,7 +296,7 @@ def plan(s: dict, heldout: bool = False, only_heldout: bool = False) -> dict:
     if missing := [i for i in ids if i not in s["items"]]:
         raise HostedError(f"items lacks {len(missing)} object(s) of the key, such as {missing[0]}")
     rows = []
-    for r in routes(s["vendors"], s["models"]):
+    for r in routes(s["vendors"], s["models"], s.get("providers")):
         if "absent" not in r:
             done = _cache(s, r)
             r["calls"] = sum(1 for i in ids if _cache_id(s, r, i) not in done)
