@@ -502,7 +502,10 @@ def _matrix(ctx, out: str):
     parts = []
     for cid in ctx.collection_ids:
         rows = ctx.ns.rows("collections", cid)
-        key = (str(ctx.ns.dir), cid, out, id(rows), len(rows))
+        # the namespace's commit number, read after rows() folded in every commit: any write moves it. The list's own
+        # id() did not do: after a write the rows are a new list of the same length, and Python can give that list the
+        # old one's address, so a soft-deleted document stayed in the matrix
+        key = (str(ctx.ns.dir), cid, out, getattr(ctx.ns, "_head", id(rows)), len(rows))
         if key not in _MATS:
             for k in [k for k in _MATS if k[:3] == key[:3]]:
                 del _MATS[k]

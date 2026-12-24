@@ -42,3 +42,23 @@ def test_object_writes(home):
     assert c.delete(f"/v1/buckets/{bid}/objects/{objs[2]['object_id']}", headers=H).status_code == 204
     assert len(ns.rows("collections", ns.find("collections", "nc")["collection_id"])) == 2 and len(ex()) == 1
     assert c.get(f"/v1/buckets/{bid}/objects", headers=H).json()["pagination"]["page_size"] == 10
+
+
+
+def test_the_search_matrix_is_rebuilt_after_a_write_that_keeps_the_row_count(home):
+    """A soft-delete leaves the collection's row count unchanged. The cached matrix was keyed on the row list's id()
+    and length, and a new list can land on the old one's address: the deleted document was then still found."""
+    svc = Service()
+    assert svc.apply_manifest(M)["success"]
+    ns = svc.ns("oo")
+    objs = svc.create_objects(ns, "n", [{"text": t, "kind": "a"} for t in ("red shoe", "blue shoe", "green shoe")])
+    svc.create_batch(ns, "n", {"auto_submit": True})
+    c = TestClient(create_app(svc.store))
+    H = {"X-Namespace": "oo"}
+    bid = ns.find("buckets", "n")["bucket_id"]
+    found = lambda: len(c.post("/v1/retrievers/find/execute", headers=H, json={"inputs": {"q": "shoe"}}).json()["documents"])  # noqa: E731
+    for n, o in enumerate(objs[:2]):  # twice: whatever address the rebuilt list gets, the key must still move
+        assert found() == 3 - n
+        r = c.post(f"/v1/buckets/{bid}/objects/bulk-soft-delete", headers=H, json={"object_ids": [o["object_id"]], "reason": "scope"})
+        assert r.json()["soft_deleted"] == 1
+        assert found() == 2 - n
