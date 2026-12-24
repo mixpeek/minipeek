@@ -78,6 +78,20 @@ A specialist is an extractor with its own representation and its own key. It goe
 best model for that narrow job. A route is only as good as its weakest step, so a step that has not been judged alone
 is reported as unjudged in the route's row.
 
+### Price a route's ceiling before paying for it
+
+Give a route's later steps perfect input from the key and score what comes out. That is the most the route can
+reach. On the first case, a route that named a role for every script line and then decoded whole sections topped out
+at 0.84 with every line named right, under the one call's 0.86, because lines were too coarse to carry the edges. It
+was dropped before a single paid call.
+
+### Say the ceiling beside every score
+
+Two labelling passes that agree on 95% of spans put the ceiling at 0.95, and a route at 0.88 is seven points from
+done. When one question inside the target is rare and the labeller itself is unsure of it (here: whether a selling
+body is one section or three), score the target at two levels, with and without that question, and judge on the
+level the labeller is sure of.
+
 ## 6. List the routes and score them all
 
     minipeek routes catalog.yaml --have video --want sections --judge
