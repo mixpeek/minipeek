@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "minipeek"
-version = "0.2.2"
+version = "0.3.0"
 description = "Iterate fast, then scale with Mixpeek: a local, single-process Mixpeek to decompose, cluster, classify and search multimodal data with the same API, manifests and .mvs files."
 readme = "README.md"
 license = "LicenseRef-MIT-with-Commons-Clause"
