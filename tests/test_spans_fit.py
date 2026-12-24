@@ -74,3 +74,20 @@ def test_a_files_step_vectors_are_made_once_and_read_back(tmp_path, monkeypatch)
     f.write_bytes(b"another video")
     spans_fit.raw_features(item, 1.0, "some_output")  # another file too
     assert made == [6, 3, 6]
+
+
+def test_a_learning_curve_is_read_before_labels_are_bought(tmp_path, home):
+    k = key_file(tmp_path, n=24)
+    out = spans_fit.curve(k, pictures=False, epochs=150, draws=2, folds=4)
+    assert out["metric"] == "labelled_span_f1" and len(out["points"]) >= 3
+    assert [p["objects"] for p in out["points"]] == sorted(p["objects"] for p in out["points"])
+    assert out["reading"] in ("flat", "rising") and str(out["points"][-1]["objects"]) in out["words"]
+    held = set(yaml.safe_load(k.read_text())["heldout_ids"])
+    assert out["points"][-1]["objects"] < 24 - len(held)   # held-out objects are never drawn
+
+
+def test_a_curve_reads_flat_or_rising_from_its_second_half():
+    pts = lambda *s: [{"objects": 10 * (j + 1), "score": x, "draws": [x - 0.01, x + 0.01]} for j, x in enumerate(s)]
+    assert spans_fit.reading(pts(0.5, 0.6, 0.70, 0.71, 0.70))["reading"] == "flat"
+    assert spans_fit.reading(pts(0.4, 0.5, 0.60, 0.70, 0.80))["reading"] == "rising"
+    assert spans_fit.reading(pts(0.4, 0.5))["reading"] == "too_few_points"

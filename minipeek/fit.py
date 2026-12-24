@@ -882,6 +882,15 @@ def main_fit(a) -> int:
                 raise FitError("--model is for --export-record: a stored model's record folder")
             print(json.dumps({"record": str(export_record(a.model, a.export_record, a.home))}))
             return 0
+        if a.curve:  # how the score grows with the label count; nothing is stored
+            if a.target != "spans" or not a.key:
+                raise FitError("--curve reads a learning curve for KEY --target spans")
+            from . import spans_fit
+
+            print(json.dumps(spans_fit.curve(a.key, media=a.media, embed_output=a.embed_output, pictures=a.embed != "none",
+                                             epochs=max(a.epochs, 300), l2=max(a.l2, 1e-2),
+                                             say=lambda s: print(s, file=sys.stderr, flush=True)), indent=1))
+            return 0
         if not (a.key and a.target and a.name and a.version):
             raise FitError("fit needs KEY, --target, --name and --version")
         if a.target == "spans":  # a model that writes several labelled spans per object: its own learner
@@ -961,6 +970,9 @@ def add_parsers(sub) -> None:
     s.add_argument("key", nargs="?", help="the answer key")
     s.add_argument("--target", help="a value name in the key, labels (each object's main span label), or spans (several "
                                     "labelled spans per object: a step model and a decoder, see spans_fit.py)")
+    s.add_argument("--curve", action="store_true", help="with --target spans: the score at several label counts (folds by "
+                                                        "source group, several draws) and whether more labels would "
+                                                        "help. Stores nothing")
     s.add_argument("--features", metavar="RECORD|MODULE:FUNCTION", help="features(item) -> a vector or dict of numbers")
     s.add_argument("--embed", choices=["text", "image", "none"], help="embed each object's media instead (--target "
                                                                        "spans: none trains on position alone)")

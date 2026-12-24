@@ -241,6 +241,73 @@ def fit(key_path: str | Path, *, name: str, version: str, home: str | Path | Non
             "confirm": f"minipeek predict --model {name}@{version} --key {key_path} --split heldout -o preds.json"}
 
 
+def curve(key_path: str | Path, *, media: str | Path | None = None, embed_output: str | None = None, pictures: bool = True,
+          step: float = 1.0, dims: int = 8, epochs: int = 400, lr: float = 0.5, l2: float = 1e-2, draws: int = 3,
+          folds: int = 5, say: Callable[[str], None] = lambda s: None) -> dict:
+    """How the score grows with the number of labelled objects, read before more labels are bought. The tuning
+    objects are cut into folds by source group; a fold is predicted by a model trained on n objects drawn from the
+    other folds, for several n and several draws. Nothing is stored and no held-out object is read."""
+    from . import defaults
+
+    key = measure.load_key(key_path)
+    ids = [i for i in measure.split_ids(key, "tuning") if key["objects"][i].get("spans")]
+    labels = sorted({s["label"] for i in ids for s in key["objects"][i]["spans"] if s.get("label")})
+    groups = {i: measure.group_of(key, i) for i in ids}
+    names = sorted(set(groups.values()))
+    folds = min(folds, len(names))
+    if folds < 3 or len(labels) < 2:
+        raise _fit.FitError(f"a learning curve needs 3 or more source groups and 2 or more labels; this key has "
+                            f"{len(names)} and {len(labels)}")
+    output = (embed_output or defaults.get("outputs.image")) if pictures else None
+    raw = {}
+    for it in _fit.items_of(key, ids, key_path, media, need=pictures):
+        say(f"features {it['id']}")
+        raw[it["id"]] = raw_features(it, step, output)
+    fold = {g: k % folds for k, g in enumerate(names)}
+    most = min(sum(fold[groups[i]] != k for i in ids) for k in range(folds))
+    sizes = sorted({n for n in (max(3, most // 5), most * 2 // 5, most * 3 // 5, most * 4 // 5, most) if 3 <= n <= most})
+    metric = "labelled_span_f1"
+    points = []
+    for n in sizes:
+        scores = []
+        for d in range(draws):
+            rng, preds = np.random.default_rng(d), {}
+            for k in range(folds):
+                pool = [i for i in ids if fold[groups[i]] != k]
+                train = sorted(rng.choice(pool, size=n, replace=False).tolist())
+                proj = _projection([raw[i][1] for i in train], dims) if output else None
+                feats = {i: {"ts": raw[i][0], "x": _design(raw[i][0], raw[i][1], raw[i][2], proj), "length": raw[i][2]}
+                         for i in ids}
+                try:
+                    t, _ = _train(key, train, feats, labels, epochs, lr, l2, d)
+                except Exception:  # a draw that misses a label cannot train: it has no score
+                    preds = None
+                    break
+                preds.update({i: _predict_one(t, feats[i], labels, step) for i in ids if fold[groups[i]] == k})
+            if preds:
+                scores.append(float(measure.score(key, preds, "tuning")["measures"][metric]))
+        if scores:
+            points.append({"objects": n, "score": round(float(np.mean(scores)), 4), "draws": [round(x, 4) for x in scores]})
+            say(f"{n} objects: {points[-1]['score']}")
+    return {"metric": metric, "folds": folds, "points": points, **reading(points)}
+
+
+def reading(points: list[dict]) -> dict:
+    """What a learning curve says: the gain over its second half, set against how much one draw differs from another."""
+    if len(points) < 3:
+        return {"reading": "too_few_points", "words": "too few sizes to read a curve from"}
+    mid, last = points[len(points) // 2 - 1 if len(points) % 2 == 0 else len(points) // 2], points[-1]
+    gain = last["score"] - mid["score"]
+    spread = float(np.mean([max(p["draws"]) - min(p["draws"]) for p in points if len(p["draws"]) > 1] or [0.0]))
+    flat = gain <= spread
+    return {"gain_second_half": round(gain, 4), "draw_spread": round(spread, 4), "reading": "flat" if flat else "rising",
+            "words": (f"flat: from {mid['objects']} to {last['objects']} objects the score moved {gain:+.3f}, inside what one draw "
+                      f"differs from another ({spread:.3f}). More labels of this kind are unlikely to help this model; change "
+                      f"the model or what it reads before buying labels") if flat else
+                     (f"rising: from {mid['objects']} to {last['objects']} objects the score gained {gain:+.3f}, more than one "
+                      f"draw differs from another ({spread:.3f}). More labels should still help")}
+
+
 def predict(model: Any, items: list[dict]) -> tuple[dict[str, dict], dict[str, str]]:
     """({object id: {"spans": [...]}}, {object id: why it has none}) from a stored span model."""
     f, t = model.card["features"], model.tensors

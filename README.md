@@ -65,6 +65,7 @@ minipeek hosted run spec.yaml --go                     # every vendor on the tun
 minipeek misses key.yaml out/openai.tuning.json        # how it is wrong: label, merged, split, boundary, missing
 minipeek hosted record spec.yaml --vendor V --name section_roles   # the best setup as a record folder
 minipeek fit key.yaml --target spans --name N --version v1   # the trained option: no outside call at run time
+minipeek fit key.yaml --target spans --curve                # would more labels help? read this before buying any
 minipeek judge judge.yaml                              # rivals: [out/rivals.yaml] joins every vendor; one blind read
 minipeek rubric my_case/case.yaml                      # every stage, pass or fail
 minipeek publish record/section_roles/v1               # private to your organization, or --public

@@ -143,8 +143,17 @@ A model trained on your data is always one of the routes:
 - **Student.** Train a small model on frozen features (`minipeek fit`, `minipeek train`). For spans,
   `minipeek fit KEY --target spans` labels each time step from where it falls and what the picture shows, then
   decodes whole spans in an order and with lengths seen in training. It runs with no outside call.
-- **Learning curve before more spend.** Train on 100, 200 and 400 items. Stop when the curve is flat below the bar
-  you set in the criteria.
+- **Learning curve before more spend.** `minipeek fit KEY --target spans --curve` trains on several label counts
+  (folds by source group, several draws), stores nothing and says whether the curve is flat or rising against the
+  spread between draws. Stop when it is flat below the bar you set in the criteria: a flat curve means the model or
+  what it reads is the limit, and more labels will not move it.
+- **What the first case showed.** A step model on position and pictures was flat from 30 labelled objects on. Three
+  hundred more objects labelled by the best hosted call, more picture dimensions and the spoken words each left it
+  inside the spread between draws, and nearly all of its misses were boundaries. The curve cost nothing and replaced
+  a paid labelling run.
+- **A committee is a route too, and it is scored like one.** Several readers of the same object, merged with no
+  parameter, looked better in development and landed inside the noise on blind data. Register the merge before the
+  blind read and expect the best single reader to be hard to beat.
 - The student is scored against the same key as every other route and cannot see the blind groups.
 
 ## 9. What a route costs, and what caching saves
