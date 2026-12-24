@@ -112,7 +112,11 @@ def main() -> int:
                "every_run": [{m: r.get(m) for m in ("time_to_first_result_s", "time_per_iteration_s", "total_s")} for r in runs]}
         print(json.dumps(out, indent=1))
         return _check(a, out)
-    work = Path(tempfile.mkdtemp(prefix="minipeek-bench-"))
+    # the store goes on a memory-backed directory when the machine has one: the gate is on minipeek's own compute, and
+    # a runner with a slow disk doubled the apply phase (file writes) while every compute phase stayed as fast
+    # (12-23: time to first result 1.5 to 2.8 s on such a runner against 0.33 to 0.65 s on the others)
+    shm = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
+    work = Path(tempfile.mkdtemp(prefix="minipeek-bench-", dir=shm))
     os.environ["MINIPEEK_HOME"] = str(work / "home")
     os.environ.setdefault("MINIPEEK_EMBEDDINGS", "hash")
     os.environ["MINIPEEK_CACHE"] = str(work / "cache")
