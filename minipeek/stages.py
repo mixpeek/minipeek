@@ -177,8 +177,23 @@ def _content_vec(ref: str, e) -> np.ndarray:
     raise StageError(f"a content query must be a picture, a video or text: {ref[:80]!r} is neither")
 
 
+def _collection_name(ns, cid) -> str | None:
+    try:
+        return scope_name(ns, cid) if cid else None
+    except Exception:  # noqa: BLE001 - a name is only a second way to match
+        return None
+
+
 def _query_vec(q: dict, out: str, ctx: Ctx) -> np.ndarray | None:
     mode, value = q.get("input_mode", "text"), q.get("value")
+    if mode == "document" and value in (None, "", []):
+        # Mixpeek's document query names its document in document_ref ({collection_id, document_id}); value was read
+        # alone, so the documented form embedded nothing and answered completed with 0 results.
+        ref = q.get("document_ref")
+        if not isinstance(ref, dict):
+            raise StageError("a document query names its document in document_ref: {collection_id, document_id}")
+        # As Mixpeek: a reference whose slots rendered empty is an empty input (the search is skipped), not an error.
+        value = ref if ref.get("document_id") else None
     if mode == "content" and value in (None, "", []):
         c = q.get("content") or {}
         value = c.get("url") or (("data:;base64," + c["base64"]) if c.get("base64") else None)
@@ -195,6 +210,10 @@ def _query_vec(q: dict, out: str, ctx: Ctx) -> np.ndarray | None:
         ref = value if isinstance(value, dict) else {"document_id": value}
         for d in ctx.ns.all_documents():
             if d["document_id"] == ref.get("document_id"):
+                col = ref.get("collection_id")
+                if col and d.get("collection_id") and col not in (
+                        d["collection_id"], _collection_name(ctx.ns, d["collection_id"])):
+                    raise StageError(f"document {ref.get('document_id')} is not in collection {col}")
                 v = (d.get("_vectors") or {}).get(out)
                 if v is None:
                     raise StageError(f"document {ref.get('document_id')} has no {out} vector")
