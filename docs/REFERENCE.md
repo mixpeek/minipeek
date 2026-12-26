@@ -1115,7 +1115,9 @@ minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpe
   ([the file](../examples/talks.walkthrough.yaml)). `#/run/<retriever>` and `#/browse/<collection>` open those pages on
   one retriever or collection.
 - **API** under `/v1`. Where Mixpeek has the same call, minipeek uses its path, body and `X-Namespace` header. Point a Mixpeek client at
-  `http://127.0.0.1:8088`. The OpenAPI spec is at `/openapi.json`.
+  `http://127.0.0.1:8088`. The OpenAPI spec is at `/openapi.json`. `/healthz` answers as soon as the server is up;
+  `/readyz` answers 200 once every namespace has been read at start (503 with the progress until then), so a client
+  that waits for it never meets a slow first read.
 - **A page of documents with only the fields you show**: pass `select`, as on Mixpeek. A photo grid needs a fraction
   of each document:
 

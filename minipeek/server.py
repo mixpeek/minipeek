@@ -91,10 +91,43 @@ def create_app(store: Store | None = None) -> FastAPI:
         # w: a still no wider than w pixels, made once (media.thumbnail)
         return FileResponse(media.thumbnail(path, w) if w else path)
 
+    # Readiness: /healthz said ok while the first list still waited on reading the namespace's documents (about 100 s
+    # after a restart of a 6,700-photo store, 12-26). A background thread reads every namespace at start; /readyz
+    # answers 503 with its progress until it is done, and 200 after.
+    warm = {"ready": False, "loaded": 0, "total": None, "error": None}
+
+    def _warm() -> None:
+        try:
+            spaces = list(svc.store.namespaces())
+            warm["total"] = len(spaces)
+            for ns in spaces:
+                with ns._lock:
+                    ns._sync()
+                warm["loaded"] += 1
+        except Exception as exc:  # noqa: BLE001 - a namespace that fails to read is reported, not raised
+            warm["error"] = f"{type(exc).__name__}: {exc}"
+        finally:
+            warm["ready"] = True
+
+    import threading
+
+    threading.Thread(target=_warm, name="minipeek-warm", daemon=True).start()
+
     @app.get("/v1/health")
     @app.get("/healthz")
     def health():
-        return {"status": "ok", "version": __version__, "store": str(svc.store.root)}
+        """Liveness: the server answers. ``ready`` says whether every namespace has been read (see /readyz)."""
+        return {"status": "ok", "version": __version__, "store": str(svc.store.root), "ready": warm["ready"]}
+
+    @app.get("/readyz")
+    def ready():
+        """200 once every namespace's documents have been read at start, 503 with the progress until then."""
+        from fastapi.responses import JSONResponse
+
+        body = {"ready": warm["ready"], "namespaces_loaded": warm["loaded"], "namespaces": warm["total"]}
+        if warm["error"]:
+            body["error"] = warm["error"]
+        return JSONResponse(body, status_code=200 if warm["ready"] else 503)
 
     # namespaces
     def ns_view(rec: dict) -> dict:
