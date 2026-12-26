@@ -67,6 +67,26 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     NS = Header(None, alias="X-Namespace")
 
+    from . import links
+
+    def _signed(out, request: Request, ns, on) -> object:
+        """return_presigned_urls: local files the answer names become links to /minipeek/media (links.py)."""
+        return links.sign(out, str(request.base_url), ns.id) if on and isinstance(out, (dict, list)) else out
+
+    @app.get("/minipeek/media/{namespace_id}", include_in_schema=False)  # plays the object store for a presigned GET
+    def media_file(namespace_id: str, ref: str = Query(...)):
+        """The file a return_presigned_urls link names: served only when a document or object of this namespace names
+        it, as /ui/media decides (Namespace.media_refs). Outside /v1: Mixpeek's link goes to its object store."""
+        from fastapi.responses import FileResponse, RedirectResponse
+
+        from . import extract, media
+
+        if ref not in svc.ns(namespace_id).media_refs(extract.MEDIA_FIELDS):
+            raise ApiError(404, "no document or object in this namespace names that file")
+        if ref.startswith(("http://", "https://")):
+            return RedirectResponse(ref)
+        return FileResponse(media.local_path(ref))
+
     @app.get("/v1/health")
     @app.get("/healthz")
     def health():
@@ -727,13 +747,20 @@ def create_app(store: Store | None = None) -> FastAPI:
         return {"deleted": svc.ns(x_namespace).delete("collections", c)["collection_id"]}
 
     @app.post("/v1/collections/{c}/documents/list")
-    def list_documents(c: str, body: dict | None = Body(None), include_total: bool = Query(False), x_namespace: str = NS):
-        return svc.list_documents(svc.ns(x_namespace), c, {**(body or {}), **({"include_total": True} if include_total else {})})
+    def list_documents(c: str, request: Request, body: dict | None = Body(None), include_total: bool = Query(False),
+                       return_presigned_urls: bool = Query(False), x_namespace: str = NS):
+        ns, body = svc.ns(x_namespace), dict(body or {})
+        sign = body.pop("return_presigned_urls", False) or return_presigned_urls
+        out = svc.list_documents(ns, c, {**body, **({"include_total": True} if include_total else {})})
+        return _signed(out, request, ns, sign)
 
     @app.get("/v1/collections/{c}/documents")
-    def list_documents_get(c: str, limit: int = Query(10), offset: int = Query(0), return_vectors: bool = Query(False),
+    def list_documents_get(c: str, request: Request, limit: int = Query(10), offset: int = Query(0),
+                           return_vectors: bool = Query(False), return_presigned_urls: bool = Query(False),
                            x_namespace: str = NS):
-        return svc.list_documents(svc.ns(x_namespace), c, {"limit": limit, "offset": offset, "return_vectors": return_vectors})
+        ns = svc.ns(x_namespace)
+        out = svc.list_documents(ns, c, {"limit": limit, "offset": offset, "return_vectors": return_vectors})
+        return _signed(out, request, ns, return_presigned_urls)
 
     @app.get("/v1/collections/{c}/documents/count")
     def count_documents(c: str, x_namespace: str = NS):
@@ -751,9 +778,11 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     # documents by id across the namespace (Mixpeek's Documents routes)
     @app.post("/v1/documents/list")
-    def list_documents_anywhere(body: dict = Body(default={}), limit: int | None = None, offset: int | None = None,
-                                x_namespace: str = NS):
-        return _de(de.list_anywhere, svc, svc.ns(x_namespace), body, limit, offset)
+    def list_documents_anywhere(request: Request, body: dict = Body(default={}), limit: int | None = None,
+                                offset: int | None = None, x_namespace: str = NS):
+        ns, body = svc.ns(x_namespace), dict(body)
+        sign = body.pop("return_presigned_urls", False)
+        return _signed(_de(de.list_anywhere, svc, ns, body, limit, offset), request, ns, sign)
 
     @app.post("/v1/documents/list/batch")
     def list_documents_batch(body: dict = Body(...), x_namespace: str = NS):
@@ -830,10 +859,10 @@ def create_app(store: Store | None = None) -> FastAPI:
         return {"document_id": d, "deleted": True}
 
     @app.post("/v1/documents/batch-get")
-    def batch_get_documents(body: dict = Body(...), x_namespace: str = NS):
+    def batch_get_documents(request: Request, body: dict = Body(...), x_namespace: str = NS):
         """Mixpeek's BatchGetDocumentsRequest -> BatchGetDocumentsResponse: the documents with these ids, from any
-        collection in the namespace, and the ids not found. return_presigned_urls is accepted; minipeek serves local
-        files, so there is nothing to sign."""
+        collection in the namespace, and the ids not found. return_presigned_urls defaults to true here, as on Mixpeek:
+        a local file a document names becomes a link to /minipeek/media; false answers the stored paths."""
         ids = body.get("document_ids")
         if not isinstance(ids, list) or not ids or len(ids) > 1000 or not all(isinstance(i, str) for i in ids):
             raise ApiError(422, "document_ids is a list of 1 to 1000 document ids")
@@ -850,18 +879,20 @@ def create_app(store: Store | None = None) -> FastAPI:
                     found[row["document_id"]] = public(row, False)
             if len(found) == len(wanted):
                 break
-        return {"documents": [found[i] for i in dict.fromkeys(ids) if i in found],
-                "not_found": [i for i in dict.fromkeys(ids) if i not in found]}
+        out = {"documents": [found[i] for i in dict.fromkeys(ids) if i in found],
+               "not_found": [i for i in dict.fromkeys(ids) if i not in found]}
+        return _signed(out, request, ns, body.get("return_presigned_urls", True) is not False)
 
     @app.get("/v1/collections/{c}/documents/{d}")
-    def get_document(c: str, d: str, return_vectors: bool = False, x_namespace: str = NS):
+    def get_document(c: str, d: str, request: Request, return_vectors: bool = False,
+                     return_presigned_urls: bool = False, x_namespace: str = NS):
         ns = svc.ns(x_namespace)
         hit = next((x for x in ns.rows("collections", svc._get(ns, "collections", c)["collection_id"]) if x["document_id"] == d), None)
         if hit is None:
             raise ApiError(404, f"document '{d}' not found")
         from .service import public
 
-        return public(hit, return_vectors)
+        return _signed(public(hit, return_vectors), request, ns, return_presigned_urls)
 
     @app.post("/v1/collections/{c}/documents")
     def create_document(c: str, body: dict = Body(...), x_namespace: str = NS):
@@ -1273,8 +1304,11 @@ def create_app(store: Store | None = None) -> FastAPI:
             raise ApiError(422, str(e)) from None
 
     @app.post("/v1/retrievers/execute")
-    def execute_adhoc(body: dict = Body(...), x_namespace: str = NS):
-        return svc.execute_adhoc(svc.ns(x_namespace), body)
+    def execute_adhoc(request: Request, body: dict = Body(...), return_presigned_urls: bool = Query(False),
+                      x_namespace: str = NS):
+        ns, body = svc.ns(x_namespace), dict(body)
+        sign = body.pop("return_presigned_urls", False) or return_presigned_urls
+        return _signed(svc.execute_adhoc(ns, body), request, ns, sign)
 
     @app.get("/v1/events")
     def list_events(event_type: str | None = Query(None), limit: int | None = Query(None),
@@ -1290,8 +1324,13 @@ def create_app(store: Store | None = None) -> FastAPI:
                                        cursor or next_cursor or after, collection_id)
 
     @app.post("/v1/retrievers/{r}/execute")
-    def execute(r: str, body: dict = Body(default={}), x_namespace: str = NS):
-        return svc.execute(svc.ns(x_namespace), r, body)
+    def execute(r: str, request: Request, body: dict = Body(default={}), return_presigned_urls: bool = Query(False),
+                x_namespace: str = NS):
+        """Mixpeek's execute. return_presigned_urls (body or query) turns the local files the results name into
+        links to this server, as Mixpeek signs stored media."""
+        ns, body = svc.ns(x_namespace), dict(body)
+        sign = body.pop("return_presigned_urls", False) or return_presigned_urls
+        return _signed(svc.execute(ns, r, body), request, ns, sign)
 
     # taxonomies
     @app.post("/v1/taxonomies")
