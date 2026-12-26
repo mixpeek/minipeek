@@ -21,6 +21,18 @@ byte and a msgpack payload, positional, as Mixpeek's shard writes it:
 
 A namespace with commits and no generation is a complete v2 namespace: a reader answers from the generation (none)
 plus the WAL tail (all of it). Mixpeek's compactor folds the tail into a generation when the prefix is served by it.
+
+minipeek writes no generation, so its own restart would read every commit: 6,700 photos left about 35,000 commit
+files and a restart took about 100 s to answer. `replay` keeps a checkpoint per namespace instead, outside the
+namespace's prefix so the plane stays plain MVS v2 to every other reader:
+
+    <root>/.checkpoints/<namespace_id>/<desc(n)>-<footer hex>.ckpt
+
+It is a msgpack map holding one v2 commit object numbered n (every live row as an upsert, checked by the codec's
+own digest) and the commit that last wrote each row. The footer hex is the last 16 bytes of the namespace's real
+commit n, so a namespace dropped and written again never reads an old checkpoint. A restart reads the checkpoint
+and the commits after n. It is rewritten once CHECKPOINT_EVERY commits have been read past it; deleting it only
+costs one full read.
 Locally, a commit is created with link(2), which refuses an existing name, so two processes can't both claim one
 number (the create-only put the format asks of its store).
 """
@@ -47,6 +59,10 @@ MvsError, decode_commit, decode_op, desc, encode_commit, encode_op, _json_bytes,
     _W.MvsError, _W.decode_commit, _W.decode_op, _W.desc, _W.encode_commit, _W.encode_op, _W.json_bytes, _W.undesc)
 
 CALLS = 2
+#: Commits read past a namespace's checkpoint before replay writes a new one.
+CHECKPOINT_EVERY = int(os.environ.get("MINIPEEK_CHECKPOINT_EVERY", "200"))
+
+
 class FormatError(MvsError):
     """A refusal of the plane here (a gap in the commit numbers, a taken number). The codec's own refusals are
     MvsError, its parent, with the spec's refusal code."""
@@ -136,6 +152,105 @@ class Plane:
         import shutil
 
         shutil.rmtree(self.prefix(ns), ignore_errors=True)
+        shutil.rmtree(self._checkpoints(ns), ignore_errors=True)
+
+    # ---- checkpoints: minipeek's restart, not part of the format ---------------------------------------------------
+    def _checkpoints(self, ns: str) -> Path:
+        self.prefix(ns)  # refuses an id the format can't name
+        return self.root / ".checkpoints" / ns
+
+    def _footer(self, ns: str, n: int) -> str | None:
+        try:
+            with open(self.prefix(ns) / "wal" / f"{desc(n)}.wal", "rb") as f:
+                f.seek(-FOOTER, os.SEEK_END)
+                return f.read(FOOTER).hex()
+        except OSError:
+            return None
+
+    def load_checkpoint(self, ns: str) -> dict | None:
+        """{commit, ops, row_commits} from the newest checkpoint that still matches the namespace, else None."""
+        import msgpack
+
+        d = self._checkpoints(ns)
+        try:
+            names = sorted(x for x in os.listdir(d) if x.endswith(".ckpt"))
+        except OSError:
+            return None
+        for name in names:  # newest first: desc() sorts that way
+            stem = name[: -len(".ckpt")]
+            num, _, footer = stem.partition("-")
+            n = undesc(f"{num}.wal")
+            if n is None or self._footer(ns, n) != footer:
+                continue
+            try:
+                doc = msgpack.unpackb((d / name).read_bytes(), raw=False)
+                c = decode_commit(doc["commit_object"], expect=n)
+                commits = list(doc["row_commits"])
+                if len(commits) != len(c["ops"]):
+                    continue
+            except Exception:  # noqa: BLE001 - a bad checkpoint only costs a full read
+                continue
+            return {"commit": n, "ops": c["ops"], "row_commits": commits}
+        return None
+
+    def write_checkpoint(self, ns: str, n: int, rows: dict[str, dict]) -> bool:
+        """Write the checkpoint of commit `n` from {id: {"payload", "vectors", "commit"}}; drop older ones."""
+        import msgpack
+
+        footer = self._footer(ns, n)
+        if footer is None or not rows:
+            return False
+        ops = [("upsert", pid, r["vectors"], r["payload"]) for pid, r in rows.items()]
+        doc = {"format": 1, "commit_object": encode_commit(n, ops, self.writer),
+               "row_commits": [int(r["commit"]) for r in rows.values()]}
+        d = self._checkpoints(ns)
+        d.mkdir(parents=True, exist_ok=True)
+        name = f"{desc(n)}-{footer}.ckpt"
+        tmp = d / f".{name}.{secrets.token_hex(6)}.tmp"
+        tmp.write_bytes(msgpack.packb(doc, use_bin_type=True))
+        os.replace(tmp, d / name)
+        for old in os.listdir(d):
+            if old.endswith(".ckpt") and old != name:
+                (d / old).unlink(missing_ok=True)
+        return True
+
+    def replay(self, ns: str, after: int = 0) -> Iterator[dict]:
+        """`read`, with a reader starting from nothing served from the namespace's checkpoint: first one entry
+        {commit: n, ops, row_commits} holding every live row as of commit n, then the commits after n. After
+        CHECKPOINT_EVERY commits past the checkpoint have been read, a new one is written at the end."""
+        if after:
+            yield from self.read(ns, after)
+            return
+        ck = self.load_checkpoint(ns)
+        rows: dict[str, dict] = {}
+        start = 0
+        if ck is not None:
+            yield ck
+            start = ck["commit"]
+            for op, n in zip(ck["ops"], ck["row_commits"]):
+                rows[op[1]] = {"payload": op[3], "vectors": op[2], "commit": n}
+        read = 0
+        for c in self.read(ns, after=start):
+            yield c
+            read += 1
+            for op in c["ops"]:
+                if op[0] == "upsert":
+                    prev = rows.get(op[1])
+                    rows[op[1]] = {"payload": op[3], "vectors": {**(prev["vectors"] if prev else {}), **(op[2] or {})},
+                                   "commit": c["commit"]}
+                elif op[0] == "delete":
+                    rows.pop(op[1], None)
+                else:
+                    plain = {i: {"payload": r["payload"], "vectors": r["vectors"]} for i, r in rows.items()}
+                    apply(plain, op)
+                    # as Table folds these ops: every row left carries this commit
+                    rows = {i: {**r, "commit": c["commit"]} for i, r in plain.items()}
+            start = c["commit"]
+        if read >= CHECKPOINT_EVERY:
+            try:
+                self.write_checkpoint(ns, start, rows)
+            except Exception:  # noqa: BLE001 - a checkpoint is an optimisation; never fail a read for it
+                pass
 
 
 def _create_only(path: Path, data: bytes, quiet: bool = False) -> bool:

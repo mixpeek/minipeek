@@ -88,22 +88,24 @@ class Table:
                 self._touched = touched
             moved = False
             if head > self.head:
-                for c in self.plane.read(self.id, after=self.head):
-                    self._fold(c["commit"], c["ops"], own=False)
+                for c in self.plane.replay(self.id, after=self.head):
+                    self._fold(c["commit"], c["ops"], own=False, row_commits=c.get("row_commits"))
                     self.head = c["commit"]
                     moved = True
             self._mtime = m
             return moved
 
-    def _fold(self, n: int, ops: list[tuple], own: bool) -> None:
-        for op in ops:
+    def _fold(self, n: int, ops: list[tuple], own: bool, row_commits: list[int] | None = None) -> None:
+        """`row_commits`: a checkpoint's commit for each of its upserts (mvs.Plane.replay)."""
+        for i, op in enumerate(ops):
             k = op[0]
             if k == "upsert":
                 pid, vecs = op[1], op[2]
                 prev = self._rows.get(pid)
                 merged = {**(prev["vectors"] if prev else {}), **(vecs or {})}
                 b = op[4] if len(op) > 4 else mvs._json_bytes(op[3])
-                self._rows[pid] = {"payload": json.loads(b), "vectors": merged, "commit": n}
+                at = row_commits[i] if row_commits else n
+                self._rows[pid] = {"payload": json.loads(b), "vectors": merged, "commit": at}
                 self._fp[pid] = b
                 if not own:
                     self._touched.add(pid)

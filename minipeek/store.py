@@ -297,7 +297,7 @@ class Namespace:
         if head < self._head:  # the namespace was dropped and written again: read it from the start
             self._head, self._points, self._fp = 0, {}, {}
         if head > self._head:
-            for c in self.plane.read(self.id, after=self._head):
+            for c in self.plane.replay(self.id, after=self._head):
                 self._fold(c["ops"])
                 self._head = c["commit"]
             self._groups = None
