@@ -1026,6 +1026,8 @@ def _multimodal_still(row, coll, fe, p, from_collection, out_name, emb) -> list[
                 d["ocr_text"] = media.ocr(media.read_bytes(image))
             except ValueError as ex:
                 _warn(d, f"OCR could not read this picture: {str(ex)[:160]}")
+        if p.get("read_exif"):
+            d.update(_still_facts(media.read_bytes(image), d))
     elif text:
         d["text"] = text
         if emb:
@@ -1036,6 +1038,55 @@ def _multimodal_still(row, coll, fe, p, from_collection, out_name, emb) -> list[
         d["_internal"]["embedder"] = emb.name
     _describe(d, p, images=[media.read_bytes(image)] if image else None, text=text)
     return [d]
+
+
+#: The fields read_exif writes on a still, each null when the picture does not say.
+EXIF_FIELDS = ("taken_at", "latitude", "longitude", "width", "height", "camera")
+
+
+def _still_facts(raw: bytes, d: dict) -> dict:
+    """read_exif: when and where a still was taken and with what, from its EXIF.
+
+    taken_at is DateTimeOriginal (else DateTime) as ISO 8601, with OffsetTimeOriginal when the
+    camera wrote one; latitude and longitude are signed decimal degrees from the GPS block; camera
+    is Make and Model. width and height are the picture's own pixel size, which every decodable
+    picture has, EXIF or not. Anything the picture does not carry is null, so a filter or a sort on
+    these fields sees the same keys on every document.
+    """
+    out: dict[str, Any] = dict.fromkeys(EXIF_FIELDS)
+    try:
+        from PIL import Image
+    except ImportError:
+        _warn(d, "read_exif needs Pillow (pip install pillow); EXIF fields left null")
+        return out
+    try:
+        with Image.open(io.BytesIO(raw)) as img:
+            out["width"], out["height"] = img.size
+            exif = img.getexif()
+    except Exception as ex:  # noqa: BLE001 - any undecodable picture keeps its other fields
+        _warn(d, f"read_exif could not open this picture: {str(ex)[:160]}")
+        return out
+    sub = exif.get_ifd(0x8769)  # the Exif IFD holds the original capture time
+    when = sub.get(36867) or exif.get(306)
+    if isinstance(when, str) and len(when) >= 19 and when[4] == ":" and when[7] == ":":
+        iso = when[:10].replace(":", "-") + "T" + when[11:19]
+        offset = sub.get(36881)
+        out["taken_at"] = iso + offset if isinstance(offset, str) and len(offset) == 6 else iso
+    gps = exif.get_ifd(0x8825)
+    out["latitude"] = _gps_degrees(gps.get(2), gps.get(1), "S")
+    out["longitude"] = _gps_degrees(gps.get(4), gps.get(3), "W")
+    camera = " ".join(str(v).strip("\x00 ") for v in (exif.get(271), exif.get(272)) if v)
+    out["camera"] = camera or None
+    return out
+
+
+def _gps_degrees(dms, ref, negative: str) -> float | None:
+    try:
+        deg, mins, secs = (float(v) for v in dms)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+    value = deg + mins / 60 + secs / 3600
+    return round(-value if str(ref or "").strip().upper() == negative else value, 7)
 
 
 def _has_children(coll: dict) -> bool:

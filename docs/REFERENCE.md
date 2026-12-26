@@ -716,6 +716,11 @@ and `run_transcription_embedding` transcribe speech (Whisper, once per file) int
 for video and audio alike; text_extractor's `split_by` (`sentences`, `paragraphs`, `pages`, `words`, `characters`)
 with `chunk_size` and `chunk_overlap` cuts text into passages. A PDF sample is read as text with its pages kept.
 
+`read_exif: true` on a still image writes `taken_at` (ISO 8601, with the camera's UTC offset when it recorded one),
+`latitude` and `longitude` (signed decimal degrees), `camera` (make and model), and `width` and `height` (the
+picture's pixel size). A field the picture does not carry is null, so a photo with no EXIF still has every key. It
+needs Pillow; Mixpeek's hosted extractor does not take this parameter yet.
+
 explore searches these trees itself. Each round it tries every decomposition one change away: a tier added under one
 that is there (frames under scenes, the text read from those frames, passages under a document), a tier removed, a
 different cut, or a change to the search. When no single change gains, it tries two at once before it stops. The
