@@ -1048,6 +1048,13 @@ as JSON lines (vectors as their lengths; add `--vectors` for the values). mvs-fo
 like any other. A store an older minipeek wrote as JSON files is imported the first time it opens, and each file it
 read is renamed to `<name>.imported`.
 
+A restart reads each namespace's checkpoint and the commits written after it, not every commit since the namespace
+began. Checkpoints sit in `<plane>/.checkpoints/<namespace_id>/` beside the namespaces, so the planes stay plain MVS
+v2 for any other reader, and one is rewritten after 200 commits (`MINIPEEK_CHECKPOINT_EVERY`) have been read past it.
+Deleting them costs one full read. minipeek writes no generation, so the write log itself keeps every commit: when
+you import a library, upload many objects per call (`POST /v1/buckets/{bucket}/objects/batch`), since each
+single-object upload is one commit file.
+
 These stay files, and why:
 
 - **Uploaded media** (`namespaces/<name>/uploads/<id>/<file>`) and uploaded model archives (`models/<namespace_id>/`):
@@ -1109,6 +1116,21 @@ minipeek import-mvs ./share --api https://api.mixpeek.com           # into Mixpe
   one retriever or collection.
 - **API** under `/v1`. Where Mixpeek has the same call, minipeek uses its path, body and `X-Namespace` header. Point a Mixpeek client at
   `http://127.0.0.1:8088`. The OpenAPI spec is at `/openapi.json`.
+- **A page of documents with only the fields you show**: pass `select`, as on Mixpeek. A photo grid needs a fraction
+  of each document:
+
+  ```bash
+  curl -s -X POST http://127.0.0.1:8088/v1/collections/<collection>/documents/list -H 'X-Namespace: photos' \
+    -H 'Content-Type: application/json' \
+    -d '{"limit": 200, "select": ["document_id", "image_url", "taken_at"], "return_presigned_urls": true}'
+  ```
+
+- **Media links**: with `return_presigned_urls: true` a document's local file comes back as a link to this server,
+  `/minipeek/media/<namespace_id>?ref=<file>`, as Mixpeek returns a signed URL, and the stored path stays beside it as
+  `<field>_ref` (for example `image_url_ref`), the value `/ui/media?ref=` takes. Links start with the address the
+  request came to, or with `MINIPEEK_PUBLIC_URL` when it is set, for a minipeek behind a proxy. Add `w=<pixels>` to
+  either media route for a still no wider than that (16 to 4096), made once and kept in the cache: a grid of 200 px
+  tiles asks for `w=200` instead of loading each 1,024 px preview.
 - **MCP**: `claude mcp add minipeek -- minipeek mcp`. Tools: `apply_manifest`, `describe_namespace`,
   `execute_retriever`, `evaluate_retriever`, `tune_retriever`, `export_manifest`, `push_to_mixpeek`, `list_documents`, `run_cluster`,
   `sql`, `explore`, `import_signals`, `experiments`. Give an agent your data and your questions, and watch it
