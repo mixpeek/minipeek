@@ -313,15 +313,7 @@ def mount(app: FastAPI, svc: Service) -> None:
     @app.get("/ui/media", include_in_schema=False)
     def ui_media(ns: str = Query(...), ref: str = Query(...)):
         """A blob or clip a document or object of this namespace names; nothing else on disk is served."""
-        n = svc.ns(ns)
-        known = set()
-        for b in n.list("buckets"):
-            for o in n.rows("buckets", b["bucket_id"]):
-                known.update(str(bl.get("data")) for bl in o.get("blobs") or [])
-        for c in n.list("collections"):
-            for d in n.rows("collections", c["collection_id"]):
-                known.update(str(d.get(k)) for k in extract.MEDIA_FIELDS if d.get(k))
-        if ref not in known:
+        if ref not in svc.ns(ns).media_refs(extract.MEDIA_FIELDS):
             raise ApiError(404, "no document or object in this namespace names that blob")
         if ref.startswith(("http://", "https://")):
             return RedirectResponse(ref)

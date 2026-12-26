@@ -148,6 +148,7 @@ class Namespace:
         self._points: dict[str, tuple[tuple[str, str] | None, dict]] = {}
         self._groups: dict[tuple[str, str], list[dict]] | None = None
         self._fp: dict[str, bytes] = {}
+        self._media: tuple[tuple, frozenset[str]] | None = None  # (what it was built from, the refs)
 
     def _import_files(self) -> None:
         """What an older minipeek kept in JSON files beside the namespace, imported into its table once."""
@@ -390,6 +391,31 @@ class Namespace:
             if any(row.get(GROUP_FIELD[kind]) not in (None, r[ID_FIELD[kind]]) for row in new):
                 raise Conflict(f"rows for {kind[:-1]} {r[ID_FIELD[kind]]} name another one")
             self._commit([_to_point(kind, {GROUP_FIELD[kind]: r[ID_FIELD[kind]], **row}, r.get(NAME_FIELD[kind])) for row in new])
+
+    def media_refs(self, fields: Iterable[str]) -> frozenset[str]:
+        """Every blob a bucket object holds and every media field a collection document names, as strings.
+
+        Built once and kept until the namespace changes: the key is the commit head and the bucket and collection
+        ids, so any write (here or in another process) or a resource added or removed builds it again. /ui/media
+        asks this for each file it serves, and a page of 60 thumbnails used to read every row 60 times."""
+        fields = tuple(fields)
+        buckets = sorted(b["bucket_id"] for b in self.list("buckets"))
+        collections = sorted(c["collection_id"] for c in self.list("collections"))
+        with self._lock:
+            self._sync()
+            key = (self._head, tuple(buckets), tuple(collections), fields)
+            if self._media is not None and self._media[0] == key:
+                return self._media[1]
+            known: set[str] = set()
+            for b in buckets:
+                for o in self._groups.get(("buckets", b), ()):
+                    known.update(str(bl.get("data")) for bl in o.get("blobs") or [])
+            for c in collections:
+                for d in self._groups.get(("collections", c), ()):
+                    known.update(str(d.get(k)) for k in fields if d.get(k))
+            refs = frozenset(known)
+            self._media = (key, refs)
+            return refs
 
     def all_documents(self) -> list[dict]:
         out = []
