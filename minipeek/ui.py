@@ -311,13 +311,16 @@ def mount(app: FastAPI, svc: Service) -> None:
         return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
     @app.get("/ui/media", include_in_schema=False)
-    def ui_media(ns: str = Query(...), ref: str = Query(...)):
-        """A blob or clip a document or object of this namespace names; nothing else on disk is served."""
+    def ui_media(ns: str = Query(...), ref: str = Query(...),
+                 w: int | None = Query(None, ge=media.THUMB_MIN, le=media.THUMB_MAX)):
+        """A blob or clip a document or object of this namespace names; nothing else on disk is served. ``w``: a
+        still image no wider than w pixels (media.thumbnail)."""
         if ref not in svc.ns(ns).media_refs(extract.MEDIA_FIELDS):
             raise ApiError(404, "no document or object in this namespace names that blob")
         if ref.startswith(("http://", "https://")):
             return RedirectResponse(ref)
-        return FileResponse(media.local_path(ref))
+        path = media.local_path(ref)
+        return FileResponse(media.thumbnail(path, w) if w else path)
 
 
 __all__ = ["graph", "mount", "walkthrough", "json"]

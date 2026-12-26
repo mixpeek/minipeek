@@ -365,3 +365,38 @@ def pdf_text(path: str) -> str:
     if p.returncode != 0:
         raise ValueError(f"pdftotext could not read {path}: {p.stderr.strip()[:300]}")
     return p.stdout
+
+
+#: Widths a thumbnail may be asked at, so a caller can't fill the cache with one entry per pixel.
+THUMB_MIN, THUMB_MAX = 16, 4096
+
+
+def thumbnail(path: Path, width: int, cache_root: Path | None = None) -> Path:
+    """``path`` no wider than ``width``: a JPEG made once and kept under ``cache_root/thumbs`` (keyed by the file, its
+    size and mtime, and the width; media's cache by default), or ``path`` itself when it is no wider already, is not a still image, or Pillow is
+    missing. A 200 px grid of 1,024 px previews loaded about five times the pixels it showed (amux Photos, 12-26)."""
+    width = max(THUMB_MIN, min(THUMB_MAX, int(width)))
+    try:
+        st = path.stat()
+    except OSError:
+        return path
+    key = hashlib.sha256(f"{path.resolve()}|{st.st_size}|{st.st_mtime_ns}|{width}".encode()).hexdigest()[:32]
+    out = (cache_root or cache_dir()) / "thumbs" / key[:2] / f"{key}.jpg"
+    if out.exists():
+        return out
+    try:
+        from PIL import Image
+
+        with Image.open(path) as img:
+            if getattr(img, "is_animated", False) or img.width <= width:
+                return path
+            img.thumbnail((width, max(1, round(img.height * width / img.width))))
+            if img.mode not in ("RGB", "L"):
+                img = img.convert("RGB")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_name(f".{out.name}.{os.getpid()}.tmp")
+            img.save(tmp, "JPEG", quality=82, optimize=True)
+            os.replace(tmp, out)
+            return out
+    except Exception:  # noqa: BLE001 - not an image Pillow reads (a video, a PDF): serve the file itself
+        return path

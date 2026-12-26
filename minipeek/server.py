@@ -71,10 +71,12 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     def _signed(out, request: Request, ns, on) -> object:
         """return_presigned_urls: local files the answer names become links to /minipeek/media (links.py)."""
-        return links.sign(out, str(request.base_url), ns.id) if on and isinstance(out, (dict, list)) else out
+        if not (on and isinstance(out, (dict, list))):
+            return out
+        return links.sign(out, links.public_base(str(request.base_url)), ns.id)
 
     @app.get("/minipeek/media/{namespace_id}", include_in_schema=False)  # plays the object store for a presigned GET
-    def media_file(namespace_id: str, ref: str = Query(...)):
+    def media_file(namespace_id: str, ref: str = Query(...), w: int | None = Query(None, ge=16, le=4096)):
         """The file a return_presigned_urls link names: served only when a document or object of this namespace names
         it, as /ui/media decides (Namespace.media_refs). Outside /v1: Mixpeek's link goes to its object store."""
         from fastapi.responses import FileResponse, RedirectResponse
@@ -85,7 +87,9 @@ def create_app(store: Store | None = None) -> FastAPI:
             raise ApiError(404, "no document or object in this namespace names that file")
         if ref.startswith(("http://", "https://")):
             return RedirectResponse(ref)
-        return FileResponse(media.local_path(ref))
+        path = media.local_path(ref)
+        # w: a still no wider than w pixels, made once (media.thumbnail)
+        return FileResponse(media.thumbnail(path, w) if w else path)
 
     @app.get("/v1/health")
     @app.get("/healthz")
@@ -686,7 +690,9 @@ def create_app(store: Store | None = None) -> FastAPI:
     # uploads: Mixpeek's create, PUT, confirm, with this server's own URL in place of a presigned S3 one (uploads.py)
     @app.post("/v1/buckets/{b}/uploads")
     def create_upload(b: str, request: Request, body: dict = Body(...), x_namespace: str = NS):
-        return uploads.create(svc, svc.ns(x_namespace), b, body, str(request.base_url))
+        from . import links
+
+        return uploads.create(svc, svc.ns(x_namespace), b, body, links.public_base(str(request.base_url)))
 
     @app.put("/minipeek/uploads/{b}/{uid}/content", include_in_schema=False)  # plays S3 for a presigned PUT: outside /v1, Mixpeek has no such route
     async def put_upload(b: str, uid: str, request: Request, namespace: str | None = Query(None), x_namespace: str = NS):

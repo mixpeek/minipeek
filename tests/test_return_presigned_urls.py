@@ -82,3 +82,22 @@ def test_the_media_route_serves_only_what_the_namespace_names(home, tmp_path):
     assert c.post("/v1/namespaces", json={"namespace_name": "other"}, headers=H).status_code in (200, 201)
     other = c.get("/v1/namespaces/other", headers=H).json()["namespace_id"]
     assert c.get(links.media_path(other), params={"ref": path}).status_code == 404
+
+
+# export-google-ha57 (amux Photos), 2026-12-26: 13e5e31 turned image_url into a link under return_presigned_urls. The
+# app passed the old value (a path) to /ui/media?ref= and served phones through a proxy, so it was held on a2ede68.
+def test_a_link_keeps_the_stored_path_beside_it(home, tmp_path):
+    c, _, path = _setup(tmp_path)
+    hdr = {**H, "X-Namespace": "photos"}
+    doc = c.get("/v1/collections/col_p/documents/d1", params={"return_presigned_urls": "true"}, headers=hdr).json()
+    assert doc["thumbnail_url_ref"] == path
+    plain = c.get("/v1/collections/col_p/documents/d1", headers=hdr).json()
+    assert "thumbnail_url_ref" not in plain  # unsigned answers are unchanged
+
+
+def test_links_start_with_the_public_address_when_it_is_set(home, tmp_path, monkeypatch):
+    c, _, _ = _setup(tmp_path)
+    monkeypatch.setenv("MINIPEEK_PUBLIC_URL", "https://photos.example.test/mp")
+    hdr = {**H, "X-Namespace": "photos"}
+    doc = c.get("/v1/collections/col_p/documents/d1", params={"return_presigned_urls": "true"}, headers=hdr).json()
+    assert doc["thumbnail_url"].startswith("https://photos.example.test/mp/minipeek/media/")
