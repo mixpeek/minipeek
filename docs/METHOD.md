@@ -148,6 +148,25 @@ Declared in the criteria before the blind read:
   the fresh set said whether it was true. Size the fresh set from the pointer's interval: a lead of four points
   needed about 150 independent groups.
 
+### What two sealed repeats showed: a small lead needs a bigger set
+
+The first case's recipe was then sealed and read twice more, each time on 150 fresh objects from unused sources,
+with every arm's answers hashed before the labels existed and one rival named in advance.
+
+- **The lead was real in direction and smaller than first measured.** Against the same model's one-shot the recipe
+  led by +0.028, then +0.029, then +0.018. The first two intervals sat above zero; the third ran from -0.001 to
+  +0.037 and the declared rule read "no win". Two other targets behaved the same way: the worked-example arm scored
+  highest each time and its margin over the best single call stayed between +0.01 and +0.03.
+- **Size the set for the margin you expect, before buying labels.** On these targets 150 independent groups
+  resolve a span-score margin of about +0.03 and an accuracy margin of about +0.07. A lead of +0.02 needs several
+  times as many groups. If the set cannot be that large, declare in advance that the recipe ships only when it
+  wins, and ship the single call when it does not.
+- **Name one rival in the rule.** A rule with four rivals, one of them the same recipe on another model, read
+  "no win" for a recipe that beat both single calls. The acceptance question is whether the pipeline beats the best
+  single call; write that comparison down and report the rest beside it.
+- **A sealed set is spent after its read.** Each repeat used new sources. Rereading a spent set with a changed
+  rule gives a pointer only.
+
 ### A measured run names its model
 
 The first case's winning arm was reported under the wrong model. It ran through a command under an account with no
