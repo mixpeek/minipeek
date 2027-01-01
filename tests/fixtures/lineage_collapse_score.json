@@ -1,0 +1,17 @@
+{
+ "about": "LINEAGE-COLLAPSE-SCORE-SPEC.md section 5 (Mixpeek, server/shared/retrievers/stages/apply/traverse_edge): two searches, RRF k=60 ranked from 0, one video with shots S1 and S2.",
+ "shots": [
+  {"document_id": "S1", "collection_id": "shots", "root_object_id": "V"},
+  {"document_id": "S2", "collection_id": "shots", "root_object_id": "V"}
+ ],
+ "hits": [
+  {"document_id": "F1", "collection_id": "frames", "source_document_id": "S1", "search": 0, "contribution": 0.016666666666666666},
+  {"document_id": "T1", "collection_id": "shot_text", "source_document_id": "S1", "search": 1, "contribution": 0.016666666666666666},
+  {"document_id": "F2", "collection_id": "frames", "source_document_id": "S2", "search": 0, "contribution": 0.01639344262295082},
+  {"document_id": "F3", "collection_id": "frames", "source_document_id": "S1", "search": 0, "contribution": 0.016129032258064516}
+ ],
+ "expected": {
+  "best": [["S1", 0.016667], ["S2", 0.016393]],
+  "sum_per_search": [["S1", 0.033333], ["S2", 0.016393]]
+ }
+}

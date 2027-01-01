@@ -47,12 +47,11 @@ collections:
       parameters: {split_method: whole, run_multimodal_embedding: true}
   - name: ad_segments
     namespace: ${{ params.namespace }}
-    description: Each ad cut into 2 s segments.
-    source: {type: bucket, bucket: ads}
+    description: Each ad cut into 2 s segments, made from its ad_whole document, so a segment's lineage leads to its ad.
+    source: {type: collection, collection: ad_whole}
     feature_extractor:
       feature_extractor_name: multimodal_extractor
       version: v1
-      input_mappings: {video: video}
       field_passthrough: [{source_path: asset_id}]
       parameters: {split_method: time, time_split_interval: 2, run_multimodal_embedding: true}
   - name: ad_scenes

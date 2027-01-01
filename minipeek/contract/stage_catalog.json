@@ -3298,7 +3298,6 @@
   {
    "stage_id": "traverse_edge",
    "category": "apply",
-   "stage_type": "apply",
    "params": [
     {
      "name": "follow",
@@ -3359,6 +3358,17 @@
      "required": false,
      "enum": null,
      "doc": "Edge mode only. Max total traversed documents to fetch."
+    },
+    {
+     "name": "collapse_score",
+     "type": "Literal['best', 'sum_per_search']",
+     "default": "best",
+     "required": false,
+     "enum": [
+      "best",
+      "sum_per_search"
+     ],
+     "doc": "Lineage mode only. How hits that reach the same document are scored. 'best' (default): the best hit's score. 'sum_per_search': for each search of the feature_search before this stage, its best contribution among those hits, summed, so a document found by two searches (for example an image search on one derived collection and a text search on another) outranks one found by a single search, and two hits of one search count once. Needs that feature_search to set include_attribution: true, use fusion rrf, dbsf or weighted, and not set group_by."
     },
     {
      "name": "include_evidence",

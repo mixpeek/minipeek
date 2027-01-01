@@ -170,7 +170,7 @@ def test_multi_tier_decomposition_and_multi_stage_retrieval(home, videos):
                                 {"stage_name": "one_per_ad", "stage_id": "group_by", "stage_type": "reduce",
                                  "parameters": {"group_by_field": "root_object_id", "max_per_group": 1}},
                                 {"stage_name": "to_ad", "stage_id": "traverse_edge", "stage_type": "apply",
-                                 "parameters": {"follow": "lineage", "target_collection_id": "ad_whole", "include_evidence": True}},
+                                 "parameters": {"follow": "lineage", "target_collection_id": "ad_scenes", "include_evidence": True}},
                                 {"stage_name": "rank", "stage_id": "sort_attribute", "stage_type": "sort", "parameters": {"field": "asset_id", "direction": "asc"}}]})
     m["seed"] = [{"bucket": "ads", "objects": [{"blobs": {"video": str(videos[0])}, "asset_id": "A", "title": "a"},
                                                {"blobs": {"video": str(videos[1])}, "asset_id": "B", "title": "b"}]}]

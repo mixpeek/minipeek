@@ -332,27 +332,94 @@ def _item_ok(it: dict, conds: list[dict] | None) -> bool:
     return all(matches(it, c) for c in conds or [])
 
 
+_LINEAGE_MAX_HOPS = 16
+
+
+def _source_of(d: dict) -> str | None:
+    lin = (d.get("_internal") or {}).get("lineage") or {}
+    return lin.get("source_document_id") or d.get("source_document_id")
+
+
+def _contributions(d: dict) -> dict[str, float] | None:
+    """The hit's per-search contributions ({"search_<i>": c}), or None without any."""
+    att = ((d.get("_internal") or {}).get("retrieval") or {}).get("attribution")
+    if not isinstance(att, dict) or not att:
+        return None
+    return {k: float(v) for k, v in att.items() if isinstance(v, (int, float))}
+
+
+def _lineage(docs, p, ctx, target):
+    """Each hit walks up its recorded source documents to the target collection.
+
+    Hits that reach one ancestor collapse into one result. collapse_score 'best'
+    scores it by its best hit; 'sum_per_search' sums each search's best
+    contribution among its hits (feature_search with include_attribution), so a
+    shot found by two searches outranks one found by one, and two hits of one
+    search never add. A hit with no recorded source on the way is dropped.
+    Mixpeek's rule: LINEAGE-COLLAPSE-SCORE-SPEC.md in server/shared/retrievers/stages/apply/traverse_edge.
+    """
+    mode = p.get("collapse_score", "best")
+    if mode not in ("best", "sum_per_search"):
+        raise StageError(f"collapse_score takes 'best' or 'sum_per_search', not {mode!r}")
+    idx = {d["document_id"]: d for d in ctx.ns.all_documents() if d.get("document_id")}
+    groups: dict[str, list[dict]] = {}
+    order: list[str] = []
+    for d in docs:
+        cur, seen = d, {d.get("document_id")}
+        for _ in range(_LINEAGE_MAX_HOPS):
+            if cur.get("collection_id") == target:
+                break
+            nxt = idx.get(_source_of(cur) or "")
+            if nxt is None or nxt["document_id"] in seen:
+                cur = None
+                break
+            seen.add(nxt["document_id"])
+            cur = nxt
+        else:
+            cur = None
+        if cur is None or cur.get("collection_id") != target:
+            continue
+        aid = cur["document_id"]
+        if aid not in groups:
+            groups[aid] = []
+            order.append(aid)
+        groups[aid].append(d)
+    out = []
+    for pos, aid in enumerate(order):
+        hits = groups[aid]
+        best = max((h.get("score") for h in hits if h.get("score") is not None), default=None)
+        score = best
+        if mode == "sum_per_search":
+            per: dict[str, float] = {}
+            attributed = [c for c in (_contributions(h) for h in hits) if c is not None]
+            for c in attributed:
+                for k, v in c.items():
+                    per[k] = max(per.get(k, v), v)
+            if attributed:
+                total = sum(per.values())
+                # A member without entries cannot be split by search: keep the better of the two.
+                score = total if len(attributed) == len(hits) else max(total, best or 0.0)
+        r = dict(idx[aid])
+        r["score"] = score
+        if p.get("include_evidence"):
+            r["_evidence"] = [{"relation": "lineage", "collection_id": h.get("collection_id"),
+                               "document_id": h["document_id"], "score": h.get("score"),
+                               **({"contributions": _contributions(h)} if mode == "sum_per_search" and _contributions(h) else {})}
+                              for h in hits]
+        out.append((pos, r))
+    if mode == "sum_per_search":
+        out.sort(key=lambda t: (-(t[1]["score"] if t[1]["score"] is not None else float("-inf")), t[0]))
+    return [r for _, r in out]
+
+
 def traverse_edge(docs, p, ctx):
     target = ctx.collection_id(p["target_collection_id"])
     tdocs = ctx.ns.rows("collections", target)
     follow = p.get("follow", "lineage")
     if follow == "lineage":
-        by_root: dict[str, dict] = {}
-        for t in tdocs:
-            by_root.setdefault(t.get("root_object_id"), t)
-        out, seen = [], set()
-        for d in docs:
-            t = by_root.get(d.get("root_object_id"))
-            if t is None or t["document_id"] in seen:
-                continue
-            seen.add(t["document_id"])
-            r = dict(t)
-            r["score"] = d.get("score")
-            if p.get("include_evidence"):
-                r["_evidence"] = [{"relation": "lineage", "collection_id": d.get("collection_id"),
-                                   "document_id": d["document_id"], "score": d.get("score")}]
-            out.append(r)
-        return out
+        return _lineage(docs, p, ctx, target)
+    if p.get("collapse_score", "best") != "best":
+        raise StageError(f"collapse_score applies to follow 'lineage' only; remove it for follow {follow!r}.")
     if follow != "overlap":
         raise StageError(f"traverse_edge follow {follow!r} is not supported (lineage, overlap)")
     by_root: dict[str, list[dict]] = {}

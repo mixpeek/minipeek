@@ -40,11 +40,11 @@ collections:
       feature_extractor_name: text_extractor
       version: v1
       input_mappings: {text: title}
-      field_passthrough: [{source_path: talk_id}, {source_path: title}]
+      field_passthrough: [{source_path: talk_id}, {source_path: title}, {source_path: transcript}]
   - name: segments
     namespace: ${{ params.namespace }}
-    description: Two sentences of a talk per document.
-    source: {type: bucket, bucket: talks}
+    description: Two sentences of a talk per document, made from its talks document, so a segment's lineage leads to its talk.
+    source: {type: collection, collection: talks}
     feature_extractor:
       feature_extractor_name: text_extractor
       version: v1
