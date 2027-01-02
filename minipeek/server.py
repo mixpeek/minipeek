@@ -503,6 +503,9 @@ def create_app(store: Store | None = None) -> FastAPI:
         t = doc_edits.task(task_id)
         if t is not None:
             return t
+        t = uploads.task(svc, task_id)
+        if t is not None:
+            return t
         for n in svc.store.namespaces():
             bt = n.batches.get(task_id) or next((x for x in n.batches.values() if x.get("task_id") == task_id), None)
             if bt is not None:
@@ -726,6 +729,16 @@ def create_app(store: Store | None = None) -> FastAPI:
         from . import links
 
         return uploads.create(svc, svc.ns(x_namespace), b, body, links.public_base(str(request.base_url)))
+
+    @app.post("/v1/buckets/{b}/uploads/batch")
+    def create_uploads_batch(b: str, request: Request, body: dict = Body(...), x_namespace: str = NS):
+        from . import links
+
+        return uploads.create_batch(svc, svc.ns(x_namespace), b, body, links.public_base(str(request.base_url)))
+
+    @app.post("/v1/buckets/{b}/uploads/confirm/batch")
+    def confirm_uploads_batch(b: str, body: dict = Body(...), x_namespace: str = NS):
+        return uploads.confirm_batch(svc, svc.ns(x_namespace), b, body)
 
     @app.put("/minipeek/uploads/{b}/{uid}/content", include_in_schema=False)  # plays S3 for a presigned PUT: outside /v1, Mixpeek has no such route
     async def put_upload(b: str, uid: str, request: Request, namespace: str | None = Query(None), x_namespace: str = NS):

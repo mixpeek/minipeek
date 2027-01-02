@@ -162,3 +162,76 @@ def _confirmed(rec: dict, message: str) -> dict:
 
 def get(ns: Namespace, upload_id: str) -> dict:
     return _load(ns, upload_id)
+
+
+BATCH_MAX = 100  # Mixpeek's BatchUploadRequest and BatchConfirmRequest both take 1 to 100
+
+
+def _batch_list(body: dict, key: str) -> list:
+    items = body.get(key)
+    if not isinstance(items, list) or not 1 <= len(items) <= BATCH_MAX:
+        raise ApiError(422, f"{key} must list 1 to {BATCH_MAX} items")
+    return items
+
+
+def create_batch(svc, ns: Namespace, bucket_ident: str, body: dict, base_url: str) -> dict:
+    """Mixpeek's POST /v1/buckets/{b}/uploads/batch: one create per item, with the shared_* fields merged in as the
+    Cloud controller merges them (an item's own keys win). BatchUploadResponse; nothing is charged here."""
+    shared_meta = body.get("shared_metadata") or {}
+    shared_obj = body.get("shared_object_metadata") or {}
+    shared_prov = body.get("shared_provenance")
+    out = []
+    for item in _batch_list(body, "uploads"):
+        req = dict(item or {})
+        if shared_meta:
+            req["metadata"] = {**shared_meta, **(req.get("metadata") or {})}
+        if shared_obj:
+            req["object_metadata"] = {**shared_obj, **(req.get("object_metadata") or {})}
+        if shared_prov and req.get("provenance") is None:
+            req["provenance"] = dict(shared_prov)
+        out.append(create(svc, ns, bucket_ident, req, base_url))
+    return {"uploads": out, "total": len(out), "credits_charged": 0}
+
+
+def confirm_batch(svc, ns: Namespace, bucket_ident: str, body: dict) -> dict:
+    """Mixpeek's POST /v1/buckets/{b}/uploads/confirm/batch. Cloud answers PENDING and confirms in the background;
+    here each confirm runs before the answer, and the task it names is recorded as Cloud's is: COMPLETED when every
+    upload confirmed, FAILED otherwise, with outputs [{upload_id, object_id, etag}] and the failures in
+    additional_data. GET /v1/tasks/{task_id} reads it (task())."""
+    confirmations = _batch_list(body, "confirmations")
+    b = svc._get(ns, "buckets", bucket_ident)
+    succeeded, failed = [], []
+    for c in confirmations:
+        uid = (c or {}).get("upload_id")
+        try:
+            if not uid:
+                raise ApiError(422, "each confirmation needs an upload_id")
+            r = confirm(svc, ns, b["bucket_id"], uid, {k: v for k, v in c.items() if k != "auto_submit_batch"})
+            succeeded.append({"upload_id": r["upload_id"], "object_id": r["object_id"], "etag": r.get("etag")})
+        except ApiError as e:
+            failed.append({"upload_id": uid, "error": str(e)})
+    tid = f"task_{secrets.token_hex(8)}"
+    status = "FAILED" if failed else "COMPLETED"
+    task_rec = {"task_id": tid, "task_type": "api_buckets_uploads_batch_confirm", "status": status,
+                "inputs": [(c or {}).get("upload_id") for c in confirmations], "outputs": succeeded,
+                "additional_data": {"bucket_id": b["bucket_id"], "confirmations_count": len(confirmations),
+                                    "succeeded_count": len(succeeded), "failed_count": len(failed),
+                                    "failed_uploads": failed, "namespace_id": ns.record["namespace_id"]},
+                "error": "; ".join(f["error"] for f in failed)[:2000] or None, "cancellation": None,
+                "queue_position": None, "estimated_wait_minutes": None}
+    ns.table.put({f"task:{tid}": task_rec})
+    return {"task_id": tid, "status": status, "confirmations_count": len(confirmations), "task": task_rec,
+            "message": f"{len(succeeded)} of {len(confirmations)} uploads confirmed; GET /v1/tasks/{tid} lists "
+                       "each object_id in outputs. Create one batch with them: POST /v1/buckets/"
+                       f"{b['bucket_id']}/batches with object_ids and auto_submit=true."}
+
+
+def task(svc, task_id: str) -> dict | None:
+    """A batch confirm's task by id, from any namespace, or None."""
+    if not re.fullmatch(r"task_[0-9a-f]+", task_id or ""):
+        return None
+    for n in svc.store.namespaces():
+        rec = n.table.get(f"task:{task_id}")
+        if rec is not None:
+            return dict(rec)
+    return None

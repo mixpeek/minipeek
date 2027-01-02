@@ -550,6 +550,14 @@
   ],
   [
    "POST",
+   "/v1/buckets/{b}/uploads/batch"
+  ],
+  [
+   "POST",
+   "/v1/buckets/{b}/uploads/confirm/batch"
+  ],
+  [
+   "POST",
    "/v1/buckets/{b}/uploads/{uid}/confirm"
   ],
   [
