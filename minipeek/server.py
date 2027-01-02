@@ -743,7 +743,9 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/v1/batches/list")
     def list_batches(b: str | None = None, x_namespace: str = NS):
         ns = svc.ns(x_namespace)
-        rows = [svc.batch_view(ns, x) for x in ns.batches.values()]
+        # a bucket's route lists that bucket's batches alone, as Cloud's does (404 for an unknown bucket)
+        bid = svc._get(ns, "buckets", b)["bucket_id"] if b else None
+        rows = [svc.batch_view(ns, x) for x in ns.batches.values() if bid is None or x.get("bucket_id") == bid]
         return {"results": rows, "pagination": page_info(len(rows))}
 
     # collections and documents
